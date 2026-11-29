@@ -2,20 +2,26 @@ import { join } from "node:path";
 import { checkPlan, type CheckProfile } from "./check-plan.ts";
 import {
   createCheckDirectory,
+  defaultCheckJobs,
   handleCheckOutputErrors,
   printCheckReport,
   runChecks,
   type OutputMode,
 } from "./check-runner.ts";
-import { root } from "./process.ts";
+import { checkSnapshot, reusableChecks } from "./check-snapshot.ts";
+import { root, type Environment } from "./process.ts";
 
 export async function checkCommand(options: {
   profile: CheckProfile;
+  environment?: Environment;
+  extensionScript?: "typecheck";
   only: string[];
   output: OutputMode;
   list: boolean;
   tail: number;
   timeoutSeconds?: number;
+  jobs?: number;
+  resume?: string;
   target?: "staging" | "production";
 }): Promise<void> {
   handleCheckOutputErrors();
@@ -26,9 +32,16 @@ export async function checkCommand(options: {
     (!Number.isSafeInteger(options.timeoutSeconds) || options.timeoutSeconds < 1 || options.timeoutSeconds > 7200)
   )
     throw new Error("--timeout-seconds must be an integer between 1 and 7200.");
+  if (options.jobs !== undefined && (!Number.isSafeInteger(options.jobs) || options.jobs < 1 || options.jobs > 16))
+    throw new Error("--jobs must be an integer between 1 and 16.");
+  const fullReady = options.profile === "ready" && options.only.length === 0 && !options.list;
+  if (options.resume && !fullReady) throw new Error("--resume requires the full ready profile.");
+  const jobs = options.jobs ?? defaultCheckJobs(options.profile, options.environment);
   const planOptions = {
     profile: options.profile,
     only: options.only,
+    parallelLayouts: jobs > 1 && options.environment !== "production",
+    ...(options.extensionScript ? { extensionScript: options.extensionScript } : {}),
     ...(options.target ? { target: options.target } : {}),
     reportDirectory: join(root, ".reports/checks/PLAN"),
   };
@@ -68,6 +81,9 @@ export async function checkCommand(options: {
     directory,
     output: options.output,
     tail: options.tail,
+    jobs,
+    ...(fullReady ? { snapshot: () => checkSnapshot(checks, options.timeoutSeconds) } : {}),
+    ...(options.resume ? { resume: (snapshot: string) => reusableChecks(options.resume!, snapshot, checks) } : {}),
     ...(options.timeoutSeconds === undefined ? {} : { timeoutSeconds: options.timeoutSeconds }),
     ...(options.target ? { target: options.target } : {}),
   });

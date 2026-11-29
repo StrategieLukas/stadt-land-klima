@@ -1,6 +1,7 @@
 # Extends the pinned, patched CMS runtime.
 FROM localhost/slk-podman-directus-runtime:local
 ARG SLK_REVISION=unknown
+ARG SLK_DIRECTUS_EXTENSION_JOBS=1
 LABEL org.opencontainers.image.revision=$SLK_REVISION
 USER node
 COPY --chown=1000:1000 src/directus/cli /directus/cli
@@ -13,13 +14,7 @@ USER node
 COPY --chown=1000:1000 src/frontend/server/utils/rateLimitConfig.ts /frontend/server/utils/rateLimitConfig.ts
 RUN npm ci --prefix /directus/cli --include=dev --no-audit --no-fund \
     && npm --prefix /directus/cli run typecheck \
-    && for extension in /directus/extensions/*; do \
-         if [ -f "$extension/package.json" ]; then \
-           npm ci --prefix "$extension" --include=dev --no-audit --no-fund \
-             && npm --prefix "$extension" run build \
-             && npm prune --prefix "$extension" --omit=dev --ignore-scripts --no-audit --no-fund || exit 1; \
-         fi; \
-       done
+    && node /directus/cli/scripts/buildExtensions.ts "$SLK_DIRECTUS_EXTENSION_JOBS"
 # Runtime source and dependencies belong to a different UID and cannot be modified.
 USER root
 RUN chown -R root:root /directus/cli /directus/extensions \

@@ -40,6 +40,9 @@ exit "$CHECKER_STATUS"
     assert.equal(run("partial report", 137).status, 137);
     assert.equal(run("", 0, [], 73).status, 73);
     assert.equal(run("", 0, [], 0, 2).status, 2);
+    assert.equal(run("", 0, ["prepare"], 73).status, 73);
+    assert.equal(run("", 2, ["contexts"]).status, 2);
+    assert.equal(run("", 0, ["templates"], 0, 2).status, 2);
     assert.equal(run("", 0, ["--update-baseline"]).status, 64);
     assert.equal(run("", 0, ["--bad-option"]).status, 64);
   } finally {

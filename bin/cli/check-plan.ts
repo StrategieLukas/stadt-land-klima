@@ -12,6 +12,9 @@ export type Check = {
   cwd: string;
   env?: Record<string, string>;
   dependencies?: string[];
+  after?: string[];
+  resource?: string;
+  reusable?: boolean;
   timeoutSeconds?: number;
 };
 export type PlanOptions = {
@@ -19,6 +22,8 @@ export type PlanOptions = {
   only: string[];
   target?: "staging" | "production";
   reportDirectory: string;
+  extensionScript?: "typecheck";
+  parallelLayouts?: boolean;
 };
 
 export function checkPlan(options: PlanOptions): Check[] {
@@ -45,15 +50,33 @@ export function checkPlan(options: PlanOptions): Check[] {
     cwd: root,
   });
   const quality = options.profile === "quality" || options.profile === "ready";
+  const prepare = "types.frontend.prepare";
   if (quality) {
     checks.push(
-      npm("types.cli", "static", "bin", "typecheck"),
-      npm("types.frontend", "static", "src/frontend", "typecheck"),
-      npm("lint.frontend", "static", "src/frontend", "lint"),
-      npm("lint.extensions", "static", "src/frontend", "lintExtensions"),
-      npm("types.cms", "static", "src/directus/cli", "typecheck"),
-      npm("types.tests", "static", "bin/test_suite", "typecheck"),
-      npm("unit", "unit", "bin/test_suite", "test:unit"),
+      { ...npm(prepare, "static", "src/frontend", "typecheck:prepare"), resource: "frontend" },
+      ...["contexts", "templates", "inputs", "toolchains"].map((part) => ({
+        ...npm(`types.frontend.${part}`, "static", "src/frontend", `typecheck:${part}`),
+        ...(part === "contexts" || part === "templates" ? { dependencies: [prepare] } : {}),
+        reusable: true,
+      })),
+      {
+        ...npm("types.frontend", "static", "src/frontend", "typecheck:coverage"),
+        dependencies: [
+          prepare,
+          "types.frontend.contexts",
+          "types.frontend.templates",
+          "types.frontend.inputs",
+          "types.frontend.toolchains",
+          "lint.frontend",
+        ],
+        reusable: true,
+      },
+      { ...npm("types.cli", "static", "bin", "typecheck"), reusable: true },
+      { ...npm("lint.frontend", "static", "src/frontend", "lint"), dependencies: [prepare], reusable: true },
+      { ...npm("lint.extensions", "static", "src/frontend", "lintExtensions"), reusable: true },
+      { ...npm("types.cms", "static", "src/directus/cli", "typecheck"), reusable: true },
+      { ...npm("types.tests", "static", "bin/test_suite", "typecheck"), reusable: true },
+      { ...npm("unit", "unit", "bin/test_suite", "test:unit"), after: [prepare] },
     );
     for (const entry of readdirSync(join(root, "src/directus/extensions"), { withFileTypes: true }).sort((a, b) =>
       a.name.localeCompare(b.name, "en"),
@@ -61,7 +84,10 @@ export function checkPlan(options: PlanOptions): Check[] {
       if (!entry.isDirectory()) continue;
       const directory = `src/directus/extensions/${entry.name}`;
       if (!readdirSync(join(root, directory)).includes("package-lock.json")) continue;
-      checks.push(npm(`extensions.${entry.name}`, "extensions", directory, "build"));
+      checks.push({
+        ...npm(`extensions.${entry.name}`, "extensions", directory, options.extensionScript ?? "build"),
+        reusable: true,
+      });
     }
     checks.push(
       {
@@ -103,7 +129,7 @@ export function checkPlan(options: PlanOptions): Check[] {
         env: { SLK_SECURITY_IMAGE: "slk-directus-security:ci" },
         dependencies: ["image.build"],
       },
-      { ...npm("caddy", "caddy", "bin/test_suite", "test:security:caddy"), timeoutSeconds: 1200 },
+      { ...npm("caddy", "caddy", "bin/test_suite", "test:security:caddy"), timeoutSeconds: 1200, resource: "podman" },
     );
   }
   if (options.profile === "audit" || options.profile === "ready")
@@ -113,9 +139,19 @@ export function checkPlan(options: PlanOptions): Check[] {
         join(options.reportDirectory, "dependency-audit"),
       ]),
     );
-  if (options.profile === "native" || options.profile === "ready")
+  if (options.profile === "native")
     checks.push({ ...npm("build", "build", "src/frontend", "build"), timeoutSeconds: 1200 });
   if (options.profile === "ready") {
+    // The same prebuild typecheck is already required by the readiness plan.
+    checks.splice(2, 0, {
+      ...npm("build", "build", "src/frontend", "build"),
+      args: ["--ignore-scripts", "--prefix", "src/frontend", "run", "build"],
+      dependencies: ["types.frontend"],
+      after: ["unit"],
+      timeoutSeconds: 1200,
+      resource: "frontend",
+      reusable: true,
+    });
     // This is the live half of `slk test dev`; unit already ran above.
     checks.push({
       id: "dev",
@@ -133,9 +169,20 @@ export function checkPlan(options: PlanOptions): Check[] {
       ],
       cwd: join(root, "bin/test_suite"),
       dependencies: ["unit"],
+      ...(options.parallelLayouts ? { env: { SLK_TEST_PARALLEL_LAYOUT: "1" } } : {}),
+      after: ["build", ...checks.filter(({ group }) => group === "extensions").map(({ id }) => id)],
       timeoutSeconds: 900,
     });
-    checks.push({ id: "diff", group: "diff", executable: "git", args: ["diff", "--check", "HEAD"], cwd: root });
+    checks.push({
+      id: "diff",
+      group: "diff",
+      executable: "git",
+      args: ["diff", "--check", "HEAD"],
+      cwd: root,
+      after: checks
+        .filter(({ id, group }) => id === "build" || id === prepare || group === "extensions")
+        .map(({ id }) => id),
+    });
   }
   if (options.profile === "release") {
     const origin =
@@ -147,11 +194,21 @@ export function checkPlan(options: PlanOptions): Check[] {
     ] as const)
       checks.push(npm(id, "release", "bin/test_suite", script, ["--", origin]));
   }
-  // Last, including after builds which may generate maintained source files.
-  if (quality) checks.push(npm("format", "static", "src/frontend", "format:check"));
+  // Formatting can run alongside live tests once the source writers have finished.
+  if (quality)
+    checks.push({
+      ...npm("format", "static", "src/frontend", "format:check"),
+      after: checks
+        .filter(
+          ({ id, group }) =>
+            id === "build" || id === prepare || id === "types.frontend.contexts" || group === "extensions",
+        )
+        .map(({ id }) => id),
+    });
 
   for (const check of checks) {
     if (check.id !== "runtime") check.dependencies = ["runtime", ...(check.dependencies ?? [])];
+    if (check.group === "image") check.resource = "podman";
   }
   if (!options.only.length) return checks;
   const selectors = options.only.flatMap((value) => value.split(","));

@@ -173,14 +173,6 @@ export async function databaseRole(rt: Runtime, args: string[]) {
     ...(role ? [role] : []),
   ]);
 }
-export async function extensions(build: boolean) {
-  const { readdirSync } = await import("node:fs");
-  for (const name of readdirSync(join(root, "src/directus/extensions")).sort()) {
-    const directory = join(root, "src/directus/extensions", name);
-    if (existsSync(join(directory, "package.json")))
-      await run("npm", ["--prefix", directory, "run", build ? "build" : "typecheck"]);
-  }
-}
 export async function tests(target: string, args: string[]) {
   const directory = join(root, "bin/test_suite");
   if (!existsSync(join(directory, "node_modules"))) await run("npm", ["ci"], { cwd: directory });

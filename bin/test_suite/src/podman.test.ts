@@ -146,8 +146,17 @@ test("only the disposable frontend builder relaxes rootfs writes; runtime code n
   assert.match(base.services.frontend.command.join(" "), /productionOutput.mts verify/);
   assert.doesNotMatch(base.services.directus.command.join(" "), /npm ci/);
   assert.match(read("podman/directus/Containerfile"), /FROM localhost\/slk-podman-directus-runtime:local/);
-  assert.match(read("podman/directus/Containerfile"), /npm --prefix "\$extension" run build/);
-  assert.match(read("podman/directus/Containerfile"), /npm prune.*--omit=dev/);
+  assert.match(read("podman/directus/Containerfile"), /^ARG SLK_DIRECTUS_EXTENSION_JOBS=1$/m);
+  assert.match(
+    read("podman/directus/Containerfile"),
+    /node \/directus\/cli\/scripts\/buildExtensions\.ts "\$SLK_DIRECTUS_EXTENSION_JOBS"/,
+  );
+  assert.equal(base.services.directus.build.args.SLK_DIRECTUS_EXTENSION_JOBS, "${SLK_DIRECTUS_EXTENSION_JOBS:-1}");
+  assert.equal(production.services.directus.build?.args?.SLK_DIRECTUS_EXTENSION_JOBS, undefined);
+  assert.equal(
+    development.services.directus.build.args.SLK_DIRECTUS_EXTENSION_JOBS,
+    "${SLK_DIRECTUS_EXTENSION_JOBS:-8}",
+  );
   assert.match(read("podman/directus/RuntimeContainerfile"), /FROM docker\.io\/directus\/directus:11\.17\.4\n/);
   assert.match(read(".containerignore"), /\*\*\/\.env\n/);
   assert.match(read(".containerignore"), /src\/directus\/uploads/);

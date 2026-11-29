@@ -320,13 +320,18 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
     });
 
     await runner.step("Public layout: shared gutters, narrow content and full-width dashboards", async () => {
-      await assertResponsivePageLayouts(browser, config.frontendUrl, [
-        { path: `/events/series/${slug}-series`, headingMaxWidth: 1280 },
-        { path: `/events/${slug}-timeline`, headingMaxWidth: 768 },
-        { path: `/news/${slug}`, headingMaxWidth: 768 },
-        { path: `/measures/${slug}?v=${slug}` },
-        { path: `/${slug}` },
-      ]);
+      await assertResponsivePageLayouts(
+        browser,
+        config.frontendUrl,
+        [
+          { path: `/events/series/${slug}-series`, headingMaxWidth: 1280 },
+          { path: `/events/${slug}-timeline`, headingMaxWidth: 768 },
+          { path: `/news/${slug}`, headingMaxWidth: 768 },
+          { path: `/measures/${slug}?v=${slug}` },
+          { path: `/${slug}` },
+        ],
+        process.env.SLK_TEST_PARALLEL_LAYOUT === "1",
+      );
     });
 
     await runner.step("Mobile dock: published CMS menu assignments and icons survive the public DTO", async () => {

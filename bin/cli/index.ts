@@ -228,10 +228,22 @@ const parser = yargs(hideBin(process.argv))
   .command(
     "extensions <action>",
     "Check or compile every maintained CMS extension",
-    (p) => p.positional("action", { choices: ["check", "build"] as const }),
+    (p) =>
+      p
+        .positional("action", { choices: ["check", "build"] as const })
+        .option("jobs", { type: "number", description: "Maximum concurrent extension packages (1–16)" })
+        .requiresArg("jobs"),
     async (argv) => {
-      const { extensions } = await import("./operations.ts");
-      await extensions(argv.action === "build");
+      await checkCommand({
+        profile: "quality",
+        environment: argv.env,
+        only: ["extensions"],
+        list: false,
+        output: "brief",
+        tail: 12,
+        ...(argv.action === "check" ? { extensionScript: "typecheck" } : {}),
+        ...(argv.jobs === undefined ? {} : { jobs: argv.jobs }),
+      });
     },
   )
   .command(
@@ -258,7 +270,9 @@ const parser = yargs(hideBin(process.argv))
           choices: ["staging", "production"] as const,
           description: "Explicit deployed origin for the read-only release profile",
         })
-        .requiresArg(["only", "output", "tail", "timeout-seconds", "target"])
+        .option("jobs", { type: "number", description: "Maximum concurrent checks (1–16)" })
+        .option("resume", { type: "string", description: "Reuse passes from a matching full local readiness report" })
+        .requiresArg(["only", "output", "tail", "timeout-seconds", "target", "jobs", "resume"])
         .check(
           (argv) =>
             argv.profile !== "release" ||
@@ -268,10 +282,13 @@ const parser = yargs(hideBin(process.argv))
     async (argv) => {
       await checkCommand({
         profile: argv.profile,
+        environment: argv.env,
         only: argv.only,
         output: argv.output,
         list: argv.list,
         tail: argv.tail,
+        ...(argv.jobs === undefined ? {} : { jobs: argv.jobs }),
+        ...(argv.resume ? { resume: argv.resume } : {}),
         ...(argv.timeoutSeconds === undefined ? {} : { timeoutSeconds: argv.timeoutSeconds }),
         ...(argv.target ? { target: argv.target } : {}),
       });

@@ -10,14 +10,17 @@ import {
   rmSync,
   statSync,
   symlinkSync,
+  writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
+import { availableParallelism, tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 import { test, type TestContext } from "node:test";
 import { parse } from "yaml";
 import { checkPlan, type Check, type PlanOptions } from "./check-plan.ts";
-import { logExcerpt, npmInvocation, runChecks } from "./check-runner.ts";
+import { defaultCheckJobs, logExcerpt, npmInvocation, runChecks } from "./check-runner.ts";
+import { checkSnapshot, reusableChecks } from "./check-snapshot.ts";
 import { root } from "./process.ts";
 
 function fixture(t: TestContext): string {
@@ -50,7 +53,40 @@ test("selectors include prerequisites in order, reject typos, preserve release t
   assert.throws(() => checkPlan({ ...planOptions, profile: "release" }), /requires --target/);
   assert.throws(() => checkPlan({ ...planOptions, target: "production" }), /only supported by release/);
   const ready = checkPlan({ ...planOptions, profile: "ready" });
+  assert.deepEqual(
+    checkPlan({ ...planOptions, profile: "ready", only: ["build"] }).map(({ id }) => id),
+    [
+      "runtime",
+      "types.frontend.prepare",
+      "build",
+      "types.frontend.contexts",
+      "types.frontend.templates",
+      "types.frontend.inputs",
+      "types.frontend.toolchains",
+      "types.frontend",
+      "lint.frontend",
+    ],
+  );
+  assert.ok(ready.find(({ id }) => id === "build")!.args.includes("--ignore-scripts"));
+  assert.ok(
+    !checkPlan({ ...planOptions, profile: "native" })
+      .find(({ id }) => id === "build")!
+      .args.includes("--ignore-scripts"),
+  );
   assert.equal(ready.filter((check) => check.id === "unit").length, 1);
+  assert.equal(defaultCheckJobs("ready"), Math.min(8, availableParallelism()));
+  assert.equal(defaultCheckJobs("ready", "production"), 1);
+  assert.deepEqual(
+    checkPlan({ ...planOptions, only: ["extensions"], extensionScript: "typecheck" })
+      .slice(1)
+      .map(({ args }) => args.at(-1))
+      .filter((script) => script !== "typecheck"),
+    [],
+  );
+  assert.ok(ready.find(({ id }) => id === "lint.frontend")!.dependencies!.includes("types.frontend.prepare"));
+  assert.ok(!ready.find(({ id }) => id === "format")!.after!.includes("dev"));
+  const browserOpts = checkPlan({ ...planOptions, profile: "ready", parallelLayouts: true });
+  assert.equal(browserOpts.find(({ id }) => id === "dev")?.env?.SLK_TEST_PARALLEL_LAYOUT, "1");
   assert.equal(ready.at(-1)!.id, "format");
   assert.deepEqual(ready.find((check) => check.id === "diff")!.args, ["diff", "--check", "HEAD"]);
   assert.ok(ready.find((check) => check.id === "dev")!.dependencies!.includes("unit"));
@@ -206,6 +242,186 @@ test("interruption records failed/blocked outcomes and always writes a final uns
   assert.ok(report.finishedAt);
   assert.equal(JSON.parse(readFileSync(join(directory, "report.json"), "utf8")).interrupted, true);
 });
+
+test("parallel gates overlap while shared resources and ordering barriers stay exclusive", async (t) => {
+  const directory = fixture(t);
+  const marker = join(directory, "a-running");
+  const observed = join(directory, "b-overlapped");
+  const report = await runChecks(
+    [
+      {
+        ...nodeCheck(
+          "a",
+          `
+      const fs = require("node:fs");
+      fs.writeFileSync(process.argv[1], "");
+      const timer = setInterval(() => {
+        if (!fs.existsSync(process.argv[2])) return;
+        fs.unlinkSync(process.argv[1]);
+        clearInterval(timer);
+      }, 20);
+    `,
+          [marker, observed],
+        ),
+        resource: "frontend",
+        timeoutSeconds: 5,
+      },
+      {
+        ...nodeCheck("same-resource", 'if (require("node:fs").existsSync(process.argv[1])) process.exit(1)', [marker]),
+        resource: "frontend",
+      },
+      nodeCheck(
+        "independent",
+        `
+      const fs = require("node:fs");
+      const timer = setInterval(() => {
+        if (!fs.existsSync(process.argv[1])) return;
+        fs.writeFileSync(process.argv[2], "");
+        clearInterval(timer);
+      }, 20);
+      process.exitCode = 3;
+    `,
+        [marker, observed],
+      ),
+      { ...nodeCheck("after-failure", ""), after: ["independent", "same-resource"] },
+      { ...nodeCheck("requires-success", ""), dependencies: ["independent"] },
+    ],
+    { ...runOptions(directory), jobs: 2, timeoutSeconds: 5 },
+  );
+  assert.deepEqual(
+    report.checks.map(({ status }) => status),
+    ["passed", "passed", "failed", "passed", "blocked"],
+  );
+  assert.ok(existsSync(observed));
+});
+
+test("readiness reuse requires matching source and bundle evidence and reruns failed and live gates", async (t) => {
+  const checkout = fixture(t);
+  const reportRoot = join(checkout, "reports");
+  const first = join(reportRoot, "first");
+  const retry = join(reportRoot, "retry");
+  const frontend = join(checkout, "src/frontend");
+  const bundle = join(checkout, "src/directus/extensions/test/dist");
+  mkdirSync(frontend, { recursive: true });
+  mkdirSync(bundle, { recursive: true });
+  mkdirSync(first, { recursive: true });
+  mkdirSync(retry);
+  execFileSync("git", ["init", "-q"], { cwd: checkout });
+  writeFileSync(join(checkout, ".gitignore"), "/reports/\n");
+  writeFileSync(join(frontend, "source.ts"), "");
+  const bundleFile = join(bundle, "app.js");
+  const plan = [
+    {
+      ...nodeCheck("compile", 'require("node:fs").writeFileSync(process.argv[1], "generated")', [bundleFile]),
+      reusable: true,
+    },
+    { ...nodeCheck("failure", "process.exitCode = 9"), reusable: true },
+    { ...nodeCheck("live", ""), dependencies: ["compile"] },
+  ];
+  const snapshot = () => checkSnapshot(plan, undefined, checkout);
+  const initial = await runChecks(plan, { ...runOptions(first), profile: "ready", snapshot });
+  const toolCall = process.env.CODEX_TOOL_CALL_ID;
+  process.env.CODEX_TOOL_CALL_ID = "retry-in-a-different-tool-call";
+  t.after(() => {
+    if (toolCall === undefined) delete process.env.CODEX_TOOL_CALL_ID;
+    else process.env.CODEX_TOOL_CALL_ID = toolCall;
+  });
+  assert.equal(initial.ok, false);
+  assert.equal(initial.resumable, true);
+  const filename = join(first, "report.json");
+  const resumed = await runChecks(plan, {
+    ...runOptions(retry),
+    profile: "ready",
+    snapshot,
+    resume: (signature) => reusableChecks(filename, signature, plan, reportRoot),
+  });
+  assert.deepEqual(
+    resumed.checks.map(({ reusedFrom }) => reusedFrom),
+    [filename, undefined, undefined],
+  );
+  assert.equal(resumed.checks[1]!.exitCode, 9);
+  assert.equal(resumed.checks[2]!.status, "passed");
+  writeFileSync(join(frontend, "source.ts"), "changed");
+  assert.throws(() => reusableChecks(filename, snapshot().files, plan, reportRoot), /current inputs must match/);
+  writeFileSync(join(frontend, "source.ts"), "");
+  writeFileSync(bundleFile, "changed");
+  assert.throws(() => reusableChecks(filename, snapshot().files, plan, reportRoot), /current inputs must match/);
+});
+
+test(
+  "Directus image extension workers preserve stage order and wait for running packages on failure",
+  {
+    skip: process.platform === "win32",
+  },
+  (t) => {
+    const directory = fixture(t);
+    const extensions = join(directory, "extensions");
+    const toolDir = join(directory, "tools");
+    mkdirSync(toolDir);
+    for (const name of ["a", "b", "c"]) {
+      const pkg = join(extensions, name);
+      mkdirSync(pkg, { recursive: true });
+      writeFileSync(join(pkg, "package.json"), "{}");
+    }
+    writeFileSync(
+      join(toolDir, "npm"),
+      String.raw`#!/usr/bin/env node
+const fs = require("node:fs");
+const name = require("node:path").basename(process.cwd());
+const phase = process.argv[2];
+const log = process.env.SLK_EXTENSION_TEST_LOG;
+fs.appendFileSync(log, name + " " + phase + "\n");
+if (name === "a" && phase === "ci") {
+  const timer = setInterval(() => {
+    if (!fs.readFileSync(log, "utf8").includes("b ci")) return;
+    clearInterval(timer);
+    process.exitCode = Number(process.env.SLK_EXTENSION_TEST_FAILURE);
+  }, 20);
+}
+if (name === "b" && phase === "ci") setTimeout(() => {}, 450);
+`,
+      { mode: 0o755 },
+    );
+    const script = join(root, "src/directus/cli/scripts/buildExtensions.ts");
+    function run(failure: number) {
+      const log = join(directory, `stages-${failure}`);
+      const result = spawnSync(
+        process.execPath,
+        [
+          "--input-type=module",
+          "-e",
+          `import { buildExtensions } from ${JSON.stringify(pathToFileURL(script).href)};
+        await buildExtensions(process.argv[1], 2);`,
+          extensions,
+        ],
+        {
+          encoding: "utf8",
+          env: {
+            ...process.env,
+            PATH: `${toolDir}:${process.env.PATH}`,
+            SLK_EXTENSION_TEST_LOG: log,
+            SLK_EXTENSION_TEST_FAILURE: String(failure),
+          },
+          timeout: 5000,
+        },
+      );
+      assert.ok(existsSync(log), result.stderr);
+      return { result, stages: readFileSync(log, "utf8").trim().split("\n") };
+    }
+    const passed = run(0);
+    assert.equal(passed.result.status, 0, passed.result.stderr);
+    for (const name of ["a", "b", "c"])
+      assert.deepEqual(
+        passed.stages.filter((stage) => stage.startsWith(name)),
+        [`${name} ci`, `${name} run`, `${name} prune`],
+      );
+    const failed = run(7);
+    assert.equal(failed.result.status, 1, failed.result.stderr);
+    assert.match(failed.result.stderr, /npm ci exited with 7/);
+    assert.ok(failed.stages.includes("b prune"));
+    assert.ok(!failed.stages.some((stage) => stage.startsWith("c")));
+  },
+);
 
 test("CLI JSON stdout stays machine readable, npm keeps argv boundaries, and native results identify their host", (t) => {
   const output = execFileSync(

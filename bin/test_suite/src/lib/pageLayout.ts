@@ -51,6 +51,7 @@ export async function assertResponsivePageLayouts(
   browser: Browser,
   origin: string,
   details: readonly { path: string; headingMaxWidth?: number }[] = [],
+  parallelThemes = false,
 ): Promise<void> {
   const standard = [
     "/",
@@ -67,7 +68,7 @@ export async function assertResponsivePageLayouts(
     "/elections/wahlcheck",
     "/data",
   ];
-  for (const theme of ["light", "dark"] as const) {
+  async function checkTheme(theme: "light" | "dark") {
     const context = await newContext(browser, { viewport: { width: 960, height: 1000 }, colorScheme: theme });
     await context.addInitScript((mode) => localStorage.setItem("slk_theme_preference", mode), theme);
     // Public layout verification must never submit forms or write CMS content.
@@ -124,5 +125,14 @@ export async function assertResponsivePageLayouts(
     } finally {
       await context.close();
     }
+  }
+  if (parallelThemes) {
+    const results = await Promise.allSettled([checkTheme("light"), checkTheme("dark")]);
+    for (const result of results) {
+      if (result.status === "rejected") throw result.reason;
+    }
+  } else {
+    await checkTheme("light");
+    await checkTheme("dark");
   }
 }

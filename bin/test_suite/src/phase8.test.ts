@@ -77,14 +77,26 @@ test("release commands enforce the whole gate and expose translation sources rea
   const pkg = JSON.parse(readFileSync(new URL("src/frontend/package.json", root), "utf8"));
   assert.equal(pkg.scripts.prebuild, "npm run typecheck");
   assert.equal(pkg.scripts.pregenerate, "npm run typecheck");
+  const scripts = pkg.scripts as Record<string, string>;
+  const required = new Set<string>();
+  function collect(name: string) {
+    assert.ok(scripts[name], `Missing npm script ${name}`);
+    if (required.has(name)) return;
+    required.add(name);
+    for (const match of scripts[name].matchAll(/\bnpm run ([\w:-]+)/g)) collect(match[1]!);
+  }
+  collect("typecheck");
   for (const check of [
+    "security:check",
     "translations:check",
+    "logging:check",
     "typecheck:coverage",
     "lint:types",
     "typecheck:scripts",
     "typecheck:tooling",
   ])
-    assert.ok(pkg.scripts.typecheck.includes(check));
+    assert.ok(required.has(check), `The production type gate must run ${check}`);
+  assert.match(scripts.typecheck!, /bash typecheck\.sh/);
   assert.match(pkg.scripts["lint:types"], /\*\*\/\*\.vue/);
   assert.equal(pkg.scripts["typecheck:baseline"], undefined);
   assert.match(

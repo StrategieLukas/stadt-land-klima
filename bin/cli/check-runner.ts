@@ -12,6 +12,8 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
+import { setMaxListeners } from "node:events";
+import { availableParallelism } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import type { Check, CheckProfile } from "./check-plan.ts";
@@ -26,6 +28,8 @@ export type CheckResult = {
   reason: string | null;
   log: string | null;
   excerpt: string;
+  reusedFrom?: string;
+  startedAt?: string;
 };
 export type CheckReport = {
   version: 1;
@@ -44,8 +48,17 @@ export type CheckReport = {
   directory: string;
   checks: CheckResult[];
   pending: string[];
+  jobs?: number;
+  snapshot?: string;
+  resumable?: boolean;
 };
 export type OutputMode = "brief" | "summary" | "json" | "full";
+
+export function defaultCheckJobs(profile: CheckProfile, environment = "development"): number {
+  return environment === "development" && (profile === "ready" || profile === "quality")
+    ? Math.min(8, availableParallelism())
+    : 1;
+}
 
 let outputHandlersInstalled = false;
 export function handleCheckOutputErrors(): void {
@@ -209,6 +222,7 @@ async function executeCheck(
     id: check.id,
     status: passed ? "passed" : "failed",
     durationMs: Date.now() - started,
+    startedAt: new Date(started).toISOString(),
     exitCode,
     signal: exitSignal,
     reason: reason ?? (passed ? null : `Exited ${exitCode ?? exitSignal ?? "without a status"}`),
@@ -228,9 +242,15 @@ export async function runChecks(
     tail: number;
     timeoutSeconds?: number;
     signal?: AbortSignal;
+    jobs?: number;
+    snapshot?: () => { source: string; files: string };
+    resume?: (snapshot: string) => Map<string, CheckResult>;
   },
 ): Promise<CheckReport> {
   handleCheckOutputErrors();
+  const jobs = options.jobs ?? 1;
+  const initial = options.snapshot?.();
+  const previous = initial && options.resume ? options.resume(initial.files) : new Map<string, CheckResult>();
   const status = gitValue(["status", "--porcelain"]);
   const report: CheckReport = {
     version: 1,
@@ -248,6 +268,7 @@ export async function runChecks(
     interrupted: false,
     directory: options.directory,
     checks: [],
+    jobs,
     pending:
       options.profile === "ready"
         ? [
@@ -265,6 +286,7 @@ export async function runChecks(
             : [],
   };
   const controller = new AbortController();
+  setMaxListeners(jobs + 1, controller.signal);
   const abort = () => controller.abort();
   process.once("SIGINT", abort);
   process.once("SIGTERM", abort);
@@ -275,53 +297,96 @@ export async function runChecks(
     writeFileSync(temporary, JSON.stringify(report, null, 2) + "\n", { mode: 0o600 });
     renameSync(temporary, join(options.directory, "report.json"));
   };
+  const pending = new Map(checks.map((check) => [check.id, check]));
+  const running = new Map<string, { promise: Promise<void>; resource?: string }>();
+  const results = new Map<string, CheckResult>();
+  const record = (result: CheckResult) => {
+    results.set(result.id, result);
+    report.checks = checks.flatMap(({ id }) => {
+      const current = results.get(id);
+      return current ? [current] : [];
+    });
+    save();
+  };
   try {
     save();
-    for (const check of checks) {
-      const missing =
-        check.dependencies?.filter(
-          (id) => !report.checks.some((result) => result.id === id && result.status === "passed"),
-        ) ?? [];
-      if (controller.signal.aborted || missing.length) {
-        report.checks.push({
-          id: check.id,
-          status: "blocked",
-          durationMs: 0,
-          exitCode: null,
-          signal: null,
-          reason: controller.signal.aborted ? "Run interrupted" : `Requires passing: ${missing.join(", ")}`,
-          log: null,
-          excerpt: "",
-        });
-      } else {
+    while (pending.size || running.size) {
+      const queued = pending.size;
+      for (const check of pending.values()) {
+        const dependencies = check.dependencies ?? [];
+        if (
+          !controller.signal.aborted &&
+          [...dependencies, ...(check.after ?? [])].some((id) => pending.has(id) || running.has(id))
+        )
+          continue;
+        const missing = dependencies.filter((id) => results.get(id)?.status !== "passed");
+        if (controller.signal.aborted || missing.length) {
+          pending.delete(check.id);
+          record({
+            id: check.id,
+            status: "blocked",
+            durationMs: 0,
+            exitCode: null,
+            signal: null,
+            reason: controller.signal.aborted ? "Run interrupted" : `Requires passing: ${missing.join(", ")}`,
+            log: null,
+            excerpt: "",
+          });
+          continue;
+        }
+        if (
+          running.size >= jobs ||
+          (check.resource && [...running.values()].some((job) => job.resource === check.resource))
+        )
+          continue;
+        pending.delete(check.id);
+        const reusable = check.reusable && previous.get(check.id);
+        if (reusable) {
+          record(reusable);
+          continue;
+        }
         if (options.output !== "brief") process.stderr.write(`Running ${check.id}\n`);
-        const result = await executeCheck(
+        const promise = executeCheck(
           check,
           options.directory,
           options.output,
           options.tail,
           controller.signal,
           options.timeoutSeconds ?? check.timeoutSeconds ?? 600,
-        );
-        report.checks.push(result);
-        if (options.output !== "brief")
-          process.stderr.write(
-            `${result.status.toUpperCase()} ${result.id} (${(result.durationMs / 1000).toFixed(1)}s)\n`,
-          );
+        ).then((result) => {
+          running.delete(check.id);
+          record(result);
+          if (options.output !== "brief")
+            process.stderr.write(
+              `${result.status.toUpperCase()} ${check.id} (${(result.durationMs / 1000).toFixed(1)}s)\n`,
+            );
+        });
+        running.set(check.id, { promise, ...(check.resource ? { resource: check.resource } : {}) });
       }
-      save();
+      if (running.size) await Promise.race([...running.values()].map(({ promise }) => promise));
+      else if (pending.size && pending.size === queued) throw new Error("Check plan contains a dependency cycle.");
     }
+  } catch (error) {
+    controller.abort();
+    await Promise.allSettled([...running.values()].map(({ promise }) => promise));
+    throw error;
   } finally {
     process.removeListener("SIGINT", abort);
     process.removeListener("SIGTERM", abort);
     options.signal?.removeEventListener("abort", abort);
     report.finishedAt = new Date().toISOString();
     report.interrupted = controller.signal.aborted;
+    const final = options.snapshot?.();
+    if (initial && final) {
+      report.snapshot = final.files;
+      report.resumable = initial.source === final.source;
+    }
     report.ok =
       checks.length > 0 &&
       !report.interrupted &&
       report.checks.length === checks.length &&
-      report.checks.every((check) => check.status === "passed");
+      report.checks.every((check) => check.status === "passed") &&
+      (!initial || report.resumable === true);
     save();
   }
   return report;
@@ -335,6 +400,10 @@ export function printCheckReport(report: CheckReport, output: OutputMode): void 
   process.stdout.write(
     `\n${report.ok ? "PASS" : "FAIL"} ${report.profile}${report.selectors.length ? ` (selected: ${report.selectors.join(", ")}; prerequisites included)` : ""} — ${report.platform}/${report.arch}, Node ${report.node}\n`,
   );
+  if (report.resumable === false)
+    process.stdout.write("Readiness inputs changed during this run. The report cannot be reused.\n");
+  const reused = report.checks.filter((check) => check.reusedFrom).length;
+  if (reused) process.stdout.write(`${reused} passed gates reused from a matching local report.\n`);
   const displayedChecks =
     output === "brief" ? report.checks.filter((check) => check.status !== "passed") : report.checks;
   if (output === "brief") {

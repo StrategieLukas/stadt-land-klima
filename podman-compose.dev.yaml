@@ -2,6 +2,9 @@ services:
   db:
     ports: ["127.0.0.1:${SLK_PODMAN_DB_PORT:-5432}:5432"]
   directus:
+    build:
+      args:
+        SLK_DIRECTUS_EXTENSION_JOBS: "${SLK_DIRECTUS_EXTENSION_JOBS:-8}"
     ports: ["127.0.0.1:${SLK_PODMAN_CMS_PORT:-8081}:8055"]
     environment:
       SLK_ENV: development

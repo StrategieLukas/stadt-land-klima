@@ -84,6 +84,8 @@ do not attest which Git revision is deployed; confirm that separately.
 ./bin/slk check quality --only static
 ./bin/slk check ready --only types.cli,unit --output brief
 ./bin/slk check ready --output brief
+./bin/slk check ready --jobs 1 --output brief
+./bin/slk check ready --resume .reports/checks/<run>/report.json --output brief
 ./bin/slk check quality --only types.cli --output summary --tail 12
 ./bin/slk check quality --only image.audit --tail 80
 ./bin/slk check quality --only extensions --output full
@@ -92,22 +94,49 @@ do not attest which Git revision is deployed; confirm that separately.
 `--only` accepts exact check IDs or groups, comma-separated or repeated. Unknown
 selectors fail before checks run. Required prerequisites are included automatically;
 for example, `image.audit` includes both image builds and the Node check. A failed
-prerequisite blocks its dependants while unrelated checks continue. There is no
-changed-file heuristic or cached pass in the CLI: selected runs are for iteration,
-and application changes still require a final full run against their final
-sources. The documentation-only procedure above uses explicit scoped checks
-instead. Formatting runs last in the complete quality/ready plans, after
-generators and builds.
+prerequisite blocks its dependants while unrelated checks continue. Selected runs
+are for iteration. The full plan is required for application changes. Formatting
+runs after generators and builds, even if another gate fails.
 
-| Option                  | Behavior                                                                              |
-| ----------------------- | ------------------------------------------------------------------------------------- |
-| `--list`                | Show the plan without running it or creating a report directory                       |
-| `--output brief`        | At completion, show counts, failed/blocked checks, log paths and pending verification |
-| `--output summary`      | Default: compact results and bounded failure tails                                    |
-| `--output json`         | One JSON object on stdout; progress remains on stderr                                 |
-| `--output full`         | Stream complete child stdout/stderr, then the summary                                 |
-| `--tail 80`             | Keep up to 80 trailing lines per failure in the report and summary output (1–200)     |
-| `--timeout-seconds 900` | Override each selected check's deadline; accepts 1–7200                               |
+Local ready and quality use the CPUs available to Node, up to eight.
+With `--env production`, they default to one worker. The pinned image builds
+and Caddy operations share an exclusive runner slot.
+
+After Nuxt prepares its generated configuration, the project-reference compiler,
+strict Vue template compiler, and frontend lint can run concurrently. The
+frontend build waits for those checks and the source coverage rules. The full
+lint gate also covers the typed files checked by standalone type checking.
+The native profile and production build still run their own sequential
+prebuild type check.
+
+The development browser suite starts after selected frontend and extension
+builds. Its read-only responsive layout tests use two independent browser
+contexts when local readiness uses more than one worker. Other live checks
+share a CMS fixture and keep their order. Formatting waits for source writers
+and can overlap the live tests.
+
+`--resume` accepts a completed full local readiness report from this checkout
+when its recorded inputs match. Static compilation, lint and build passes can be
+reused. Failed and blocked gates run again, along with the browser, audit,
+container, unit, format and diff gates. The new report links to the original
+passing logs and keeps the original failure report intact. The fingerprint
+covers the plan, timeout, repository source including non-ignored untracked
+files, installed lock metadata, process environment, frontend dotenv files and
+the final tracked Directus bundles. Keep sources and dependencies stable while
+checks run. After edits, run readiness afresh. Reuse is local and opt-in. CI
+continues to execute its selected gates directly.
+
+| Option                   | Behavior                                                                              |
+| ------------------------ | ------------------------------------------------------------------------------------- |
+| `--list`                 | Show the plan without running it or creating a report directory                       |
+| `--output brief`         | At completion, show counts, failed/blocked checks, log paths and pending verification |
+| `--output summary`       | Default: compact results and bounded failure tails                                    |
+| `--output json`          | One JSON object on stdout; progress remains on stderr                                 |
+| `--output full`          | Stream complete child stdout/stderr, then the summary                                 |
+| `--tail 80`              | Keep up to 80 trailing lines per failure in the report and summary output (1–200)     |
+| `--jobs 4`               | Override the maximum concurrent gates (1–16)                                          |
+| `--resume <report.json>` | Reuse matching local static and build passes in the complete ready profile            |
+| `--timeout-seconds 900`  | Override each selected check's deadline; accepts 1–7200                               |
 
 Use `--output brief` when you plan to read the result after completion. It saves
 complete logs and the same incremental JSON report as the other modes. Use
@@ -121,8 +150,8 @@ iteration and batch fixes before the final full application readiness run. Wait
 for completion before dependent analysis, checking progress when it can inform
 an action. If a check fails twice for the same reason, investigate the cause and
 address it before retrying. Reproduce failed live flows with their required
-disposable fixtures and real application routes and assertions before repeating
-the full run. Reuse successful application verification after qualifying
+disposable fixtures and real application routes and assertions. Use `--resume`
+for the unchanged full plan after diagnosing a transient failure. Reuse successful application verification after qualifying
 documentation-only edits.
 
 Excerpts are bounded to 12,000 characters per failure, reading at most the final
@@ -143,6 +172,37 @@ Node version, selectors, durations, exit codes/signals, reasons and log paths.
 Raw diagnostics can contain private application information. Logs/reports are
 ignored by Git, created with private permissions, and must not be published
 without review. CI retains its check artifacts for 14 days.
+
+## Building Directus extensions
+
+`./bin/slk extensions build` and `./bin/slk extensions check` use the same
+package discovery, worker limit, and private reports as readiness. Use
+`--jobs 1` on a constrained machine. With `--env production`, both default to
+one worker.
+
+The Directus application image builds packages independently. For each
+package, it installs locked dependencies, builds, then prunes development
+dependencies. The base Containerfile and production Compose use one worker
+by default. Development Compose defaults to eight, with
+`SLK_DIRECTUS_EXTENSION_JOBS` accepting values from 1 to 8.
+
+## Codex follow-ups
+
+Start a fresh repository thread for a small change after a long release or
+investigation. Pass the expected behavior, exact files or current commit, and
+any explicit exclusions in a short handoff. A trusted checkout sets medium
+reasoning by default through `.codex/config.toml`. Use Standard speed for routine
+work. Change the reasoning level for tasks with a concrete need for deeper
+analysis.
+
+During implementation, batch independent reads and inspect only relevant log
+excerpts. Settle the scope and apply the final edits before starting readiness.
+Give one tool invocation ownership of the local build, checks, log redirection
+and exit status. Use the longest responsive wait supported by the client.
+When there is no useful work during the build, wait for completion through that
+same job handle. Check intermediate output only when a timeout or failure calls
+for action. Keep full logs on disk and put the brief result and report path in
+the conversation. Avoid starting a separate model session to monitor a command.
 
 ## Setup
 

@@ -91,6 +91,7 @@ services:
       dockerfile: podman/directus/Containerfile
       args:
         SLK_REVISION: "${SLK_RELEASE_REVISION:-unknown}"
+        SLK_DIRECTUS_EXTENSION_JOBS: "${SLK_DIRECTUS_EXTENSION_JOBS:-1}"
     environment:
       SLK_DEPLOYMENT_TARGET: development
       DB_OPTIONS: "-c timezone=Europe/Berlin"
