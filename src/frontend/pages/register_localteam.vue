@@ -9,6 +9,14 @@
       <p class="mb-6 text-gray-600">
         {{ $t("localteam.register.intro") }}
       </p>
+      <CanonicalButton
+        v-if="!selectedArea"
+        :href="localteamJoinHref()"
+        :label="$t('localteam.join')"
+        icon-slug="mdi:account-group-outline"
+        color="blue"
+        class="mb-6"
+      />
 
       <!-- Step indicator -->
       <div class="mb-6 flex items-center gap-2 select-none xs:gap-3">
@@ -177,8 +185,8 @@
               class="flex-1"
             />
             <CanonicalButton
-              :href="`/contact?title=${encodeURIComponent($t('localteam.support.contact_title', { ':name': selectedArea.name }))}&type=cooperation&content=${encodeURIComponent($t('localteam.support.contact_content', { ':name': selectedArea.name }))}`"
-              :label="$t('generic.contact')"
+              :href="localteamJoinHref(selectedArea.name)"
+              :label="$t('localteam.join')"
               icon-slug="icon_login_arrow"
               color="blue"
               class="flex-1"
@@ -220,8 +228,8 @@
           </div>
           <div class="flex flex-col gap-3 sm:flex-row">
             <CanonicalButton
-              :href="`/contact?title=${encodeURIComponent($t('localteam.contact_title', { ':name': selectedArea.name }))}&type=cooperation&content=${encodeURIComponent($t('localteam.contact_content', { ':name': selectedArea.name }))}`"
-              :label="$t('generic.contact')"
+              :href="localteamJoinHref(selectedArea.name)"
+              :label="$t('localteam.join')"
               icon-slug="icon_login_arrow"
               color="blue"
               class="flex-1"
@@ -263,8 +271,8 @@
           </div>
           <div class="flex flex-col gap-3 sm:flex-row">
             <CanonicalButton
-              :href="`/contact?title=${encodeURIComponent($t('localteam.contact_title', { ':name': selectedArea.name }))}&type=cooperation&content=${encodeURIComponent($t('localteam.contact_content', { ':name': selectedArea.name }))}`"
-              :label="$t('generic.contact')"
+              :href="localteamJoinHref(selectedArea.name)"
+              :label="$t('localteam.join')"
               icon-slug="icon_login_arrow"
               color="blue"
               class="flex-1"
@@ -305,6 +313,7 @@ import { AreaSchema, type Area } from "~/shared/contracts/search";
 import { parseGeoData } from "~/shared/contracts/geometry";
 import type { AreaResult } from "~/types/components/navigation";
 import { singleRouteValue } from "~/shared/routeValues";
+import { localteamJoinHref } from "~/utils/localteamContact";
 const route = useRoute();
 const { $stadtlandzahlAPI, $t } = useNuxtApp();
 

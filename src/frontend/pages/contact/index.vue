@@ -18,8 +18,15 @@
       <form v-else @submit.prevent="submitFeedback">
         <!-- Title -->
         <div class="mb-4">
-          <label class="mb-1 block font-semibold">{{ $t("feedback.form.title") }}*</label>
-          <input v-model="form.title" type="text" class="w-full rounded-sm border p-2" required />
+          <label for="feedback-title" class="mb-1 block font-semibold">{{ $t("feedback.form.title") }}*</label>
+          <input
+            id="feedback-title"
+            v-model="form.title"
+            type="text"
+            maxlength="200"
+            class="w-full rounded-sm border p-2"
+            required
+          />
         </div>
 
         <!-- Type -->
@@ -40,6 +47,7 @@
             <option value="cooperation">{{ $t("feedback.type.cooperation") }}</option>
             <option value="press">{{ $t("feedback.type.press") }}</option>
             <option value="onboarding">{{ $t("feedback.type.onboarding") }}</option>
+            <option value="localteam_join">{{ $t("localteam.join") }}</option>
             <option value="thesis">{{ $t("feedback.type.thesis") }}</option>
             <option value="other">{{ $t("feedback.type.other") }}</option>
           </select>
@@ -72,20 +80,34 @@
 
         <!-- Content -->
         <div class="mb-4">
-          <label class="mb-1 block font-semibold">{{ $t("feedback.form.content") }}*</label>
-          <textarea v-model="form.content" class="w-full rounded-sm border p-2" rows="4" required></textarea>
+          <label for="feedback-content" class="mb-1 block font-semibold">{{ $t("feedback.form.content") }}*</label>
+          <textarea
+            id="feedback-content"
+            v-model="form.content"
+            class="w-full rounded-sm border p-2"
+            rows="4"
+            required
+          ></textarea>
         </div>
 
         <!-- Name -->
         <div class="mb-4">
-          <label class="mb-1 block font-semibold">{{ $t("feedback.form.sender.name") }}*</label>
-          <input v-model="form.name" type="text" autocomplete="name" class="w-full rounded-sm border p-2" required />
+          <label for="feedback-name" class="mb-1 block font-semibold">{{ $t("feedback.form.sender.name") }}*</label>
+          <input
+            id="feedback-name"
+            v-model="form.name"
+            type="text"
+            autocomplete="name"
+            class="w-full rounded-sm border p-2"
+            required
+          />
         </div>
 
         <!-- Contact -->
         <div class="mb-4">
-          <label class="mb-1 block font-semibold">{{ $t("feedback.form.sender.contact") }}*</label>
+          <label for="feedback-email" class="mb-1 block font-semibold">{{ $t("feedback.form.sender.contact") }}*</label>
           <input
+            id="feedback-email"
             v-model="form.contact"
             type="email"
             autocomplete="email"
@@ -178,14 +200,34 @@ usePageSeo({ title: ref($t("feedback.nav_label")) });
 const showOnboarding = ref(false);
 
 // Form state — pre-fill from query params when arriving from a content page
+const category = FeedbackTypeSchema.safeParse(routeText(route.query.type, 40));
+const initialType: string = category.success ? category.data : "";
+const municipality = initialType === "localteam_join" ? routeText(route.query.municipality, 120) : "";
+const joinTitle = municipality ? `${$t("localteam.join")} – ${municipality}` : $t("localteam.join");
+const joinContent = municipality
+  ? $t("localteam.join.contact_content", { ":name": municipality })
+  : $t("localteam.join.request");
 const form = ref({
-  title: routeText(route.query.title, 200),
-  type: FeedbackTypeSchema.safeParse(routeText(route.query.type, 40)).success ? routeText(route.query.type, 40) : "",
-  content: routeText(route.query.content, 5000),
+  title: routeText(route.query.title, 200) || (initialType === "localteam_join" ? joinTitle.slice(0, 200) : ""),
+  type: initialType,
+  content: routeText(route.query.content, 5000) || (initialType === "localteam_join" ? joinContent : ""),
   name: "",
   contact: "",
   sendCopy: false,
 });
+
+watch(
+  () => form.value.type,
+  (type, previousType) => {
+    if (type === "localteam_join") {
+      if (!form.value.title) form.value.title = joinTitle;
+      if (!form.value.content) form.value.content = joinContent;
+    } else if (previousType === "localteam_join") {
+      if (form.value.title === joinTitle) form.value.title = "";
+      if (form.value.content === joinContent) form.value.content = "";
+    }
+  },
+);
 
 const { mathChallenge, mathChallengeAnswer, mathChallengeError, loadMathChallenge, validateMathChallenge } =
   useMathChallenge("contact");

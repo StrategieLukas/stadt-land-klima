@@ -4,6 +4,9 @@ import { parseCms } from "~/server/utils/parseCms";
 import { readItems } from "@directus/sdk";
 import { defineEventHandler, setResponseHeader } from "h3";
 import { createDirectusServerClient } from "../../utils/directusServerClient";
+import { parseAuthentikMailGroups } from "../../utils/authentikMail";
+import { readMailGroup } from "../../utils/mailRouting";
+import { requestLog } from "../../utils/securityLogging";
 
 // Relation permissions and this explicit opt-in both protect private user profiles.
 const CmsLeaderSchema = OrganisationLeaderSchema.extend({ show_on_team_page: z.boolean().nullish() })
@@ -29,6 +32,21 @@ export default defineEventHandler(async (event) => {
       limit: 100,
     }),
   );
+  const publishedTeams = parseCms(z.array(CmsTeamSchema), teams);
+  const config = useRuntimeConfig();
+  const groups = parseAuthentikMailGroups(config.authentikMailGroups ?? "");
   setResponseHeader(event, "Cache-Control", "public, max-age=60");
-  return parseCms(z.array(CmsTeamSchema), teams);
+  return Promise.all(
+    publishedTeams.map(async (team) => {
+      const groupId = groups.get(team.team_key);
+      if (!groupId) return team;
+      try {
+        const group = await readMailGroup(config, groupId);
+        return { ...team, label: group.name, email: group.address };
+      } catch {
+        requestLog(event, "warn", "nuxt.organisation.authentik_unavailable", { resource: "organisation_teams" });
+        return { ...team, email: null };
+      }
+    }),
+  );
 });

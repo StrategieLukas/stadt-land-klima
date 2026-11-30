@@ -357,11 +357,17 @@ In dark mode, canonical fills mix 65% accent with the theme surface. Their 1px i
 
 ## Contact form onboarding guidance
 
-When the localteam category is selected on `/contact`, show a translated warning
+When the localteam founding-help category is selected on `/contact`, show a translated warning
 immediately below the category selector. Offer the existing `/register_localteam`
 route and a dark-green CanonicalButton calendar action, then explain that contact
 messages are reserved for technical registration problems. Other categories hide
 this guidance. Keep the existing form layout and shared button styling.
+
+The standalone `Lokalteam beitreten` action on `/register_localteam` and its
+existing-team states uses the join contact category. Preserve the selected
+municipality in the editable subject and message when one is available. The
+join form can be submitted without choosing a municipality. A duplicate
+registration response also offers the join action.
 
 Personal onboarding opens `CalBookingFrame` lazily in `OnboardingDialog`, a native
 modal dialog with a translated heading and close control, Escape support, focus

@@ -35,6 +35,10 @@ meta:
         icon: groups
         text: $t:feedback.type.onboarding
         value: onboarding
+      - color: "#AFCA0B"
+        icon: group_add
+        text: $t:localteam.join
+        value: localteam_join
       - color: "#2196F3"
         icon: school
         text: $t:feedback.type.thesis
@@ -64,6 +68,8 @@ meta:
         value: press
       - text: $t:feedback.type.onboarding
         value: onboarding
+      - text: $t:localteam.join
+        value: localteam_join
       - text: $t:feedback.type.thesis
         value: thesis
       - text: $t:feedback.type.other

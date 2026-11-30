@@ -94,7 +94,14 @@
     <!-- Error: retry -->
     <div v-if="processingError" class="px-4 py-5 sm:px-8">
       <p class="mb-3 text-sm text-red-600">{{ processingError }}</p>
-      <button type="button" class="text-sm text-light-blue hover:underline" @click="resetToIdle">
+      <CanonicalButton
+        v-if="existingTeam"
+        :href="localteamJoinHref(municipalityName)"
+        :label="$t('localteam.join')"
+        icon-slug="mdi:account-group-outline"
+        color="blue"
+      />
+      <button v-else type="button" class="text-sm text-light-blue hover:underline" @click="resetToIdle">
         ← {{ $t("generic.try_again") }}
       </button>
     </div>
@@ -359,6 +366,7 @@ import { sanitizeHtml } from "~/utils/sanitizeHtml";
 import { RegistrationRequestSchema } from "~/shared/contracts/submissions";
 import type { NewsletterRequest } from "~/shared/contracts/submissions";
 import { captchaEventData, requestErrorData, requestErrorMessage } from "~/shared/requestError";
+import { localteamJoinHref } from "~/utils/localteamContact";
 
 import { z } from "zod";
 const props = defineProps<{
@@ -412,6 +420,7 @@ type RegistrationErrorData = z.infer<typeof RegistrationErrorSchema>;
 const stepStatuses = reactive<Record<StepKey, StepStatus>>({ user: "pending", team: "pending", email: "pending" });
 const stepErrorLabels = reactive<Record<StepKey, string>>({ user: "", team: "", email: "" });
 const processingError = ref("");
+const existingTeam = ref(false);
 const processingDone = ref(false);
 const stepInfos: Array<{ key: StepKey; label: string; errorLabel: string }> = [
   {
@@ -576,6 +585,7 @@ async function submit() {
     stepStatuses.email = getFailedStepStatus("email", errSteps, failedStep);
     await delay(400);
     processingDone.value = true;
+    existingTeam.value = errData?.errorKey === "localteam.register.error.municipality_already_registered";
     processingError.value = errData?.errorKey
       ? $translateDynamic(errData.errorKey)
       : requestErrorMessage(err, $t("generic.error_try_again"));

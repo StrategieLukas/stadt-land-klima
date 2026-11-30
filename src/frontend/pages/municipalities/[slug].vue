@@ -45,7 +45,7 @@
         </p>
         <div class="flex flex-wrap gap-2">
           <CanonicalButton
-            :href="`/contact?title=${encodeURIComponent('Mitarbeit Lokalteam ' + directusData.municipalityScore.municipality.name)}&type=cooperation&content=${encodeURIComponent('Ich möchte beim Lokalteam in ' + directusData.municipalityScore.municipality.name + ' mithelfen.\n\nMeine Kontaktdaten:\n')}`"
+            :href="localteamJoinHref(directusData.municipalityScore.municipality.name)"
             :label="$t('localteam.contact_action')"
             icon-slug="mdi:email-outline"
             color="orange"
@@ -105,7 +105,7 @@
             >Zur aktuellen Bewertung →</NuxtLink
           >
           <NuxtLink
-            :to="`/contact?title=${encodeURIComponent('Bewertung aktualisieren: ' + directusData.municipalityScore.municipality.name)}&type=cooperation&content=${encodeURIComponent('Ich möchte das Lokalteam in ' + directusData.municipalityScore.municipality.name + ' dabei unterstützen, die Bewertung auf den aktuellen Maßnahmenkatalog zu aktualisieren.\n\nMeine Kontaktdaten:\n')}`"
+            :to="`/contact?title=${encodeURIComponent('Bewertung aktualisieren: ' + directusData.municipalityScore.municipality.name)}&type=localteam_join&content=${encodeURIComponent('Ich möchte das Lokalteam in ' + directusData.municipalityScore.municipality.name + ' dabei unterstützen, die Bewertung auf den aktuellen Maßnahmenkatalog zu aktualisieren.\n\nMeine Kontaktdaten:\n')}`"
             class="text-gray underline underline-offset-4 hover:no-underline"
             >Lokalteam kontaktieren →</NuxtLink
           >
@@ -133,8 +133,8 @@
         tone="green"
       >
         <CanonicalButton
-          :href="`/contact?title=${encodeURIComponent('Lokalteam ' + directusData.municipalityScore.municipality.name)}&type=cooperation&content=${encodeURIComponent('Ich möchte beim Lokalteam in ' + directusData.municipalityScore.municipality.name + ' mitmachen.\n\nMeine Kontaktdaten:\n')}`"
-          :label="$t('generic.contact')"
+          :href="localteamJoinHref(directusData.municipalityScore.municipality.name)"
+          :label="$t('localteam.join')"
           icon-slug="mdi:email-outline"
           color="dark-green"
         />
@@ -157,7 +157,7 @@
         tone="orange"
       >
         <CanonicalButton
-          :href="`/contact?title=${encodeURIComponent('Mitarbeit Lokalteam ' + directusData.municipalityScore.municipality.name)}&type=cooperation&content=${encodeURIComponent('Ich möchte beim Lokalteam in ' + directusData.municipalityScore.municipality.name + ' mithelfen.\n\nMeine Kontaktdaten:\n')}`"
+          :href="localteamJoinHref(directusData.municipalityScore.municipality.name)"
           :label="$t('localteam.support')"
           icon-slug="icon_team"
           color="orange"
@@ -178,7 +178,7 @@
         tone="orange"
       >
         <CanonicalButton
-          :href="`/contact?title=${encodeURIComponent('Bewertung aktualisieren: ' + directusData.municipalityScore.municipality.name)}&type=cooperation&content=${encodeURIComponent('Ich möchte das Lokalteam in ' + directusData.municipalityScore.municipality.name + ' dabei unterstützen, die Bewertung auf den aktuellen Maßnahmenkatalog zu aktualisieren.\n\nMeine Kontaktdaten:\n')}`"
+          :href="`/contact?title=${encodeURIComponent('Bewertung aktualisieren: ' + directusData.municipalityScore.municipality.name)}&type=localteam_join&content=${encodeURIComponent('Ich möchte das Lokalteam in ' + directusData.municipalityScore.municipality.name + ' dabei unterstützen, die Bewertung auf den aktuellen Maßnahmenkatalog zu aktualisieren.\n\nMeine Kontaktdaten:\n')}`"
           :label="$t('localteam.contact_action')"
           icon-slug="mdi:email-outline"
           color="orange"
@@ -229,7 +229,7 @@
             tone="orange"
           >
             <CanonicalButton
-              :href="`/contact?title=${encodeURIComponent('Mitarbeit Lokalteam ' + slzArea.name)}&type=cooperation&content=${encodeURIComponent('Ich möchte beim Lokalteam in ' + slzArea.name + ' mithelfen.\n\nMeine Kontaktdaten:\n')}`"
+              :href="localteamJoinHref(slzArea.name)"
               :label="$t('localteam.support')"
               icon-slug="icon_team"
               color="orange"
@@ -296,6 +296,7 @@ import { useReferrer } from "~/composables/useReferrer";
 import { MunicipalityPageSchema } from "~/shared/contracts/municipality";
 import { parseGeoCenter } from "~/shared/contracts/geometry";
 import { routeSlug, singleRouteValue } from "~/shared/routeValues";
+import { localteamJoinHref } from "~/utils/localteamContact";
 const fetchContent = useContentFetch();
 
 const { $t } = useNuxtApp();

@@ -167,7 +167,7 @@ export async function runContactSpamSecurityFlow(runner: TestRunner, fixture: Te
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         title: `CAPTCHA test ${fixture.config.runId}`,
-        type: "suggestion",
+        type: "localteam_join",
         content: "First submission with valid CAPTCHA",
         name: "Test User",
         contact: "test@example.invalid",

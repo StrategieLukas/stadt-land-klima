@@ -12,6 +12,7 @@ import { CONTENT_LOCALE_QUERY } from "../../../src/frontend/shared/contentTransl
 import { MapResponseSchema } from "../../../src/frontend/shared/contracts/map.js";
 import { municipalityType } from "../../../src/frontend/shared/municipalityClassification.js";
 import * as contentContracts from "../../../src/frontend/shared/contracts/content.js";
+import { parseAuthentikMailGroups } from "../../../src/frontend/server/utils/authentikMail.js";
 
 const frontend = createRequire(new URL("../../../src/frontend/package.json", import.meta.url));
 type Row = Record<string, any>;
@@ -108,13 +109,27 @@ test("organisation teams expose opted-in leaders and checked contacts without pr
       private_notes: "hidden",
     },
   ]);
-  const route = load("server/api/public/organisation-teams.get.ts", {
-    ...transport.dependencies,
-    "~/shared/contracts/content": contentContracts,
-  }).default;
+  const group = "e1922d68-a574-433a-a190-cd01328f7575";
+  const route = load(
+    "server/api/public/organisation-teams.get.ts",
+    {
+      ...transport.dependencies,
+      "~/shared/contracts/content": contentContracts,
+      "../../utils/authentikMail": { parseAuthentikMailGroups },
+      "../../utils/mailRouting": {
+        readMailGroup: (_config: unknown, id: string) => {
+          assert.equal(id, group);
+          return { name: "Technology group", address: "tech@example.org", recipients: ["private@example.org"] };
+        },
+      },
+    },
+    { useRuntimeConfig: () => ({ authentikMailGroups: JSON.stringify({ technik: group }) }) },
+  ).default;
   const [team] = plain(await route({}));
   assert.deepEqual(team.head, { id: "visible-user", first_name: "Visible", last_name: "Leader", avatar: null });
   assert.equal(team.deputy, null);
+  assert.equal(team.label, "Technology group");
+  assert.equal(team.email, "tech@example.org");
   assert.deepEqual(team.contacts, [{ type: "phone", value: "+49 (30) 123-456", label: "Office" }]);
   assert.equal(JSON.stringify(team).includes("private"), false);
   const fields = transport.commands[0]!.query.fields as string[];

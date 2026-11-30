@@ -593,6 +593,7 @@ export const translationKeys = [
   "localteam.join",
   "localteam.join.completed_body",
   "localteam.join.contact_content",
+  "localteam.join.request",
   "localteam.register.activation_email.body",
   "localteam.register.activation_email.title",
   "localteam.register.completed.body",

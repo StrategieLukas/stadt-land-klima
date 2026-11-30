@@ -68,6 +68,7 @@ export function configuredSecrets(config: TestConfig): HiddenValue[] {
     "MEILISEARCH_MASTER_KEY",
     "MEILI_MASTER_KEY",
     "LISTMONK_API_TOKEN",
+    "NUXT_AUTHENTIK_TOKEN",
     "STADTLANDZAHL_BASE_HTTP_BASIC_AUTH_PASSWORD",
   ];
   return names.flatMap((label) => {

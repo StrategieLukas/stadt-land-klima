@@ -14,9 +14,11 @@ export const FeedbackTypeSchema = z.enum([
   "cooperation",
   "press",
   "onboarding",
+  "localteam_join",
   "thesis",
   "other",
 ]);
+export type FeedbackType = z.infer<typeof FeedbackTypeSchema>;
 export const FeedbackRequestSchema = z.strictObject({
   title: requiredText(200),
   type: FeedbackTypeSchema,

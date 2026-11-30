@@ -16,7 +16,8 @@ import {
 import { createSlug } from "~/shared/slugify";
 import { verifyAltcha } from "../utils/verifyAltcha";
 import { verifyMathChallenge } from "../utils/verifyMathChallenge";
-import { sendDirectusMailFlow } from "../utils/sendDirectusMailFlow";
+import { escapeMailHtml, sendDirectusMailFlow } from "../utils/sendDirectusMailFlow";
+import { resolveMailRecipient } from "../utils/mailRouting";
 import { rateLimit } from "../utils/rateLimit";
 
 const ARTICLE_IMAGE_FOLDER_ID = "82d3f1c5-9a8d-4aeb-8335-ca9330a43b90";
@@ -236,15 +237,6 @@ function buildDraftSlug(title: string) {
   return `${base}-${randomBytes(4).toString("hex")}`;
 }
 
-function escapeHtml(value: string) {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
-
 function normalizeNotificationValue(value: NotificationValue) {
   if (Array.isArray(value)) {
     return value.length ? value.join(", ") : "—";
@@ -256,8 +248,8 @@ function normalizeNotificationValue(value: NotificationValue) {
 function formatNotificationRows(fields: Array<{ label: string; value: NotificationValue }>) {
   return fields
     .map(({ label, value }) => {
-      const formattedValue = escapeHtml(normalizeNotificationValue(value)).replace(/\r?\n/g, "<br>");
-      return `<tr><th align="left">${escapeHtml(label)}</th><td>${formattedValue}</td></tr>`;
+      const formattedValue = escapeMailHtml(normalizeNotificationValue(value)).replace(/\r?\n/g, "<br>");
+      return `<tr><th align="left">${escapeMailHtml(label)}</th><td>${formattedValue}</td></tr>`;
     })
     .join("\n");
 }
@@ -512,8 +504,14 @@ async function submitArticle(event: H3Event) {
     const directusPublicUrl = config.directusPublicUrl || "https://directus.stadt-land-klima.de";
     const directusItemUrl = buildDirectusItemUrl(directusPublicUrl, "articles", article.data.id);
     const notifyAdminFlowUrl = config.directusFlowNotifyAdmin as string | undefined;
-    const notificationEmail = config.erfolgsprojekteNotificationEmail || "presse@stadt-land-klima.de";
-    if (!notifyAdminFlowUrl) {
+    const notificationEmail = notifyAdminFlowUrl
+      ? await resolveMailRecipient(
+          config,
+          "erfolgsprojekte",
+          config.erfolgsprojekteNotificationEmail || undefined,
+        ).catch(() => null)
+      : null;
+    if (!notifyAdminFlowUrl || !notificationEmail) {
       requestLog(event, "warn", "app.server.api.submit-article.post.submitArticle.degraded");
     } else {
       await sendDirectusMailFlow(notifyAdminFlowUrl, directusUrl, adminToken, {
@@ -521,7 +519,7 @@ async function submitArticle(event: H3Event) {
         subject: `Neues Erfolgsprojekt eingereicht: ${title}`,
         body: [
           "<p>Über das öffentliche Formular wurde ein neues Erfolgsprojekt eingereicht.</p>",
-          `<p><a href="${escapeHtml(directusItemUrl)}">Entwurf in Directus öffnen</a></p>`,
+          `<p><a href="${escapeMailHtml(directusItemUrl)}">Entwurf in Directus öffnen</a></p>`,
           "<table>",
           formatNotificationRows([
             { label: "id", value: article.data.id },
@@ -545,7 +543,7 @@ async function submitArticle(event: H3Event) {
           ]),
           "</table>",
         ].join("\n"),
-      }).catch((_err: unknown) => {
+      }).catch(() => {
         requestLog(event, "warn", "app.server.api.submit-article.post.submitArticle.degraded");
       });
     }

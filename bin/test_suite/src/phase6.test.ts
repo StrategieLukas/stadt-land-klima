@@ -32,6 +32,8 @@ import { formatKpiValue, kpiValueFromAggregate } from "../../../src/frontend/uti
 import { resolveDataAttribution } from "../../../src/frontend/utils/dataAttribution.js";
 import { kMeans, pairwiseDominance, statisticsDatum } from "../../../src/frontend/shared/statistics.js";
 import { formatProjectDate } from "../../../src/frontend/shared/projectDate.js";
+import { resolveMailRecipient } from "../../../src/frontend/server/utils/mailRouting.js";
+import { escapeMailHtml } from "../../../src/frontend/server/utils/sendDirectusMailFlow.js";
 const frontend = createRequire(new URL("../../../src/frontend/package.json", import.meta.url));
 type Row = Record<string, any>;
 const h3 = {
@@ -79,6 +81,47 @@ function load(path: string, dependencies: Row = {}, globals: Row = {}): Row {
 }
 const plain = <T>(value: T): T => JSON.parse(JSON.stringify(value));
 
+test("mail routes resolve explicit recipients and Authentik groups with community defaults", async (t) => {
+  for (const route of ["onboarding", "localteam_join", "localteam_registration"] as const)
+    assert.equal(await resolveMailRecipient({}, route), "community@stadt-land-klima.de");
+  assert.equal(
+    await resolveMailRecipient({ mailRecipients: '{"press":"news@example.org"}' }, "press"),
+    "news@example.org",
+  );
+  await assert.rejects(
+    resolveMailRecipient(
+      { mailRecipients: JSON.stringify({ press: "x@example.org\r\nBcc: other@example.org" }) },
+      "press",
+    ),
+    /Invalid mail address/,
+  );
+  const id = "4b565548-3949-458d-87c0-d84feb0e333b";
+  const config = {
+    mailRecipients: '{"localteam_join":"lokalteams","localteam_registration":"lokalteams"}',
+    authentikMailGroups: JSON.stringify({ lokalteams: id }),
+    authentikUrl: "https://identity.example.org",
+    authentikToken: "private-token",
+  };
+  const fetchGroup = t.mock.method(globalThis, "fetch", async (url: URL, options: RequestInit) => {
+    assert.equal(url.href, `https://identity.example.org/api/v3/core/groups/${id}/`);
+    assert.equal(options.redirect, "error");
+    assert.equal(new Headers(options.headers).get("authorization"), "Bearer private-token");
+    return Response.json({ pk: id, name: "Local teams", attributes: { mail: "community@example.org" } });
+  });
+  assert.deepEqual(
+    await Promise.all([
+      resolveMailRecipient(config, "localteam_join"),
+      resolveMailRecipient(config, "localteam_registration"),
+    ]),
+    ["community@example.org", "community@example.org"],
+  );
+  assert.equal(fetchGroup.mock.callCount(), 1);
+  await assert.rejects(
+    resolveMailRecipient({ ...config, authentikMailGroups: "{}" }, "localteam_join"),
+    /unknown Authentik group/,
+  );
+});
+
 test("local-team registration reports mail acceptance, not reset-link generation or a queued reset request", async () => {
   for (const scenario of ["accepted", "welcome-failed", "welcome-missing", "reset-fallback", "admin-failed"]) {
     const calls: string[] = [];
@@ -91,12 +134,19 @@ test("local-team registration reports mail acceptance, not reset-link generation
     const handler = load(
       "server/api/register-municipality.post.ts",
       {
+        "../utils/mailRouting": { resolveMailRecipient },
         "../utils/abuseProtection": { abuseProtection: () => ({ hmacKey: "test-key", devMode: false }) },
         "../utils/verifyAltcha": { verifyAltcha: async () => true },
         "../utils/verifyMathChallenge": { verifyMathChallenge: () => true },
         "../utils/sendDirectusMailFlow": {
-          sendDirectusMailFlow: async (flow: string) => {
+          escapeMailHtml,
+          sendDirectusMailFlow: async (flow: string, _url: string, _token: string, mail: Row) => {
             calls.push(flow);
+            if (flow === "admin-flow") {
+              assert.equal(mail.to, "community@stadt-land-klima.de");
+              assert.ok(!mail.body.includes("?preview="));
+              assert.ok(mail.body.includes("&lt;b&gt;"));
+            }
             if (
               (flow === "welcome-flow" && scenario === "welcome-failed") ||
               (flow === "admin-flow" && scenario === "admin-failed")
@@ -134,7 +184,7 @@ test("local-team registration reports mail acceptance, not reset-link generation
     ).default;
     const result = await handler({
       body: {
-        firstName: "Test",
+        firstName: "<b>Test</b>",
         lastName: "User",
         email: "test@example.invalid",
         ars: "123456789012",
@@ -254,7 +304,17 @@ test("contact and registration reject malformed JSON, limits, invalid coordinate
     mathChallenge: { token: "signed", answer: "20" },
   };
   assert.equal(FeedbackRequestSchema.parse(feedback).title, "Subject");
-  for (const type of ["legal", "inaccuracy", "bug", "suggestion", "cooperation", "other", "press", "onboarding"])
+  for (const type of [
+    "legal",
+    "inaccuracy",
+    "bug",
+    "suggestion",
+    "cooperation",
+    "other",
+    "press",
+    "onboarding",
+    "localteam_join",
+  ])
     assert.equal(FeedbackRequestSchema.safeParse({ ...feedback, type }).success, true, type);
   for (const body of [
     null,

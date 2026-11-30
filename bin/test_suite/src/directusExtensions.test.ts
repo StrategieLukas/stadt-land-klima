@@ -647,7 +647,7 @@ test("Wahlcheck relation guards reject foreign and nested election writes and sc
   assert.equal(await comments(query, {}, context), query);
 });
 
-test("contact notifications route every category to a fixed department and escape user HTML", async () => {
+test("contact notifications use checked server routing, keep legacy defaults and escape user HTML", async () => {
   const yaml = frontend("yaml");
   const flow = yaml.parse(readFileSync(new URL("../flows/notifyNewFeedback.yaml", extensions), "utf8"));
   const prepare = flow.operations.find((operation: { key: string }) => operation.key === flow.operation_key);
@@ -663,7 +663,8 @@ test("contact notifications route every category to a fixed department and escap
     other: "info",
     cooperation: "kooperationen",
     press: "presse",
-    onboarding: "onboarding",
+    onboarding: "community",
+    localteam_join: "community",
     thesis: "abschlussarbeiten",
   };
   const field = yaml.parse(readFileSync(new URL("../schema/fields/feedback/type.yaml", extensions), "utf8"));
@@ -697,6 +698,10 @@ test("contact notifications route every category to a fixed department and escap
     assert.equal(prepared.content, "&lt;script&gt;bad()&lt;/script&gt;&amp;");
     assert.ok(!prepared.sender_name.includes("<"));
   }
+  const prepareRecipient = async (notification_email: string) =>
+    (await module.exports({ $trigger: { payload: { type: "localteam_join", notification_email } } })).recipient;
+  assert.equal(await prepareRecipient("community+join@example.org"), "community+join@example.org");
+  assert.equal(await prepareRecipient("one@example.org, two@example.org"), "community@stadt-land-klima.de");
   assert.deepEqual(notification.options.to, ["{{prepare_feedback_email.recipient}}"]);
   assert.equal(notification.resolve_key, "condition_send_copy");
   const condition = flow.operations.find((operation: { key: string }) => operation.key === notification.resolve_key);

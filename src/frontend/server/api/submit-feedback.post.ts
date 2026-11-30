@@ -5,6 +5,7 @@ import { createDirectus, rest, staticToken, createItem } from "@directus/sdk";
 import { verifyAltcha } from "../utils/verifyAltcha";
 import { verifyMathChallenge } from "../utils/verifyMathChallenge";
 import { rateLimit } from "../utils/rateLimit";
+import { resolveMailRecipient } from "../utils/mailRouting";
 
 const MAX_TITLE_LENGTH = 200;
 const MAX_CONTENT_LENGTH = 5000;
@@ -81,11 +82,20 @@ export default defineEventHandler(async (event) => {
 
   const client = createDirectus(directusUrl).with(rest()).with(staticToken(adminToken));
 
+  const notificationEmail = await resolveMailRecipient(config, type).catch(() => {
+    requestLog(event, "error", "app.server.api.submit-feedback.post.failed", { outcome: "failed" });
+    throw createError({
+      statusCode: 503,
+      message: "Feedback kann momentan nicht gespeichert werden. Bitte versuche es später erneut.",
+    });
+  });
+
   try {
     await client.request(
       createItem("feedback", {
         title: title.trim(),
-        type: type.trim(),
+        type,
+        notification_email: notificationEmail,
         content: content.trim(),
         sender_name: name.trim(),
         sender_contact: contact.trim(),

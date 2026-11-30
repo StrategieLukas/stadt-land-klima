@@ -394,6 +394,13 @@ export async function runRegisterLocalteamFlow(
       const initialText = await openRegisterPage(page, fixture.config.frontendUrl);
       assertIncludes(initialText, "Lokalteam gründen", "Register page must render the frontend entry point");
       assertIncludes(initialText, "Suche nach einer Kommune", "Register page must expose municipality search");
+      const joinAction = page.getByRole("link", { name: "Lokalteam beitreten", exact: true });
+      await joinAction.focus();
+      await page.keyboard.press("Enter");
+      await page.waitForURL((url) => url.pathname === "/contact" && url.searchParams.get("type") === "localteam_join");
+      assertEqual(await page.locator("#feedback-type").inputValue(), "localteam_join", "Join category is preselected");
+      assertIncludes(await page.locator("#feedback-content").inputValue(), "beitreten", "Join message is prefilled");
+      assertEqual(await page.locator("#feedback-onboarding-hint").count(), 0, "Join users skip founding guidance");
 
       const text = await openRegisterPage(page, fixture.config.frontendUrl, newArs, newMunicipalityName);
       assertIncludes(
@@ -624,7 +631,7 @@ export async function runRegisterLocalteamFlow(
         "Lokalteam aktiv - Bewertung läuft",
         "A zero-percent rating must not show the in-progress state",
       );
-      assertIncludes(visible, "Kontakt aufnehmen", "Existing localteam page must offer a contact action");
+      assertIncludes(visible, "Lokalteam beitreten", "Existing localteam page must offer a join action");
       assertNotIncludes(
         visible,
         "Deine Kontaktdaten",
@@ -635,18 +642,25 @@ export async function runRegisterLocalteamFlow(
       assertNoVisibleErrorMessages(visible, "Join existing localteam visible page");
 
       const contactHref = await page
-        .getByRole("link", { name: /Kontakt aufnehmen/i })
-        .first()
+        .getByRole("link", { name: "Lokalteam beitreten", exact: true })
         .getAttribute("href");
       assert(contactHref, "Existing localteam contact action must be a link");
       assert(
         contactHref.startsWith("/contact?"),
         "Existing localteam contact action must point to the frontend contact page",
       );
-      assertIncludes(
-        decodeURIComponent(contactHref),
+      const joinUrl = new URL(contactHref, fixture.config.frontendUrl);
+      assertEqual(joinUrl.searchParams.get("type"), "localteam_join", "Existing teams use the join category");
+      assertEqual(
+        joinUrl.searchParams.get("municipality"),
         existingMunicipalityName,
         "Existing localteam contact link must include municipality context",
+      );
+      await page.goto(joinUrl.toString(), { waitUntil: "domcontentloaded" });
+      assertIncludes(
+        await page.locator("#feedback-content").inputValue(),
+        existingMunicipalityName,
+        "The join message includes the municipality",
       );
       browserErrors.assertNoErrors();
     } finally {

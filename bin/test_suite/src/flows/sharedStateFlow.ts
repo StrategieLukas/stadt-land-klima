@@ -233,6 +233,15 @@ export async function runContactFeedbackFlow(runner: TestRunner, frontendUrl: st
           await category.selectOption("press");
           await hint.waitFor({ state: "hidden" });
           assert((await category.inputValue()) === "press", "Press selection hides localteam-only guidance");
+          await category.selectOption("localteam_join");
+          await hint.waitFor({ state: "hidden" });
+          const joinTitle = await page.locator("#feedback-title").inputValue();
+          const joinMessage = await page.locator("#feedback-content").inputValue();
+          assert(joinTitle && joinTitle !== "localteam.join", "Join subject is translated and prefilled");
+          assert(joinMessage && joinMessage !== "localteam.join.request", "Join message is translated and prefilled");
+          await category.selectOption("other");
+          assert((await page.locator("#feedback-title").inputValue()) === "", "Switching clears the join subject");
+          assert((await page.locator("#feedback-content").inputValue()) === "", "Switching clears the join message");
           assert(
             await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
             "Contact form fits narrow and desktop layouts",

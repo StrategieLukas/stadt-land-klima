@@ -253,6 +253,68 @@ fails, so do not submit the same registration again as a delivery retry. Re-send
 through an approved operator workflow after restoring SMTP. Actual inbox delivery
 and newsletter double opt-in need an explicitly approved test recipient.
 
+## Contact recipients and group mail
+
+The contact categories, new local-team notifications and Erfolgsprojekte
+notifications support overrides in the frontend's private dotenv. Each value in
+`NUXT_MAIL_RECIPIENTS` is either a single email address or a key from
+`NUXT_AUTHENTIK_MAIL_GROUPS`. Supported routes are `legal`, `inaccuracy`, `bug`,
+`suggestion`, `cooperation`, `press`, `onboarding`, `localteam_join`, `thesis`,
+`other`, `localteam_registration`, and `erfolgsprojekte`. Unspecified join,
+onboarding and new-team routes go to `community@stadt-land-klima.de`.
+`ERFOLGSPROJEKTE_NOTIFICATION_EMAIL` remains the fallback for article submissions.
+
+For example, configure the local-team department once in Authentik and route all
+three requests to its primary address. Use the department or project group's
+UUID as the value and the existing Directus `team_key` as the key when linking a
+public team card.
+
+```dotenv
+NUXT_MAIL_RECIPIENTS='{"localteam_join":"lokalteams","onboarding":"lokalteams","localteam_registration":"lokalteams","press":"presse@example.org"}'
+NUXT_AUTHENTIK_MAIL_GROUPS='{"lokalteams":"6a4135c0-a7f2-428a-bca3-408e26ca3709"}'
+NUXT_AUTHENTIK_URL=https://identity.example.org
+NUXT_AUTHENTIK_TOKEN=
+```
+
+Give the Authentik service account permission to view the selected groups. Use
+the group name for the department/project name and set the following group
+attributes. The website uses the primary address and name of linked public
+teams. It refreshes the group response after one minute.
+[Authentik group attributes](https://docs.goauthentik.io/users-sources/groups/group_ref/)
+
+```yaml
+mail: community@stadt-land-klima.de
+mailAlias:
+  - onboarding@stadt-land-klima.de
+mailRecipients:
+  - volunteer@example.org
+```
+
+The sync command uses Stalwart's JMAP management API (Stalwart 0.16 or newer).
+Put the Authentik settings above and `SLK_STALWART_URL` and `SLK_STALWART_TOKEN`
+in a private dotenv on the host that runs the command. The Stalwart API key
+needs `sysDomainGet`, `sysMailingListGet` and, for apply, `sysMailingListCreate`
+and `sysMailingListUpdate`. Keep the Stalwart key on that host.
+[Stalwart JMAP management API](https://stalw.art/docs/ref/object/mailing-list/)
+
+```bash
+node --env-file=/path/to/mail-sync.env bin/slk mail-sync plan
+node --env-file=/path/to/mail-sync.env bin/slk mail-sync apply
+```
+
+Run the plan before the first apply. Repeated applies reconcile the primary
+address, aliases and forwarding recipients. An existing mailing list can be
+linked by setting its description to `SLK Authentik group <group UUID>` after
+reviewing its current addresses. The sync reports address conflicts and keeps
+existing accounts and unlinked lists intact. Lists removed from the mapping
+can be retired by an operator in Stalwart. To keep the lists current, run
+`apply` from a single scheduled job and monitor its exit status.
+
+Import the Directus YAML before starting the frontend revision that writes
+`feedback.notification_email`. Verify the primary and alias addresses with a
+test mailbox on the intended Stalwart instance before routing website mail to a
+new group.
+
 ## Newsletter SMTP routing on staging
 
 The newsletter service is operated separately in `/home/deploy/newsletter`.

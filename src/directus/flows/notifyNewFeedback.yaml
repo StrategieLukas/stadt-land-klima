@@ -28,12 +28,17 @@ operations:
             case 'inaccuracy': recipient = 'legal@stadt-land-klima.de'; break;
             case 'cooperation': recipient = 'kooperationen@stadt-land-klima.de'; break;
             case 'press': recipient = 'presse@stadt-land-klima.de'; break;
-            case 'onboarding': recipient = 'onboarding@stadt-land-klima.de'; break;
+            case 'localteam_join':
+            case 'onboarding': recipient = 'community@stadt-land-klima.de'; break;
             case 'thesis': recipient = 'abschlussarbeiten@stadt-land-klima.de'; break;
             default: recipient = 'info@stadt-land-klima.de';
           }
           const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[char]));
           const fields = ['sender_name', 'sender_contact', 'title', 'type', 'content'];
+          const configuredRecipient = payload.notification_email;
+          if (typeof configuredRecipient === 'string' && /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(configuredRecipient)) {
+            recipient = configuredRecipient;
+          }
           return { recipient, ...Object.fromEntries(fields.map(key => [key, escape(payload[key])])) };
         };
   - name: Send Notification Email

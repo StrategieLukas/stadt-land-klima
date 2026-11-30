@@ -1,3 +1,12 @@
+export function escapeMailHtml(value: string) {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
 /** Resolve legacy/public webhook URLs through the private Directus API. */
 export async function sendDirectusMailFlow(
   flowUrl: string,

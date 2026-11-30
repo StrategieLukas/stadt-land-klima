@@ -27,6 +27,15 @@ const parser = yargs(hideBin(process.argv))
   .help()
   .wrap(Math.min(110, process.stdout.columns || 110))
   .command(
+    "mail-sync <action>",
+    "Reconcile Authentik department and project addresses with Stalwart mailing lists",
+    (p) => p.positional("action", { choices: ["plan", "apply"] as const }),
+    async (argv) => {
+      const { syncGroupMail } = await import("./mail-sync.ts");
+      for (const { group, change } of await syncGroupMail(argv.action!)) console.log(`${group}: ${change}`);
+    },
+  )
+  .command(
     "monitoring <action>",
     "Plan, install or verify Vector ingestion, VictoriaLogs and existing monitoring Quadlets",
     (p) =>

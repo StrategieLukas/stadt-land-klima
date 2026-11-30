@@ -4,10 +4,11 @@ import { abuseProtection } from "../utils/abuseProtection";
 import { directusErrorDetails, requestErrorStatus } from "~/shared/requestError";
 import { RegistrationRequestSchema } from "~/shared/contracts/submissions";
 import { randomBytes } from "node:crypto";
-import { sendDirectusMailFlow } from "../utils/sendDirectusMailFlow";
+import { escapeMailHtml, sendDirectusMailFlow } from "../utils/sendDirectusMailFlow";
 import { verifyAltcha } from "../utils/verifyAltcha";
 import { verifyMathChallenge } from "../utils/verifyMathChallenge";
 import { rateLimit } from "../utils/rateLimit";
+import { resolveMailRecipient } from "../utils/mailRouting";
 
 type RegistrationStepKey = "user" | "team" | "email";
 type RegistrationSteps = Record<RegistrationStepKey, boolean> & {
@@ -313,7 +314,7 @@ export default defineEventHandler(async (event) => {
     if (arsCheck.data?.length > 0) {
       throw createRegistrationError(
         422,
-        "Für diese Gemeinde existiert bereits ein Lokalteam oder eine noch nicht veröffentlichte Registrierung. Bitte wende dich an info@stadt-land-klima.de, wenn du mitarbeiten möchtest.",
+        "Für diese Gemeinde existiert bereits ein Lokalteam oder eine noch nicht veröffentlichte Registrierung.",
         registrationErrorData(steps, undefined, "localteam.register.error.municipality_already_registered"),
       );
     }
@@ -430,18 +431,16 @@ export default defineEventHandler(async (event) => {
   // when the localteam is created. It sets localteam_id but NOT ars/population/state.
   // We retry the lookup by localteam_id to give the flow time to run.
   const previewToken = randomBytes(24).toString("hex");
-  let municipalitySlug: string | undefined;
   try {
     const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
     let municipalityId: string | undefined;
     for (let attempt = 0; attempt < 5; attempt++) {
       if (attempt > 0) await sleep(2000);
-      const muniSearch = await $fetch<{ data: Array<{ id: string; slug?: string }> }>(
-        `${directusUrl}/items/municipalities`,
-        { headers, params: { "filter[localteam_id][_eq]": localteamId, "fields[]": ["id", "slug"], limit: 1 } },
-      );
+      const muniSearch = await $fetch<{ data: Array<{ id: string }> }>(`${directusUrl}/items/municipalities`, {
+        headers,
+        params: { "filter[localteam_id][_eq]": localteamId, "fields[]": ["id"], limit: 1 },
+      });
       municipalityId = muniSearch.data?.[0]?.id;
-      municipalitySlug = muniSearch.data?.[0]?.slug ?? undefined;
       if (municipalityId) break;
     }
     if (municipalityId) {
@@ -491,34 +490,28 @@ export default defineEventHandler(async (event) => {
     }
   }
 
-  const appPublicUrl = config.appPublicUrl || "https://stadt-land-klima.de";
   const directusPublicUrl = config.directusPublicUrl || "https://directus.stadt-land-klima.de";
-  const previewUrl = municipalitySlug
-    ? `${appPublicUrl}/municipalities/${municipalitySlug}?preview=${previewToken}`
-    : null;
 
   const notifyAdminFlowUrl = config.directusFlowNotifyAdmin as string | undefined;
   const welcomeEmailFlowUrl = config.directusFlowWelcomeEmail as string | undefined;
 
-  // --- Step 5: Notify admin ---
-  const adminEmail = config.adminNotificationEmail || "info@stadt-land-klima.de";
+  // --- Step 5: Notify the local-team department ---
   if (!notifyAdminFlowUrl) {
     requestLog(event, "warn", "nuxt.registration.admin_mail_not_configured");
   } else {
     try {
       await sendDirectusMailFlow(notifyAdminFlowUrl, directusUrl, adminToken, {
-        to: adminEmail,
+        to: await resolveMailRecipient(config, "localteam_registration"),
         subject: `Neues Lokalteam registriert: ${municipalityName.trim()}`,
         body: [
           `<p>Ein neues Lokalteam hat sich registriert:</p>`,
           `<ul>`,
-          `<li><strong>Name:</strong> ${firstName.trim()} ${lastName.trim()}</li>`,
-          `<li><strong>E-Mail:</strong> ${email.trim()}</li>`,
-          `<li><strong>Organisation:</strong> ${organisation?.trim() ?? "—"}</li>`,
-          `<li><strong>Gemeinde:</strong> ${municipalityName.trim()} (ARS: ${ars.trim()})</li>`,
+          `<li><strong>Name:</strong> ${escapeMailHtml(firstName)} ${escapeMailHtml(lastName)}</li>`,
+          `<li><strong>E-Mail:</strong> ${escapeMailHtml(email)}</li>`,
+          `<li><strong>Organisation:</strong> ${escapeMailHtml(organisation ?? "—")}</li>`,
+          `<li><strong>Gemeinde:</strong> ${escapeMailHtml(municipalityName)} (ARS: ${ars})</li>`,
           `</ul>`,
-          `<p><a href="${directusPublicUrl}/admin/users/${userId}">Account in Directus öffnen und verifizieren →</a></p>`,
-          previewUrl ? `<p><a href="${previewUrl}">Vorschau der Gemeinde-Seite →</a></p>` : "",
+          `<p><a href="${escapeMailHtml(`${directusPublicUrl}/admin/users/${userId}`)}">Account in Directus öffnen und verifizieren →</a></p>`,
         ].join("\n"),
       });
       steps.notify = true;
