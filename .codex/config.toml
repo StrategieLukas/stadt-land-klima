@@ -1,2 +1,2 @@
-# Keep small repository follow-ups at moderate reasoning by default.
-model_reasoning_effort = "medium"
+# Default to high reasoning for Codex sessions in this repository.
+model_reasoning_effort = "high"

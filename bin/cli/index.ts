@@ -6,6 +6,7 @@ import { hostEnvironment } from "./host-environment.ts";
 import { createBundle, verifyBundle } from "../lib/portable-backup.ts";
 import { node, run, root, CommandError, type Environment } from "./process.ts";
 import { cliVersion, printHelp } from "./presentation.ts";
+import { releaseRemoteOptions, runReleaseUpdate } from "./release-remote.ts";
 
 process.umask(0o077);
 const passthrough = (args: unknown): string[] => (Array.isArray(args) ? args.map(String) : []);
@@ -430,7 +431,13 @@ const parser = yargs(hideBin(process.argv))
         .positional("config", { type: "string" })
         .positional("tag", { type: "string" })
         .positional("previous", { type: "string" })
+        .options(releaseRemoteOptions)
         .check((argv) => argv.env === "production" || "Release operations require explicit --env production")
+        .check((argv) =>
+          argv.action === "update" || (argv.remote === undefined && argv.remoteDir === undefined)
+            ? true
+            : "SSH options are available for release update",
+        )
         .check((argv) =>
           argv.action === "update"
             ? (!argv.tag && !argv.previous) || "Automatic updates select their own release tags"
@@ -439,8 +446,7 @@ const parser = yargs(hideBin(process.argv))
     async (argv) => {
       if (argv.env !== "production") throw new Error("Release operations require explicit --env production");
       if (argv.action === "update") {
-        const { releaseUpdate } = await import("./release-update.ts");
-        await releaseUpdate(argv.config);
+        await runReleaseUpdate(argv.config, argv.remote, argv.remoteDir);
         return;
       }
       await run("bash", [root + "podman/release/run.sh", argv.config!, argv.action!, argv.tag!, argv.previous!], {
@@ -480,16 +486,22 @@ const parser = yargs(hideBin(process.argv))
       p
         .positional("action", { choices: ["update", "staging"] as const })
         .option("config", { type: "string", description: "Private host config for production updates" })
+        .options(releaseRemoteOptions)
         .option("no-backup", { type: "boolean", default: false })
         .option("no-restart", { type: "boolean", default: false })
         .option("no-directus-build", { type: "boolean", default: false })
-        .option("no-frontend-build", { type: "boolean", default: false }),
+        .option("no-frontend-build", { type: "boolean", default: false })
+        .check((argv) =>
+          (argv.action === "update" && argv.env === "production") ||
+          (argv.remote === undefined && argv.remoteDir === undefined)
+            ? true
+            : "SSH options for deploy require update --env production",
+        ),
     async (argv) => {
       if (argv.action === "update" && argv.env === "production") {
         if (argv.noBackup || argv.noRestart || argv.noDirectusBuild || argv.noFrontendBuild)
           throw new Error("Production updates use verified application releases; skip flags are unavailable");
-        const { releaseUpdate } = await import("./release-update.ts");
-        await releaseUpdate(argv.config);
+        await runReleaseUpdate(argv.config, argv.remote, argv.remoteDir);
         return;
       }
       const { update } = await import("./operations.ts");
@@ -509,6 +521,10 @@ const parser = yargs(hideBin(process.argv))
   )
   .example("$0 stack build --env production", "Build application/data/maintenance images")
   .example("$0 release update --env production", "Fetch main, verify backups, stage and activate an application update")
+  .example(
+    "$0 release update --env production --remote slk-prod --remote-dir /home/deploy/slk",
+    "Run the guarded release updater over SSH as deploy",
+  )
   .example("$0 stack start --env production --import", "Start and import YAML")
   .example("$0 stack restart frontend --env production", "Reload edited runtime settings")
   .example("$0 cache flush", "Flush development application caches and restart CMS/frontend")

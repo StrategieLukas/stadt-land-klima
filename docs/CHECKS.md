@@ -190,10 +190,9 @@ by default. Development Compose defaults to eight, with
 
 Start a fresh repository thread for a small change after a long release or
 investigation. Pass the expected behavior, exact files or current commit, and
-any explicit exclusions in a short handoff. A trusted checkout sets medium
+any explicit exclusions in a short handoff. A trusted checkout sets high
 reasoning by default through `.codex/config.toml`. Use Standard speed for routine
-work. Change the reasoning level for tasks with a concrete need for deeper
-analysis.
+work.
 
 During implementation, batch independent reads and inspect only relevant log
 excerpts. Settle the scope and apply the final edits before starting readiness.

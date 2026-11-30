@@ -353,3 +353,6 @@ This fetches/checks out main, verifies an encrypted off-host checkpoint and an
 isolated database restore, builds/stages the application, imports YAML and checks
 the activated release. It preserves private dotenv files and running datastores.
 `slk deploy update --env production` uses the same guarded workflow.
+From a workstation, add `--remote <ssh-alias> --remote-dir <absolute-host-checkout>`
+to run the same workflow over SSH as `deploy`. See the
+[remote update instructions](docs/PRODUCTION_UPDATE.md#start-the-update-from-a-workstation).

@@ -20,6 +20,37 @@ select one explicitly:
 ./bin/slk release update /home/deploy/.config/slk/future.env --env production
 ```
 
+## Start the update from a workstation
+
+Use the SSH alias for the intended host and the absolute path to its existing
+deploy checkout. For example, with an alias named `slk-prod`:
+
+```bash
+./bin/slk release update --env production --remote slk-prod --remote-dir /home/deploy/slk
+```
+
+The production `deploy update` alias takes the same SSH options. Set up
+noninteractive SSH authentication and host-key trust for the `deploy` account
+before running the update. The host checkout must already have the updater and
+its CLI dependencies installed. The SSH command adds `/usr/local/lib/slk` to the
+remote `PATH` for the installed Node runtime.
+
+The target host fetches `origin/main`, backs up the deployment, builds and
+activates the release. The workstation checkout and its environment files are
+never uploaded. If config auto-discovery is ambiguous, pass the absolute path to
+the private config **on the host** as the positional argument to `release update`
+or via `deploy update --config`.
+
+The command waits over SSH and returns the host command's exit status. Once the
+update has started, use the printed service name to follow it from another terminal:
+
+```bash
+ssh -l deploy slk-prod journalctl --user -u SERVICE_NAME -f
+```
+
+If SSH disconnects after the user service starts, check that service's journal
+before deciding whether to rerun the update.
+
 ## One-time installation
 
 Merge the updater into main. Update the deploy checkout to that reviewed revision
