@@ -112,6 +112,7 @@ import { computed, ref } from "vue";
 import { useReferrer } from "~/composables/useReferrer";
 import { routeSlug } from "~/shared/routeValues";
 import { resolveJobApplicationLink } from "~/shared/jobApplicationLink";
+import { JOB_LISTINGS } from "~/shared/jobListings";
 import { canonicalUrl } from "~/shared/seo";
 import { jobShareImagePath, jobShareText, resolveJobShareContent } from "~/shared/jobSharing";
 const shareOpen = ref(false);
@@ -122,7 +123,6 @@ const route = useRoute();
 const config = useRuntimeConfig();
 const slug = routeSlug(route.params.slug);
 if (!slug) throw createError({ statusCode: 404, statusMessage: "Job not found" });
-const { backHref, backLabel } = useReferrer("/jobs", $t("jobs.back_label"));
 
 const md = new MarkdownIt({
   html: false,
@@ -154,6 +154,15 @@ if (!jobData.value) {
 }
 
 const job = computed(() => jobData.value?.job);
+const listing = computed(
+  () =>
+    Object.values(JOB_LISTINGS).find(({ types }) => types.some((type) => type === job.value?.type)) ??
+    JOB_LISTINGS.employment,
+);
+const { backHref, backLabel } = useReferrer(
+  computed(() => listing.value.url),
+  computed(() => $t(listing.value.titleKey)),
+);
 
 const shareContent = computed(() =>
   job.value ? resolveJobShareContent(job.value, $locale, config.public.siteUrl) : null,

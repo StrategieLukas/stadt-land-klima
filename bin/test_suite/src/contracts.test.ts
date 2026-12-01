@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
 import { JobsListResponseSchema, JobsDetailResponseSchema } from "../../../src/frontend/shared/contracts/jobs.js";
+import { JOB_LISTINGS } from "../../../src/frontend/shared/jobListings.js";
 import { CandidateAnswersRequestSchema } from "../../../src/frontend/shared/contracts/candidateAnswers.js";
 import { getBerlinEndOfDay } from "../../../src/frontend/shared/eventDateTime.js";
 
@@ -29,7 +30,7 @@ const job = {
   organisation,
 };
 
-function jobsRoute(detail: boolean, rows: unknown[], slug = "job") {
+function jobsRoute(detail: boolean, rows: unknown[], slug = "job", category?: unknown) {
   const path = detail
     ? "../../../src/frontend/server/api/public/jobs/[slug].get.ts"
     : "../../../src/frontend/server/api/public/jobs.get.ts";
@@ -47,9 +48,11 @@ function jobsRoute(detail: boolean, rows: unknown[], slug = "job") {
       defineEventHandler: (handler: unknown) => handler,
       setResponseHeader: () => {},
       getRouterParam: () => slug,
+      getQuery: () => ({ category }),
       createError: (options: object) => Object.assign(new Error("Controlled API failure"), options),
     },
     "~/shared/contracts/jobs": { JobsListResponseSchema, JobsDetailResponseSchema },
+    "~/shared/jobListings": { JOB_LISTINGS },
   };
   const compiled = ts.transpileModule(readFileSync(new URL(path, import.meta.url), "utf8"), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
@@ -90,6 +93,27 @@ test("actual jobs handlers reject invalid upstream data and missing/invalid slug
   const invalidSlug = jobsRoute(true, [job], "invalid/slug");
   await assert.rejects(invalidSlug.run, { statusCode: 404 });
   assert.equal(invalidSlug.queries.length, 0, "Invalid slug must not be sent to the CMS");
+});
+
+test("jobs list filters published roles by category and rejects invalid or repeated categories", async () => {
+  for (const [category, types] of Object.entries({
+    employment: ["full_time", "part_time"],
+    working_student: ["working_student"],
+    internship: ["internship"],
+    volunteer: ["volunteer"],
+  })) {
+    const list = jobsRoute(false, [], undefined, category);
+    await list.run();
+    assert.deepEqual(JSON.parse(JSON.stringify(list.queries))[0].filter, {
+      status: { _eq: "published" },
+      type: { _in: types },
+    });
+  }
+  for (const category of ["", "all", "__proto__", ["internship", "volunteer"]]) {
+    const list = jobsRoute(false, [job], undefined, category);
+    await assert.rejects(list.run, { statusCode: 400 });
+    assert.equal(list.queries.length, 0);
+  }
 });
 
 test("jobs response strips private fields at every relation level", () => {

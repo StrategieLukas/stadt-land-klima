@@ -5,11 +5,11 @@
   >
     <div class="flex items-start justify-between gap-4">
       <div class="min-w-0">
-        <h3
+        <h2
           class="text-xl leading-snug font-bold break-words text-(--slk-text-strong) group-hover:underline group-focus-visible:underline"
         >
           {{ job.role_title }}
-        </h3>
+        </h2>
         <p v-if="organisationName" class="mt-2 text-base break-words text-(--slk-text-muted)">{{ organisationName }}</p>
       </div>
       <OrganisationLogo :logo="organisation?.logo" :dark-logo="organisation?.logo_dark" />
