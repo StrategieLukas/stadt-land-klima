@@ -21,10 +21,10 @@ Historical migration plans and superseded validation counts have been retired.
 | Stateful services | PostgreSQL 17/PostGIS 3.6, Meilisearch 1.56.2, Redis 8.10.3 | Exact image/digest selection is in Compose. Never attach an incompatible major image to existing data.                                                                                         |
 | Other tooling     | Typst 0.15.1; Caddy 2.11.9 for gateway and maintenance      | Keep download checksums, image pins and gateway-module review.                                                                                                                                 |
 
-Native platform bindings remain optional. Install independently on each OS/CPU;
-do not copy `node_modules` across platforms or use `--omit=optional`. Linux
-validation does not establish native macOS/Windows execution. The manual
-`native-frontend.yml` workflow covers those installations. Tailwind's selected
+Linux is the supported build, test and deployment environment. The manual
+`native-frontend.yml` workflow provides optional macOS and Windows portability
+checks. Native platform bindings remain optional. Install dependencies
+independently on each OS and CPU and include optional packages. Tailwind's selected
 browser floor is Safari 16.4+, Chrome 111+ and Firefox 128+; older browser support
 requires a separate product decision.
 
@@ -456,6 +456,14 @@ CORS/referrers and separate API/page/static budgets. Only the explicit Wahlcheck
 embed route permits the checked HTTPS LocalZero/GermanZero partner origins.
 Maintenance is a fallback, not an editorial write lock.
 
+The public gateway has three geographic outcomes over IPv4 and IPv6. One DB-IP
+snapshot generates both the dedicated nftables drop table for the configured
+countries and the Caddy allowlist for Europe and the explicit additional countries.
+Caddy matches the connecting socket peer and serves an uncached regional 403
+before redirects and upstreams for all other addresses. Activate and roll back both
+artifacts together. Keep the public web ports, loopback backends, SSH and certificate
+renewal boundaries described in the [gateway runbook](caddy/README.md#regional-access).
+
 A separate CMS hostname limits website-XSS impact on Data Studio sessions even
 on the same host. Path, HttpOnly and SameSite do not isolate browser origins.
 Coordinate DNS/TLS, public/private URLs, cookies/CORS and retirement of old-origin
@@ -520,8 +528,12 @@ commands for more output. An unchanged verified application tree needs no repeat
 full run solely for a documentation commit or transfer. Exit codes, signals,
 timeouts and prerequisites determine outcomes; diagnostic text is never parsed
 to infer a pass.
-For application changes, selected runs do not replace complete verification. After investigating current upstream fixes, an authorized push may proceed with documented, currently unresolvable dependency advisories as its only remaining failures; audit exit statuses and findings stay unchanged. Exception eligibility is manually reviewed and never converts the check report or CI to a pass. Native matrix and deployed
-revision acceptance remain explicit separate environments. See [check runner
+For application changes, selected runs do not replace complete verification. An
+authorized push may proceed with documented dependency advisories as its only
+remaining failures if they are unresolvable within project constraints or verified
+inapplicable to the supported Linux workflows. Audit findings and exit statuses
+stay intact. Optional native portability and deployed acceptance use separate environments.
+See [check runner
 reference](docs/CHECKS.md). Curl localhost:8080 after frontend changes.
 Explicit full HTTPS/editor/image/proxy/storage tests use disposable environments;
 do not run writable fixture suites against production. The quality workflow and
@@ -586,6 +598,19 @@ raw findings. Keep the existing own-property backport and regression as defense
 in depth. This reassessment changes no dependency version, security control or
 raw audit result; the dated disposition is renewed only with the evidence above.
 Deployed and native-host acceptance still require their own environments.
+
+### Linux-only advisory disposition
+
+Reviewed 2026-12-01. The lockfile and image reports flag `cross-spawn@7.0.6`
+for [GHSA-ghv9-86vm-4v8m](https://github.com/advisories/GHSA-ghv9-86vm-4v8m).
+The advisory requires batch-file execution through Windows `cmd.exe`.
+Linux build, test and runtime paths cannot enter that code path. Upstream
+ships fixes in `7.1.0` and `6.0.7` for installations that run on Windows.
+
+The raw lockfile and image scanners retain the finding. The reviewed Directus
+image gate matches the exact package version and advisory and requires Linux
+image metadata. The existing image review expiry still applies. Reassess
+applicability if the supported platforms or the advisory change.
 
 ## Upstream integration (2026-11-12)
 

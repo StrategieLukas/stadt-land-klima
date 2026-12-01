@@ -72,9 +72,9 @@ URLs. `SLK_TEST_BACKEND_URL`, `SLK_TEST_FRONTEND_URL` and
 writable test environments still require explicit use of the existing test CLI.
 
 `ready` runs isolated tests and the development live suite once each, covering
-`slk test dev` without repeating isolated tests. It prints native/deployed checks
-as pending because local results cannot establish those environments. The native
-profile records its platform and explicitly covers only that host. Release checks
+`slk test dev` without repeating isolated tests. The supported environment is
+Linux. Optional native portability checks and deployed acceptance use their own
+environments. The native profile records the host platform. Release checks
 do not attest which Git revision is deployed; confirm that separately.
 
 ## Selecting checks and controlling output
@@ -257,15 +257,15 @@ image-review expiry without reassessment or raising the Directus 11.17.4 cap.
 Report passed, failed, blocked and unavailable native/deployed verification
 accurately. These commands do not grant deployment or push authorization.
 
-## Unresolvable dependency findings and authorized pushes
+## Reviewed dependency findings and authorized pushes
 
 Always run and inspect the complete readiness plan before pushing. An authorized
 push may proceed if its only remaining failures are investigated dependency
-advisories with no currently supported fix or mitigation within project constraints.
-Check current upstream advisories and releases, and document package/advisory IDs,
-the reason the finding remains unresolvable, and the report location in the PR
-description and final response. A documented exception can be reused after
-confirming the finding is unchanged and still has no supported resolution.
+advisories that are unresolvable within project constraints or verified
+inapplicable to the supported Linux workflows. Check current upstream advisories
+and releases. Record the exact package, version, advisory, scope and report
+location in the PR description and final response. Reverify existing dispositions
+before reusing them. See the [Linux-only disposition](../PROJECT_DECISIONS.md#linux-only-advisory-disposition).
 
 This is a decision about proceeding with an authorized push, not a passing check:
 audits keep their nonzero statuses and complete findings, and CI may remain red.

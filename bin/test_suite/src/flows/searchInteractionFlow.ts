@@ -60,6 +60,29 @@ export async function runSearchInteractionFlow(
           (route) => route.fulfill({ json: { municipalities: [] } }),
         );
         await page.route(
+          (url) => url.pathname === "/api/public/site-layout",
+          (route) =>
+            route.fulfill({
+              json: {
+                pages: [],
+                municipalities: [],
+                navigationConfig: {
+                  header_items: [
+                    {
+                      id: "search-regression-menu",
+                      label: "Search regression menu",
+                      link_type: "none",
+                      children: [
+                        { id: "search-regression-contact", label: "Kontakt", link_type: "page", page_slug: "contact" },
+                      ],
+                    },
+                  ],
+                  footer_columns: [],
+                },
+              },
+            }),
+        );
+        await page.route(
           (url) => url.pathname === "/api/area-search",
           async (route) => {
             const mode = areaMode;
@@ -96,6 +119,32 @@ export async function runSearchInteractionFlow(
           await expect(panel).toBeHidden();
         };
         await goto("/news");
+        // The layout is normally loaded during SSR. Refresh its client data so
+        // the fixture supplies the dropdown in every CMS environment.
+        await page.evaluate(async () => {
+          const root = document.querySelector("#nuxt-root") as
+            | (Element & {
+                __vue_app__?: {
+                  config: {
+                    globalProperties: {
+                      $nuxt?: {
+                        payload: { data: Record<string, unknown> };
+                        static: { data: Record<string, unknown> };
+                        hooks: { callHookParallel: (hook: string, keys: string[]) => Promise<void> };
+                      };
+                    };
+                  };
+                };
+              })
+            | null;
+          const nuxt = root?.__vue_app__?.config.globalProperties.$nuxt;
+          if (!nuxt) throw new Error("Hydrated Nuxt layout is required for the navigation fixture");
+          delete nuxt.payload.data["site-layout"];
+          delete nuxt.static.data["site-layout"];
+          await nuxt.hooks.callHookParallel("app:data:refresh", ["site-layout"]);
+        });
+        const trigger = page.locator('[data-nav-trigger="search-regression-menu"]');
+        await expect(trigger).toBeVisible();
         for (const width of [1280, 768]) {
           await page.setViewportSize({ width, height: 900 });
           for (const selection of ["keyboard", "pointer", "same-route"]) {
@@ -127,7 +176,6 @@ export async function runSearchInteractionFlow(
             await expect(header).toBeFocused();
             await expect(first).toContainText("retained");
           }
-          const trigger = page.locator("[data-nav-trigger]").first();
           await trigger.hover();
           await expect(page.locator(".navigation-panel")).toBeVisible();
           await expect(panel).toBeHidden();
@@ -228,9 +276,31 @@ export async function runSearchInteractionFlow(
         await close();
         await expect(opener).toBeFocused();
 
-        // Exercise homepage fields, their teleported panels and an unrelated form.
+        // Exercise the real authored search block without relying on homepage content.
+        const filterSlug = `search-filter-${fixture.config.runId}`;
+        const searchPath = `/${filterSlug}`;
+        const filterPage = await fixture.admin.createItem<{ id: string }>("pages", {
+          name: "Search filter regression",
+          slug: filterSlug,
+          status: "published",
+          contents: "",
+        });
+        filterPageId = filterPage.id;
+        // The CMS derives page slugs from names on creation.
+        await fixture.admin.updateItem("pages", filterPage.id, { slug: filterSlug });
+        const filterBlock = await fixture.admin.createItem<{ id: string }>("blocks", {
+          uuid: randomUUID(),
+          entity_type: "pages",
+          entity_uuid: filterPage.id,
+          field_name: "content",
+          bundle: "municipality_search_hero",
+          props: { title: "Search filter regression", subtitle: "" },
+          options: {},
+          status: "published",
+        });
+        filterBlockId = filterBlock.id;
         await page.setViewportSize({ width: 1280, height: 900 });
-        await goto("/");
+        await goto(searchPath);
         areaMode = "municipality";
         const area = page.locator("[data-area-search-input]").first();
         const dropdown = page.locator(".slk-area-search-dropdown");
@@ -254,7 +324,7 @@ export async function runSearchInteractionFlow(
         await area.fill("Munich");
         await area.press("ArrowDown");
         await area.press("Enter");
-        await expect(page).toHaveURL(`${origin}/`);
+        await expect(page).toHaveURL(`${origin}${searchPath}`);
         await expect(page.locator(".slk-area-search-result")).toHaveCount(0);
         releaseArea();
         await expect(page.locator(".slk-area-search-result").first()).toContainText("Munich");
@@ -286,28 +356,7 @@ export async function runSearchInteractionFlow(
         await expect(page).toHaveURL(`${origin}/regions/080000000000`);
         await expect(page.getByRole("heading", { name: "Baden-Württemberg", exact: true })).toBeVisible();
         await expect(page.locator("[data-area-search-input]")).toHaveCount(0);
-        const filterSlug = `search-filter-${fixture.config.runId}`;
-        const filterPage = await fixture.admin.createItem<{ id: string }>("pages", {
-          name: "Search filter regression",
-          slug: filterSlug,
-          status: "published",
-          contents: "",
-        });
-        filterPageId = filterPage.id;
-        // The CMS derives page slugs from names on creation; set this fixture's routing slug afterward.
-        await fixture.admin.updateItem("pages", filterPage.id, { slug: filterSlug });
-        const filterBlock = await fixture.admin.createItem<{ id: string }>("blocks", {
-          uuid: randomUUID(),
-          entity_type: "pages",
-          entity_uuid: filterPage.id,
-          field_name: "content",
-          bundle: "municipality_search_hero",
-          props: { title: "Search filter regression", subtitle: "" },
-          options: {},
-          status: "published",
-        });
-        filterBlockId = filterBlock.id;
-        await goto(`/${filterSlug}`);
+        await goto(searchPath);
         const filterArea = page.locator("[data-area-search-input]").first();
         await filterArea.fill("Munich");
         await expect(page.locator(".slk-area-search-result").first()).toContainText("Munich");
@@ -315,13 +364,13 @@ export async function runSearchInteractionFlow(
         await page.locator(".slk-area-search-tab").last().click();
         await filterArea.press("ArrowDown");
         await filterArea.press("Enter");
-        await expect(page).toHaveURL(`${origin}/${filterSlug}`);
+        await expect(page).toHaveURL(`${origin}${searchPath}`);
         await expect(page.locator(".slk-area-search-result")).toHaveCount(0);
         releaseArea();
         await expect(page.locator(".slk-area-search-result").first()).toContainText("Munich");
         await filterArea.press("Escape");
         // A focusable native result must survive the input's blur until click activation.
-        await goto("/");
+        await goto(searchPath);
         await area.fill("pointer");
         const areaLink = page.locator(".slk-area-search-result").first();
         await expect(areaLink).toContainText("pointer");
@@ -334,7 +383,7 @@ export async function runSearchInteractionFlow(
         await expect(first).toContainText("after-area-click");
         await close();
         assert.deepEqual(errors, [], "Search interactions must not cause browser runtime errors");
-        await touchSearch(browser, origin);
+        await touchSearch(browser, `${origin}${searchPath}`);
       } finally {
         releaseArea();
         await context.close();
@@ -345,7 +394,7 @@ export async function runSearchInteractionFlow(
   );
 }
 
-async function touchSearch(browser: Browser, origin: string) {
+async function touchSearch(browser: Browser, searchPageUrl: string) {
   const context = await newContext(browser, { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   try {
     const page: Page = await context.newPage();
@@ -363,7 +412,7 @@ async function touchSearch(browser: Browser, origin: string) {
           })),
         }),
     );
-    await page.goto(origin, { waitUntil: "domcontentloaded" });
+    await page.goto(searchPageUrl, { waitUntil: "domcontentloaded" });
     await waitForHydration(page);
     const input = page.locator("[data-area-search-input]").first();
     await input.fill("touch");
@@ -378,7 +427,7 @@ async function touchSearch(browser: Browser, origin: string) {
     for (let step = 1; step <= 5; step++)
       await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y: y - step * 15 }] });
     await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-    await expect(page).toHaveURL(`${origin}/`);
+    await expect(page).toHaveURL(searchPageUrl);
     await input.press("Escape");
   } finally {
     await context.close();

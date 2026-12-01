@@ -272,7 +272,7 @@ export async function runChecks(
     pending:
       options.profile === "ready"
         ? [
-            "Native macOS and Windows clean installs/builds require those hosts or the manual native workflow.",
+            "Optional native macOS and Windows portability checks require those hosts or the manual native workflow.",
             "Deployed release acceptance requires an authorized target serving this revision.",
           ]
         : options.profile === "native"
