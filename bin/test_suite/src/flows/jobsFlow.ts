@@ -77,7 +77,7 @@ export async function runJobsFlow(runner: TestRunner, fixture: TestFixture, brow
       assert(notFound.status === 404, "Non-existent job should return 404");
 
       // Verify SSR page renders
-      const listPage = await pageHtml(`${config.frontendUrl}/jobs`);
+      const listPage = await pageHtml(`${config.frontendUrl}/job-market`);
       assertIncludes(listPage, `Automated role ${config.runId}`, "Jobs list page should render the job title");
       assertIncludes(listPage, `Automated org ${config.runId}`, "Jobs list page should render the organisation");
       assertIncludes(listPage, "45000 €", "Jobs list cards should render salary beside weekly hours");
@@ -112,7 +112,7 @@ export async function runJobsFlow(runner: TestRunner, fixture: TestFixture, brow
       const context = await newContext(browser);
       try {
         const page = await context.newPage();
-        await page.goto(`${config.frontendUrl}/jobs`, { waitUntil: "domcontentloaded" });
+        await page.goto(`${config.frontendUrl}/job-market`, { waitUntil: "domcontentloaded" });
         await waitForHydration(page);
         const bodyText = await page.locator("body").innerText();
         assertIncludes(bodyText, `Automated role ${config.runId}`, "Browser should render job title");
@@ -133,13 +133,47 @@ export async function runJobsFlow(runner: TestRunner, fixture: TestFixture, brow
         await context.close();
       }
     });
+    await runner.step("Jobs: landing page links to each category and theses", async () => {
+      const destinations = [
+        { path: "/job-market", heading: "Festanstellung" },
+        { path: "/werkstudis", heading: "Werkstudis" },
+        { path: "/praktikum", heading: "Praktikum" },
+        { path: "/ehrenamt", heading: "Ehrenamt" },
+        { path: "/abschlussarbeiten", heading: "Abschlussarbeiten" },
+      ];
+      const html = await pageHtml(`${config.frontendUrl}/jobs`);
+      assertNotIncludes(html, `Automated role ${config.runId}`, "The landing page does not display job cards");
+      for (const { path } of destinations) assertIncludes(html, `href="${path}"`, "Destination is linked on SSR");
+      const sitemap = await (await fetch(`${config.frontendUrl}/sitemap.xml`)).text();
+      assertIncludes(sitemap, "/jobs</loc>", "The landing page is included in the sitemap");
+
+      const context = await newContext(browser);
+      try {
+        const page = await context.newPage();
+        await page.goto(`${config.frontendUrl}/jobs`, { waitUntil: "domcontentloaded" });
+        await waitForHydration(page);
+        const navigation = page.getByRole("navigation", { name: "Jobs & Ehrenamt" });
+        assert(
+          (await navigation.locator("a.canonical-button").count()) === destinations.length,
+          "The landing page renders one button per destination",
+        );
+        for (const { path, heading } of destinations) {
+          await navigation.getByRole("link", { name: heading, exact: true }).click();
+          await page.waitForURL(`${config.frontendUrl}${path}`);
+          await page.getByRole("heading", { name: heading, level: 1 }).waitFor();
+          await page.goBack({ waitUntil: "domcontentloaded" });
+        }
+      } finally {
+        await context.close();
+      }
+    });
     await runner.step("Jobs: category pages isolate published roles and link to canonical details", async () => {
       const categories = [
         { path: "/werkstudis", type: "working_student", heading: "Werkstudis" },
         { path: "/praktikum", type: "internship", heading: "Praktikum" },
         { path: "/ehrenamt", type: "volunteer", heading: "Ehrenamt" },
       ] as const;
-      const listings = [{ path: "/jobs", slug, title: `Automated role ${config.runId}` }];
+      const listings = [{ path: "/job-market", slug, title: `Automated role ${config.runId}` }];
 
       for (const { path, type } of categories) {
         const categorySlug = `${slug}-${type.replaceAll("_", "-")}`;
@@ -171,7 +205,7 @@ export async function runJobsFlow(runner: TestRunner, fixture: TestFixture, brow
       const context = await newContext(browser);
       try {
         const page = await context.newPage();
-        await page.goto(`${config.frontendUrl}/jobs`, { waitUntil: "domcontentloaded" });
+        await page.goto(`${config.frontendUrl}/job-market`, { waitUntil: "domcontentloaded" });
         await waitForHydration(page);
         const navigation = page.getByRole("navigation", { name: "Jobs & Ehrenamt" });
         await navigation.getByRole("link").first().focus();
@@ -438,9 +472,9 @@ export async function runJobsFlow(runner: TestRunner, fixture: TestFixture, brow
           (route) => route.fulfill({ json: { jobs: [] } }),
         );
         const response = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/public/jobs");
-        await page.locator('a[href="/jobs"]').first().click();
+        await page.locator('main article a[href="/job-market"]').first().click();
         await response;
-        await page.waitForURL("**/jobs");
+        await page.waitForURL("**/job-market");
         assert(
           await page.evaluate(() => (window as Window & { jobsDocument?: boolean }).jobsDocument === true),
           "Jobs navigation must stay in the hydrated app",

@@ -212,8 +212,11 @@ Reference: [thesis listing](../src/frontend/pages/abschlussarbeiten/index.vue).
 
 ## Jobs, municipality panels and organisation identity
 
-- Employment, working student, internship and volunteer listings share the
-  orange hero, hero actions, flat cards and responsive grid. Compact category
+- The `/jobs` landing page uses the standard orange hero and a compact grid of
+  five flat panels. Each panel has an orange CanonicalButton with a relevant
+  icon and a short description. The buttons use the full panel width on phones.
+- Employment at `/job-market` and the working student, internship and volunteer
+  listings share the orange hero, hero actions, flat cards and responsive grid. Compact category
   links wrap on narrow screens and identify the current page with an underline
   and `aria-current="page"`. Direct job detail visits link back to the matching
   category.
@@ -271,7 +274,8 @@ Reference: [thesis listing](../src/frontend/pages/abschlussarbeiten/index.vue).
   diagram font. Member-card names use the heading face at 20px/24px; the compact
   avatar labels follow the rules below.
 
-References: [job listings](../src/frontend/components/Jobs/ListingPage.vue),
+References: [jobs landing page](../src/frontend/pages/jobs/index.vue),
+[job listings](../src/frontend/components/Jobs/ListingPage.vue),
 [job card](../src/frontend/components/JobOfferCard.vue),
 [job detail](../src/frontend/pages/jobs/[slug].vue),
 [municipality hero](../src/frontend/components/MunicipalityDetailHero.vue),

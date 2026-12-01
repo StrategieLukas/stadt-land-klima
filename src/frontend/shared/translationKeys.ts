@@ -532,6 +532,7 @@ export const translationKeys = [
   "jobs.heading.internship_student",
   "jobs.heading.volunteer",
   "jobs.hourly_wage",
+  "jobs.landing.theses.description",
   "jobs.listing.employment.description",
   "jobs.listing.empty",
   "jobs.listing.internship.description",
