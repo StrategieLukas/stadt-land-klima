@@ -18,6 +18,7 @@ export async function runJobsFlow(runner: TestRunner, fixture: TestFixture, brow
   const { admin, config } = fixture;
   const slug = `automated-job-${config.runId}`;
   const ids: { organisation?: RecordId; job?: RecordId; draft?: RecordId; sparse?: RecordId } = {};
+  const categoryJobs: RecordId[] = [];
 
   try {
     await runner.step("Jobs: published job appears in list and detail", async () => {
@@ -98,7 +99,7 @@ export async function runJobsFlow(runner: TestRunner, fixture: TestFixture, brow
         status: "draft",
         organisation: ids.organisation.id,
       }));
-      const draftList = await pageHtml(`${config.frontendUrl}/jobs`);
+      const draftList = await pageHtml(`${config.frontendUrl}/ehrenamt`);
       assertNotIncludes(draftList, `Draft job ${config.runId}`, "Draft jobs must not appear in list");
       const draftDetail = await fetch(`${config.frontendUrl}/api/public/jobs/${slug}-draft`);
       assert(draftDetail.status === 404, "Draft jobs must return 404 via API");
@@ -128,6 +129,76 @@ export async function runJobsFlow(runner: TestRunner, fixture: TestFixture, brow
           "Build climate solutions",
           "Detail page should render in browser",
         );
+      } finally {
+        await context.close();
+      }
+    });
+    await runner.step("Jobs: category pages isolate published roles and link to canonical details", async () => {
+      const categories = [
+        { path: "/werkstudis", type: "working_student", heading: "Werkstudis" },
+        { path: "/praktikum", type: "internship", heading: "Praktikum" },
+        { path: "/ehrenamt", type: "volunteer", heading: "Ehrenamt" },
+      ] as const;
+      const listings = [{ path: "/jobs", slug, title: `Automated role ${config.runId}` }];
+
+      for (const { path, type } of categories) {
+        const categorySlug = `${slug}-${type.replaceAll("_", "-")}`;
+        const title = `Automated ${type} role ${config.runId}`;
+        categoryJobs.push(
+          await admin.createItem<RecordId>("job_offers", {
+            slug: categorySlug,
+            role_title: title,
+            type,
+            status: "published",
+            organisation: ids.organisation!.id,
+            ...(type === "working_student" ? { hourly_wage: "16 € pro Stunde" } : {}),
+          }),
+        );
+        listings.push({ path, slug: categorySlug, title });
+      }
+
+      const sitemap = await (await fetch(`${config.frontendUrl}/sitemap.xml`)).text();
+      for (const listing of listings) {
+        const html = await pageHtml(`${config.frontendUrl}${listing.path}`);
+        assertIncludes(html, `href="/jobs/${listing.slug}"`, "SSR lists the canonical job detail link");
+        assertIncludes(html, listing.title, "SSR lists the matching role");
+        assertIncludes(sitemap, `${listing.path}</loc>`, "The listing is included in the sitemap");
+        for (const other of listings.filter(({ path }) => path !== listing.path)) {
+          assertNotIncludes(html, other.title, "SSR excludes roles from other categories");
+        }
+      }
+
+      const context = await newContext(browser);
+      try {
+        const page = await context.newPage();
+        await page.goto(`${config.frontendUrl}/jobs`, { waitUntil: "domcontentloaded" });
+        await waitForHydration(page);
+        const navigation = page.getByRole("navigation", { name: "Jobs & Ehrenamt" });
+        await navigation.getByRole("link").first().focus();
+        await page.keyboard.press("Tab");
+        const workingStudentLink = navigation.getByRole("link", { name: "Werkstudis", exact: true });
+        assert(
+          await workingStudentLink.evaluate((link) => {
+            const style = getComputedStyle(link);
+            return link === document.activeElement && style.outlineStyle === "solid" && style.outlineWidth === "2px";
+          }),
+          "Keyboard focus is visible on the category links",
+        );
+        for (const { path, heading } of categories) {
+          const link = navigation.getByRole("link", { name: heading, exact: true });
+          await link.click();
+          await page.waitForURL(`${config.frontendUrl}${path}`);
+          await page.getByRole("heading", { name: heading, level: 1 }).waitFor();
+          assert((await link.getAttribute("aria-current")) === "page", "Navigation identifies the active category");
+        }
+        const volunteer = listings.find(({ path }) => path === "/ehrenamt")!;
+        await page.getByRole("link", { name: new RegExp(volunteer.title) }).click();
+        await page.waitForURL(`**/jobs/${volunteer.slug}`);
+        const back = page.locator('main article a[href="/ehrenamt"]').first();
+        await back.waitFor();
+        await page.reload({ waitUntil: "domcontentloaded" });
+        await back.click();
+        await page.waitForURL("**/ehrenamt");
       } finally {
         await context.close();
       }
@@ -329,7 +400,7 @@ export async function runJobsFlow(runner: TestRunner, fixture: TestFixture, brow
 
         // The CMS requires organisation on writes; simulate an unavailable
         // relation through the public contract without changing that constraint.
-        await page.goto(`${config.frontendUrl}/jobs`, { waitUntil: "domcontentloaded" });
+        await page.goto(`${config.frontendUrl}/ehrenamt`, { waitUntil: "domcontentloaded" });
         await waitForHydration(page);
         await page.route(
           (url) => url.pathname === `/api/public/jobs/${slug}-sparse`,
@@ -395,6 +466,7 @@ export async function runJobsFlow(runner: TestRunner, fixture: TestFixture, brow
     };
     if (ids.draft) await ignore(() => admin.deleteItem("job_offers", ids.draft!.id));
     if (ids.sparse) await ignore(() => admin.deleteItem("job_offers", ids.sparse!.id));
+    for (const job of categoryJobs) await ignore(() => admin.deleteItem("job_offers", job.id));
     if (ids.job) await ignore(() => admin.deleteItem("job_offers", ids.job!.id));
     if (ids.organisation) await ignore(() => admin.deleteItem("organisations", ids.organisation!.id));
   }

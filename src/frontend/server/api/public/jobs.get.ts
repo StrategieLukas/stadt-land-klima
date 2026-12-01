@@ -1,18 +1,27 @@
 import { readWithOrganisationDarkLogo } from "~/server/utils/organisationLogos";
 import { readItems } from "@directus/sdk";
-import { createError, defineEventHandler, setResponseHeader } from "h3";
+import { createError, defineEventHandler, getQuery, setResponseHeader } from "h3";
 import { createTypedDirectusServerClient } from "../../utils/directusServerClient";
 import type { DirectusSchema } from "../../types/directus";
 import { JobsListResponseSchema } from "~/shared/contracts/jobs";
+import { JOB_LISTINGS } from "~/shared/jobListings";
 
 export default defineEventHandler(async (event) => {
+  const { category } = getQuery(event);
+  const listing = Object.entries(JOB_LISTINGS).find(([key]) => key === category)?.[1];
+  if (category !== undefined && !listing)
+    throw createError({ statusCode: 400, statusMessage: "Invalid job listing category" });
+
   setResponseHeader(event, "Cache-Control", "public, max-age=60");
   const client = createTypedDirectusServerClient<DirectusSchema>();
 
   const jobs = await readWithOrganisationDarkLogo((includeDarkLogo) =>
     client.request(
       readItems("job_offers", {
-        filter: { status: { _eq: "published" } },
+        filter: {
+          status: { _eq: "published" },
+          ...(listing ? { type: { _in: [...listing.types] } } : {}),
+        },
         fields: [
           "id",
           "slug",

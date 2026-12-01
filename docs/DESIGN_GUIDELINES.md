@@ -212,6 +212,11 @@ Reference: [thesis listing](../src/frontend/pages/abschlussarbeiten/index.vue).
 
 ## Jobs, municipality panels and organisation identity
 
+- Employment, working student, internship and volunteer listings share the
+  orange hero, hero actions, flat cards and responsive grid. Compact category
+  links wrap on narrow screens and identify the current page with an underline
+  and `aria-current="page"`. Direct job detail visits link back to the matching
+  category.
 - Job cards use square corners, a single themed border, surface background and
   24px padding. Keep complete wrapping role titles, an organisation name/logo,
   and plain metadata below a divider; hover/focus underlines the title. Do not
@@ -266,7 +271,8 @@ Reference: [thesis listing](../src/frontend/pages/abschlussarbeiten/index.vue).
   diagram font. Member-card names use the heading face at 20px/24px; the compact
   avatar labels follow the rules below.
 
-References: [job card](../src/frontend/components/JobOfferCard.vue),
+References: [job listings](../src/frontend/components/Jobs/ListingPage.vue),
+[job card](../src/frontend/components/JobOfferCard.vue),
 [job detail](../src/frontend/pages/jobs/[slug].vue),
 [municipality hero](../src/frontend/components/MunicipalityDetailHero.vue),
 [action box](../src/frontend/components/MunicipalityActionBox.vue),

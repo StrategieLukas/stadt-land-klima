@@ -1,4 +1,5 @@
 import type { TranslationKey } from "./translationKeys";
+import { JOB_LISTINGS } from "./jobListings.ts";
 
 /** Canonical public Nuxt landing pages. Never derive this list from all page files:
  * backend redirects, token workflows and embeds must not become search entries.
@@ -19,7 +20,12 @@ export const PUBLIC_NUXT_ROUTES = [
     textKeys: ["localteam.register.intro"],
   },
   { id: "static_news", url: "/news", titleKey: "news.title", textKeys: ["news.description"] },
-  { id: "static_jobs", url: "/jobs", titleKey: "jobs.title", textKeys: ["jobs.description"] },
+  ...Object.values(JOB_LISTINGS).map(({ id, url, titleKey, descriptionKey }) => ({
+    id,
+    url,
+    titleKey,
+    textKeys: id === JOB_LISTINGS.employment.id ? ([descriptionKey, "jobs.title"] as const) : [descriptionKey],
+  })),
   { id: "static_theses", url: "/abschlussarbeiten", titleKey: "theses.title", textKeys: ["theses.intro"] },
   { id: "static_organisation", url: "/organisation", titleKey: "organisation.title", textKeys: [] },
   { id: "static_events", url: "/events", titleKey: "events.title", textKeys: ["events.hero.description"] },
