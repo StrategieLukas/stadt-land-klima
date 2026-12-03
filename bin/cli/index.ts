@@ -521,10 +521,7 @@ const parser = yargs(hideBin(process.argv))
   )
   .example("$0 stack build --env production", "Build application/data/maintenance images")
   .example("$0 release update --env production", "Fetch main, verify backups, stage and activate an application update")
-  .example(
-    "$0 release update --env production --remote slk-prod --remote-dir /home/deploy/slk",
-    "Run the guarded release updater over SSH as deploy",
-  )
+  .example("$0 release update --env production --remote prod", "Run the guarded release updater over SSH as deploy")
   .example("$0 stack start --env production --import", "Start and import YAML")
   .example("$0 stack restart frontend --env production", "Reload edited runtime settings")
   .example("$0 cache flush", "Flush development application caches and restart CMS/frontend")

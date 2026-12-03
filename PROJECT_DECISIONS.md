@@ -641,6 +641,11 @@ image rebuilds; application revision labels and actual public DTO reads verify
 cutover. Existing guarded activation handles rollback, including post-cutover read
 failures. Private dotenv files remain runtime inputs rather than build inputs.
 
+The optional SSH launcher uses the configured alias from either a workstation or
+the server. A root SSH login switches to `deploy` before entering the checkout
+and running release code. The default SSH checkout matches the host installation
+at `~/stadt-land-klima` for `deploy`.
+
 The release backup service is installed from reviewed root-owned source. Its only
 deployment-user elevation is the exact fixed `systemctl start slk-release-backup.service`
 command. It validates private checkpoint files, uses the existing root-only Restic
