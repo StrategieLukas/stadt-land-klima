@@ -4,13 +4,6 @@
 export const IMAGE_REVIEW_EXPIRES = "2026-12-04";
 export const IMAGE_ADVISORY_REVIEW = [
   {
-    name: "cross-spawn",
-    version: "7.0.6",
-    id: "GHSA-ghv9-86vm-4v8m",
-    platform: "linux",
-    control: "The affected Windows batch-file invocation through cmd.exe is absent from the Linux runtime.",
-  },
-  {
     name: "directus",
     version: "11.17.4",
     id: "GHSA-7h45-q5jx-7r87",

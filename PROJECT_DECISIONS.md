@@ -227,7 +227,7 @@ browser caches are outside the local stack boundary. A dry run has no side
 effects; mutating runs require existing application containers and attempt
 frontend recovery after failures. No new public administration endpoint is added.
 
-The frontend resolves Nitro's actual listener to upstream node-forge 1.4.3.
+The frontend resolves Nitro's actual listener to upstream node-forge 1.4.4.
 `scripts/check-node-forge.mts` verifies its version and RSA source hash without
 modifying installed dependencies. Signature-forgery regressions and local HTTPS
 certificate generation remain automated gates. The former 1.4.0 source backport
@@ -601,16 +601,22 @@ Deployed and native-host acceptance still require their own environments.
 
 ### Linux-only advisory disposition
 
-Reviewed 2026-12-01. The lockfile and image reports flag `cross-spawn@7.0.6`
-for [GHSA-ghv9-86vm-4v8m](https://github.com/advisories/GHSA-ghv9-86vm-4v8m).
-The advisory requires batch-file execution through Windows `cmd.exe`.
-Linux build, test and runtime paths cannot enter that code path. Upstream
-ships fixes in `7.1.0` and `6.0.7` for installations that run on Windows.
+The 2026-12-01 review scoped `cross-spawn@7.0.6` to Windows batch-file execution.
+The 2026-12-03 update locks `cross-spawn@7.1.2` in frontend and extension tooling
+and replaces the Directus image copy. The reviewed image gate now requires the
+finding to be absent. [GHSA-ghv9-86vm-4v8m](https://github.com/advisories/GHSA-ghv9-86vm-4v8m)
 
-The raw lockfile and image scanners retain the finding. The reviewed Directus
-image gate matches the exact package version and advisory and requires Linux
-image metadata. The existing image review expiry still applies. Reassess
-applicability if the supported platforms or the advisory change.
+### Dependency refresh (2026-12-03)
+
+- The frontend and Directus runtime use `tar@8.1.2`. The frontend override is scoped
+  to `@mapbox/node-pre-gyp`, whose range still selects `tar` 7. The rebuilt image
+  checks the same gzipped extension archive extraction API that Directus uses.
+- The lockfiles update `ws` to `8.23.1` and retain `7.5.14` for bundled Directus
+  clients on major 7. The Directus image and frontend use `terser@5.51.4`, and the
+  image uses `fast-xml-parser@5.12.1` for the vendor XML parser.
+- Frontend build tooling uses `glob@14.0.6` under `@vercel/nft` and
+  `minimatch@11.0.10`. The integrity check retains a source pin for `node-forge@1.4.4`.
+  The consent and shared interface bundles resolve `dompurify@3.4.18`.
 
 ## Upstream integration (2026-11-12)
 

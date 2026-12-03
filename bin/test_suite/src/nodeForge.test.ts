@@ -41,7 +41,7 @@ test("upstream integrity check refuses source tampering and version drift withou
   try {
     mkdirSync(join(directory, "lib"));
     const source = readFileSync(join(installedNodeForge(), "lib/rsa.js"), "utf8");
-    writeFileSync(join(directory, "package.json"), JSON.stringify({ name: "node-forge", version: "1.4.3" }));
+    writeFileSync(join(directory, "package.json"), JSON.stringify({ name: "node-forge", version: "1.4.4" }));
     writeFileSync(join(directory, "lib/rsa.js"), source);
     checkNodeForge(directory);
     assert.equal(readFileSync(join(directory, "lib/rsa.js"), "utf8"), source);

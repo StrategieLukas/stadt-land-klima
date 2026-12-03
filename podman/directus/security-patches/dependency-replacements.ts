@@ -109,6 +109,12 @@ export const dependencyReplacements = [
     version: "2.12.0",
   },
   {
+    name: "cross-spawn",
+    original: "7.0.6",
+    replacement: "slk-cross-spawn-7",
+    version: "7.1.2",
+  },
+  {
     name: "decode-uri-component",
     original: "0.4.1",
     replacement: "slk-decode-uri-component-0",
@@ -286,7 +292,13 @@ export const dependencyReplacements = [
     name: "tar",
     original: "7.5.13",
     replacement: "tar",
-    version: "7.5.23",
+    version: "8.1.2",
+  },
+  {
+    name: "terser",
+    original: "5.44.0",
+    replacement: "slk-terser-5",
+    version: "5.51.4",
   },
   {
     name: "uuid",
@@ -304,13 +316,13 @@ export const dependencyReplacements = [
     name: "ws",
     original: "8.18.3",
     replacement: "slk-ws-8",
-    version: "8.22.2",
+    version: "8.23.1",
   },
   {
     name: "ws",
     original: "7.5.10",
     replacement: "slk-ws-7",
-    version: "7.5.13",
+    version: "7.5.14",
   },
   {
     name: "yaml",
@@ -360,7 +372,7 @@ export const dependencyReplacements = [
     replacement: "slk-uuid-11",
     version: "11.1.1",
   },
-  { name: "fast-xml-parser", original: "5.7.2", replacement: "slk-fast-xml-parser-5", version: "5.12.0" },
+  { name: "fast-xml-parser", original: "5.7.2", replacement: "slk-fast-xml-parser-5", version: "5.12.1" },
   { name: "minimatch", original: "10.2.5", replacement: "slk-minimatch-11", version: "11.0.8" },
   { name: "minimatch", original: "9.0.9", replacement: "slk-minimatch-11", version: "11.0.8" },
   { name: "glob", original: "10.5.0", replacement: "slk-glob-14", version: "14.0.6" },
