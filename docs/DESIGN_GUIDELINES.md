@@ -310,6 +310,14 @@ References: [job listings](../src/frontend/components/Jobs/ListingPage.vue),
   Municipality reference rules use the chart foreground color while preserving
   their dashed stroke and position. Dark overview-map boundaries stay `#344454`
   on creation and theme changes, with selection emphasis intact.
+- Cycling network classes use matching categorical colors in maps and the main
+  infrastructure chart: car-only roads are `#111111` in light mode and white in
+  dark mode, roads with cycling facilities are `#2563eb`, and cycle-only routes
+  are `#16a34a`. Theme switches update the existing chart signal. Keep the four
+  overlapping cycling metrics in a separately labeled detail chart.
+- Regional connection maps retain unfilled origin/destination outlines from the
+  published routing geography. Initial framing includes the full destination
+  polygons, not just the centers joined by the travel-time lines.
 - Collection charts, interactive histograms and detail maps retain a persistent
   transparent ghost fullscreen control: subdued 16px icon, at least 44px touch
   target. A viewport-filling native dialog resizes the same live visualization;
@@ -399,3 +407,7 @@ coverage references, not a claim that they have passed in the current session:
 
 `FEATURES.md` remains the canonical feature/coverage inventory; keep its exact
 flow references and manual-only gaps current when these designs change.
+
+Regional travel-time KPIs use inclusive upper bands at 20, 40, 60 and 90 minutes,
+from dark green to red as travel time rises. KPI cards, collection tiles and the
+threshold bar share this direction; missing values retain their neutral state.

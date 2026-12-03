@@ -60,6 +60,7 @@ import { parseGeoData } from "~/shared/contracts/geometry";
 import { Icon } from "@iconify/vue";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import slkLogoUrl from "~/assets/images/Stadt-Land-Klima-Logo.svg";
+import { COLLECTION_NETWORK_NEUTRAL } from "~/shared/collectionNetworkColors";
 import { cartoBasemapProxyUrl } from "~/composables/useCartoBasemap";
 import type { MapLibreRenderSpec, RenderElement } from "~/types/slz-api";
 
@@ -470,6 +471,7 @@ function themePaint(paint: Record<string, unknown>) {
 
   const next = { ...paint };
   const neutralColors: Record<string, string> = {
+    [COLLECTION_NETWORK_NEUTRAL.light]: COLLECTION_NETWORK_NEUTRAL.dark,
     "#ffffff": DARK_MAP_BACKGROUND,
     "#fff": DARK_MAP_BACKGROUND,
     white: DARK_MAP_BACKGROUND,
@@ -659,7 +661,12 @@ function renderTooltipHtml(properties: Record<string, unknown>, fields: Array<{ 
 async function fitToFeatureData() {
   if (didFitInitialBounds || !map) return;
   const data = await featureDataForBounds();
-  const bounds = geoJsonBounds(data);
+  const boundarySources = spec.value?.sources;
+  const destinations = boundarySources?.["connexion-target-boundaries"]?.data;
+  const origin = boundarySources?.["administrative-boundary"]?.data;
+  // The regional links end at centers; their administrative polygons may
+  // extend beyond those endpoints. Other map products keep their framing.
+  const bounds = destinations ? combinedGeoJsonBounds([data, origin, destinations]) : geoJsonBounds(data);
   if (!bounds) return;
   didFitInitialBounds = true;
   map.fitBounds(bounds, { padding: 28, maxZoom: 14, duration: 0 });
@@ -1076,6 +1083,15 @@ function refreshHeatmapLayers() {
     const opacity = map.getPaintProperty(layer.id, "heatmap-opacity");
     map.setPaintProperty(layer.id, "heatmap-opacity", opacity ?? 1);
   }
+}
+
+function combinedGeoJsonBounds(collections: unknown[]): [[number, number], [number, number]] | null {
+  const bounds = collections.map(geoJsonBounds).filter((value) => value !== null);
+  if (!bounds.length) return null;
+  return [
+    [Math.min(...bounds.map((value) => value[0][0])), Math.min(...bounds.map((value) => value[0][1]))],
+    [Math.max(...bounds.map((value) => value[1][0])), Math.max(...bounds.map((value) => value[1][1]))],
+  ];
 }
 
 function geoJsonBounds(data: unknown): [[number, number], [number, number]] | null {

@@ -278,3 +278,96 @@ test("CMS catalog shares concurrent reads and serves short stale results only to
   await assert.rejects(read("http://frontend", true), "Stale metadata has a finite lifetime");
   await assert.rejects(read("http://other", true), "Never reuse metadata across configured service URLs");
 });
+
+test("network bars share map colors and update their neutral class through the live theme signal", async () => {
+  const { asRecord } = await import("../../../src/frontend/shared/visualization.js");
+  const { withCollectionBarAxes } = await import("../../../src/frontend/shared/collectionChartAxes.js");
+  const networkColors = await import("../../../src/frontend/shared/collectionNetworkColors.js");
+  const source = readFileSync(new URL("../../../src/frontend/utils/collectionChartTheme.ts", import.meta.url), "utf8");
+  const module = { exports: {} as Record<string, any> };
+  runInNewContext(ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText, {
+    module,
+    exports: module.exports,
+    require: (id: string) => {
+      if (id === "~/shared/visualization") return { asRecord };
+      if (id === "~/shared/collectionChartAxes") return { withCollectionBarAxes };
+      if (id === "~/shared/collectionNetworkColors") return networkColors;
+      throw new Error(`Unexpected dependency ${id}`);
+    },
+  });
+  const lite = await import(frontend.resolve("vega-lite"));
+  const vega = await import(frontend.resolve("vega"));
+  const { expressionInterpreter } = await import(frontend.resolve("vega-interpreter"));
+  const range = ["#111111", "#2563eb", "#16a34a"];
+  const authored = {
+    data: {
+      values: [
+        { kind: "car_only", value: 10 },
+        { kind: "car_with_cycle_facility", value: 5 },
+        { kind: "cycle_only", value: 0 },
+      ],
+    },
+    mark: "bar",
+    encoding: {
+      x: { field: "value", type: "quantitative" },
+      y: { field: "kind", type: "nominal" },
+      color: {
+        field: "kind",
+        type: "nominal",
+        scale: { domain: ["car_only", "car_with_cycle_facility", "cycle_only"], range },
+      },
+    },
+  };
+  for (const native of [false, true]) {
+    const input = native ? lite.compile(authored).spec : authored;
+    const before = JSON.stringify(input);
+    const themed = module.exports.withCollectionChartTheme(input, "networkTheme");
+    const compiled = native ? themed : lite.compile(themed).spec;
+    const spec = module.exports.withCollectionChartThemeSignal(compiled, "networkTheme", false);
+    const view = new vega.View(vega.parse(spec, undefined, { ast: true }), {
+      renderer: "none",
+      expr: expressionInterpreter,
+    });
+    try {
+      await view.runAsync();
+      assert.deepEqual(view.scale("color").range(), range);
+      await view.signal("networkTheme", module.exports.collectionChartPalette(true)).runAsync();
+      assert.deepEqual(view.scale("color").range(), ["#ffffff", "#2563eb", "#16a34a"]);
+      await view.signal("networkTheme", module.exports.collectionChartPalette(false)).runAsync();
+      assert.deepEqual(view.scale("color").range(), range);
+      assert.equal(JSON.stringify(input), before);
+    } finally {
+      view.finalize();
+    }
+  }
+});
+
+test("regional KPI bands use inclusive upper limits and the same direction in score bars", async () => {
+  const { thresholdClass, thresholdColor, thresholdZones } = await import("../../../src/frontend/shared/thresholds.js");
+  const thresholds = { orange: 90, yellow: 60, lightgreen: 40, darkgreen: 20 };
+  for (const [value, expected] of [
+    [0, "darkgreen"],
+    [20, "darkgreen"],
+    [20.1, "lightgreen"],
+    [40, "lightgreen"],
+    [40.1, "yellow"],
+    [60, "yellow"],
+    [60.1, "orange"],
+    [90, "orange"],
+    [90.1, "red"],
+  ] as const)
+    assert.equal(thresholdClass(value, thresholds), expected);
+  assert.equal(thresholdClass(null, thresholds), null);
+  assert.equal(thresholdClass(Number.NaN, thresholds), null);
+  assert.equal(thresholdColor(null, thresholds), "#006e94");
+  assert.deepEqual(
+    thresholdZones(thresholds, 126).map((zone) => zone.color),
+    ["darkgreen", "lightgreen", "yellow", "orange", "red"],
+  );
+  assert.ok(Math.abs(thresholdZones(thresholds, 126).reduce((sum, zone) => sum + zone.width, 0) - 100) < 1e-8);
+  assert.equal(thresholdClass(3, { orange: 3, yellow: 3.5, lightgreen: 4.5, darkgreen: 5.5 }), "orange");
+  assert.deepEqual(
+    thresholdZones({ orange: 3, yellow: 3.5, lightgreen: 4.5, darkgreen: 5.5 }, 8).map((zone) => zone.color),
+    ["red", "orange", "yellow", "lightgreen", "darkgreen"],
+  );
+});

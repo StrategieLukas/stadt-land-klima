@@ -35,6 +35,7 @@
 
 <script setup lang="ts">
 import { computed } from "vue";
+import { SCORE_COLORS, thresholdZones } from "~/shared/thresholds";
 
 const props = defineProps<{
   thresholds: Record<string, number>;
@@ -43,13 +44,7 @@ const props = defineProps<{
   isPercentage?: boolean | undefined;
 }>();
 
-const ZONE_COLORS: Record<string, string> = {
-  red: "#E30613",
-  orange: "#F36633",
-  yellow: "#F7A600",
-  lightgreen: "#8DC63F",
-  darkgreen: "#1EA64A",
-};
+const ZONE_COLORS = SCORE_COLORS;
 
 // Normalize thresholds: if is_percentage and all values ≤ 1, treat as ratio scale → multiply by 100
 const normalizedThresholds = computed(() => {
@@ -75,37 +70,19 @@ const normalizedValue = computed(() => {
 
 const axisMax = computed(() => {
   const nt = normalizedThresholds.value;
-  const highest = nt.darkgreen ?? nt.lightgreen ?? nt.yellow ?? nt.orange ?? 0;
+  const highest = Math.max(0, ...Object.values(nt).filter((value): value is number => value !== null));
   return Math.max(highest * 1.4, normalizedValue.value ?? 0, 1);
 });
 
 // Build ordered zones from threshold breakpoints
-const zones = computed(() => {
-  const nt = normalizedThresholds.value;
-  const max = axisMax.value;
-
-  // Collect named breakpoints sorted by value
-  const breaks: { val: number; color: string }[] = [];
-  if (nt.orange != null) breaks.push({ val: nt.orange, color: "orange" });
-  if (nt.yellow != null) breaks.push({ val: nt.yellow, color: "yellow" });
-  if (nt.lightgreen != null) breaks.push({ val: nt.lightgreen, color: "lightgreen" });
-  if (nt.darkgreen != null) breaks.push({ val: nt.darkgreen, color: "darkgreen" });
-  breaks.sort((a, b) => a.val - b.val);
-
-  if (!breaks.length) return [{ color: "red", width: 100 }];
-
-  const raw: { start: number; end: number; color: string }[] = [];
-  // Red zone: 0 to first break
-  raw.push({ start: 0, end: breaks[0]!.val, color: "red" });
-  // Zones between breaks
-  for (let i = 0; i < breaks.length - 1; i++) {
-    raw.push({ start: breaks[i]!.val, end: breaks[i + 1]!.val, color: breaks[i]!.color });
-  }
-  // Final zone: last break to axisMax
-  raw.push({ start: breaks[breaks.length - 1]!.val, end: max, color: breaks[breaks.length - 1]!.color });
-
-  return raw.filter((z) => z.end > z.start).map((z) => ({ color: z.color, width: ((z.end - z.start) / max) * 100 }));
-});
+const zones = computed(() =>
+  thresholdZones(
+    Object.fromEntries(
+      Object.entries(normalizedThresholds.value).filter((entry): entry is [string, number] => entry[1] !== null),
+    ),
+    axisMax.value,
+  ),
+);
 
 const markerPct = computed(() => {
   const v = normalizedValue.value;

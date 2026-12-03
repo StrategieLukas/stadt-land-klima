@@ -260,7 +260,11 @@ test("the actual MapLibre component validates its constructed style before creat
   const helpers = await import("../../../src/frontend/shared/visualization.js");
   const safety = await import("../../../src/frontend/shared/visualizationSafety.js");
   const collectionItems = await import("../../../src/frontend/utils/collectionItems.js");
-  for (const invalid of [false, true]) {
+  for (const [invalid, dark] of [
+    [false, false],
+    [false, true],
+    [true, false],
+  ]) {
     const created: State[] = [];
     let workerUrl = "";
     const module = { exports: {} as State };
@@ -285,6 +289,7 @@ test("the actual MapLibre component validates its constructed style before creat
     };
     const dependencies: State = {
       vue: { ...vue, onMounted() {}, onBeforeUnmount() {} },
+      "~/shared/collectionNetworkColors": await import("../../../src/frontend/shared/collectionNetworkColors.js"),
       "~/shared/visualizationSafety": safety,
       "~/shared/visualization": helpers,
       "~/shared/contracts/geometry": geometry,
@@ -311,7 +316,8 @@ test("the actual MapLibre component validates its constructed style before creat
       },
       console: { warn() {} },
       useNuxtApp: () => ({ $t: (key: string) => key }),
-      useTheme: () => ({ isDark: vue.ref(false) }),
+      useTheme: () => ({ isDark: vue.ref(dark) }),
+      document: { documentElement: { dataset: { theme: dark ? "staedteChallengeDark" : "staedteChallemgeTheme" } } },
       requestAnimationFrame() {},
       window: { location: { origin: "https://site.example" } },
       URL,
@@ -334,6 +340,50 @@ test("the actual MapLibre component validates its constructed style before creat
       },
       { expose() {} },
     ) as State;
+    const colors = [
+      "match",
+      ["get", "classification"],
+      "car_only",
+      "#111111",
+      "car_with_cycle_facility",
+      "#2563eb",
+      "cycle_only",
+      "#16a34a",
+      "#9ca3af",
+    ];
+    const layer = exposed.themeLayer({ id: "network", type: "line", paint: { "line-color": colors } });
+    assert.deepEqual(JSON.parse(JSON.stringify(layer.paint["line-color"])), [
+      "match",
+      ["get", "classification"],
+      "car_only",
+      dark ? "#ffffff" : "#111111",
+      "car_with_cycle_facility",
+      "#2563eb",
+      "cycle_only",
+      "#16a34a",
+      "#9ca3af",
+    ]);
+    assert.equal(colors[3], "#111111", "Theme conversion must preserve the authored expression");
+    const origin = { type: "Feature", geometry: { type: "Point", coordinates: [8, 49] } };
+    const destination = {
+      type: "Feature",
+      geometry: {
+        type: "Polygon",
+        coordinates: [
+          [
+            [7, 48],
+            [10, 48],
+            [10, 51],
+            [7, 48],
+          ],
+        ],
+      },
+    };
+    assert.deepEqual(JSON.parse(JSON.stringify(exposed.combinedGeoJsonBounds([origin, destination]))), [
+      [7, 48],
+      [10, 51],
+    ]);
+    assert.equal(exposed.combinedGeoJsonBounds([null, { type: "FeatureCollection", features: [] }]), null);
     exposed.containerRef.value = {};
     await exposed.renderMap();
     assert.equal(created.length, invalid ? 0 : 1);
