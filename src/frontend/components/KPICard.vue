@@ -37,6 +37,7 @@
 </template>
 
 <script setup lang="ts">
+import { thresholdColor } from "~/shared/thresholds";
 import { ref, computed, onMounted, watch } from "vue";
 import { useSlzLocale } from "~/composables/useSlzLocale";
 import type { RenderElement, CollectionSummary } from "~/types/slz-api";
@@ -102,16 +103,7 @@ const kpiDisplayValue = computed(() => {
   return v.toLocaleString("de-DE");
 });
 
-const kpiColor = computed(() => {
-  const v = kpiValue.value;
-  const th = props.element.thresholds ?? {};
-  if (v === null || !Object.keys(th).length) return "#006e94";
-  if (th.darkgreen != null && v >= th.darkgreen) return "#1EA64A";
-  if (th.lightgreen != null && v >= th.lightgreen) return "#8DC63F";
-  if (th.yellow != null && v >= th.yellow) return "#F7A600";
-  if (th.orange != null && v >= th.orange) return "#F36633";
-  return "#E30613";
-});
+const kpiColor = computed(() => thresholdColor(kpiValue.value, props.element.thresholds ?? {}, "#006e94"));
 
 watch(
   () => props.summary,

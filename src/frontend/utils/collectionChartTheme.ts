@@ -1,11 +1,26 @@
 import type { Spec as VegaSpec } from "vega";
+import { COLLECTION_NETWORK_NEUTRAL } from "~/shared/collectionNetworkColors";
 import { asRecord } from "~/shared/visualization";
 import { withCollectionBarAxes } from "~/shared/collectionChartAxes";
 
 export const COLLECTION_CHART_FONT = 'Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
 const palettes = {
-  light: { background: "#ffffff", foreground: "#505050", label: "#505050", grid: "#e5e7eb", outline: "#d9dfd3" },
-  dark: { background: "#17212b", foreground: "#d0dce5", label: "#8aa4b8", grid: "#243444", outline: "#344454" },
+  light: {
+    networkNeutral: COLLECTION_NETWORK_NEUTRAL.light,
+    background: "#ffffff",
+    foreground: "#505050",
+    label: "#505050",
+    grid: "#e5e7eb",
+    outline: "#d9dfd3",
+  },
+  dark: {
+    networkNeutral: COLLECTION_NETWORK_NEUTRAL.dark,
+    background: "#17212b",
+    foreground: "#d0dce5",
+    label: "#8aa4b8",
+    grid: "#243444",
+    outline: "#344454",
+  },
 };
 export function collectionChartPalette(dark: boolean) {
   return palettes[dark ? "dark" : "light"];
@@ -38,6 +53,25 @@ export function withCollectionChartTheme(input: unknown, signalName: string) {
   const visit = (value: unknown) => {
     const node = asRecord(value);
     if (!node) return;
+    const themeScale = (value: unknown) => {
+      const scale = asRecord(value);
+      if (Array.isArray(scale?.range))
+        scale.range = scale.range.map((entry: unknown) =>
+          typeof entry === "string" && entry.toLowerCase() === COLLECTION_NETWORK_NEUTRAL.light
+            ? color("networkNeutral")
+            : entry,
+        );
+    };
+    const encoding = asRecord(node.encoding);
+    for (const channel of ["color", "fill", "stroke"]) {
+      const definition = asRecord(encoding?.[channel]);
+      themeScale(definition?.scale);
+      const conditions = definition?.condition;
+      for (const condition of Array.isArray(conditions) ? conditions : [conditions])
+        themeScale(asRecord(condition)?.scale);
+    }
+    if (Array.isArray(node.scales)) node.scales.forEach(themeScale);
+    if (Array.isArray(node.marks)) node.marks.forEach(visit);
     const mark = asRecord(node.mark);
     if (mark?.type === "rule" && asRecord(asRecord(node.encoding)?.x)?.field === "display_area_value")
       mark.color = color("foreground");

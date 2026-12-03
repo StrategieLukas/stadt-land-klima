@@ -149,6 +149,7 @@
 </template>
 
 <script setup lang="ts">
+import { thresholdColor } from "~/shared/thresholds";
 import type { z } from "zod";
 import { SummarySchema, PipelineSchema } from "~/shared/contracts/slz";
 import { cloneVisualization, asRecord } from "~/shared/visualization";
@@ -315,16 +316,7 @@ const kpiDisplayValue = computed(() => {
   return v.toLocaleString("de-DE");
 });
 
-const kpiColor = computed(() => {
-  const v = kpiValue.value;
-  const t = kpiElement.value?.thresholds ?? {};
-  if (v === null || !Object.keys(t).length) return "#006e94";
-  if (t.darkgreen != null && v >= t.darkgreen) return "#1EA64A";
-  if (t.lightgreen != null && v >= t.lightgreen) return "#8DC63F";
-  if (t.yellow != null && v >= t.yellow) return "#F7A600";
-  if (t.orange != null && v >= t.orange) return "#F36633";
-  return "#E30613";
-});
+const kpiColor = computed(() => thresholdColor(kpiValue.value, kpiElement.value?.thresholds ?? {}, "#006e94"));
 
 // Fetch
 async function loadData() {

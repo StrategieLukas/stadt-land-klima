@@ -82,6 +82,7 @@
 </template>
 
 <script setup lang="ts">
+import { thresholdColor } from "~/shared/thresholds";
 import { Icon } from "@iconify/vue";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import type { Collection } from "~/types/slz-api";
@@ -154,16 +155,7 @@ const kpiValue = computed(() => {
 const kpiDisplay = computed(() =>
   kpi.value ? formatKpiValue(kpi.value, kpiValue.value, canonicalKpi.value?.precision) : "Keine KPI",
 );
-const kpiCategoryColor = computed(() => {
-  const v = kpiValue.value;
-  const thresholds = kpi.value?.thresholds ?? {};
-  if (v === null || !Object.keys(thresholds).length) return color.value;
-  if (thresholds.darkgreen != null && v >= thresholds.darkgreen) return "#1EA64A";
-  if (thresholds.lightgreen != null && v >= thresholds.lightgreen) return "#8DC63F";
-  if (thresholds.yellow != null && v >= thresholds.yellow) return "#F7A600";
-  if (thresholds.orange != null && v >= thresholds.orange) return "#F36633";
-  return "#E30613";
-});
+const kpiCategoryColor = computed(() => thresholdColor(kpiValue.value, kpi.value?.thresholds ?? {}, color.value));
 const kpiTintBackground = computed(() => hexToRgba(kpiCategoryColor.value ?? color.value ?? "#006e94", 0.11));
 const kpiTooltip = computed(() => {
   const parts = [kpiLabel.value, kpiDisplay.value, unitLabel.value].filter(Boolean);
