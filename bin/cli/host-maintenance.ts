@@ -85,6 +85,7 @@ export function hostArtifacts(
   for (const file of [
     "application.caddy",
     "directus.caddy",
+    "geoip.caddy",
     "legacy-cms.caddy",
     "global-options.caddy",
     "global.future.caddy",
@@ -239,6 +240,11 @@ export function performHostMaintenance(action: "plan" | "install" | "verify", co
     if (checkout.trim()) throw new Error("Install and verify only from a clean, reviewed checkout");
   }
   if (action === "install") {
+    const caddyModules = run("/usr/local/bin/caddy", ["list-modules"]).split("\n");
+    if (!caddyModules.includes("http.matchers.slk_allowed_source"))
+      throw new Error("Install the reviewed GeoIP-enabled Caddy binary before installing the host Caddyfiles");
+    run("runuser", ["-u", "caddy", "--", "test", "-s", "/etc/caddy/geoip/current/allowed-ranges"]);
+    run("nft", ["list", "chain", "inet", "slk_geoip", "drop_ingress"]);
     const check = mkdtempSync(join(tmpdir(), "slk-sudoers-"));
     const candidate = join(check, "release-backup");
     try {

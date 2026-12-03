@@ -67,7 +67,11 @@ try {
     "SLK_CADDY_HTTP_PORT=8080",
     "--env",
     "SLK_CADDY_HTTPS_PORT=8443",
+    "--env",
+    "SLK_GEOIP_RANGES=/fixture/allowed-ranges",
   ];
+  const allowedRanges = join(directory, "allowed-ranges");
+  writeFileSync(allowedRanges, "203.0.113.55 203.0.113.55\n2001:db8::1 2001:db8::1\n");
   const confined = [
     "--read-only",
     "--cap-drop",
@@ -205,16 +209,64 @@ try {
         req.flushHeaders();
       } else req.end(body);
     });
-  let ready = false;
-  for (let attempt = 0; attempt < 50 && !ready; attempt++) {
-    try {
-      ready = (await fetch("/")).status === 200;
-    } catch {
-      /* Wait for fixture only. */
+  const reload = (file: string) =>
+    podman(
+      "exec",
+      name,
+      "/usr/bin/caddy",
+      "reload",
+      "--force",
+      "--address",
+      "unix//run/caddy/admin.sock",
+      "--config",
+      "/etc/caddy/" + file,
+      "--adapter",
+      "caddyfile",
+    );
+  const waitForStatus = async (status: number) => {
+    for (let attempt = 0; attempt < 50; attempt++) {
+      try {
+        if ((await fetch("/")).status === status) return;
+      } catch {
+        /* Wait for fixture only. */
+      }
+      await new Promise((resolve) => setTimeout(resolve, 100));
     }
-    if (!ready) await new Promise((resolve) => setTimeout(resolve, 100));
-  }
-  assert.ok(ready, "Isolated Caddy/upstream must start");
+    assert.fail(`Isolated gateway did not return HTTP ${status}`);
+  };
+  await waitForStatus(403);
+  const assertRegionalDenial = async (host: string, path: string, plain = false) => {
+    const result = await fetch(
+      path,
+      { "X-Forwarded-For": "203.0.113.55", "X-Real-IP": "203.0.113.55", Forwarded: "for=203.0.113.55" },
+      undefined,
+      host,
+      plain,
+    );
+    assert.equal(result.status, 403, host + path);
+    assert.equal(result.headers.location, undefined);
+    assert.equal(result.headers["cache-control"], "no-store");
+    assert.equal(result.headers["content-type"], "text/html; charset=utf-8");
+    assert.match(result.body, /Zugriff aus deiner Region nicht verfügbar/);
+    assert.match(result.body, /available only from certain countries/);
+    assert.match(result.body, /disponibile solo da alcuni Paesi/);
+    assert.doesNotMatch(result.body, /203\.0\.113\.55|<script/i);
+  };
+  await assertRegionalDenial("www.stadt-land-klima.de", "/");
+  await assertRegionalDenial("www.stadt-land-klima.de", "/redirect", true);
+  await assertRegionalDenial("stadt-land-klima.de", "/redirect");
+  reload("Caddyfile.staging");
+  await assertRegionalDenial("staging.stadt-land-klima.de", "/", true);
+  await assertRegionalDenial("staging.stadt-land-klima.de", "/_nuxt/chunk.js");
+  reload("Caddyfile.future");
+  await assertRegionalDenial("future.stadt-land-klima.de", "/backend/admin");
+  await assertRegionalDenial("directus.stadt-land-klima.de", "/admin");
+  await assertRegionalDenial("directus.stadt-land-klima.de", "/admin", true);
+
+  // All fixture peers are now allowed. The remaining suite exercises existing routing.
+  writeFileSync(allowedRanges, "0.0.0.0 255.255.255.255\n:: ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff\n");
+  reload("Caddyfile");
+  await waitForStatus(200);
   assert.equal(
     (await fetch("/redirect?keep=1", {}, undefined, "www.stadt-land-klima.de", true)).headers.location,
     "https://www.stadt-land-klima.de/redirect?keep=1",
@@ -420,18 +472,7 @@ try {
   assert.match(logs, /"userAgent":"bot"/);
   await new Promise((resolve) => setTimeout(resolve, 1100));
   await fetch("/_test/cms-up");
-  podman(
-    "exec",
-    name,
-    "/usr/bin/caddy",
-    "reload",
-    "--address",
-    "unix//run/caddy/admin.sock",
-    "--config",
-    "/etc/caddy/Caddyfile.future",
-    "--adapter",
-    "caddyfile",
-  );
+  reload("Caddyfile.future");
   const cms = (path: string, headers: Record<string, string> = {}, body?: Buffer) =>
     fetch(path, headers, body, "directus.stadt-land-klima.de");
   const website = (path: string, headers: Record<string, string> = {}, body?: Buffer) =>

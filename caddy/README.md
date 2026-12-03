@@ -14,13 +14,15 @@ npm --prefix bin/test_suite run test:security:caddy
 ```
 
 The image pins Caddy 2.11.9, the rate-limit module commit and reviewed Go dependency
-replacement. Stock Caddy lacks this module and must fail validation. The package
+replacement. It also builds the repository's GeoIP matcher and snapshot preparer.
+Stock Caddy lacks the required modules and must fail validation. The package
 absence gate and retained module/import inventories remain in the build. The
 image runs as 1000:1000, capless on high container ports; no certificates or
 application credentials are copied into it.
 
 For a host installation, copy the reviewed binary to `/usr/local/bin/caddy` and
-the selected entrypoint, `global.caddy` and `application.caddy` to `/etc/caddy`.
+install the selected entrypoint and its companion imports, including `geoip.caddy`,
+under `/etc/caddy`. Prepare the [regional access snapshot](#regional-access) first.
 Adapt `caddy.service.example`; the dedicated account needs neither engine access
 nor application/database credentials. Its only host listener capability is
 NET_BIND_SERVICE. Keep the admin endpoint on the private Unix socket.
@@ -60,6 +62,71 @@ These are sliding windows keyed by the socket peer. Keep asset/page budgets
 separate and bound gateway memory/process use; peer/window state grows with
 traffic. A new CDN/load balancer requires a deliberate trusted-proxy/client-IP
 review, not trust of arbitrary incoming forwarding headers.
+
+## Regional access
+
+- The host drops all inbound IPv4 and IPv6 traffic from IPs that DB-IP locates in Belarus,
+  China (including Hong Kong and Macao), North Korea, Russia or Singapore. The
+  dedicated `inet slk_geoip` table checks source addresses before routing and
+  connection tracking. It covers every port and IP protocol, including SSH,
+  forwarded connections and packets sent in reply to host-initiated connections.
+- Caddy allows UN M49 Europe (subject to the drops above), Kosovo, Cyprus and EU
+  outermost regions with distinct country codes. It also allows Australia, Canada,
+  New Zealand, South Africa, Türkiye and the United States. Other and unknown
+  addresses receive a self-contained, uncached German, English and Italian 403
+  page before redirects or upstream processing. Local development uses its
+  separate loopback ports. GeoIP classifies the connection's public exit IP.
+- These rules assume Caddy is the public gateway and receives the actual socket
+  peer. The app, CMS and maintenance upstreams must stay on loopback. Moving behind
+  a proxy requires revisiting both layers.
+
+### Prepare and activate a snapshot
+
+The reviewed image includes `/usr/bin/slk-geoip`. It downloads the current public
+DB-IP Country Lite CSV over HTTPS, falling back to the previous month if the
+current release returns 404. Run the preparer as an unprivileged user in a writable
+workspace. The destination must be a new directory. Use `-month YYYY-MM` to reproduce
+a particular release. The generated allowlist, firewall transaction and source
+record come from the same validated dataset.
+
+```bash
+slk-geoip ./geoip-2026-12
+```
+
+For an approved host change, keep both generated files and the source record in one
+root-owned release directory under `/etc/caddy/geoip/snapshots/`. Grant the Caddy
+group read access to `allowed-ranges` and traversal of its parents. Keep the
+previous release and gateway binary/config available for rollback.
+
+1. Prepare the replacement Caddy binary and configuration. Validate with the
+   service's actual environment and certificate paths, using `SLK_GEOIP_RANGES`
+   to point validation at the candidate allowlist. Check certificate renewal for
+   every public hostname. DNS-01 works independently of the web firewall and is
+   suitable if inbound ACME validation would require an exception.
+2. With the host's firewall owner, arrange persistent loading of
+   `/etc/caddy/geoip/current/firewall.nft` after any ruleset flush and before Caddy
+   starts advertising the hosts. For hosts managed by `nftables.service`, include
+   the file after the existing firewall definitions and enable the service at
+   boot. Check that firewall reloads preserve the dedicated table. Validate the
+   candidate with `nft --check --file <candidate>/firewall.nft`, then load it with
+   `nft --file <candidate>/firewall.nft`. This replaces only the SLK table in one
+   transaction.
+3. Atomically replace the `/etc/caddy/geoip/current` symlink with a link to the
+   candidate directory. For a managed production host, install the reviewed
+   Caddyfiles through `slk host install`. Reload Caddy with `--force` through its admin socket.
+   The matcher reads the ranges during provisioning. A plain reload can skip
+   data-only changes. When the allowlist is missing or malformed, the proposed
+   configuration fails to load. After an unsuccessful activation, restore the
+   previous firewall transaction, link and Caddy config and verify both layers.
+4. Verify drops for SSH, web traffic and a non-web protocol from test IPs in the
+   blocked tier over both address families. Check operator SSH from an unblocked
+   address, 403 responses from a country such as Japan, and normal website and CMS
+   responses from Germany, the UK and the US. Verify boot persistence and continue
+   checking the source release monthly, preparing and validating a new snapshot
+   when DB-IP publishes it.
+
+The dataset is [DB-IP Country Lite](https://db-ip.com/db/download/ip-to-country-lite),
+licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
 ## Certificates and private state
 
@@ -108,10 +175,12 @@ files use the same fallback/cache behavior. Metadata is a read-only runtime moun
 generated from allowlisted public settings when maintenance starts/restarts;
 private application keys never enter that script or image.
 
-The `test:security:caddy` fixture validates all four entrypoints with trusted temporary
+The `test:security:caddy` fixture validates all five entrypoints with trusted temporary
 TLS and isolated Node upstreams. It covers redirects, query/path/upgrade guards,
 forwarding, nonce CSP, referrers/log canaries, body bounds, maintenance fallback and
-independent static/page budgets and 180-chunk CMS admin loading. No application database or mail is used. Actual
+independent static/page budgets and 180-chunk CMS admin loading. Regional denials
+cover transport, forwarding-header spoofing and website/CMS/legacy route ordering.
+The image build runs the policy compiler and matcher tests. No application database or mail is used. Actual
 certificate renewal, rootless engine behavior, host systemd/reboot and full traffic
 acceptance remain target checks. `SLK_CADDY_IMAGE` selects a reviewed prebuilt image;
 `SLK_CADDY_SECCOMP` applies the derived confinement profile to the fixture.
@@ -144,7 +213,7 @@ refresh cookies with SameSite Strict. SameSite alone does not isolate sibling
 subdomains. Retire old-origin interactive sessions after cutover; service/static
 credentials and candidate/municipality-preview tokens remain untouched.
 
-The real TLS fixture in `bin/test_suite/src/caddySecurity.ts` validates all four
+The real TLS fixture in `bin/test_suite/src/caddySecurity.ts` validates all five
 entrypoints, redirects, closed legacy APIs, cross-origin write denial, credential
 stripping on public assets, retained private asset authorization, 180 admin chunks,
 continued API rate limiting and filtered logs. DNS/ACME and authenticated editorial

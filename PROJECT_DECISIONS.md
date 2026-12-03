@@ -457,12 +457,14 @@ embed route permits the checked HTTPS LocalZero/GermanZero partner origins.
 Maintenance is a fallback, not an editorial write lock.
 
 The public gateway has three geographic outcomes over IPv4 and IPv6. One DB-IP
-snapshot generates both the dedicated nftables drop table for the configured
-countries and the Caddy allowlist for Europe and the explicit additional countries.
+snapshot generates both the dedicated nftables table that drops all inbound
+packets from the configured countries and the Caddy allowlist for Europe and the
+explicit additional countries.
 Caddy matches the connecting socket peer and serves an uncached regional 403
 before redirects and upstreams for all other addresses. Activate and roll back both
-artifacts together. Keep the public web ports, loopback backends, SSH and certificate
-renewal boundaries described in the [gateway runbook](caddy/README.md#regional-access).
+artifacts together. The firewall covers SSH and forwarded IP traffic. The
+[gateway runbook](caddy/README.md#regional-access) covers operator access and
+certificate renewal verification.
 
 A separate CMS hostname limits website-XSS impact on Data Studio sessions even
 on the same host. Path, HttpOnly and SameSite do not isolate browser origins.

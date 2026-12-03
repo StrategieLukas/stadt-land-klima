@@ -1,0 +1,36 @@
+(slk_geoip) {
+	@slk_outside_region {
+		not slk_allowed_source {$SLK_GEOIP_RANGES:/etc/caddy/geoip/current/allowed-ranges}
+	}
+	route @slk_outside_region {
+		header {
+			-Server
+			Cache-Control no-store
+			Content-Type "text/html; charset=utf-8"
+			Content-Security-Policy "default-src 'none'; frame-ancestors 'none'; base-uri 'none'"
+			Referrer-Policy no-referrer
+			X-Content-Type-Options nosniff
+		}
+		respond 403 {
+			body <<DENIAL
+				<!doctype html>
+				<html lang="de">
+				<head>
+				<meta charset="utf-8">
+				<meta name="viewport" content="width=device-width, initial-scale=1">
+				<title>Zugriff aus deiner Region nicht verfügbar – Stadt.Land.Klima!</title>
+				</head>
+				<body>
+				<main>
+				<h1>Zugriff aus deiner Region nicht verfügbar</h1>
+				<p>Stadt.Land.Klima! ist nur aus bestimmten Ländern verfügbar. Deine Internetverbindung wurde keinem dieser Länder zugeordnet.</p>
+				<p lang="en">Stadt.Land.Klima! is available only from certain countries. Your internet connection could not be identified as coming from one of them.</p>
+				<p lang="it">Stadt.Land.Klima! è disponibile solo da alcuni Paesi. Non è stato possibile attribuire la tua connessione Internet a uno di questi Paesi.</p>
+				<p><a lang="en" href="https://db-ip.com/">IP geolocation by DB-IP</a></p>
+				</main>
+				</body>
+				</html>
+				DENIAL
+		}
+	}
+}

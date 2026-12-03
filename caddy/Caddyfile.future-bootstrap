@@ -2,15 +2,20 @@
 import global.future.caddy
 import application.caddy
 import directus.caddy
+import geoip.caddy
 
 http://future.stadt-land-klima.de, http://directus.stadt-land-klima.de {
-	redir https://{host}{uri} 308
+	import slk_geoip
+	route {
+		redir https://{host}{uri} 308
+	}
 }
 
 https://future.stadt-land-klima.de {
 	tls {$SLK_CADDY_CERT} {$SLK_CADDY_KEY} {
 		protocols tls1.2 tls1.3
 	}
+	import slk_geoip
 	import slk_application
 }
 
@@ -18,5 +23,6 @@ https://directus.stadt-land-klima.de {
 	tls {$SLK_CADDY_CERT} {$SLK_CADDY_KEY} {
 		protocols tls1.2 tls1.3
 	}
+	import slk_geoip
 	import slk_directus
 }
