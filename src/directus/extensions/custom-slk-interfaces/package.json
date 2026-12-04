@@ -98,7 +98,7 @@
   "dependencies": {
     "@directus/errors": "^3.0.0",
     "slugify": "^1.6.9",
-    "dompurify": "^3.4.17"
+    "dompurify": "^3.5.1"
   },
   "devDependencies": {
     "@directus/extensions-sdk": "18.1.1",

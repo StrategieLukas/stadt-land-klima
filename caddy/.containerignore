@@ -1,2 +1,4 @@
 *
 !Containerfile
+!geoip/
+!geoip/**

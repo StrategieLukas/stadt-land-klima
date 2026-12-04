@@ -1,7 +1,7 @@
 # Install with the custom binary at /usr/local/bin/caddy and config in /etc/caddy.
 [Unit]
 Description=Stadt-Land-Klima Caddy gateway
-After=network-online.target
+After=network-online.target nftables.service
 Wants=network-online.target
 
 [Service]

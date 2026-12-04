@@ -2,12 +2,26 @@ import { posix } from "node:path";
 import { run } from "./process.ts";
 
 export const releaseRemoteOptions = {
-  remote: { type: "string", requiresArg: true, description: "SSH host alias for the deploy user" },
-  "remote-dir": { type: "string", requiresArg: true, description: "Absolute checkout path on the SSH host" },
+  remote: { type: "string", requiresArg: true, description: "SSH host alias configured for deploy or root" },
+  "remote-dir": {
+    type: "string",
+    requiresArg: true,
+    description: "Absolute checkout path on the SSH host (default: deploy's ~/stadt-land-klima)",
+  },
 } as const;
 
 // OpenSSH passes a command string to the deployment user's shell.
 const shellArgument = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
+
+const useDeployAccount = `case "$(id -un)" in
+  deploy) exec "$@" ;;
+  root) exec runuser -u deploy -- env -u XDG_RUNTIME_DIR -u DBUS_SESSION_BUS_ADDRESS "$@" ;;
+  *) printf '%s\\n' 'The SSH alias must log in as deploy or root.' >&2; exit 1 ;;
+esac`;
+
+const updateCheckout = `cd "\${1:-$HOME/stadt-land-klima}" || exit
+shift
+exec env PATH="/usr/local/lib/slk:$PATH" ./bin/slk release update --env production "$@"`;
 
 export async function runReleaseUpdate(config?: string, host?: string, directory?: string) {
   if (host === undefined && directory === undefined) {
@@ -18,16 +32,28 @@ export async function runReleaseUpdate(config?: string, host?: string, directory
   if (typeof host !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/.test(host)) {
     throw new Error("Provide an SSH host alias with --remote, without a username or SSH options");
   }
-  if (typeof directory !== "string" || !posix.isAbsolute(directory)) {
+  if (directory !== undefined && (typeof directory !== "string" || !posix.isAbsolute(directory))) {
     throw new Error("Provide the absolute checkout path on the SSH host with --remote-dir");
   }
   if (config !== undefined && (typeof config !== "string" || !posix.isAbsolute(config))) {
     throw new Error("Provide an absolute path for the private config on the SSH host");
   }
 
-  const command =
-    `cd ${shellArgument(directory)} && exec env PATH="/usr/local/lib/slk:$PATH" ./bin/slk release update --env production` +
-    (config === undefined ? "" : ` ${shellArgument(config)}`);
+  // Resolve the checkout and enter it only after switching to the deployment account.
+  const command = [
+    "/bin/sh",
+    "-c",
+    useDeployAccount,
+    "slk-release-ssh",
+    "/bin/sh",
+    "-c",
+    updateCheckout,
+    "slk-release-update",
+    directory ?? "",
+    ...(config === undefined ? [] : [config]),
+  ]
+    .map(shellArgument)
+    .join(" ");
   await run("ssh", [
     "-nT",
     "-o",
@@ -36,8 +62,6 @@ export async function runReleaseUpdate(config?: string, host?: string, directory
     "ConnectTimeout=10",
     "-o",
     "ForwardAgent=no",
-    "-l",
-    "deploy",
     "--",
     host,
     command,

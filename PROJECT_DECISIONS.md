@@ -21,10 +21,10 @@ Historical migration plans and superseded validation counts have been retired.
 | Stateful services | PostgreSQL 17/PostGIS 3.6, Meilisearch 1.56.2, Redis 8.10.3 | Exact image/digest selection is in Compose. Never attach an incompatible major image to existing data.                                                                                         |
 | Other tooling     | Typst 0.15.1; Caddy 2.11.9 for gateway and maintenance      | Keep download checksums, image pins and gateway-module review.                                                                                                                                 |
 
-Native platform bindings remain optional. Install independently on each OS/CPU;
-do not copy `node_modules` across platforms or use `--omit=optional`. Linux
-validation does not establish native macOS/Windows execution. The manual
-`native-frontend.yml` workflow covers those installations. Tailwind's selected
+Linux is the supported build, test and deployment environment. The manual
+`native-frontend.yml` workflow provides optional macOS and Windows portability
+checks. Native platform bindings remain optional. Install dependencies
+independently on each OS and CPU and include optional packages. Tailwind's selected
 browser floor is Safari 16.4+, Chrome 111+ and Firefox 128+; older browser support
 requires a separate product decision.
 
@@ -227,7 +227,7 @@ browser caches are outside the local stack boundary. A dry run has no side
 effects; mutating runs require existing application containers and attempt
 frontend recovery after failures. No new public administration endpoint is added.
 
-The frontend resolves Nitro's actual listener to upstream node-forge 1.4.3.
+The frontend resolves Nitro's actual listener to upstream node-forge 1.4.4.
 `scripts/check-node-forge.mts` verifies its version and RSA source hash without
 modifying installed dependencies. Signature-forgery regressions and local HTTPS
 certificate generation remain automated gates. The former 1.4.0 source backport
@@ -456,6 +456,16 @@ CORS/referrers and separate API/page/static budgets. Only the explicit Wahlcheck
 embed route permits the checked HTTPS LocalZero/GermanZero partner origins.
 Maintenance is a fallback, not an editorial write lock.
 
+The public gateway has three geographic outcomes over IPv4 and IPv6. One DB-IP
+snapshot generates both the dedicated nftables table that drops all inbound
+packets from the configured countries and the Caddy allowlist for Europe and the
+explicit additional countries.
+Caddy matches the connecting socket peer and serves an uncached regional 403
+before redirects and upstreams for all other addresses. Activate and roll back both
+artifacts together. The firewall covers SSH and forwarded IP traffic. The
+[gateway runbook](caddy/README.md#regional-access) covers operator access and
+certificate renewal verification.
+
 A separate CMS hostname limits website-XSS impact on Data Studio sessions even
 on the same host. Path, HttpOnly and SameSite do not isolate browser origins.
 Coordinate DNS/TLS, public/private URLs, cookies/CORS and retirement of old-origin
@@ -520,8 +530,12 @@ commands for more output. An unchanged verified application tree needs no repeat
 full run solely for a documentation commit or transfer. Exit codes, signals,
 timeouts and prerequisites determine outcomes; diagnostic text is never parsed
 to infer a pass.
-For application changes, selected runs do not replace complete verification. After investigating current upstream fixes, an authorized push may proceed with documented, currently unresolvable dependency advisories as its only remaining failures; audit exit statuses and findings stay unchanged. Exception eligibility is manually reviewed and never converts the check report or CI to a pass. Native matrix and deployed
-revision acceptance remain explicit separate environments. See [check runner
+For application changes, selected runs do not replace complete verification. An
+authorized push may proceed with documented dependency advisories as its only
+remaining failures if they are unresolvable within project constraints or verified
+inapplicable to the supported Linux workflows. Audit findings and exit statuses
+stay intact. Optional native portability and deployed acceptance use separate environments.
+See [check runner
 reference](docs/CHECKS.md). Curl localhost:8080 after frontend changes.
 Explicit full HTTPS/editor/image/proxy/storage tests use disposable environments;
 do not run writable fixture suites against production. The quality workflow and
@@ -587,6 +601,26 @@ in depth. This reassessment changes no dependency version, security control or
 raw audit result; the dated disposition is renewed only with the evidence above.
 Deployed and native-host acceptance still require their own environments.
 
+### Linux-only advisory disposition
+
+The 2026-12-01 review scoped `cross-spawn@7.0.6` to Windows batch-file execution.
+The 2026-12-03 update locks `cross-spawn@7.1.2` in frontend and extension tooling
+and replaces the Directus image copy. The reviewed image gate now requires the
+finding to be absent. [GHSA-ghv9-86vm-4v8m](https://github.com/advisories/GHSA-ghv9-86vm-4v8m)
+
+### Dependency refresh (2026-12-03)
+
+- The frontend and Directus runtime use `tar@8.1.2`. The frontend override is scoped
+  to `@mapbox/node-pre-gyp`, whose range still selects `tar` 7. The rebuilt image
+  checks the same gzipped extension archive extraction API that Directus uses.
+- The lockfiles update `ws` to `8.23.1` and retain `7.5.14` for bundled Directus
+  clients on major 7. The Directus image and frontend use `terser@5.51.4`, and the
+  image uses `fast-xml-parser@5.12.1` for the vendor XML parser.
+- Frontend build tooling uses `glob@14.0.6` under `@vercel/nft` and
+  `minimatch@11.0.10`. The integrity check retains a source pin for `node-forge@1.4.4`.
+  The consent and shared interface bundles resolve `dompurify@3.5.1`, which includes
+  the follow-up fix for [GHSA-hrxw-jjj6-2g2j](https://github.com/advisories/GHSA-hrxw-jjj6-2g2j).
+
 ## Upstream integration (2026-11-12)
 
 - Preserve the feedback/UI fixes, safe legacy CMS HTML normalization, authored
@@ -615,6 +649,11 @@ It never upgrades/recreates datastore containers. Runtime input hashes control b
 image rebuilds; application revision labels and actual public DTO reads verify
 cutover. Existing guarded activation handles rollback, including post-cutover read
 failures. Private dotenv files remain runtime inputs rather than build inputs.
+
+The optional SSH launcher uses the configured alias from either a workstation or
+the server. A root SSH login switches to `deploy` before entering the checkout
+and running release code. The default SSH checkout matches the host installation
+at `~/stadt-land-klima` for `deploy`.
 
 The release backup service is installed from reviewed root-owned source. Its only
 deployment-user elevation is the exact fixed `systemctl start slk-release-backup.service`

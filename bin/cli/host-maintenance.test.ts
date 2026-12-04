@@ -86,6 +86,7 @@ test("host plan includes all executable dependencies, pinned runtime and current
   ])
     assert.ok(text(`/usr/local/lib/slk/${name}`).length > 100);
   assert.equal(text("/etc/caddy/Caddyfile"), readFileSync(join(root, "caddy/Caddyfile.production"), "utf8"));
+  assert.equal(text("/etc/caddy/geoip.caddy"), readFileSync(join(root, "caddy/geoip.caddy"), "utf8"));
   assert.match(text("/etc/systemd/system/staedtechallenge-backup.timer"), /03:30:00 Europe\/Berlin/);
 });
 

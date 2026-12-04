@@ -87,11 +87,18 @@ if (reviewed) {
     ],
     { stdio: "inherit", timeout: 60_000 },
   );
+  const imagePlatform = execFileSync("podman", ["image", "inspect", "--format", "{{.Os}}", image], {
+    encoding: "utf8",
+    timeout: 60_000,
+  }).trim();
   const unknown = findings.filter(
     (finding) =>
       !IMAGE_ADVISORY_REVIEW.some(
         (review) =>
-          review.name === finding.name && review.version === finding.version && finding.url.endsWith("/" + review.id),
+          review.name === finding.name &&
+          review.version === finding.version &&
+          finding.url === `https://github.com/advisories/${review.id}` &&
+          (!("platform" in review) || review.platform === imagePlatform),
       ),
   );
   if (unknown.length) throw Error(`${unknown.length} image advisories lack an exact current disposition`);

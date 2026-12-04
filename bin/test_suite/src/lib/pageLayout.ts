@@ -4,8 +4,15 @@ import { newContext, waitForHydration } from "./browser.js";
 
 /** Check usable document geometry, excluding the browser's reserved scrollbar strip. */
 export async function assertPageGutter(page: Page, headingMaxWidth?: number): Promise<void> {
-  if (headingMaxWidth !== undefined) await page.locator(".slk-page-main h1:visible").first().waitFor();
   const width = page.viewportSize()!.width;
+  const label = `${new URL(page.url()).pathname} at ${width}px`;
+  if (headingMaxWidth !== undefined) {
+    try {
+      await page.locator(".slk-page-main h1:visible").first().waitFor();
+    } catch (cause) {
+      throw new Error(`${label}: expected a visible main heading`, { cause });
+    }
+  }
   const gutter = width < 640 ? 16 : width < 768 ? 24 : 32;
   const geometry = await page.locator(".slk-page-main").evaluate((main) => {
     const shell = main.querySelector<HTMLElement>(":scope > [data-content-width]")!;
@@ -27,7 +34,6 @@ export async function assertPageGutter(page: Page, headingMaxWidth?: number): Pr
       overflow: document.documentElement.scrollWidth > innerWidth,
     };
   });
-  const label = `${new URL(page.url()).pathname} at ${width}px`;
   const contentWidth = Math.min(geometry.width - 2 * gutter, geometry.full ? Infinity : 1280);
   const left = geometry.x + (geometry.width - contentWidth) / 2;
   assert.deepEqual(geometry.padding, [gutter, gutter], `${label}: one responsive gutter`);
@@ -51,10 +57,9 @@ export async function assertResponsivePageLayouts(
   browser: Browser,
   origin: string,
   details: readonly { path: string; headingMaxWidth?: number }[] = [],
-  parallelThemes = false,
+  { parallelThemes = false, homepageHasHeading = true } = {},
 ): Promise<void> {
   const standard = [
-    "/",
     "/jobs",
     "/organisation",
     "/municipalities",
@@ -105,6 +110,7 @@ export async function assertResponsivePageLayouts(
         await waitForHydration(page);
         await check(headingMaxWidth);
       };
+      await visit("/", homepageHasHeading ? 1280 : undefined);
       for (const path of standard) await visit(path, 1280);
       for (const path of ["/register_localteam", "/projects/submit"]) await visit(path, 768);
       await visit("/municipalities/updates", 896);

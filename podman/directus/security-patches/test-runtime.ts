@@ -601,6 +601,24 @@ await check("deepmerge preserves hostile property names as own data without prot
   });
 });
 
+await check("the replacement tar extracts a gzipped extension archive using the Directus API contract", async () => {
+  const { create, extract } = await import("tar");
+  const directory = mkdtempSync(join(tmpdir(), "slk-extension-archive-"));
+  try {
+    const archive = join(directory, "extension.tgz");
+    const output = join(directory, "output");
+    const manifest = JSON.stringify({ name: "slk-test-extension", version: "1.0.0" });
+    mkdirSync(join(directory, "package"));
+    mkdirSync(output);
+    writeFileSync(join(directory, "package", "package.json"), manifest);
+    await create({ cwd: directory, file: archive, gzip: true }, ["package"]);
+    await extract({ file: archive, cwd: output });
+    assert.equal(readFileSync(join(output, "package", "package.json"), "utf8"), manifest);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
 await check("every bundled vulnerable-library location resolves to the reviewed replacement", async () => {
   const { readdirSync } = await import("node:fs");
   for (const { name, original, version } of dependencyReplacements) {

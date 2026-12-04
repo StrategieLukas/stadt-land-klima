@@ -20,11 +20,12 @@ export const PUBLIC_NUXT_ROUTES = [
     textKeys: ["localteam.register.intro"],
   },
   { id: "static_news", url: "/news", titleKey: "news.title", textKeys: ["news.description"] },
+  { id: "static_jobs", url: "/jobs", titleKey: "jobs.title", textKeys: ["jobs.description"] },
   ...Object.values(JOB_LISTINGS).map(({ id, url, titleKey, descriptionKey }) => ({
     id,
     url,
     titleKey,
-    textKeys: id === JOB_LISTINGS.employment.id ? ([descriptionKey, "jobs.title"] as const) : [descriptionKey],
+    textKeys: [descriptionKey],
   })),
   { id: "static_theses", url: "/abschlussarbeiten", titleKey: "theses.title", textKeys: ["theses.intro"] },
   { id: "static_organisation", url: "/organisation", titleKey: "organisation.title", textKeys: [] },

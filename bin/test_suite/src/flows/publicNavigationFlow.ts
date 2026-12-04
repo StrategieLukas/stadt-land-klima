@@ -262,7 +262,7 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
       name: `Embedded page ${config.runId}`,
       slug: `${slug}-embedded`,
       status: "published",
-      contents: "<p>Embedded public page content</p>",
+      contents: "<h1>Embedded public page content</h1>",
     });
     await create("blocks", {
       uuid: randomUUID(),
@@ -329,8 +329,13 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
           { path: `/news/${slug}`, headingMaxWidth: 768 },
           { path: `/measures/${slug}?v=${slug}` },
           { path: `/${slug}` },
+          { path: `/${slug}-embedded`, headingMaxWidth: 768 },
         ],
-        process.env.SLK_TEST_PARALLEL_LAYOUT === "1",
+        {
+          parallelThemes: process.env.SLK_TEST_PARALLEL_LAYOUT === "1",
+          // A fresh development CMS has no authored homepage.
+          homepageHasHeading: false,
+        },
       );
     });
 

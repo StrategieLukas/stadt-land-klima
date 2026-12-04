@@ -12,8 +12,9 @@ and search containers without upgrading or recreating them. It is appropriate
 for production's existing native-secret datastore transition, rather than fresh
 host/database provisioning. Requirements: Linux x64, rootless Podman, the existing
 unprivileged deployment account and its user systemd manager/linger, AppArmor,
-Caddy with the modules built by `caddy/Containerfile`, Restic and an initialized
-encrypted repository. Existing Caddy certificates/ACME storage and private Restic
+Caddy with the modules built by `caddy/Containerfile`, the installed
+[gateway GeoIP snapshot and nftables table](../caddy/README.md#regional-access),
+Restic and an initialized encrypted repository. Existing Caddy certificates/ACME storage and private Restic
 SSH credentials must be restored separately on a replacement machine.
 
 ## Private configuration
@@ -77,7 +78,7 @@ and match results, without dotenv contents. The installed files comprise:
 - `/usr/local/lib/slk/node` and five standalone TypeScript backup/retention helpers;
 - the backup service and timer, plus the deployment user's application boot unit;
 - `/etc/apparmor.d/slk-rootless`;
-- Caddy's service, production entrypoint and five imported configuration files.
+- Caddy's service, production entrypoint and six imported configuration files.
 
 After installation, explicitly validate/reload Caddy with its existing service
 environment and AppArmor during the approved deployment. Verify both systemd
@@ -85,6 +86,11 @@ timers/units and public read-only acceptance, installed file hashes, OCI revisio
 labels and effective CMS/translation configuration. Confirm the next nightly job
 and remote snapshot/read-back separately; unit tests cannot attest cloud storage.
 Production verification still requires deployment authorization.
+
+For standalone AppArmor setup, run `./podman/apparmor/install.sh` from the
+reviewed root-owned checkout to install and load the profile. Run
+`./podman/apparmor/install.sh --canary` as the deployment account outside the
+confined process to prepare its enforcement check.
 
 Archive necessary private evidence off-host, then remove obsolete diagnostic JS,
 source-transfer bundles and temporary override files introduced during incident

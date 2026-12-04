@@ -353,6 +353,6 @@ This fetches/checks out main, verifies an encrypted off-host checkpoint and an
 isolated database restore, builds/stages the application, imports YAML and checks
 the activated release. It preserves private dotenv files and running datastores.
 `slk deploy update --env production` uses the same guarded workflow.
-From a workstation, add `--remote <ssh-alias> --remote-dir <absolute-host-checkout>`
-to run the same workflow over SSH as `deploy`. See the
-[remote update instructions](docs/PRODUCTION_UPDATE.md#start-the-update-from-a-workstation).
+From a workstation or the server, add `--remote <ssh-alias>` to run the same
+workflow over SSH as `deploy`. The default remote checkout is `~/stadt-land-klima`
+in the `deploy` account. See the [remote update instructions](docs/PRODUCTION_UPDATE.md#start-the-update-over-ssh).

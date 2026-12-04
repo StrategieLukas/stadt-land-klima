@@ -106,9 +106,16 @@
     "node": "^24.22.3 || >=26.12.1"
   },
   "overrides": {
+    "@mapbox/node-pre-gyp": {
+      "tar": "8.1.2"
+    },
+    "@vercel/nft": {
+      "glob": "14.0.6"
+    },
+    "minimatch": "11.0.10",
     "postcss-selector-parser": "^7.2.0",
     "listhen": {
-      "node-forge": "1.4.3"
+      "node-forge": "1.4.4"
     }
   }
 }
