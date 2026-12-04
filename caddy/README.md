@@ -82,16 +82,23 @@ review, not trust of arbitrary incoming forwarding headers.
 
 ### Prepare and activate a snapshot
 
-The reviewed image includes `/usr/bin/slk-geoip`. It downloads the current public
-DB-IP Country Lite CSV over HTTPS, falling back to the previous month if the
-current release returns 404. Run the preparer as an unprivileged user in a writable
-workspace. The destination must be a new directory. Use `-month YYYY-MM` to reproduce
-a particular release. The generated allowlist, firewall transaction and source
-record come from the same validated dataset.
+From a checkout of the pushed deployment branch, prepare the gateway for the
+intended environment. The command builds the repository's Caddy image, extracts
+the Caddy binary and snapshot generator, and selects `Caddyfile.staging` or
+`Caddyfile.production`. It includes the firewall service and Caddy ordering
+drop-in. Supply each additional host-local site import using `--include` when the
+gateway is shared.
 
 ```bash
-slk-geoip ./geoip-2026-12
+./bin/slk gateway prepare ./gateway-production-2026-12 --target production \
+  --month 2026-12 --include campaignmanager.caddy
 ```
+
+Run the preparer as an unprivileged user in a writable workspace. The destination
+must be a new directory. With the month omitted, it tries the current public
+DB-IP Country Lite release over HTTPS and falls back to the previous month on 404. The allowlist, firewall transaction and source record use the same validated
+dataset. The candidate records its Git branch, commit and Caddy image ID in
+`release.json`. The command prepares files without changing active host services.
 
 For an approved host change, keep both generated files and the source record in one
 root-owned release directory under `/etc/caddy/geoip/snapshots/`. Grant the Caddy
@@ -103,21 +110,21 @@ previous release and gateway binary/config available for rollback.
    to point validation at the candidate allowlist. Check certificate renewal for
    every public hostname. DNS-01 works independently of the web firewall and is
    suitable if inbound ACME validation would require an exception.
-2. With the host's firewall owner, arrange persistent loading of
-   `/etc/caddy/geoip/current/firewall.nft` after any ruleset flush and before Caddy
-   starts advertising the hosts. For hosts managed by `nftables.service`, include
-   the file after the existing firewall definitions and enable the service at
-   boot. Check that firewall reloads preserve the dedicated table. Validate the
-   candidate with `nft --check --file <candidate>/firewall.nft`, then load it with
-   `nft --file <candidate>/firewall.nft`. This replaces only the SLK table in one
-   transaction.
+2. With the host's firewall owner, install `slk-geoip.service` in
+   `/etc/systemd/system/` and `caddy.geoip.conf` as
+   `/etc/systemd/system/caddy.service.d/geoip.conf`. This loads the dedicated
+   snapshot after the host firewall and orders Caddy after GeoIP. Verify that
+   other host firewall reloads preserve the SLK table. Validate the candidate
+   using `nft --check --file <candidate>/firewall.nft`. Set up an independent
+   timed rollback before making the first wide-area ingress change.
 3. Atomically replace the `/etc/caddy/geoip/current` symlink with a link to the
-   candidate directory. For a managed production host, install the reviewed
-   Caddyfiles through `slk host install`. Reload Caddy with `--force` through its admin socket.
-   The matcher reads the ranges during provisioning. A plain reload can skip
-   data-only changes. When the allowlist is missing or malformed, the proposed
-   configuration fails to load. After an unsuccessful activation, restore the
-   previous firewall transaction, link and Caddy config and verify both layers.
+   candidate directory. Reload systemd and enable and start `slk-geoip.service`
+   for first activation. Use an explicit service reload for snapshot updates.
+   A new Caddy binary requires a service restart. For data-only changes, reload
+   Caddy with `--force` through its admin socket so the matcher reads new ranges.
+   A missing or malformed allowlist fails validation. After an unsuccessful
+   activation, restore the previous firewall transaction, link and Caddy config
+   and verify both layers.
 4. Verify drops for SSH, web traffic and a non-web protocol from test IPs in the
    blocked tier over both address families. Check operator SSH from an unblocked
    address, 403 responses from a country such as Japan, and normal website and CMS

@@ -7,6 +7,7 @@ import { createBundle, verifyBundle } from "../lib/portable-backup.ts";
 import { node, run, root, CommandError, type Environment } from "./process.ts";
 import { cliVersion, printHelp } from "./presentation.ts";
 import { releaseRemoteOptions, runReleaseUpdate } from "./release-remote.ts";
+import { gatewayTargets } from "./gateway.ts";
 
 process.umask(0o077);
 const passthrough = (args: unknown): string[] => (Array.isArray(args) ? args.map(String) : []);
@@ -48,6 +49,29 @@ const parser = yargs(hideBin(process.argv))
     async (argv) => {
       const { monitoringInstall } = await import("./monitoring-install.ts");
       await monitoringInstall(argv.action!, argv.config);
+    },
+  )
+  .command(
+    "gateway prepare <directory>",
+    "Build a Caddy gateway and GeoIP snapshot from the current Git branch",
+    (p) =>
+      p
+        .positional("directory", { type: "string", description: "New directory for the host gateway candidate" })
+        .option("target", { choices: gatewayTargets, demandOption: true, description: "Gateway host environment" })
+        .option("month", {
+          type: "string",
+          requiresArg: true,
+          description: "DB-IP Country Lite release month (YYYY-MM)",
+        })
+        .option("include", {
+          type: "string",
+          array: true,
+          default: [],
+          description: "Preserve a site import in /etc/caddy",
+        }),
+    async (argv) => {
+      const { prepareGateway } = await import("./gateway.ts");
+      await prepareGateway(argv.target, argv.directory!, argv.month, argv.include);
     },
   )
   .command(

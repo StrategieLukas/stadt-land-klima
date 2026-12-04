@@ -1,0 +1,21 @@
+[Unit]
+Description=Stadt.Land.Klima geographic ingress filter
+DefaultDependencies=no
+Wants=network-pre.target
+After=local-fs.target nftables.service ufw.service
+Before=network-pre.target shutdown.target
+Conflicts=shutdown.target
+ReloadPropagatedFrom=nftables.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/nft --file /etc/caddy/geoip/current/firewall.nft
+ExecReload=/usr/sbin/nft --file /etc/caddy/geoip/current/firewall.nft
+RemainAfterExit=yes
+CapabilityBoundingSet=CAP_NET_ADMIN
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+
+[Install]
+WantedBy=multi-user.target

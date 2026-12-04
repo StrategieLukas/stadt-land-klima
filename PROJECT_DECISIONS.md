@@ -466,6 +466,11 @@ artifacts together. The firewall covers SSH and forwarded IP traffic. The
 [gateway runbook](caddy/README.md#regional-access) covers operator access and
 certificate renewal verification.
 
+`slk gateway prepare` builds the host gateway candidate for an explicit staging
+or production target. The target's site configuration, GeoIP boot unit and Caddy
+ordering drop-in come from Git. Extra sites have separate host-local imports.
+Root activates the host gateway separately from the rootless application update.
+
 A separate CMS hostname limits website-XSS impact on Data Studio sessions even
 on the same host. Path, HttpOnly and SameSite do not isolate browser origins.
 Coordinate DNS/TLS, public/private URLs, cookies/CORS and retirement of old-origin

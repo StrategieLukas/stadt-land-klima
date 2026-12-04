@@ -15,8 +15,11 @@ const accents = {
 
 /** Check the real component CSS, including global theme overrides and interaction states. */
 export async function assertCanonicalButtonStyles(page: Page): Promise<void> {
-  const dark = await page.evaluate(() => document.documentElement.dataset.theme === "staedteChallengeDark");
-  const transitionOverride = await page.addStyleTag({ content: ".canonical-button { transition: none !important; }" });
+  const { dark, reducedMotion } = await page.evaluate(() => ({
+    dark: document.documentElement.dataset.theme === "staedteChallengeDark",
+    reducedMotion: matchMedia("(prefers-reduced-motion: reduce)").matches,
+  }));
+  await page.emulateMedia({ reducedMotion: "reduce" });
   const sampleId = "canonical-button-style-samples";
   try {
     // Clone a rendered component so its scoped selectors and actual icon/label markup remain active.
@@ -115,6 +118,7 @@ export async function assertCanonicalButtonStyles(page: Page): Promise<void> {
       if (textColor) assert.equal(rest.text, textColor, `${accent}: label color survives global theme rules`);
       await button.hover();
       assert.equal((await styles()).outline, expected.fill, `${accent}: hover matches the rendered fill`);
+      await page.mouse.move(0, 0);
       await page.keyboard.press("Tab");
       await button.focus();
       const focused = await styles();
@@ -167,6 +171,6 @@ export async function assertCanonicalButtonStyles(page: Page): Promise<void> {
     }
   } finally {
     await page.locator(`#${sampleId}`).evaluateAll((elements) => elements.forEach((element) => element.remove()));
-    await transitionOverride.evaluate((element) => element.parentNode?.removeChild(element));
+    await page.emulateMedia({ reducedMotion: reducedMotion ? "reduce" : "no-preference" });
   }
 }
