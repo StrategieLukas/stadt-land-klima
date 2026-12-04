@@ -159,6 +159,8 @@ export async function runSearchInteractionFlow(
               await header.press("Enter");
             }
             await expect(page).toHaveURL(`${origin}/contact`);
+            // The URL can update before Nuxt finishes rendering the destination.
+            await expect(page.locator("#feedback-title")).toBeVisible();
             await expect(panel).toBeHidden();
             await header.click();
             await expect(panel).toBeVisible();

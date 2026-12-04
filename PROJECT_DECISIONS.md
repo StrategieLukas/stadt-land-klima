@@ -618,7 +618,8 @@ finding to be absent. [GHSA-ghv9-86vm-4v8m](https://github.com/advisories/GHSA-g
   image uses `fast-xml-parser@5.12.1` for the vendor XML parser.
 - Frontend build tooling uses `glob@14.0.6` under `@vercel/nft` and
   `minimatch@11.0.10`. The integrity check retains a source pin for `node-forge@1.4.4`.
-  The consent and shared interface bundles resolve `dompurify@3.4.18`.
+  The consent and shared interface bundles resolve `dompurify@3.5.1`, which includes
+  the follow-up fix for [GHSA-hrxw-jjj6-2g2j](https://github.com/advisories/GHSA-hrxw-jjj6-2g2j).
 
 ## Upstream integration (2026-11-12)
 
