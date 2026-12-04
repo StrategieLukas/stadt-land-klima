@@ -11,6 +11,7 @@ export const ORGANISATION_TEAM_LABELS = {
     "organisation.team.kommunikation.line2",
     "organisation.team.kommunikation.line3",
   ],
+  finance: ["organisation.team.finance.line1"],
   vorstand: ["organisation.team.vorstand.line1", "organisation.team.vorstand.line2"],
   kassenwart: ["organisation.team.kassenwart.line1"],
 } as const satisfies Record<string, readonly TranslationKey[]>;

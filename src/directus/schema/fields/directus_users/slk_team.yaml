@@ -23,6 +23,8 @@ meta:
         value: massnahmen
       - text: Kommunikation / Öffentlichkeits-Pressearbeit
         value: kommunikation
+      - text: Finanzen
+        value: finance
       - text: Vorstand / Verwaltung
         value: vorstand
       - text: Kassenwart

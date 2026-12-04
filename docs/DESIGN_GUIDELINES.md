@@ -273,6 +273,8 @@ Reference: [thesis listing](../src/frontend/pages/abschlussarbeiten/index.vue).
   layout stability while switching teams, and the matching `RobotoCondensed`
   diagram font. Member-card names use the heading face at 20px/24px; the compact
   avatar labels follow the rules below.
+- Finance uses a full-sized working-group bubble above the diagram divider.
+  The Treasurer remains a separate role below the divider.
 
 References: [jobs landing page](../src/frontend/pages/jobs/index.vue),
 [job listings](../src/frontend/components/Jobs/ListingPage.vue),

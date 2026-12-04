@@ -324,9 +324,8 @@ const { $t } = useNuxtApp();
 const { isDark } = useTheme();
 
 usePageSeo({ title: $t("organisation") });
-// ── SVG layout — coordinates from the original Illustrator SVG ──────────────
-// These are purely geometric/layout values that never need to change via CMS.
-// Label, email, color and tasks come from the organisation_teams Directus collection.
+// ── SVG layout ──────────────────────────────────────────────────────────────
+// Coordinates live here; team details come from the organisation_teams Directus collection.
 const TEAM_LAYOUT = [
   {
     id: "lokalteams",
@@ -367,6 +366,14 @@ const TEAM_LAYOUT = [
     r: 72,
     fontSize: 16,
     lineHeight: 19,
+  },
+  {
+    id: "finance",
+    cx: 240,
+    cy: 250,
+    r: 72,
+    fontSize: 20,
+    lineHeight: 24,
   },
   {
     id: "vorstand",

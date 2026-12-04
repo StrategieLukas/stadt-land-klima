@@ -888,6 +888,7 @@ export const translationKeys = [
   "organisation.members",
   "organisation.no_members",
   "organisation.select_group",
+  "organisation.team.finance.line1",
   "organisation.team.kassenwart.line1",
   "organisation.team.kommunikation.line1",
   "organisation.team.kommunikation.line2",
