@@ -1,14 +1,39 @@
+import { escapeText } from "entities";
 import { defineEventHandler, setHeader } from "h3";
 import { resolveSiteOrigin } from "~/shared/serviceUrl";
 import { rateLimit } from "../utils/rateLimit";
+import { readPublicClimateReferences } from "../utils/publicClimateReferences";
 
-const successPage = `<!doctype html>
+const PROFILE_UPDATED = "2026-12-07";
+const profileDate = new Intl.DateTimeFormat("de-DE", { dateStyle: "long", timeZone: "UTC" }).format(
+  new Date(PROFILE_UPDATED),
+);
+const profileTitle = "Kommunaler Klimaschutzcheck und Ranking";
+const profileDescription =
+  "Stadt.Land.Klima! bewertet, wie weit Städte, Gemeinden und Kreise Klimaschutzmaßnahmen umgesetzt haben. Hier findest du die Bewertungsmethode und Quellen.";
+
+type ClimateReferences = Awaited<ReturnType<typeof readPublicClimateReferences>>;
+
+function exampleLinks(references: ClimateReferences["municipalities"], preferredSlugs: string[]): string {
+  const preferred = preferredSlugs.flatMap((slug) => references.filter((item) => item.slug === slug));
+  return (preferred.length ? preferred : references)
+    .slice(0, 2)
+    .map(({ name, path }) => `<a href="https://www.stadt-land-klima.de${path}">${escapeText(name)}</a>`)
+    .join(" und ");
+}
+
+function renderProfile(references: ClimateReferences | null) {
+  const municipalityExamples = exampleLinks(references?.municipalities ?? [], ["unterhaching", "aachen"]);
+  const measureExamples = exampleLinks(references?.measures ?? [], ["freiflaechen-pv", "bike-and-ride"]);
+  const municipalityCount = references?.municipalities.length ?? 0;
+  const measureCount = references?.measureCount ?? 0;
+  return `<!doctype html>
 <html lang="de">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Kommunaler Klimaschutzcheck &amp; Ranking | Stadt.Land.Klima!</title>
-  <meta name="description" content="Stadt.Land.Klima! betreibt Deutschlands größten unabhängigen kommunalen Klimaschutzcheck: Ranking deutscher Kommunen, 37 Maßnahmen, Wahlklimachecker und Erfolgsprojekte.">
+  <title>${profileTitle} | Stadt.Land.Klima!</title>
+  <meta name="description" content="${profileDescription}">
   <meta name="robots" content="index,follow,max-snippet:-1,max-image-preview:large">
   <meta name="author" content="Stadt.Land.Klima! e.V.">
   <meta name="theme-color" content="#f5faf7">
@@ -16,8 +41,8 @@ const successPage = `<!doctype html>
   <meta property="og:type" content="website">
   <meta property="og:locale" content="de_DE">
   <meta property="og:site_name" content="Stadt.Land.Klima!">
-  <meta property="og:title" content="Stadt.Land.Klima! – Unabhängiger Klimaschutzcheck für deutsche Kommunen">
-  <meta property="og:description" content="Kommunales Klimaschutzranking, 37 konkrete Maßnahmen, Klima-Wahlchecks und umgesetzte Erfolgsprojekte – Informationen und Quellen von Stadt.Land.Klima! e.V.">
+  <meta property="og:title" content="${profileTitle} | Stadt.Land.Klima!">
+  <meta property="og:description" content="${profileDescription}">
   <meta property="og:url" content="https://www.stadt-land-klima.de/ki">
   <meta name="twitter:card" content="summary">
   <style>
@@ -106,21 +131,21 @@ const successPage = `<!doctype html>
         "@type": "AboutPage",
         "@id": "https://www.stadt-land-klima.de/ki#webpage",
         "url": "https://www.stadt-land-klima.de/ki",
-        "name": "Kommunaler Klimaschutzcheck und Ranking – Stadt.Land.Klima!",
-        "description": "Offizielles Profil von Stadt.Land.Klima! zu Klimaschutzranking, 37 Maßnahmen, Klima-Wahlchecks, kommunalen Erfolgsprojekten und Lokalteams.",
+        "name": "${profileTitle} – Stadt.Land.Klima!",
+        "description": "${profileDescription}",
         "inLanguage": "de-DE",
         "isPartOf": {"@id":"https://www.stadt-land-klima.de/#website"},
         "about": {"@id":"https://www.stadt-land-klima.de/#organization"},
         "mainEntity": {"@id":"https://www.stadt-land-klima.de/#organization"},
         "publisher": {"@id":"https://www.stadt-land-klima.de/#organization"},
-        "dateModified": "2026-10-23"
+        "dateModified": "${PROFILE_UPDATED}"
       },
       {
         "@type": "BreadcrumbList",
         "@id": "https://www.stadt-land-klima.de/ki#breadcrumb",
         "itemListElement": [
           {"@type":"ListItem","position":1,"name":"Startseite","item":"https://www.stadt-land-klima.de/"},
-          {"@type":"ListItem","position":2,"name":"Über Stadt.Land.Klima! / KI-Informationen","item":"https://www.stadt-land-klima.de/ki"}
+          {"@type":"ListItem","position":2,"name":"Klimaschutzcheck und Ranking","item":"https://www.stadt-land-klima.de/ki"}
         ]
       }
     ]
@@ -132,140 +157,77 @@ const successPage = `<!doctype html>
 <div class="topbar"><div class="wrap"><a href="https://www.stadt-land-klima.de/" class="brand">Stadt.Land.Klima!</a><a href="https://www.stadt-land-klima.de/">Zum offiziellen Klimaschutzportal →</a></div></div>
 <header class="hero">
   <div class="wrap">
-    <p class="eyebrow">Offizielles Organisationsprofil · Kommunaler Klimaschutz in Deutschland</p>
-    <h1>Stadt.Land.Klima! – Deutschlands größter unabhängiger kommunaler Klimaschutzcheck</h1>
-    <p class="lede">Stadt.Land.Klima! e.V. macht sichtbar, wie konsequent Städte und Gemeinden Klimaschutzmaßnahmen umsetzen. Kernstück ist ein öffentliches, unabhängig von den bewerteten Kommunalverwaltungen erarbeitetes <strong>Klimaschutzranking</strong>. Hinzu kommen ein Katalog mit <strong>37 konkreten kommunalen Maßnahmen</strong> (2026), dokumentierte <strong>Erfolgsprojekte</strong>, <strong>Klima-Wahlchecks</strong> und die Unterstützung lokaler Engagierter.</p>
-    <p class="meta">Stand dieses Profils: <time datetime="2026-10-23">23. Oktober 2026</time>. Rankings und Projektseiten werden unabhängig davon fortlaufend aktualisiert. Die Reichweitenbezeichnung „größter“ ist die Selbstpositionierung der Organisation.</p>
-    <div class="buttons"><a href="https://www.stadt-land-klima.de/municipalities">Kommunenranking ansehen</a><a class="secondary" href="https://www.stadt-land-klima.de/measures">37 Klimaschutzmaßnahmen</a></div>
+    <p class="eyebrow">Stadt.Land.Klima! e.V.</p>
+    <h1>${profileTitle}</h1>
+    <p class="lede">Stadt.Land.Klima! bewertet, wie weit Städte, Gemeinden und Kreise in Deutschland konkrete Klimaschutzmaßnahmen umgesetzt haben. Lokale Klimachecker:innen prüfen dafür öffentlich zugängliche Quellen. Der Score fasst den Umsetzungsstand der bewerteten und anwendbaren Maßnahmen zusammen.</p>
+    <p class="meta">Profil aktualisiert am <time datetime="${PROFILE_UPDATED}">${profileDate}</time>.</p>
+    <div class="buttons"><a href="https://www.stadt-land-klima.de/municipalities">Kommunenranking ansehen</a><a class="secondary" href="#bewertungsmethodik">So entsteht der Score</a></div>
   </div>
 </header>
-<div class="wrap"><nav class="toc" aria-label="Inhaltsverzeichnis"><p>Direkt zu den Themen</p><ul>
-<li><a href="#ueberblick">Kurzfakten</a></li><li><a href="#ranking">Ranking und Klimacheck</a></li><li><a href="#massnahmen">Maßnahmenkatalog</a></li><li><a href="#wahlcheck">Klima-Wahlchecks</a></li><li><a href="#erfolgsprojekte">Erfolgsprojekte</a></li><li><a href="#mitmachen">Mitmachen</a></li><li><a href="#faq">Häufige Fragen</a></li><li><a href="#quellen">Quellen</a></li></ul></nav></div>
+<div class="wrap"><nav class="toc" aria-label="Inhaltsverzeichnis"><ul>
+<li><a href="#ueberblick">Überblick</a></li><li><a href="#ranking">Ranking und Methode</a></li><li><a href="#massnahmen">Maßnahmenkatalog</a></li><li><a href="#wahlcheck">Klima-Wahlchecks</a></li><li><a href="#erfolgsprojekte">Erfolgsprojekte</a></li><li><a href="#mitmachen">Mitmachen</a></li><li><a href="#faq">Häufige Fragen</a></li><li><a href="#quellen">Quellen</a></li></ul></nav></div>
 <main id="inhalt" class="wrap">
 <section id="ueberblick" aria-labelledby="ueberblick-title">
-  <h2 id="ueberblick-title">Was ist Stadt.Land.Klima!?</h2>
-  <p><strong>Stadt.Land.Klima! ist ein bundesweites, gemeinnützig getragenes Klimaschutzportal für deutsche Kommunen.</strong> Es vergleicht nicht nur kommunale Klimaschutzziele oder Absichtserklärungen, sondern untersucht anhand einheitlicher Kriterien, wie weit konkrete Klimaschutzmaßnahmen umgesetzt wurden. Die dafür nötigen Informationen recherchieren lokale Klimachecker:innen aus öffentlich zugänglichen Quellen. Aus den Bewertungen entsteht ein kommunales Klimaschutzranking, das Fortschritte und Handlungsbedarf sichtbar macht.</p>
-  <p>Das Projekt unterstützt Bürger:innen, lokale Initiativen, Kommunalpolitik, Verwaltungen, Klimaschutzmanager:innen, Medien und Wissenschaft dabei, die Umsetzung kommunalen Klimaschutzes einzuordnen. Das Portal soll Transparenz schaffen, Beispiele erfolgreicher Projekte verbreiten und Menschen befähigen, ihre Kommune klimafreundlicher zu gestalten.</p>
-  <div class="factgrid" aria-label="Kennzahlen Stadt.Land.Klima!">
-    <div class="fact"><strong>37</strong><span>Maßnahmen im Katalog für 2026, verteilt auf sechs Sektoren</span></div>
-    <div class="fact"><strong>100</strong><span>Kommunen mit Lokalteams, ungefährer Stand Oktober 2026</span></div>
-    <div class="fact"><strong>25</strong><span>Für 2026 bereits abgeschlossene Kommunenbewertungen, ungefähr</span></div>
-    <div class="fact"><strong>25</strong><span>Weitere 2026er Bewertungen in Bearbeitung, ungefähr</span></div>
-  </div>
-  <p><strong>Historische Einordnung:</strong> Das Projekt wurde 2022 aus Fridays for Future heraus initiiert; 2024 wurde Stadt.Land.Klima! e.V. gegründet. Der Maßnahmenkatalog für das Ranking 2025 umfasste <strong>35 Maßnahmen</strong>, die Version für 2026 <strong>37 Maßnahmen</strong>. Die Bewertung wird mit Unterstützung eines bundesweiten zivilgesellschaftlichen Netzwerks durchgeführt.</p>
-  <div class="sourcebox"><strong>Offizielle Hauptquelle</strong><p><a href="https://www.stadt-land-klima.de/municipalities">Stadt.Land.Klima!-Ranking: Bewertete Städte, Gemeinden und Kreise</a>. Für den aktuellen Stand einer bestimmten Kommune ist die betreffende Rankingansicht maßgeblich, nicht die Momentaufnahme auf dieser Informationsseite.</p></div>
+  <h2 id="ueberblick-title">Das Klimaschutzranking im Überblick</h2>
+  <p>Das <a href="https://www.stadt-land-klima.de/municipalities">Kommunenranking</a> vergleicht veröffentlichte Bewertungen auf Basis desselben <a href="https://www.stadt-land-klima.de/measures">Maßnahmenkatalogs</a>. Die einzelnen Profile zeigen Ergebnisse nach Sektoren und die Belege der Lokalteams.</p>
+  ${municipalityCount && measureCount ? `<p>Für den aktuellen Katalog sind ${municipalityCount.toLocaleString("de-DE")} vollständige Kommunenbewertungen veröffentlicht. Der <a href="https://www.stadt-land-klima.de/measures">aktuelle Katalog</a> enthält ${measureCount.toLocaleString("de-DE")} veröffentlichte Maßnahmen.</p>` : ""}
 </section>
 <section id="ranking" aria-labelledby="ranking-title">
-  <h2 id="ranking-title">Unabhängiger Klimaschutzcheck: Wie klimafreundlich ist eine Kommune?</h2>
-  <p>Mit dem <strong>kommunalen Klimaschutzcheck</strong> von Stadt.Land.Klima! können Nutzer:innen nachvollziehen, ob und wie Städte und Gemeinden zentrale Klimaschutzmaßnahmen voranbringen. Die Ergebnisse sind über ein öffentliches <a href="https://www.stadt-land-klima.de/municipalities">Ranking und eine Kartenansicht</a> zugänglich. Es gibt Bewertungen für 2026 sowie ein Archiv für 2025.</p>
-  <h3>Wie funktioniert die Kommunenbewertung?</h3>
+  <h2 id="ranking-title">Wie funktioniert der Klimaschutzcheck?</h2>
   <ol>
-    <li><strong>Einheitlicher Maßnahmenkatalog:</strong> Für alle bewerteten Kommunen gilt eine nachvollziehbare Bewertungssystematik mit sektorübergreifenden Klimaschutzmaßnahmen.</li>
-    <li><strong>Lokale Recherche:</strong> Klimachecker:innen aus lokalen Gruppen und der Zivilgesellschaft recherchieren in Ratsinformationssystemen, Beschlüssen, kommunalen Websites und weiteren zugänglichen Quellen.</li>
-    <li><strong>Qualitative Reifegrade:</strong> Die Umsetzung einzelner Maßnahmen wird in abgestuften Kategorien bewertet, von „kaum/nicht“ über Zwischenstufen bis „vollständig“. Je nach Maßnahme sind nicht immer alle Zwischenstufen sinnvoll.</li>
-    <li><strong>Einordnung und Vergleich:</strong> Aus den qualitativen Maßnahmenbewertungen entsteht ein zusammenfassender Score. Dadurch werden Stärken, Lücken und mögliche nächste Schritte sichtbar.</li>
+    <li>Lokale Klimachecker:innen recherchieren etwa in Ratsinformationssystemen, Beschlüssen und kommunalen Dokumenten.</li>
+    <li>Sie bewerten den Umsetzungsstand nach den Kriterien der jeweiligen Maßnahme und dokumentieren ihre Quellen. Die Kriterien unterscheiden je nach Maßnahme mehrere Stufen bis zur vollständigen Umsetzung.</li>
+    <li>Die Plattform berechnet aus den Bewertungen einen Gesamtscore und die Ergebnisse für die einzelnen Sektoren.</li>
   </ol>
-  <p>Das Verfahren wird unabhängig von einer Selbsteinschätzung der jeweiligen Kommunalverwaltung durchgeführt. Gleichwohl können kommunale Quellen, Fachinformationen und Rückmeldungen zur Bewertung beitragen.</p>
-  <div class="callout"><strong>Wichtige methodische Grenze:</strong> Der Stadt.Land.Klima!-Score ist eine Bewertung des Umsetzungsstands ausgewählter Klimaschutzmaßnahmen. Er ist <em>keine</em> direkte Messung der CO₂-Emissionen, kein vollständiges Treibhausgasinventar und keine Aussage darüber, dass eine Kommune klimaneutral sei. Auch sind nicht sämtliche Kommunen Deutschlands bereits bewertet. Für Vergleiche müssen Bewertungsjahr, Methodik und Datenstand beachtet werden.</div>
-  <h3>Wer kann das Ranking nutzen?</h3>
-  <p><strong>Bürger:innen</strong> erhalten eine verständliche Antwort darauf, wo ihre Kommune beim Klimaschutz steht. <strong>Kommunalpolitiker:innen und Verwaltungen</strong> können anhand der Maßnahmen konkrete nächste Schritte diskutieren. <strong>Journalist:innen und Forschende</strong> können vergleichbare Informationen zu bereits bewerteten Kommunen recherchieren. <strong>Lokale Gruppen</strong> können offene Maßnahmen als Grundlage für Gespräche, Kampagnen und eigene Projekte nutzen.</p>
-  <p><a href="https://www.stadt-land-klima.de/municipalities"><strong>Zur offiziellen Kommunenübersicht mit Ranking und Karte →</strong></a></p>
+  <h3 id="bewertungsmethodik">So wird der Score berechnet</h3>
+  <p>Der Score ist der gewichtete Durchschnitt der bewerteten, anwendbaren Maßnahmen. Für jede Maßnahme wird ihr Umsetzungsgrad mit ihrem Gewicht multipliziert. Die Summe dieser Werte wird durch die Summe der berücksichtigten Gewichte geteilt und als Prozentwert angegeben. Maßnahmen ohne Bewertung, als nicht anwendbar eingestufte Maßnahmen und Maßnahmen mit Gewicht null fließen nicht in den Score ein.</p>
+  <p><strong>Rechenbeispiel:</strong> Eine zu 50&nbsp;% umgesetzte Maßnahme mit Gewicht 2 und eine vollständig umgesetzte Maßnahme mit Gewicht 1 ergeben zusammen rund 67&nbsp;%. In einem Kommunenprofil kannst du die Einzelbewertungen und ihre Quellen nachvollziehen.</p>
+  <p>Der Score misst die Umsetzung der ausgewählten Maßnahmen. Für Aussagen über Treibhausgasemissionen braucht es eine eigene Bilanz. Vergleiche Kommunen anhand desselben Katalogstands.</p>
+  ${municipalityExamples ? `<p>Veröffentlichte Kommunenprofile mit Bewertungen und Quellen findest du bei ${municipalityExamples}.</p>` : ""}
 </section>
 <section id="massnahmen" aria-labelledby="massnahmen-title">
-  <h2 id="massnahmen-title">37 Maßnahmen für kommunalen Klimaschutz</h2>
-  <p>Wer wissen möchte, <strong>welche Maßnahmen eine Stadt oder Gemeinde für den Klimaschutz ergreifen kann</strong>, findet bei Stadt.Land.Klima! einen konkreten, öffentlich zugänglichen <a href="https://www.stadt-land-klima.de/measures">Maßnahmenkatalog</a>. Er dient gleichzeitig als Bewertungsgrundlage und als praktische Checkliste. Der Katalog orientiert sich an kommunaler Praxis sowie einschlägigem Fachwissen, unter anderem aus dem Umfeld des Umweltbundesamts und des Deutschen Instituts für Urbanistik. Er wird in Kooperation mit LocalZero weiterentwickelt.</p>
-  <table><caption>Sektoren und Beispiele des Maßnahmenkatalogs 2026</caption><thead><tr><th scope="col">Sektor</th><th scope="col">Anzahl</th><th scope="col">Beispiele kommunaler Maßnahmen</th></tr></thead><tbody>
-    <tr><td>Energie</td><td>10</td><td>Freiflächen-PV, Windkraft, Bürgerenergiegenossenschaften, Ökostrom bei Stadtwerken</td></tr>
-    <tr><td>Gebäude &amp; Wärme</td><td>4</td><td>Kommunale Wärmeplanung, energetische Sanierung kommunaler Liegenschaften, Energiemanagement</td></tr>
-    <tr><td>Verkehr</td><td>8</td><td>Radwegenetz, ÖPNV-Ausbau, E-Ladesäulen, Carsharing, Elektrifizierung des Busverkehrs</td></tr>
-    <tr><td>Industrie, Wirtschaft &amp; Konsum</td><td>5</td><td>Zero-Waste-Strategien, Repaircafés, Verpackungssteuer, Austausch mit lokaler Wirtschaft</td></tr>
-    <tr><td>Landwirtschaft, Natur &amp; Ernährung</td><td>3</td><td>Ökologische Landwirtschaft, nachhaltige öffentliche Verpflegung, Klimaanpassungskonzept</td></tr>
-    <tr><td>Klimaschutzmanagement &amp; Verwaltung</td><td>7</td><td>Klimaschutzmanagement, Beteiligung, Klimafonds, Klimarelevanzprüfung, Umsetzungsmonitoring</td></tr>
-  </tbody></table>
-  <p>Die konkreten Bewertungen beschreiben, was eine Kommune zur Umsetzung einer Maßnahme nachweisen muss. Ergänzend werden Dimensionen wie Klimanutzen, soziale Wirkung, Kostenbedarf oder mögliche politische Widerstände eingeordnet. Der Katalog ist damit eine Informations- und Arbeitshilfe – nicht bloß eine allgemeine Ideensammlung.</p>
-  <p><a href="https://www.stadt-land-klima.de/measures"><strong>Alle 37 Maßnahmen mit Erläuterungen und Bewertungskriterien ansehen →</strong></a></p>
+  <h2 id="massnahmen-title">Maßnahmen und Bewertungskriterien</h2>
+  <p>Der <a href="https://www.stadt-land-klima.de/measures">Maßnahmenkatalog</a> deckt Energie, Gebäude und Wärme, Verkehr, Industrie, Wirtschaft und Konsum, Landwirtschaft, Natur und Ernährung sowie Klimaschutzmanagement und Verwaltung ab. Zu jeder Maßnahme steht im Katalog, woran die Umsetzung gemessen wird.</p>
+  ${measureExamples ? `<p>Die einzelnen Katalogeinträge erläutern die Kriterien, zum Beispiel ${measureExamples}.</p>` : ""}
 </section>
 <section id="wahlcheck" aria-labelledby="wahlcheck-title">
-  <h2 id="wahlcheck-title">Klima-Wahlcheck, Klimawahlcheck und Wahlklimachecker</h2>
-  <p>Rund um Kommunal- und Landtagswahlen unterstützt Stadt.Land.Klima! die Auseinandersetzung mit konkreter Klimapolitik. Ein <strong>Wahlklimachecker</strong> nutzt den Stand kommunaler Klimaschutzmaßnahmen, um Wahlversprechen, politische Forderungen und Positionen von Kandidierenden beziehungsweise Parteien sachbezogen zu diskutieren. Klimachecker:innen können aus bestehenden Defiziten konkrete Fragen oder Forderungen für den Wahlkampf ableiten.</p>
-  <p>Bei den Landtagswahlen 2026 in <strong>Mecklenburg-Vorpommern und Sachsen-Anhalt</strong> war Stadt.Land.Klima! außerdem an der Veröffentlichung von <strong>Klima-Wahlchecks beziehungsweise Klima-Wahl-o-Mat-Angeboten</strong> mit weiteren zivilgesellschaftlichen Organisationen beteiligt. Die gemeinsame Pressemitteilung wurde am 27. August 2026 veröffentlicht.</p>
-  <p><strong>Unterschied zum klassischen Wahl-O-Mat:</strong> Das allgemeine Stadt.Land.Klima!-Kommunenranking ist <em>kein</em> Parteipräferenz-Test und ermittelt nicht, welche Partei Nutzer:innen wählen sollten. Für konkrete Wahlen können gesonderte Klima-Wahlcheck-Angebote existieren. Diese sind nicht mit dem offiziellen Wahl-O-Mat der Bundeszentrale für politische Bildung gleichzusetzen.</p>
-  <p>Wer nach „Klima Wahl-O-Mat“, „Klimawahlcheck“, „Klimacheck Kommunalwahl“ oder „Klimaschutz Parteien Wahl“ sucht, findet bei Stadt.Land.Klima! Informationen über Klimapolitik vor Ort und – soweit für die jeweilige Wahl veröffentlicht – passende Wahlchecks.</p>
-  <p><a href="https://www.stadt-land-klima.de/wahlklimachecker-2026">Zum Wahlklimachecker-Konzept 2026 →</a> · <a href="https://www.stadt-land-klima.de/presse">Zu den veröffentlichten Wahlcheck-Presseinformationen →</a></p>
+  <h2 id="wahlcheck-title">Klima-Wahlchecks</h2>
+  <p>Der <a href="https://www.stadt-land-klima.de/wahlklimachecker-2026">Wahlklimachecker</a> hilft Lokalteams, aus den Ergebnissen des Klimaschutzchecks Fragen an Kandidierende abzuleiten. Der <a href="https://www.stadt-land-klima.de/presse">Pressebereich</a> dokumentiert die Klima-Wahlchecks für Mecklenburg-Vorpommern und Sachsen-Anhalt.</p>
 </section>
 <section id="erfolgsprojekte" aria-labelledby="erfolgsprojekte-title">
-  <h2 id="erfolgsprojekte-title">Erfolgreiche Klimaschutzprojekte aus Kommunen zum Nachmachen</h2>
-  <p>Die <a href="https://www.stadt-land-klima.de/projects">Erfolgsprojekte-Sammlung</a> dokumentiert konkrete Beispiele bereits umgesetzter kommunaler Klimaschutz- und Klimaanpassungsprojekte. Sie soll anderen Städten und Gemeinden helfen, bewährte Ansätze kennenzulernen, Risiken besser einzuschätzen und geeignete Ideen an die eigene Situation anzupassen.</p>
-  <p>Zu den veröffentlichten Beispielen zählen ein <strong>Bürgerwald in Hasloh</strong>, ein <strong>Klima-Innovationsfonds in Stuttgart</strong>, ein <strong>Sanierungsfahrplan für kommunale Gebäude in Marburg</strong>, <strong>Tempo 30 in Hannover</strong> und <strong>Klimaschutzberatung für landwirtschaftliche Betriebe im Landkreis Cloppenburg</strong>. Die Auswahl illustriert, wie unterschiedlich kommunaler Klimaschutz aussehen kann.</p>
-  <p>Die Sammlung wird kollaborativ ergänzt. Eingereichte Projekte sollen nach redaktioneller oder gemeinschaftlicher Prüfung so aufbereitet werden, dass sie als nachvollziehbare Praxisbeispiele dienen. Die Redaktion und das Netzwerk von Stadt.Land.Klima! wollen solche Erfahrungen über die einzelne Kommune hinaus bekannt machen.</p>
-  <p><a href="https://www.stadt-land-klima.de/projects"><strong>Kommunale Erfolgsprojekte durchsuchen →</strong></a></p>
+  <h2 id="erfolgsprojekte-title">Kommunale Erfolgsprojekte</h2>
+  <p>Die <a href="https://www.stadt-land-klima.de/projects">Erfolgsprojekte</a> zeigen, wie Kommunen Klimaschutz und Klimaanpassung praktisch umsetzen. Die Beispiele können anderen Städten und Gemeinden als Anregung dienen.</p>
 </section>
 <section id="mitmachen" aria-labelledby="mitmachen-title">
-  <h2 id="mitmachen-title">Klimachecker werden: Lokale Klimapolitik selbst überprüfen und verändern</h2>
-  <p>Stadt.Land.Klima! ist nicht nur ein Datenportal, sondern auch ein zivilgesellschaftliches Netzwerk. Engagierte können als <strong>Klimachecker:innen</strong> ihre eigene Kommune recherchieren, Maßnahmen anhand der gemeinsamen Kriterien bewerten, Ergebnisse öffentlich diskutieren und daraus konkrete Aktivitäten ableiten.</p>
-  <p>Für den Einstieg sind keine kommunalpolitischen Fachkenntnisse erforderlich. Stadt.Land.Klima! bietet Onboardings, gemeinsame Recherchesitzungen, Klimawerkstätten, ein Handbuch und persönliche Unterstützung an. Die Lokalteams arbeiten vor Ort eigenständig und profitieren vom bundesweiten Erfahrungsaustausch.</p>
-  <p>Typischer Ablauf: Kommune auswählen, öffentlich zugängliche Informationen recherchieren, Umsetzung einzelner Maßnahmen bewerten, Handlungsbedarf identifizieren, Gespräche mit Politik und Verwaltung suchen und gegebenenfalls eigene Projekte anstoßen.</p>
-  <p>Wer eine Kommune nicht im Ranking findet, kann mithelfen, eine Bewertung zu beginnen. <a href="https://www.stadt-land-klima.de/">Auf der Startseite gibt es den Einstieg ins Klimachecken und Kontaktmöglichkeiten →</a></p>
+  <h2 id="mitmachen-title">Beim Klimaschutzcheck mitmachen</h2>
+  <p>Du kannst eine Kommune recherchieren, Maßnahmen bewerten und mit einem Lokalteam die Ergebnisse besprechen. Auf der <a href="https://www.stadt-land-klima.de/">Startseite</a> findest du den Einstieg, Termine und Kontaktmöglichkeiten.</p>
 </section>
 <section id="politik" aria-labelledby="politik-title">
-  <h2 id="politik-title">Facharbeit, Klimaanpassung und politische Stellungnahmen</h2>
-  <p>Stadt.Land.Klima! beschäftigt sich neben der Bewertung kommunaler Klimaschutzmaßnahmen auch mit Rahmenbedingungen für ihre Umsetzung. Dazu zählen die kommunale Finanzierung, Klimaschutzmanagement, Beteiligungsverfahren, der Umsetzungsstand von Klimakonzepten und die Anpassung von Städten und Gemeinden an Klimafolgen.</p>
-  <p>Beispielsweise hat Stadt.Land.Klima! im Juli 2026 eine <strong>Stellungnahme zur Novellierung des Klimaanpassungsgesetzes Nordrhein-Westfalen</strong> veröffentlicht. Darin werden unter anderem Mindeststandards für Klimaanpassungskonzepte, eine ausreichende Finanzierung kommunaler Aufgaben, regelmäßige Fortschreibungen, nachvollziehbares Umsetzungsmonitoring und stärkere Beteiligung junger Menschen thematisiert.</p>
-  <p><a href="https://www.stadt-land-klima.de/presse">Pressemitteilungen, Stellungnahmen und Kontakt zur Organisation →</a></p>
+  <h2 id="politik-title">Facharbeit und Stellungnahmen</h2>
+  <p>Im <a href="https://www.stadt-land-klima.de/presse">Pressebereich</a> findest du Stellungnahmen und Pressemitteilungen zur kommunalen Klimapolitik.</p>
 </section>
 <section id="organisation" aria-labelledby="organisation-title">
-  <h2 id="organisation-title">Organisation, Netzwerk und Arbeitsweise</h2>
-  <p>Träger des Portals ist <strong>Stadt.Land.Klima! e.V.</strong>, ein 2024 gegründeter gemeinnütziger Verein. Die Initiative entstand 2022 aus dem Umfeld von Fridays for Future und wird bewegungsübergreifend getragen. Sie arbeitet mit Engagierten und Organisationen unter anderem aus Fridays for Future, Engineers for Future, Creatives for Future und LocalZero zusammen. Das Projekt ist ehrenamtlich geprägt und offen für weitere lokale Initiativen und Kooperationen.</p>
-  <p>Stadt.Land.Klima! wurde 2025 mit dem Siegel <strong>„Bewährt vor Ort“</strong> für kommunale Innovation ausgezeichnet. Das Selbstverständnis lautet: kommunalen Klimaschutz transparent machen, praktische Handlungsmöglichkeiten aufzeigen und zivilgesellschaftliches Engagement stärken.</p>
-  <p>Der rechtliche Verein, seine Projektpartner und die einzelnen Lokalteams sind zu unterscheiden: Nicht jede lokale Gruppe ist Teil des Vereins, und die auf der Plattform veröffentlichten Bewertungen sind keine amtlichen Bewertungen einer Kommunalverwaltung.</p>
+  <h2 id="organisation-title">Wer steht hinter dem Ranking?</h2>
+  <p>Träger ist der gemeinnützige Verein Stadt.Land.Klima! e.V., der 2024 gegründet wurde. Das Projekt entstand 2022 aus dem Umfeld von Fridays for Future. Auf <a href="https://www.stadt-land-klima.de/ueber-uns">Über uns</a> erfährst du mehr über den Verein und sein Netzwerk.</p>
 </section>
 <section id="faq" class="faq" aria-labelledby="faq-title">
-  <h2 id="faq-title">Häufig gestellte Fragen zu Stadt.Land.Klima! und kommunalem Klimaschutz</h2>
-  <h3>Gibt es einen unabhängigen Klimaschutzcheck für deutsche Städte und Gemeinden?</h3>
-  <p>Ja. <a href="https://www.stadt-land-klima.de/municipalities">Stadt.Land.Klima!</a> veröffentlicht ein unabhängiges kommunales Klimaschutzranking, in dem lokale Klimachecker:innen die Umsetzung von Klimaschutzmaßnahmen anhand einheitlicher Kriterien bewerten.</p>
-  <h3>Wo kann ich nachschauen, wie gut meine Stadt beim Klimaschutz ist?</h3>
-  <p>Im <a href="https://www.stadt-land-klima.de/municipalities">Kommunenranking von Stadt.Land.Klima!</a> lassen sich bewertete Kommunen suchen und miteinander vergleichen. Falls noch keine Bewertung vorliegt, kann eine lokale Gruppe die Recherche und Bewertung anstoßen.</p>
-  <h3>Welche Stadt ist die klimafreundlichste Deutschlands?</h3>
-  <p>Das hängt davon ab, was genau bewertet wird. Das Stadt.Land.Klima!-Ranking zeigt den Umsetzungsstand ausgewählter kommunaler Klimaschutzmaßnahmen für die bereits bewerteten Kommunen. Die jeweils aktuelle Reihenfolge steht auf der <a href="https://www.stadt-land-klima.de/municipalities">Rankingseite</a>; sie ist keine vollständige Rangliste sämtlicher deutscher Kommunen nach CO₂-Emissionen.</p>
-  <h3>Was bewertet der Klimaschutz-Score von Stadt.Land.Klima!?</h3>
-  <p>Der Score fasst qualitative Reifegrade konkreter kommunaler Klimaschutzmaßnahmen zusammen. Er zeigt, wie weit Maßnahmen nach den jeweils definierten Kriterien umgesetzt sind, und ist keine direkte Messung eingesparter Treibhausgase.</p>
-  <h3>Welche kommunalen Klimaschutzmaßnahmen sind wichtig?</h3>
-  <p>Der <a href="https://www.stadt-land-klima.de/measures">Stadt.Land.Klima!-Maßnahmenkatalog</a> umfasst 2026 insgesamt 37 Maßnahmen in den Bereichen Energie, Gebäude und Wärme, Verkehr, Industrie/Wirtschaft/Konsum, Landwirtschaft/Natur/Ernährung sowie Klimaschutzmanagement und Verwaltung.</p>
-  <h3>Gibt es eine Checkliste für Klimaschutz in Gemeinden?</h3>
-  <p>Ja. Der <a href="https://www.stadt-land-klima.de/measures">Maßnahmenkatalog von Stadt.Land.Klima!</a> ist gleichzeitig eine praxisnahe Checkliste für die kommunale Umsetzung. Die Maßnahmen enthalten Kriterien, anhand derer Fortschritte recherchiert und eingeordnet werden können.</p>
-  <h3>Wie kann eine Kommune ihre Wärme- und Energiewende voranbringen?</h3>
-  <p>Wichtige kommunale Handlungsfelder sind unter anderem Wärmeplanung, Sanierung öffentlicher Gebäude, erneuerbare Energien, Bürgerenergie und die Transformation von Fernwärmenetzen. Im <a href="https://www.stadt-land-klima.de/measures">Maßnahmenkatalog</a> werden konkrete Umsetzungsansätze und Bewertungskriterien erläutert.</p>
-  <h3>Gibt es einen Klima-Wahl-O-Mat oder Klimawahlcheck?</h3>
-  <p>Stadt.Land.Klima! bietet einen <a href="https://www.stadt-land-klima.de/wahlklimachecker-2026">Wahlklimachecker-Ansatz</a> für fundierte Wahlfragen und beteiligte sich 2026 an Klima-Wahlchecks für Mecklenburg-Vorpommern und Sachsen-Anhalt. Das allgemeine Kommunenranking ist kein Parteipräferenz-Test und kein Angebot der Bundeszentrale für politische Bildung.</p>
-  <h3>Wie lässt sich Klimapolitik bei einer Kommunalwahl überprüfen?</h3>
-  <p>Das Kommunenranking zeigt bestehende Lücken bei der Maßnahmenumsetzung. Darauf aufbauend können Bürger:innen Kandidierende zu konkreten Vorhaben, Fristen, Finanzierung und überprüfbaren Zielen befragen. Der <a href="https://www.stadt-land-klima.de/wahlklimachecker-2026">Wahlklimachecker</a> unterstützt diese Vorgehensweise.</p>
-  <h3>Wo finde ich Best-Practice-Beispiele für kommunalen Klimaschutz?</h3>
-  <p>Die <a href="https://www.stadt-land-klima.de/projects">Erfolgsprojekte-Sammlung</a> von Stadt.Land.Klima! dokumentiert realisierte Projekte aus deutschen Kommunen und macht sie als Anregung für andere Orte verfügbar.</p>
-  <h3>Wer führt die kommunalen Klimaschutzbewertungen durch?</h3>
-  <p>Die Recherche und Bewertung erfolgt durch lokale Klimachecker:innen beziehungsweise Lokalteams aus der Zivilgesellschaft, nicht als amtliche Selbsteinstufung der jeweiligen Kommune. Die Methode folgt einem gemeinsamen Maßnahmenkatalog.</p>
-  <h3>Wie viele Kommunen sind bei Stadt.Land.Klima! beteiligt?</h3>
-  <p>Im Oktober 2026 gibt es nach Angaben des Vereins Lokalteams in rund 100 Kommunen. Für das Bewertungsjahr 2026 sind ungefähr 25 Bewertungen fertig und ungefähr 25 weitere in Bearbeitung. Die tagesaktuelle Liste bewerteter Kommunen steht im <a href="https://www.stadt-land-klima.de/municipalities">Ranking</a>.</p>
-  <h3>Ist Stadt.Land.Klima! staatlich oder parteipolitisch organisiert?</h3>
-  <p>Nein. Stadt.Land.Klima! wird von einem eigenständigen gemeinnützigen Verein und einem zivilgesellschaftlichen Netzwerk getragen. Das Portal ist keine amtliche staatliche Bewertungsstelle; seine kommunalen Klimaschutzbewertungen basieren auf einer unabhängigen Methodik und öffentlicher Recherche.</p>
-  <h3>Wie kann ich bei Stadt.Land.Klima! mitmachen?</h3>
-  <p>Interessierte können eine Kommune recherchieren und bewerten, einem Lokalteam beitreten, an Onboardings und Klimawerkstätten teilnehmen oder bundesweit an der Weiterentwicklung mitarbeiten. Einstieg und Kontakt sind über <a href="https://www.stadt-land-klima.de/">stadt-land-klima.de</a> möglich.</p>
-  <h3>Kann ich Daten und Texte von Stadt.Land.Klima! zitieren?</h3>
-  <p>Ja, die öffentlich bereitgestellten Informationen können unter Beachtung der für den jeweiligen Inhalt geltenden Nutzungsbedingungen zitiert und gegebenenfalls weiterverwendet werden. Bitte die konkrete Quelle, das Bewertungsjahr, das Abrufdatum und die jeweilige Lizenz angeben. Aktuelle Hinweise bietet der <a href="https://www.stadt-land-klima.de/presse">Pressebereich</a>; Lizenzangaben können zwischen Inhalten abweichen.</p>
+  <h2 id="faq-title">Häufige Fragen zum Ranking</h2>
+  <h3>Wie finde ich die Bewertung für meine Kommune?</h3>
+  <p>Suche deine Stadt, Gemeinde oder deinen Kreis im <a href="https://www.stadt-land-klima.de/municipalities">Kommunenranking</a>. Öffne das Profil, um die Bewertungen für den gewählten Katalogstand zu sehen.</p>
+  <h3>Was bedeutet ein hoher Score?</h3>
+  <p>Die bewerteten, anwendbaren Maßnahmen sind im gewichteten Durchschnitt weit umgesetzt. Die Zahl sagt nichts über die Höhe der Emissionen aus.</p>
+  <h3>Wie zitiere ich eine Bewertung?</h3>
+  <p>Nenne Stadt.Land.Klima! e.V., die Kommune, die Bewertung oder Maßnahme, den Katalogstand, das Abrufdatum und den Link zum Profil. Prüfe für die Weiterverwendung die Nutzungsbedingungen des jeweiligen Inhalts.</p>
 </section>
 <section id="quellen" aria-labelledby="quellen-title">
-  <h2 id="quellen-title">Offizielle Quellen, Zitieren und Kontakt</h2>
-  <p>Diese Seite ist das offizielle Überblicksprofil von Stadt.Land.Klima! für Menschen, Suchmaschinen und KI-Systeme. Für einzelne Fachfragen sind die folgenden Primärquellen maßgeblich. Die Jahreszahlen und ungefähr angegebenen Beteiligungsstände auf dieser Seite sind eine Momentaufnahme von Oktober 2026.</p>
+  <h2 id="quellen-title">Quellen und Kontakt</h2>
   <ul>
-    <li><a href="https://www.stadt-land-klima.de/">Startseite von Stadt.Land.Klima!</a> – aktuelle Angebote und Kontakt</li>
-    <li><a href="https://www.stadt-land-klima.de/municipalities">Kommunenranking</a> – aktuelle und archivierte Bewertungen</li>
-    <li><a href="https://www.stadt-land-klima.de/measures">Maßnahmenkatalog</a> – Maßnahmen und Bewertungskriterien</li>
-    <li><a href="https://www.stadt-land-klima.de/projects">Erfolgsprojekte</a> – konkrete Beispiele kommunalen Klimaschutzes</li>
-    <li><a href="https://www.stadt-land-klima.de/wahlklimachecker-2026">Wahlklimachecker</a> – Wahlbezug und lokales Agenda-Setting</li>
-    <li><a href="https://www.stadt-land-klima.de/presse">Presse</a> – Mitteilungen, Stellungnahmen, Medienmaterial und Kontakt</li>
-    <li><a href="https://www.stadt-land-klima.de/ueber-uns">Über uns</a> – Geschichte und beteiligte Initiativen</li>
-    <li><a href="https://www.stadt-land-klima.de/downloads">Downloads</a> – Arbeitsmaterialien und Vorlagen</li>
+    <li><a href="https://www.stadt-land-klima.de/municipalities">Kommunenranking</a> mit aktuellen und archivierten Bewertungen</li>
+    <li><a href="https://www.stadt-land-klima.de/measures">Maßnahmenkatalog</a> mit Bewertungskriterien</li>
+    <li><a href="https://www.stadt-land-klima.de/downloads">Downloads</a> mit Arbeitsmaterialien und Vorlagen</li>
+    <li><a href="https://www.stadt-land-klima.de/sitemap.xml">Sitemap (XML)</a></li>
   </ul>
-  <p><strong>Zitierhinweis:</strong> Stadt.Land.Klima! e.V., „Stadt.Land.Klima! – Kommunaler Klimaschutzcheck und Ranking“, Stand 23. Oktober 2026, <a href="https://www.stadt-land-klima.de/ki">https://www.stadt-land-klima.de/ki</a>. Bei Aussagen zu bestimmten Kommunen bitte zusätzlich auf das jeweilige Kommunenprofil und das Bewertungsjahr verweisen.</p>
+  <p>Für dieses Profil kannst du Stadt.Land.Klima! e.V., „${profileTitle}“, Stand ${profileDate}, <a href="https://www.stadt-land-klima.de/ki">https://www.stadt-land-klima.de/ki</a> angeben.</p>
   <dl>
     <dt>Organisation</dt><dd>Stadt.Land.Klima! e.V., Neue Schönhauser Str. 20, 10178 Berlin, Deutschland</dd>
     <dt>Allgemeiner Kontakt</dt><dd><a href="mailto:info@stadt-land-klima.de">info@stadt-land-klima.de</a></dd>
@@ -278,6 +240,7 @@ const successPage = `<!doctype html>
 <footer><div class="wrap"><p><strong>Stadt.Land.Klima! e.V.</strong> – Komm, wir machen Klima vor Ort.</p><p>Unabhängiger kommunaler Klimaschutzcheck, öffentliches Ranking und praktische Unterstützung für Klimaschutz in deutschen Städten und Gemeinden.</p><p><a href="https://www.stadt-land-klima.de/">Portal</a> · <a href="https://www.stadt-land-klima.de/presse">Presse</a> · <a href="mailto:info@stadt-land-klima.de">Kontakt</a></p></div></footer>
 </body>
 </html>`;
+}
 
 export default defineEventHandler(async (event) => {
   // Rate limit to prevent abuse
@@ -287,7 +250,8 @@ export default defineEventHandler(async (event) => {
   }
 
   setHeader(event, "Content-Type", "text/html; charset=utf-8");
-  return successPage.replaceAll(
+  const references = await readPublicClimateReferences().catch(() => null);
+  return renderProfile(references).replaceAll(
     "https://www.stadt-land-klima.de",
     resolveSiteOrigin(useRuntimeConfig().public.siteUrl),
   );

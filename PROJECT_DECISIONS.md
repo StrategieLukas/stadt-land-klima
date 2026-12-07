@@ -236,11 +236,11 @@ is retired; reassess the integrity guard when upgrading the fixed upstream relea
 `audit:directus-image` retains raw findings. The reviewed gate additionally checks
 production controls, vendor regressions and the exact package/version/advisory
 list in `bin/test_suite/src/lib/imageAdvisoryReview.ts`. **The review expires
-2026-12-04.** Unknown findings/versions and expired reviews fail; renew with
-evidence. Current dispositions cover disabled Directus response caching,
-validated unspecified-IP fetching, bounded own-property stream-json handling,
-source-verified deepmerge own-property writes,
-absent JSONC code and narrowly reviewed Linux/CLI esbuild/PM2 reachability.
+2026-12-14.** Unknown findings/versions and expired reviews fail. Current
+dispositions cover disabled Directus response caching, validated unspecified-IP
+fetching, bounded own-property stream-json handling, absent JSONC code, the
+source-verified legacy glob ignore implementation and scoped esbuild/PM2
+reachability. The image retains the source-verified deepmerge backport.
 
 The 2026-11-12 dependency refresh upgrades compatible direct/transitive packages,
 including upstream node-forge and the SDK's decode-uri-component override. Raw
@@ -605,6 +605,35 @@ raw findings. Keep the existing own-property backport and regression as defense
 in depth. This reassessment changes no dependency version, security control or
 raw audit result; the dated disposition is renewed only with the evidence above.
 Deployed and native-host acceptance still require their own environments.
+
+### Image advisory reassessment (2026-12-07)
+
+Rechecked all ten raw findings against the current GitHub advisories and fixed
+versions. The rebuilt Linux image passed all 16 vendor regressions. The eight
+dispositions from the November review still apply with the same upstream fixed
+versions. The esbuild disposition now explicitly requires a Linux image. The
+image probe confirmed the absence of JSONC support in the installed stream-json
+1.x, and the maintained runtime launches the Directus CLI through Node.
+
+- [GHSA-3924-r96c-gp9w](https://github.com/advisories/GHSA-3924-r96c-gp9w)
+  affected `minimatch@11.0.8`. The two vendor replacements and `glob@14.0.6`
+  now resolve the same locked `minimatch@11.0.10`. The finding is absent from
+  the rebuilt image's raw scan.
+- [GHSA-c6wh-w8c3-cv3g](https://github.com/advisories/GHSA-c6wh-w8c3-cv3g)
+  still reports `glob@7.2.3` by version. The remaining vendor consumers use
+  the legacy v7 API. Its shared `common.js` compiles ignore patterns directly
+  and both v7 entry points use that logic. The affected absolute-ignore rebasing
+  implementation is absent. The runtime gate verifies the hashes of all three
+  installed files against the reviewed npm distribution. The separate modern
+  glob replacement stays at the upstream fix, `14.0.6`.
+- The withdrawn `deepmerge@4.3.1` finding remains absent from the raw scan and
+  has been removed from the review list. Its source-verified backport remains
+  covered by the rebuilt image regressions.
+
+The raw image scan still reports nine findings, including the two high-severity
+Directus version matches. The reviewed gate requires the exact dispositions,
+runtime regressions and production controls. The next review expires on
+14 December 2026.
 
 ### Linux-only advisory disposition
 

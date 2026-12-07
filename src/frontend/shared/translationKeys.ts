@@ -1075,6 +1075,7 @@ export const translationKeys = [
   "search.rating.update",
   "search.rating.update_contact_content",
   "search.rating.update_contact_title",
+  "seo.climate_check.profile_link",
   "seo.data.area_description",
   "seo.data.description",
   "seo.data.title",

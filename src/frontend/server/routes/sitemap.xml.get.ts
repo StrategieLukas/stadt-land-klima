@@ -2,14 +2,20 @@ import { defineEventHandler, setResponseHeader } from "h3";
 import { SiteLayoutSchema } from "~/shared/contracts/navigation";
 import { PUBLIC_NUXT_ROUTES } from "~/shared/publicRoutes";
 import { canonicalUrl } from "~/shared/seo";
+import { readPublicClimateReferences } from "../utils/publicClimateReferences";
 
 export default defineEventHandler(async (event) => {
   // Reuse the checked, published-only contract; never read authenticated editor content.
-  const { pages } = SiteLayoutSchema.parse(await $fetch("/api/public/site-layout", { timeout: 5000 }));
+  const [{ pages }, references] = await Promise.all([
+    $fetch("/api/public/site-layout", { timeout: 5000 }).then((response) => SiteLayoutSchema.parse(response)),
+    readPublicClimateReferences(),
+  ]);
   const paths = new Set([
     ...PUBLIC_NUXT_ROUTES.map((route) => route.url),
     "/ki",
     ...pages.filter((page) => page.slug && page.slug !== "index").map((page) => `/${encodeURIComponent(page.slug)}`),
+    ...references.municipalities.map((municipality) => municipality.path),
+    ...references.measures.map((measure) => measure.path),
   ]);
   const origin = useRuntimeConfig().public.siteUrl;
   const urls = [...paths].map(

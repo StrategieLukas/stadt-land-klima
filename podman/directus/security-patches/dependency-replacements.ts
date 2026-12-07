@@ -373,7 +373,7 @@ export const dependencyReplacements = [
     version: "11.1.1",
   },
   { name: "fast-xml-parser", original: "5.7.2", replacement: "slk-fast-xml-parser-5", version: "5.12.1" },
-  { name: "minimatch", original: "10.2.5", replacement: "slk-minimatch-11", version: "11.0.8" },
-  { name: "minimatch", original: "9.0.9", replacement: "slk-minimatch-11", version: "11.0.8" },
+  { name: "minimatch", original: "10.2.5", replacement: "minimatch", version: "11.0.10" },
+  { name: "minimatch", original: "9.0.9", replacement: "minimatch", version: "11.0.10" },
   { name: "glob", original: "10.5.0", replacement: "slk-glob-14", version: "14.0.6" },
 ] as const;

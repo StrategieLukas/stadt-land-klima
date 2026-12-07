@@ -1,6 +1,7 @@
 /** Explicit, offline regressions against the actual rebuilt vendor bytes and resolved dependencies. */
 import { dependencyReplacements } from "./dependency-replacements.ts";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, symlinkSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -616,6 +617,26 @@ await check("the replacement tar extracts a gzipped extension archive using the 
     assert.equal(readFileSync(join(output, "package", "package.json"), "utf8"), manifest);
   } finally {
     rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+await check("legacy glob retains the reviewed v7 ignore implementation", () => {
+  const directory = "/directus/node_modules/.pnpm/glob@7.2.3/node_modules/glob";
+  const hashes = {
+    "common.js": "b867e089ab5d4ab19a83e5b34da3dd7f4018fdf255fcacc681aab87d41dc77e8",
+    "glob.js": "b8f35657ca927593d0f9e1aae3a8cfe9c33c697bf3c5733c2f6727f25ae25be1",
+    "sync.js": "0f61227f4b55297f1ad16798c53e6a6dd55d633856f153133716413b7c5f61ad",
+  };
+  // v7 compiles ignore patterns directly in common.js. The reviewed advisory
+  // concerns the later implementation that rebases absolute ignores on root/cwd.
+  for (const [file, hash] of Object.entries(hashes)) {
+    assert.equal(
+      createHash("sha256")
+        .update(readFileSync(join(directory, file)))
+        .digest("hex"),
+      hash,
+      file,
+    );
   }
 });
 

@@ -20,6 +20,9 @@
             <OnboardingBox v-else-if="block.type === 'component'" name="Otto" :avatar-src="onboardingAvatarUrl" />
           </template>
         </div>
+        <p v-if="!isEditing && showClimateCheckLink" class="mx-auto prose mt-6 max-w-3xl">
+          <a href="/ki" hreflang="de">{{ seoText("seo.climate_check.profile_link") }}</a>
+        </p>
       </article>
     </template>
   </BlokkliPageProvider>
@@ -41,6 +44,7 @@ const fetchContent = useContentFetch();
 const renderCmsHtml = useCmsHtml();
 
 const { $t } = useNuxtApp();
+const seoText = useSeoText();
 const config = useRuntimeConfig();
 const { isAuthenticated, initialize } = useAuth();
 useBlockHashNavigation();
@@ -54,6 +58,7 @@ onMounted(() => {
 const route = useRoute();
 const slug = routeSlug(route.params.slug);
 if (!slug) throw createError({ statusCode: 404, statusMessage: "Page not found" });
+const showClimateCheckLink = slug === "presse" || slug === "ueber-uns";
 
 // Fetch page by slug
 const { data: pageResult } = await useAsyncData(`page-${slug}`, () => {

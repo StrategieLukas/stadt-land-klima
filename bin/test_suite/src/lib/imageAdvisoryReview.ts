@@ -1,7 +1,7 @@
 /** Exact, dated dispositions. New advisories/versions never inherit an exception. */
 // Reassessed against current upstream advisories and rebuilt-image controls on
-// 2026-11-27; evidence and supported-version constraints: PROJECT_DECISIONS.md.
-export const IMAGE_REVIEW_EXPIRES = "2026-12-04";
+// 2026-12-07. See PROJECT_DECISIONS.md for evidence and version constraints.
+export const IMAGE_REVIEW_EXPIRES = "2026-12-14";
 export const IMAGE_ADVISORY_REVIEW = [
   {
     name: "directus",
@@ -46,6 +46,7 @@ export const IMAGE_ADVISORY_REVIEW = [
     name: "esbuild",
     version: "0.27.3",
     id: "GHSA-g7r4-m6w7-qqqr",
+    platform: "linux",
     control:
       "Windows-only development-server advisory; this audited image is Linux and exposes no esbuild development server.",
   },
@@ -57,10 +58,10 @@ export const IMAGE_ADVISORY_REVIEW = [
       "Operator monitoring CLI regex; maintained start scripts run Directus directly, not PM2. No request-controlled regex reaches its CLI.",
   },
   {
-    name: "deepmerge",
-    version: "4.3.1",
-    id: "GHSA-gcqx-w48m-w2h4",
+    name: "glob",
+    version: "7.2.3",
+    id: "GHSA-c6wh-w8c3-cv3g",
     control:
-      "Exact-source CJS/UMD backport defines destination keys as own data; rebuilt-image regression retains __proto__ data and prevents inherited privileges while preserving arrays/nested merges.",
+      "Exact-source v7 ignore implementation compiles patterns directly. The image regression verifies the source for both v7 entry points and their shared ignore code.",
   },
 ] as const;

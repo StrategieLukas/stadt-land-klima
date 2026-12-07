@@ -2,6 +2,7 @@
 // prettier-ignore
 export const seoMessages = {
   "de-DE": {
+    "seo.climate_check.profile_link": "Kommunaler Klimaschutzcheck: Bewertungsmethode und Quellen",
     "seo.data.area_description": "Klimadaten und Maßnahmen-Bewertungen für :name – entdecke Fortschritte und Handlungsmöglichkeiten für den kommunalen Klimaschutz.",
     "seo.data.description": "Entdecke Klimadaten und Maßnahmen-Bewertungen für Kommunen und Regionen in Deutschland.",
     "seo.data.title": "Klimadaten für :name",
@@ -26,6 +27,7 @@ export const seoMessages = {
     "seo.title": "Klimaschutz in deiner Kommune"
   },
   "en-GB": {
+    "seo.climate_check.profile_link": "Municipal climate assessment: methodology and sources",
     "seo.data.area_description": "Climate data and assessments of climate measures for :name: explore progress and opportunities for municipal climate action.",
     "seo.data.description": "Explore climate data and assessments of climate measures for municipalities and regions in Germany.",
     "seo.data.title": "Climate data for :name",
@@ -50,6 +52,7 @@ export const seoMessages = {
     "seo.title": "Climate action in your municipality"
   },
   "it-IT": {
+    "seo.climate_check.profile_link": "Valutazione climatica dei comuni: metodo e fonti",
     "seo.data.area_description": "Dati climatici e valutazioni delle misure per :name: scopri progressi e opportunità per la protezione del clima nel comune.",
     "seo.data.description": "Esplora dati climatici e valutazioni delle misure per i comuni e le regioni della Germania.",
     "seo.data.title": "Dati climatici per :name",

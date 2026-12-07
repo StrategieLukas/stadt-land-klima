@@ -1,4 +1,4 @@
-# Production backup and image retention
+# Backup and image retention
 
 Production has independent nightly and release backup paths:
 
@@ -41,13 +41,27 @@ Commands default to a dry-run; `--apply` makes the changes:
 ./bin/slk images retain --project slk-podman-future --apply
 ```
 
+Staging and production can run the same Git revision. The shared
+`slk release backup` command reads `SLK_DEPLOYMENT_TARGET` from its private host
+configuration. With `staging`, it keeps **one** complete local rollback
+checkpoint. With `production`, it keeps **five**. For an existing staging
+checkpoint directory, preview or apply the same policy as `deploy` on staging:
+
+```bash
+./bin/slk backup retain --config /home/deploy/.config/slk/staging.env
+./bin/slk backup retain --config /home/deploy/.config/slk/staging.env --apply
+```
+
 Local retention orders complete checkpoints by checksum-manifest capture time,
 not directory modification time. It verifies every surviving checkpoint, takes
 each expired checkpoint's release lock, invalidates `backup.verified`, then
 deletes only recognised payloads. It preserves operator notes and manifests;
 expired records cannot pass activation. Incomplete/unrecognised artifacts are
 reported as skipped for operator review. A busy release is skipped. New release
-backups apply this policy after successfully writing their manifest.
+backups apply this policy after successfully writing their manifest, so the
+filesystem needs space for the incoming checkpoint before it can expire an older
+one. Copies in workstation report directories, incomplete backups and other
+manually archived files can accumulate outside this retention policy.
 
 Cloud retention runs with the existing private Restic environment:
 

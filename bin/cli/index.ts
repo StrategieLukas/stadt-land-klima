@@ -353,7 +353,7 @@ const parser = yargs(hideBin(process.argv))
   )
   .command(
     "backup <action> [directory]",
-    "Create/verify recovery bundles or retain the latest five local/cloud backups",
+    "Create or verify recovery bundles and apply local or cloud backup retention",
     (p) =>
       p
         .positional("action", { choices: ["create", "verify", "retain", "retain-cloud"] as const })
@@ -379,7 +379,13 @@ const parser = yargs(hideBin(process.argv))
         retainCloudBackups(argv.host ?? "", argv.tag ?? "", argv.apply);
       } else if (argv.action === "retain") {
         if (argv.directory) throw new Error("Local retention uses only this user's release directory");
-        await node("bin/cli/release-retention.ts", argv.apply ? ["--apply"] : []);
+        if (argv.config.length > 1) throw new Error("Select one private host configuration for release retention");
+        const [config] = argv.config;
+        await node(
+          "bin/cli/release-retention.ts",
+          argv.apply ? ["--apply"] : [],
+          config ? { env: hostEnvironment(config) } : {},
+        );
       } else if (argv.action === "verify") {
         if (!argv.directory) throw new Error("Provide a backup directory to verify");
         await verifyBundle(argv.directory);

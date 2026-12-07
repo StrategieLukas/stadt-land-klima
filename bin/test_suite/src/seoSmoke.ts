@@ -2,6 +2,9 @@ import assert from "node:assert/strict";
 import { launchBrowser, waitForHydration } from "./lib/browser.js";
 import { ProjectListSchema, NewsListSchema, EventSchema } from "../../../src/frontend/shared/contracts/content.js";
 import { SiteLayoutSchema } from "../../../src/frontend/shared/contracts/navigation.js";
+import { MeasureSchema, StatisticsSchema } from "../../../src/frontend/shared/contracts/municipality.js";
+import { CatalogSchema } from "../../../src/frontend/shared/contracts/search.js";
+import { routeSlug } from "../../../src/frontend/shared/routeValues.js";
 
 /** Read-only acceptance against the actual Nuxt server, including JS-disabled crawler requests. */
 const target = new URL(process.argv[2] ?? "http://localhost:8080");
@@ -84,25 +87,79 @@ try {
   );
   assert.equal(new Set(urls.map((url) => url.href)).size, urls.length);
   assert.equal(new Set(urls.map((url) => url.origin)).size, 1);
+  assert.ok(urls.some((url) => url.pathname === "/ki"));
+  assert.ok(urls.every((url) => url.pathname !== "/api/ai-register"));
   const sitemapOrigin = urls[0]!.origin;
   const layout = SiteLayoutSchema.parse(await (await crawler.request.get(`${base}/api/public/site-layout`)).json());
   for (const item of layout.pages) {
     if (item.slug && item.slug !== "index")
       assert.ok(urls.some((url) => url.pathname === `/${encodeURIComponent(item.slug)}`));
   }
+  const { measures: rawMeasures, catalogVersion: rawCatalog }: { measures: unknown; catalogVersion: unknown } = await (
+    await crawler.request.get(`${base}/api/public/measures`)
+  ).json();
+  const measures = MeasureSchema.array().parse(rawMeasures);
+  const catalog = CatalogSchema.parse(rawCatalog);
+  const { scores } = StatisticsSchema.parse(
+    await (await crawler.request.get(`${base}/api/public/stats/${encodeURIComponent(catalog.name)}`)).json(),
+  );
+  const detailPaths = urls
+    .map((url) => url.pathname)
+    .filter((path) => /^\/(?:measures|municipalities)\//.test(path))
+    .filter((path) => !["/measures/sectors", "/municipalities/updates"].includes(path));
+  const expectedDetailPaths = new Set([
+    ...measures.flatMap((measure) => {
+      const slug = routeSlug(measure.slug);
+      return slug && slug !== "sectors" ? [`/measures/${slug}`] : [];
+    }),
+    ...scores.flatMap((score) => {
+      const slug = routeSlug(score.municipality?.slug);
+      return slug && slug !== "updates" && score.published && Number(score.percentage_rated) >= 100
+        ? [`/municipalities/${slug}`]
+        : [];
+    }),
+  ]);
+  assert.deepEqual(new Set(detailPaths), expectedDetailPaths, "Only public current catalogue detail URLs");
   const robots = await crawler.request.get(`${base}/robots.txt`);
   assert.equal(robots.status(), 200);
   assert.ok((await robots.text()).includes(`Sitemap: ${sitemapOrigin}/sitemap.xml`));
-  const aiRegister = await crawler.request.get(`${base}/ki`);
-  assert.equal(aiRegister.status(), 200);
-  assert.ok((await aiRegister.text()).includes(`rel="canonical" href="${sitemapOrigin}/ki"`));
+  for (const path of ["/api/ai-register", "/ki"]) {
+    const profile = await page.goto(`${base}${path}`, { waitUntil: "domcontentloaded" });
+    assert.equal(profile?.status(), 200, `${path}: anonymous profile`);
+    assert.equal(await page.locator('head link[rel="canonical"]').getAttribute("href"), `${sitemapOrigin}/ki`);
+    assert.equal(await page.locator("h1").textContent(), "Kommunaler Klimaschutzcheck und Ranking");
+    const sitemapLink = page.locator("#quellen").getByRole("link", { name: "Sitemap (XML)", exact: true });
+    assert.equal(await sitemapLink.getAttribute("href"), `${sitemapOrigin}/sitemap.xml`);
+  }
+  assert.equal(await page.locator("#bewertungsmethodik").count(), 1);
+  const examples = await page
+    .locator('main a[href*="/municipalities/"], main a[href*="/measures/"]')
+    .evaluateAll((links) => links.map((link) => new URL(link.getAttribute("href")!, document.baseURI).pathname));
+  for (const example of examples) assert.ok(expectedDetailPaths.has(example), `Published example ${example}`);
+  for (const section of ["/measures/", "/municipalities/"]) {
+    if (detailPaths.some((path) => path.startsWith(section)))
+      assert.ok(examples.some((path) => path.startsWith(section)));
+  }
+  for (const slug of ["presse", "ueber-uns"]) {
+    if (!layout.pages.some((item) => item.slug === slug)) continue;
+    const response = await page.goto(`${base}/${slug}`, { waitUntil: "domcontentloaded" });
+    assert.equal(response?.status(), 200);
+    assert.equal(await page.locator('article a[href="/ki"][hreflang="de"]').count(), 1);
+  }
   console.log("PASS configured robots/sitemap and preview exclusions");
 
   const context = await browser.newContext({ locale: "de-DE", serviceWorkers: "block" });
   const interactive = await context.newPage();
   await interactive.goto(`${base}/`);
   await waitForHydration(interactive);
-  for (const path of ["/projects", "/municipalities"]) {
+  const homepageLinks = await interactive.locator('a[href="/projects"]').count();
+  // The minimal development CMS has no homepage navigation. The two
+  // catalogue landing pages link to each other even on that installation.
+  if (!homepageLinks) {
+    await interactive.goto(`${base}/measures`);
+    await waitForHydration(interactive);
+  }
+  for (const path of homepageLinks ? ["/projects", "/municipalities"] : ["/municipalities", "/measures"]) {
     await interactive.locator(`a[href="${path}"]`).first().click();
     await interactive.waitForURL(`${base}${path}`);
     await interactive.waitForFunction((expectedPath) => {

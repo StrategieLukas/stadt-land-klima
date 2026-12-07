@@ -170,7 +170,7 @@ case "$action" in
     (cd "$state"; sha256sum database.before.dump database.before.json uploads.before.tar frontend-output.before.tar source.before.tar.gz config.before.tar.gz private-env.before.tar.gz > backups.sha256)
     (
       exec {release_lock}>&- {project_lock}>&-
-      node "$SCRIPT_DIR/cli/release-retention.ts" --apply
+      node "$SCRIPT_DIR/cli/host-environment.ts" "$config" node "$SCRIPT_DIR/cli/release-retention.ts" --apply
     )
     echo 'Backups recorded. Copy off-host and verify before creating backup.verified.'
     ;;

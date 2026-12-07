@@ -12,16 +12,17 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import { releaseRetentionPlan, retainReleaseBackups } from "./release-retention.ts";
 import { cloudRetentionArguments } from "./cloud-retention.ts";
 
 const linuxOnly = { skip: process.platform !== "linux" || process.getuid?.() === 0 };
 
-function fixture() {
-  const root = mkdtempSync(join(tmpdir(), "slk-retention-"));
+function fixture(root = mkdtempSync(join(tmpdir(), "slk-retention-"))) {
+  mkdirSync(root, { recursive: true });
   const files = [
     "database.before.dump",
     "uploads.before.tar",
@@ -65,6 +66,32 @@ test(
     assert.equal((await retainReleaseBackups(root, true)).expire.length, 0);
   },
 );
+
+test("staging retention keeps one checkpoint through the operator CLI and locked expiry", linuxOnly, async (t) => {
+  const home = mkdtempSync(join(tmpdir(), "slk-staging-retention-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const root = fixture(join(home, ".local/state/slk-releases"));
+  const config = join(home, "staging.env");
+  writeFileSync(config, "SLK_DEPLOYMENT_TARGET=staging\n", { mode: 0o600 });
+  const run = (args: string[]) =>
+    execFileSync(process.execPath, [fileURLToPath(new URL("../slk", import.meta.url)), "backup", "retain", ...args], {
+      env: { ...process.env, HOME: home, SLK_DEPLOYMENT_TARGET: "production" },
+      encoding: "utf8",
+    });
+  const args = ["--config", config];
+  const dry = JSON.parse(run(args));
+  assert.deepEqual(dry.keep, ["release-00000007"]);
+  assert.equal(dry.expire.length, 6);
+  const old = join(root, "release-00000006");
+  assert.ok(existsSync(join(old, "uploads.before.tar")));
+  const result = JSON.parse(run([...args, "--apply"]));
+  assert.deepEqual(result.busy, []);
+  assert.equal(result.expire.length, 6);
+  assert.equal(JSON.parse(readFileSync(join(old, "retention.json"), "utf8")).keepLast, 1);
+  const remaining = await releaseRetentionPlan(root);
+  assert.equal(remaining.keep.length, 1);
+  assert.equal(remaining.skipped.length, 6);
+});
 
 test(
   "a damaged retained backup blocks every deletion; unrecognised and symlink payloads are preserved",
