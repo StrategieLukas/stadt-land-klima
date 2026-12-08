@@ -342,10 +342,13 @@ see [the recovery guide](bin/PORTABLE_BACKUP.md). Production application release
 coordination and private CMS-origin checkpoints are described in
 [PODMAN.md](PODMAN.md#application-release-coordination).
 
-To update staging from the repository root, run `./bin/slk deploy staging`.
-The command pulls the branch tracked by `deploy@staging:~/slk-testing`, uses the
-development stack profile, and imports the Directus YAML before starting the
-updated frontend. An import failure stops the update.
+Run `./bin/slk deploy staging` from the repository root to update staging.
+The command uses the `staging` SSH alias as root and switches to the `deploy`
+login account. It uses `~/stadt-land-klima` and the private
+`~/.config/slk/staging.env` configuration. The tagged release fetches
+`origin/main`, verifies a recovery checkpoint and imports the Directus YAML
+before starting the updated frontend. Staging needs the release backup service
+and the current CLI in its checkout before the first run.
 
 After the one-time [production updater installation](docs/PRODUCTION_UPDATE.md),
 run as deploy from the repository root:

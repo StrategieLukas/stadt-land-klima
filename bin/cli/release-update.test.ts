@@ -25,7 +25,7 @@ import {
   checkReleaseRead,
   resolveReleaseMain,
   restoreReleaseDatabase,
-  updateProductionRelease,
+  updateApplicationRelease,
   type UpdateCommand,
 } from "./release-update.ts";
 import { run } from "./process.ts";
@@ -107,6 +107,7 @@ test("the updater survives SSH disconnects without killing application monitors 
     "/private/host.env",
     { PATH: "/usr/bin", PRIVATE_SECRET: "private-canary" },
     true,
+    "production",
   );
   assert(args.includes("--property=KillMode=process"));
   assert(args.includes("--wait") && args.includes("--collect"));
@@ -281,7 +282,15 @@ test(
   "automatic release checks out main only after verified cloud backup and restore, rolls back failed reads, and preserves datastores",
   { skip: process.platform === "win32" },
   async (t) => {
-    for (const failure of ["", "cloud", "stage", "health", "maintenance"]) {
+    for (const [deployment, failure] of [
+      ["production", ""],
+      ["staging", ""],
+      ["staging", "backup-service"],
+      ["production", "cloud"],
+      ["production", "stage"],
+      ["production", "health"],
+      ["production", "maintenance"],
+    ] as const) {
       const f = repository(t),
         home = join(f.base, "home");
       mkdirSync(home);
@@ -296,7 +305,7 @@ test(
       const execute: UpdateCommand = async (tool, args, options) => {
         calls.push({ tool, args });
         if (tool === "git") return run(tool, args, { ...options, cwd: f.repo, capture: true });
-        if (tool === "systemctl") return "loaded";
+        if (tool === "systemctl") return failure === "backup-service" ? "not-found" : "loaded";
         if (tool === process.execPath) {
           const action = args[2];
           if (action === "backup") checkpoint(state);
@@ -330,20 +339,30 @@ test(
               : "[{}]";
         return "";
       };
-      const promise = updateProductionRelease(
+      const promise = updateApplicationRelease(
         {
           repository: f.repo,
           home,
           config: join(home, "host.env"),
+          deployment,
           environment: {
             SLK_PODMAN_PROJECT: "fixture",
-            SLK_DEPLOYMENT_TARGET: "production",
+            SLK_DEPLOYMENT_TARGET: deployment,
             SLK_PODMAN_TAG: previous,
             SLK_PODMAN_FRONTEND_ENV_FILE: join(home, "frontend.env"),
           },
         },
         execute,
       );
+      if (failure === "backup-service") {
+        await assert.rejects(promise, /Install the reviewed host maintenance configuration/);
+        assert.equal(f.git("rev-parse", "HEAD"), f.active);
+        assert.equal(
+          calls.some((call) => call.tool === process.execPath),
+          false,
+        );
+        continue;
+      }
       if (failure) await assert.rejects(promise);
       else await promise;
       const actions = calls.filter((c) => c.tool === process.execPath).map((c) => c.args[2]);
