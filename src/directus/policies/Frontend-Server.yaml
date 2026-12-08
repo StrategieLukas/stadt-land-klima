@@ -514,6 +514,7 @@ permissions:
       - slug
       - image
       - impact
+      - social_impact
       - weight
       - feasibility_political
       - feasibility

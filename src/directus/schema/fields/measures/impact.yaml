@@ -7,7 +7,7 @@ meta:
   display: null
   display_options: null
   field: impact
-  group: null
+  group: feasibility
   hidden: false
   interface: select-dropdown
   note: null
@@ -28,11 +28,15 @@ meta:
   readonly: false
   required: false
   searchable: true
-  sort: 13
+  sort: 1
   special: null
   translations:
     - language: de-DE
-      translation: Impact
+      translation: Klimawirkung
+    - language: en-GB
+      translation: Climate impact
+    - language: it-IT
+      translation: Impatto climatico
   validation: null
   validation_message: null
   width: half

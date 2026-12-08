@@ -79,6 +79,7 @@ export const publicMeasureFields = [
   "description_verification",
   "description_tutorial",
   "impact",
+  "social_impact",
   "feasibility_economical",
   "feasibility_political",
 ];

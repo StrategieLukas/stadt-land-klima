@@ -112,6 +112,7 @@ permissions:
       - recommended_search_queries
       - sector
       - slug
+      - social_impact
       - status
       - verification_description
       - weight

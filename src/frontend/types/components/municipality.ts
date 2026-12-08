@@ -48,6 +48,7 @@ export type Measure = {
   image?: string | null | undefined;
   image_credits?: string | null | undefined;
   impact?: NumericValue | undefined;
+  social_impact?: number | null | undefined;
   feasibility_economical?: NumericValue | undefined;
   feasibility_political?: NumericValue | undefined;
   catalog_version?: Catalog | undefined;

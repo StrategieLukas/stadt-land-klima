@@ -34,6 +34,7 @@ permissions:
       - name
       - sector
       - impact
+      - social_impact
       - weight
       - feasibility
       - feasibility_political

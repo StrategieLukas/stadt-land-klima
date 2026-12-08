@@ -670,6 +670,7 @@ export const translationKeys = [
   "measure.sections.overview",
   "measure.sections.ratings",
   "measure.sections.title",
+  "measure.social_impact_label",
   "measure.version_label",
   "measure.weight",
   "measure_catalog.download",
