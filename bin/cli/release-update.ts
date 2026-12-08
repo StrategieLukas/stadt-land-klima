@@ -29,7 +29,13 @@ import { applicationCountsSql, releaseSqlCommand } from "./release-backup.ts";
 import { databaseShell } from "./database-shell.ts";
 
 export type UpdateCommand = (program: string, args: string[], options?: RunOptions) => Promise<string>;
+export type ReleaseTarget = "production" | "staging";
 const revisionPattern = /^[a-f0-9]{40}$/;
+
+function assertReleaseTarget(environment: NodeJS.ProcessEnv, target: ReleaseTarget) {
+  if (environment.SLK_DEPLOYMENT_TARGET !== target)
+    throw new Error(`The private host configuration must set SLK_DEPLOYMENT_TARGET=${target}`);
+}
 
 export function assertReleaseResources(meminfo: string, diskBytes: number) {
   const kib = (key: string) => Number(new RegExp(`^${key}:\\s+(\\d+) kB$`, "m").exec(meminfo)?.[1] ?? 0);
@@ -222,29 +228,28 @@ async function verifyPublicReads(publicOrigin: string, port: string, execute: Up
     }
 }
 
-export async function updateProductionRelease(
+export async function updateApplicationRelease(
   options: {
     repository: string;
     home: string;
     config: string;
     environment: NodeJS.ProcessEnv;
+    deployment: ReleaseTarget;
   },
   command: UpdateCommand = run,
 ) {
-  const { repository, home, config } = options;
+  const { repository, home, config, deployment } = options;
   const environment = { ...options.environment };
+  assertReleaseTarget(environment, deployment);
+  const deploymentName = deployment === "staging" ? "Staging" : "Production";
   const project = environment.SLK_PODMAN_PROJECT ?? "";
   const previous = environment.SLK_PODMAN_TAG ?? "";
-  if (
-    !/^[a-z0-9][a-z0-9_-]+$/.test(project) ||
-    !releaseTagPattern.test(previous) ||
-    environment.SLK_DEPLOYMENT_TARGET !== "production"
-  )
-    throw new Error("An explicit existing production project and active release tag are required");
+  if (!/^[a-z0-9][a-z0-9_-]+$/.test(project) || !releaseTagPattern.test(previous))
+    throw new Error("An explicit existing deployment project and active release tag are required");
   const publicOrigin = releasePublicOrigin(repository, environment);
   const port = environment.SLK_PODMAN_WEB_PORT || "9000";
   if (!/^\d{4,5}$/.test(port) || Number(port) < 1024 || Number(port) > 65535)
-    throw new Error("Invalid production web port");
+    throw new Error("Invalid deployment web port");
   const execute: UpdateCommand = (program, args, settings = {}) =>
     command(program, args, { cwd: repository, env: environment, ...settings });
   const cli = (args: string[]) => execute(process.execPath, ["bin/slk", ...args]);
@@ -314,7 +319,7 @@ export async function updateProductionRelease(
   if (target === active) {
     await selectMain();
     await verifyPublicReads(publicOrigin, port, execute);
-    console.log(`Production already serves ${target}; checked out main.`);
+    console.log(`${deploymentName} already serves ${target}; checked out main.`);
     return;
   }
   let tag = "";
@@ -403,7 +408,9 @@ export async function updateProductionRelease(
     throw error;
   }
   writeFileSync(join(state, "update.ok"), target + "\n", { mode: 0o600 });
-  console.log(`Production updated to ${target}. YAML imported, application reads verified, datastores preserved.`);
+  console.log(
+    `${deploymentName} updated to ${target}. YAML imported, application reads verified, datastores preserved.`,
+  );
 }
 
 export function releaseUpdateServiceArguments(
@@ -413,6 +420,7 @@ export function releaseUpdateServiceArguments(
   config: string,
   environment: NodeJS.ProcessEnv,
   apparmor: boolean,
+  deployment: ReleaseTarget,
 ): string[] {
   return [
     "--user",
@@ -442,10 +450,11 @@ export function releaseUpdateServiceArguments(
     fileURLToPath(import.meta.url),
     "--locked",
     config,
+    deployment,
   ];
 }
 
-export async function releaseUpdate(explicit?: string) {
+export async function releaseUpdate(explicit: string | undefined, deployment: ReleaseTarget) {
   if (process.platform !== "linux" || !process.getuid?.())
     throw new Error("Run release update as the deployment user on Linux");
   const expected = readFileSync(join(root, ".node-version"), "utf8").trim().replace(/^v/, "");
@@ -467,7 +476,9 @@ export async function releaseUpdate(explicit?: string) {
   }
   process.env.PATH = `${dirname(process.execPath)}:${process.env.PATH || ""}`;
   const config = releaseUpdateConfig(homedir(), explicit);
-  Object.assign(process.env, hostEnvironment(config, false));
+  const environment = hostEnvironment(config, false);
+  assertReleaseTarget(environment, deployment);
+  Object.assign(process.env, environment);
   process.env.XDG_RUNTIME_DIR ||= `/run/user/${process.getuid()}`;
   process.env.DBUS_SESSION_BUS_ADDRESS ||= `unix:path=${process.env.XDG_RUNTIME_DIR}/bus`;
   const rt = await runtime("production", "doctor");
@@ -476,7 +487,7 @@ export async function releaseUpdate(explicit?: string) {
   assertReleaseResources(readFileSync("/proc/meminfo", "utf8"), disk.bavail * disk.bsize);
   const lock = join(process.env.XDG_RUNTIME_DIR, "slk-podman", `${rt.project}.update.lock`);
   const unit = `slk-release-update-${rt.project}-${randomUUID().slice(0, 8)}`;
-  console.log(`Updating production from origin/main. Follow progress: journalctl --user -u ${unit} -f`);
+  console.log(`Updating ${deployment} from origin/main. Follow progress: journalctl --user -u ${unit} -f`);
   await run(
     "systemd-run",
     releaseUpdateServiceArguments(
@@ -486,22 +497,31 @@ export async function releaseUpdate(explicit?: string) {
       config,
       process.env,
       existsSync("/etc/apparmor.d/slk-rootless"),
+      deployment,
     ),
   );
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
-    if (process.argv[2] !== "--locked" || !process.argv[3] || process.argv.length !== 4 || !process.getuid?.())
+    const [mode, config, deployment] = process.argv.slice(2);
+    if (
+      mode !== "--locked" ||
+      !config ||
+      (deployment !== "production" && deployment !== "staging") ||
+      process.argv.length !== 5 ||
+      !process.getuid?.()
+    )
       throw new Error("Use slk release update --env production");
-    await updateProductionRelease({
+    await updateApplicationRelease({
       repository: root,
       home: homedir(),
-      config: process.argv[3],
-      environment: hostEnvironment(process.argv[3], false),
+      config,
+      environment: hostEnvironment(config, false),
+      deployment,
     });
   } catch (error) {
-    console.error(error instanceof Error ? error.message : "Production update failed");
+    console.error(error instanceof Error ? error.message : "Application update failed");
     process.exitCode = 1;
   }
 }

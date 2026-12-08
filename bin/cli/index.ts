@@ -6,7 +6,7 @@ import { hostEnvironment } from "./host-environment.ts";
 import { createBundle, verifyBundle } from "../lib/portable-backup.ts";
 import { node, run, root, CommandError, type Environment } from "./process.ts";
 import { cliVersion, printHelp } from "./presentation.ts";
-import { releaseRemoteOptions, runReleaseUpdate } from "./release-remote.ts";
+import { releaseRemoteOptions, runReleaseUpdate, runStagingUpdate } from "./release-remote.ts";
 import { gatewayTargets } from "./gateway.ts";
 
 process.umask(0o077);
@@ -462,7 +462,10 @@ const parser = yargs(hideBin(process.argv))
         .positional("tag", { type: "string" })
         .positional("previous", { type: "string" })
         .options(releaseRemoteOptions)
+        .option("target", { choices: ["production", "staging"] as const, description: "Deployment for release update" })
         .check((argv) => argv.env === "production" || "Release operations require explicit --env production")
+        .check((argv) => argv.target === undefined || argv.action === "update" || "--target requires release update")
+        .check((argv) => argv.target !== "staging" || Boolean(argv.config) || "Provide the private staging host config")
         .check((argv) =>
           argv.action === "update" || (argv.remote === undefined && argv.remoteDir === undefined)
             ? true
@@ -476,7 +479,7 @@ const parser = yargs(hideBin(process.argv))
     async (argv) => {
       if (argv.env !== "production") throw new Error("Release operations require explicit --env production");
       if (argv.action === "update") {
-        await runReleaseUpdate(argv.config, argv.remote, argv.remoteDir);
+        await runReleaseUpdate(argv.config, argv.remote, argv.remoteDir, argv.target);
         return;
       }
       await run("bash", [root + "podman/release/run.sh", argv.config!, argv.action!, argv.tag!, argv.previous!], {
@@ -534,19 +537,17 @@ const parser = yargs(hideBin(process.argv))
         await runReleaseUpdate(argv.config, argv.remote, argv.remoteDir);
         return;
       }
+      if (argv.action === "staging") {
+        await runStagingUpdate();
+        return;
+      }
       const { update } = await import("./operations.ts");
-      if (argv.action === "staging")
-        await run("ssh", [
-          "deploy@staging",
-          "cd slk-testing && git pull && SLK_DEPLOYMENT_TARGET=staging ./bin/slk deploy update --env development",
-        ]);
-      else
-        await update(argv.env, {
-          noBackup: argv.noBackup,
-          noRestart: argv.noRestart,
-          noDirectusBuild: argv.noDirectusBuild,
-          noFrontendBuild: argv.noFrontendBuild,
-        });
+      await update(argv.env, {
+        noBackup: argv.noBackup,
+        noRestart: argv.noRestart,
+        noDirectusBuild: argv.noDirectusBuild,
+        noFrontendBuild: argv.noFrontendBuild,
+      });
     },
   )
   .example("$0 stack build --env production", "Build application/data/maintenance images")

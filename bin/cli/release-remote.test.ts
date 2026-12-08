@@ -15,6 +15,7 @@ function fixture(t: TestContext) {
   const config = join(base, "host's config $(exit 92).env");
   const deployHome = join(base, "deployment account");
   const defaultCheckout = join(deployHome, "stadt-land-klima");
+  const stagingConfig = join(deployHome, ".config/slk/staging.env");
   const sshArgs = join(base, "ssh-args.json");
   for (const directory of [checkout, defaultCheckout]) {
     mkdirSync(join(directory, "bin"), { recursive: true });
@@ -39,6 +40,17 @@ process.exitCode = Number(process.env.SLK_TEST_REMOTE_STATUS || 0);
 shift 3
 export HOME="$SLK_TEST_DEPLOY_HOME" SLK_TEST_SSH_USER=deploy
 exec "$@"
+`,
+    { mode: 0o700 },
+  );
+  writeFileSync(
+    join(base, "su"),
+    `#!/bin/sh
+[ "$SLK_TEST_SSH_USER" = root ] && [ "$1" = - ] && [ "$2" = deploy ] && [ "$3" = -c ] || exit 96
+export HOME="$SLK_TEST_DEPLOY_HOME" SLK_TEST_SSH_USER=deploy
+unset XDG_RUNTIME_DIR DBUS_SESSION_BUS_ADDRESS
+cd "$HOME" || exit
+exec sh -c "$4"
 `,
     { mode: 0o700 },
   );
@@ -79,7 +91,7 @@ process.exitCode = spawnSync("sh", ["-c", args.at(-1)], { stdio: "inherit", env 
     assert.equal(result.signal, null);
     return result;
   }
-  return { checkout, config, defaultCheckout, sshArgs, cli };
+  return { checkout, config, defaultCheckout, stagingConfig, sshArgs, cli };
 }
 
 test("release update honors a deploy SSH alias and passes literal remote paths", unixOnly, (t) => {
@@ -125,6 +137,25 @@ test("deploy update switches a root SSH login to deploy and uses the default rem
   });
 });
 
+test("staging deployment uses root SSH and the deploy login shell", unixOnly, (t) => {
+  const { defaultCheckout, stagingConfig, sshArgs, cli } = fixture(t);
+  const result = cli(["deploy", "staging"], 0, "root");
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout), {
+    cwd: defaultCheckout,
+    args: ["release", "update", stagingConfig, "--env", "production", "--target", "staging"],
+  });
+  const args: string[] = JSON.parse(readFileSync(sshArgs, "utf8"));
+  assert.equal(args.at(-2), "root@staging");
+  assert.ok(args.includes("BatchMode=yes"));
+
+  rmSync(defaultCheckout, { recursive: true, force: true });
+  const missingCheckout = cli(["deploy", "staging"], 0, "root");
+  assert.equal(missingCheckout.status, 1);
+  assert.match(missingCheckout.stderr, /stadt-land-klima/);
+  assert.equal(missingCheckout.stdout, "");
+});
+
 test("release update rejects SSH logins outside the supported accounts", unixOnly, (t) => {
   const { cli } = fixture(t);
   const result = cli(["release", "update", "-e", "production", "--remote", "prod"], 0, "other");
@@ -140,6 +171,7 @@ test("invalid remote release options fail before starting SSH or a local update"
   const cases: [string[], RegExp][] = [
     [["release", "update", ...remote], /require explicit --env production/],
     [["release", "update", ...production, ...remote.slice(2)], /Provide an SSH host alias/],
+    [["release", "update", ...production, "--target", "staging"], /Provide the private staging host config/],
     [["release", "update", ...production, "--remote=-oProxyCommand=bad", ...remote.slice(2)], /SSH host alias/],
     [["release", "update", ...production, "--remote", "root@slk-prod", ...remote.slice(2)], /SSH host alias/],
     [["release", "update", ...production, ...remote.slice(0, 2), "--remote-dir", "checkout"], /absolute checkout path/],
