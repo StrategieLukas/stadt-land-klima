@@ -342,6 +342,11 @@ see [the recovery guide](bin/PORTABLE_BACKUP.md). Production application release
 coordination and private CMS-origin checkpoints are described in
 [PODMAN.md](PODMAN.md#application-release-coordination).
 
+To update staging from the repository root, run `./bin/slk deploy staging`.
+The command pulls the branch tracked by `deploy@staging:~/slk-testing`, uses the
+development stack profile, and imports the Directus YAML before starting the
+updated frontend. An import failure stops the update.
+
 After the one-time [production updater installation](docs/PRODUCTION_UPDATE.md),
 run as deploy from the repository root:
 

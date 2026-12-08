@@ -239,5 +239,5 @@ export async function update(
   if (options.noRestart) return;
   if (environment === "production") await maintenance(await runtime(environment));
   await performStack(environment, "build", [], options);
-  await performStack(environment, "start", [], { import: environment === "production" });
+  await performStack(environment, "start", [], { import: true });
 }
