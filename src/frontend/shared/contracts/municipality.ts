@@ -43,6 +43,13 @@ export const MeasureSchema = z.object({
   image: AssetSchema.transform((value) => (typeof value === "object" ? (value?.id ?? null) : value)),
   image_credits: NullableTextSchema,
   impact: NumericSchema,
+  social_impact: z
+    .number()
+    .int()
+    .min(0)
+    .max(5)
+    .nullish()
+    .transform((value) => value ?? null),
   feasibility_economical: NumericSchema,
   feasibility_political: NumericSchema,
   description: NullableTextSchema,

@@ -86,6 +86,8 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
       sector: "energy",
       status: "published",
       catalog_version: catalog.id,
+      impact: 4,
+      social_impact: 0,
       description_about: "Public regression measure description",
       description_evaluation_criteria: "<ul>\n<li>First criterion</li>\n<li>Second criterion</li>\n</ul>",
     });
@@ -104,6 +106,7 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
       sector: "energy",
       status: "published",
       catalog_version: secondCatalog.id,
+      social_impact: 5,
     });
     await create("measures", {
       slug: `${slug}-draft`,
@@ -484,6 +487,11 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
       );
       const list = await json(`/api/public/measures?v=${slug}`);
       assert(list.measures.length === 2, "Catalog must include both published measures without drafts");
+      assert(
+        list.measures.find((row: { id: string }) => row.id === measure.id)?.social_impact === 0 &&
+          list.measures.find((row: { measure_id: string }) => row.measure_id === "GB-PUBLIC")?.social_impact === null,
+        "Public catalogue must distinguish zero social impact from an unset score",
+      );
       assertNotIncludes(JSON.stringify(list), hidden, "Draft measures must remain private");
       const detail = await json(`/api/public/measures/${slug}?v=${slug}`);
       assert(
@@ -491,6 +499,10 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
         "Description must survive the public projection",
       );
       assert(detail.versions.length === 2, "Both visible catalog versions must remain available");
+      assert(
+        detail.measure.impact === 4 && detail.measure.social_impact === 0,
+        "Existing climate impact and new social impact must be projected independently",
+      );
       const stats = await json(`/api/public/stats/${slug}`);
       assert(
         stats.scores.some((row: { id: string }) => row.id === score.id),
@@ -800,6 +812,20 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
         );
         await page.locator(`a[href^="/measures/${slug}?"]`).first().click();
         await page.getByRole("heading", { name: firstTitle, exact: true }).waitFor();
+        const indicators = page.locator("#section-feasibility figure");
+        const socialImpact = page.getByRole("meter", { name: "Soziale Wirkung", exact: true });
+        assert((await socialImpact.getAttribute("aria-valuenow")) === "0", "Social impact must show zero");
+        assert(
+          (await page.getByRole("meter", { name: "Klimawirkung", exact: true }).getAttribute("aria-valuenow")) === "4",
+          "Climate impact must show the existing score",
+        );
+        assert(
+          (await indicators.count()) === 4 &&
+            (await indicators.evaluateAll(
+              (elements) => new Set(elements.map((element) => element.getBoundingClientRect().top)).size,
+            )) === 1,
+          "Four indicators must share one row on desktop",
+        );
         assert(
           (await page
             .locator("#section-criteria .prose")
@@ -819,6 +845,21 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
         await page.locator("#section-history svg rect").first().waitFor();
         await page.locator(`a[href*="v=${slug}-second"]`).first().click();
         await page.getByRole("heading", { name: `Second version ${config.runId}`, exact: true }).waitFor();
+        assert(
+          (await socialImpact.getAttribute("aria-valuenow")) === "5",
+          "The social impact score follows the catalogue version",
+        );
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
+        await page.locator('html[data-theme="staedteChallengeDark"]').waitFor({ state: "attached" });
+        assert(
+          (await indicators.evaluateAll(
+            (elements) => new Set(elements.map((element) => element.getBoundingClientRect().top)).size,
+          )) === 2,
+          "Four indicators must wrap to two rows on a narrow screen",
+        );
+        await page.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" });
+        await page.setViewportSize({ width: 1440, height: 1000 });
         // Interrupt chart/detail work with rapid navigation to exercise unmount cleanup.
         await clientNavigate(page, `/stats?v=${slug}`);
         await clientNavigate(page, `/measures/${slug}?v=${slug}`);

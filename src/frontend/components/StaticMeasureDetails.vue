@@ -51,20 +51,27 @@
 
   <div
     id="section-feasibility"
-    class="border-t-2 border-light-blue py-6"
+    class="@container border-t-2 border-light-blue py-6"
     style="scroll-margin-top: var(--section-scroll-mt, 9rem)"
   >
     <h2 class="mb-4 font-heading text-h3 font-bold text-gray">
       {{ $t("measure.feasibility_heading") }}
     </h2>
 
-    <div class="width-full flex flex-row justify-around">
+    <div class="grid grid-cols-2 gap-4 @sm:grid-cols-4">
       <FeasibilityBarChart
         key="impact"
         :icon="iconImpact"
         :dark-icon="iconImpactDark"
         :label="$t('measure.impact_label')"
-        :value="Number(measure.impact)"
+        :value="Number(measure.impact ?? 0)"
+      />
+
+      <FeasibilityBarChart
+        key="social-impact"
+        :icon="iconTeam"
+        :label="$t('measure.social_impact_label')"
+        :value="measure.social_impact ?? null"
       />
 
       <FeasibilityBarChart
@@ -72,7 +79,7 @@
         :icon="iconPolitics"
         :dark-icon="iconPoliticsDark"
         :label="$t('measure.feasibility_political_label')"
-        :value="Number(measure.feasibility_political)"
+        :value="Number(measure.feasibility_political ?? 0)"
       />
 
       <FeasibilityBarChart
@@ -80,7 +87,7 @@
         :icon="iconInvest"
         :dark-icon="iconInvestDark"
         :label="$t('measure.feasibility_economical_label')"
-        :value="Number(measure.feasibility_economical)"
+        :value="Number(measure.feasibility_economical ?? 0)"
       />
     </div>
   </div>
@@ -90,6 +97,8 @@
 import type { PropType } from "vue";
 import type { Measure } from "~/types/components/municipality";
 
+import iconTeam from "~/assets/icons/icon_team.svg";
+import FeasibilityBarChart from "~/components/FeasibilityBarChart.vue";
 import { sanitizeHtml } from "~/utils/sanitizeHtml";
 const iconImpact = "/icons/icon_impact.svg";
 const iconImpactDark = "/icons/icon_impact-dark.svg";

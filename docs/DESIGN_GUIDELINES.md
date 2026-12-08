@@ -146,6 +146,18 @@ wrapper padding and dashboard panel alignment. Existing component regressions
 cover explicit authored zero padding; mixed full-width backgrounds and live
 editor geometry also require visual review.
 
+## Measure indicators
+
+The measure detail and the expanded municipality measure use one shared
+indicator layout. Climate impact, social impact, political feasibility and
+costs occupy four equal columns when the section is at least 24rem wide.
+Narrower sections use two columns. Use the same five-step bars and themed
+colors throughout. An unset social impact has a translated text state, while
+zero is a score and displays an empty meter.
+
+References: [measure details](../src/frontend/components/StaticMeasureDetails.vue),
+[indicator](../src/frontend/components/FeasibilityBarChart.vue).
+
 ## Standard page heroes
 
 - Do not pair a large heading with a decorative small all-caps eyebrow/overline above it. Start with the heading; put useful context in the introduction instead.

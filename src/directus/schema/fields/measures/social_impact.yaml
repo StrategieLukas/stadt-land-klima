@@ -1,0 +1,62 @@
+collection: measures
+field: social_impact
+type: integer
+meta:
+  collection: measures
+  conditions: null
+  display: null
+  display_options: null
+  field: social_impact
+  group: feasibility
+  hidden: false
+  interface: select-dropdown
+  note: null
+  options:
+    choices:
+      - text: "0"
+        value: 0
+      - text: "1"
+        value: 1
+      - text: "2"
+        value: 2
+      - text: "3"
+        value: 3
+      - text: "4"
+        value: 4
+      - text: "5"
+        value: 5
+  readonly: false
+  required: false
+  searchable: true
+  sort: 2
+  special: null
+  translations:
+    - language: de-DE
+      translation: Soziale Wirkung
+    - language: en-GB
+      translation: Social impact
+    - language: it-IT
+      translation: Impatto sociale
+  validation:
+    _and:
+      - social_impact:
+          _in: [0, 1, 2, 3, 4, 5]
+  validation_message: null
+  width: half
+schema:
+  name: social_impact
+  table: measures
+  data_type: integer
+  default_value: null
+  max_length: null
+  numeric_precision: 32
+  numeric_scale: 0
+  is_nullable: true
+  is_unique: false
+  is_indexed: false
+  is_primary_key: false
+  is_generated: false
+  generation_expression: null
+  has_auto_increment: false
+  foreign_key_table: null
+  foreign_key_column: null

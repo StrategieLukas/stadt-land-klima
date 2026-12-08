@@ -22,7 +22,11 @@ meta:
     - no-data
   translations:
     - language: de-DE
-      translation: Umsetzbarkeit
+      translation: Wirkung und Umsetzbarkeit
+    - language: en-GB
+      translation: Impact and feasibility
+    - language: it-IT
+      translation: Impatto e fattibilità
   validation: null
   validation_message: null
   width: full
