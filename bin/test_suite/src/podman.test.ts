@@ -351,6 +351,7 @@ function wrapperFixture(t: { after: (callback: () => void) => void }) {
     "bin/lib/portable-backup.ts",
     "bin/lib/container-environment.ts",
     "bin/lib/cms-origin.ts",
+    "bin/lib/database-settings.ts",
     "src/directus/cli/package.json",
     "src/frontend/shared/runtimeEnvironment.mts",
   ])
@@ -381,6 +382,7 @@ function wrapperFixture(t: { after: (callback: () => void) => void }) {
   info.host.security.seccompProfilePath = profile;
   writeFileSync(join(directory, "host.json"), JSON.stringify(info));
   const tools: Record<string, string> = {
+    git: '#!/bin/sh\ncase "$*" in pull|submodule*) exit 0 ;; esac\nexit 1\n',
     podman: `#!/bin/sh
 printf '%s\n' "$*" >> "$PROBE_ROOT/engine-calls"
 case "$*" in
@@ -426,13 +428,14 @@ esac
       unsafeSkipVersionCheck?: boolean;
       missingSchema?: boolean;
       serviceFailure?: boolean;
+      command?: "deploy";
     } = {},
   ) =>
     spawnSync(
       process.execPath,
       [
         "bin/slk",
-        "stack",
+        options.command ?? "stack",
         args[0]!,
         "--env",
         options.environment ?? "production",
@@ -564,6 +567,25 @@ test("failed Podman imports leave maintenance active and never prepare or restar
     /run --rm --no-deps --entrypoint \/usr\/local\/bin\/slk-env directus node \/directus\/cli\/bootstrapConfiguration.ts/,
   );
   assert.doesNotMatch(calls, /stop maintenance|frontend-build|--force-recreate frontend/);
+});
+
+test("development deploy updates import Directus YAML before starting the updated frontend", (t) => {
+  for (const importFailure of [false, true]) {
+    const fixture = wrapperFixture(t);
+    const result = fixture.invoke(["update"], "no", importFailure, false, {
+      command: "deploy",
+      environment: "development",
+    });
+    const calls = fixture.calls();
+    assert.match(
+      calls,
+      /run --rm --no-deps --entrypoint \/usr\/local\/bin\/slk-env directus node \/directus\/cli\/bootstrapConfiguration.ts/,
+    );
+    assert.doesNotMatch(calls, /bootstrapState\.ts/);
+    assert.equal(result.status, importFailure ? 23 : 0, result.stderr);
+    if (importFailure) assert.doesNotMatch(calls, /--force-recreate frontend/);
+    else assert.match(calls, /bootstrapConfiguration\.ts[\s\S]*--force-recreate frontend/);
+  }
 });
 
 test("production CMS restarts recreate the env mounts while data services retain their containers", (t) => {
