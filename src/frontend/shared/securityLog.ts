@@ -3,9 +3,10 @@ export type LogLevel = "info" | "warn" | "error";
 export type ActorType = "user" | "candidate" | "anonymous" | "system" | "unknown";
 export type LogDetails = {
   userId?: unknown;
-  failureKind?: "application" | "validation" | "network" | "timeout" | "unknown";
+  failureKind?: "application" | "validation" | "network" | "timeout" | "configuration" | "upstream" | "unknown";
   actorType?: ActorType;
   requestId?: unknown;
+  upstreamRequestId?: unknown;
   route?: unknown;
   method?: unknown;
   status?: unknown;
@@ -88,6 +89,10 @@ export function securityRecord(event: string, details: LogDetails = {}) {
   };
   const requestId = logId(details.requestId);
   if (requestId !== null) record.requestId = requestId;
+  const upstreamRequestId = logId(details.upstreamRequestId);
+  if (typeof upstreamRequestId === "string" && identifier.test(upstreamRequestId)) {
+    record.upstreamRequestId = upstreamRequestId;
+  }
   // Routes must be static templates, never raw URLs or identifiers from the request.
   if (typeof details.route === "string" && /^\/[a-z_/:.*-]*$/i.test(details.route)) record.route = details.route;
   for (const key of ["method", "resource"] as const) {

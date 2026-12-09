@@ -1,4 +1,6 @@
 import type { H3Event } from "h3";
+import { requestLog } from "../../utils/securityLogging";
+import { isStadtlandzahlAvailabilityStatus, stadtlandzahlRouteFamily } from "../../utils/stadtlandzahlAvailability";
 import { rateLimit } from "../../utils/rateLimit";
 import {
   stadtlandzahlCacheKey,
@@ -6,6 +8,7 @@ import {
   revalidatedStadtlandzahlResponse,
   storeStadtlandzahlResponse,
   forgetStadtlandzahlResponse,
+  staleStadtlandzahlResponse,
 } from "../../utils/stadtlandzahlResponseCache";
 const REQUEST_HEADERS_TO_REMOVE = [
   "accept-encoding",
@@ -142,12 +145,25 @@ export default defineEventHandler(async (event) => {
   const hasBody = !["GET", "HEAD"].includes(method.toUpperCase());
   const body = hasBody ? await readIncomingBody(event) : undefined;
 
+  const resource = stadtlandzahlRouteFamily(upstreamPath);
+  const retryable = method === "GET" || method === "HEAD";
+  const configuredOrigins = getStadtlandzahlBaseUrls();
+  const origins = (retryable ? configuredOrigins : configuredOrigins.slice(0, 1)).map((origin) => {
+    const target = resolveStadtlandzahlUrl(`${upstreamPath}${requestUrl.search}`, undefined, origin);
+    const key = method === "GET" ? stadtlandzahlCacheKey(upstreamPath, target, requestHeaders) : undefined;
+    return { target, key };
+  });
+  const deadline = performance.now() + 10_000;
   let upstreamResponse: Response | undefined;
+  let upstreamText: string | undefined;
   let responseCacheKey: string | undefined;
-  for (const baseUrl of getStadtlandzahlBaseUrls()) {
-    const target = resolveStadtlandzahlUrl(`${upstreamPath}${requestUrl.search}`, undefined, baseUrl);
-    responseCacheKey = method === "GET" ? stadtlandzahlCacheKey(upstreamPath, target, requestHeaders) : undefined;
-    const cached = readStadtlandzahlResponse(responseCacheKey);
+  let stale: Response | undefined;
+  let upstreamTimedOut = false;
+  let attemptedStatus: number | undefined;
+  for (const [index, { target, key }] of origins.entries()) {
+    const remaining = Math.floor(deadline - performance.now());
+    if (remaining <= 0) break;
+    const cached = readStadtlandzahlResponse(key);
     const upstreamHeaders = new Headers(requestHeaders);
     if (cached) {
       const headers = new Headers(cached.headers);
@@ -156,28 +172,77 @@ export default defineEventHandler(async (event) => {
       if (etag) upstreamHeaders.set("if-none-match", etag);
       else if (modified) upstreamHeaders.set("if-modified-since", modified);
     }
+    const started = performance.now();
+    const signal = AbortSignal.timeout(Math.max(1, Math.floor(remaining / (origins.length - index))));
     try {
-      upstreamResponse = await fetch(target, {
+      let response = await fetch(target, {
         method,
         headers: upstreamHeaders,
         ...(body ? { body: Uint8Array.from(body) } : {}),
         redirect: "manual",
+        signal,
       });
-      if (cached && upstreamResponse.status === 304) {
-        upstreamResponse = revalidatedStadtlandzahlResponse(upstreamResponse, cached);
-      } else if (upstreamResponse.status !== 200) {
-        forgetStadtlandzahlResponse(responseCacheKey);
+      if (cached && response.status === 304) response = revalidatedStadtlandzahlResponse(response, cached);
+
+      if (isStadtlandzahlAvailabilityStatus(response.status)) {
+        attemptedStatus = response.status;
+        requestLog(event, "warn", "nuxt.stadtlandzahl.upstream_failed", {
+          resource,
+          status: response.status,
+          durationMs: performance.now() - started,
+          failureKind: "upstream",
+        });
+        if (retryable) stale ??= staleStadtlandzahlResponse(cached);
+        if (index < origins.length - 1) {
+          void response.body?.cancel().catch(() => {});
+          continue;
+        }
+      } else if (response.status !== 200) {
+        forgetStadtlandzahlResponse(key);
+      }
+
+      if (response.status >= 400 && response.status < 500) {
+        stale = undefined;
+        for (const origin of origins) forgetStadtlandzahlResponse(origin.key);
+      }
+      if (method !== "HEAD" && isJson(response.headers.get("content-type")) && response.body) {
+        upstreamText = await response.text().catch((error: unknown) => {
+          // A failed error body cannot turn an authoritative rejection into a retry.
+          if (response.ok || isStadtlandzahlAvailabilityStatus(response.status)) throw error;
+          return "";
+        });
+      }
+      upstreamResponse = response;
+      responseCacheKey = key;
+      if (index > 0 && response.ok) {
+        requestLog(event, "info", "nuxt.stadtlandzahl.fallback_succeeded", {
+          resource,
+          status: response.status,
+          durationMs: performance.now() - started,
+        });
       }
       break;
     } catch {
-      forgetStadtlandzahlResponse(responseCacheKey);
-      // Prefer the Docker-internal URL, but fall back to the public base URL
-      // when the internal service is not reachable from this deployment.
+      upstreamTimedOut ||= signal.aborted;
+      if (retryable) stale ??= staleStadtlandzahlResponse(cached);
+      requestLog(event, "warn", "nuxt.stadtlandzahl.upstream_failed", {
+        resource,
+        durationMs: performance.now() - started,
+        failureKind: signal.aborted ? "timeout" : "network",
+      });
     }
   }
 
+  if (stale && (!upstreamResponse || isStadtlandzahlAvailabilityStatus(upstreamResponse.status))) {
+    if (upstreamResponse && !upstreamResponse.bodyUsed) void upstreamResponse.body?.cancel().catch(() => {});
+    requestLog(event, "warn", "nuxt.stadtlandzahl.stale_response", { resource, status: attemptedStatus });
+    return stale;
+  }
   if (!upstreamResponse) {
-    throw createError({ statusCode: 502, statusMessage: "Stadtlandzahl upstream request failed" });
+    throw createError({
+      statusCode: attemptedStatus ?? (upstreamTimedOut ? 504 : 502),
+      statusMessage: "Stadtlandzahl upstream request failed",
+    });
   }
 
   const responseHeaders = new Headers();
@@ -189,8 +254,8 @@ export default defineEventHandler(async (event) => {
   if (location) responseHeaders.set("location", rewriteStadtlandzahlUrl(location));
 
   let responseBody: BodyInit | null = upstreamResponse.body;
-  if (method.toUpperCase() !== "HEAD" && isJson(upstreamResponse.headers.get("content-type"))) {
-    const text = await upstreamResponse.text();
+  if (upstreamText !== undefined) {
+    const text = upstreamText;
     if (text) {
       try {
         responseBody = JSON.stringify(rewriteStadtlandzahlPayload(JSON.parse(text)));
@@ -207,6 +272,7 @@ export default defineEventHandler(async (event) => {
     statusText: upstreamResponse.statusText,
     headers: responseHeaders,
   });
+  if (isStadtlandzahlAvailabilityStatus(upstreamResponse.status)) return response;
   if (typeof responseBody === "string" && !upstreamResponse.headers.has("set-cookie")) {
     storeStadtlandzahlResponse(responseCacheKey, upstreamPath, response, responseBody);
   } else {

@@ -7,7 +7,7 @@ import { createDirectusServerClient } from "../../../utils/directusServerClient"
 
 export default defineEventHandler(async (event) => {
   setResponseHeader(event, "Cache-Control", "public, max-age=60");
-  const client = createDirectusServerClient();
+  const client = createDirectusServerClient(event);
   const slug = getRouterParam(event, "slug");
 
   if (!slug) {
@@ -42,5 +42,5 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 404, statusMessage: "News item not found" });
   }
 
-  return { item: parseCms(NewsDetailSchema, items[0]) };
+  return { item: parseCms(NewsDetailSchema, items[0], event, "news_items") };
 });

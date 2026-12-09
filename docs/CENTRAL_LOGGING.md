@@ -232,8 +232,47 @@ Each line is a separate query. Services appear after emitting new logs; the
 persistent journal cursor is retained, so previously ingested records keep their
 old labels. Do not reset the cursor to relabel history. Confirm fresh records
 from each container and successful collector delivery, then check their rendering
-in Grafana. Repository preparation and local fixtures do not activate production
-or establish deployed Grafana acceptance.
+in Grafana. Repeat the label check after host maintenance and collector restarts.
+Use a bounded time range after the restart so that previously correct records
+cannot mask a regression:
+
+```text
+environment:="production" host:="slk-production-1"
+  (project:="campaignmanager" service_name:in(server,web,postgresql)
+    OR project:="stadt-land-klima" service_name:in(nuxt,directus,container))
+  | stats by (project, service_name) count() as rows, max(_time) as last
+```
+
+If recent journal records still use the configured CampaignManager container
+names but the canonical streams are missing, run `slk host plan` against the
+reviewed checkout and compare the installed `normalize.vrl` with that plan.
+A correct private dotenv can coexist with an older installed transform that
+routes those records to `stadt-land-klima/container`. The fallback stream also
+contains other containers, so its counts cannot establish CampaignManager
+coverage. Verify against the journal and the exact canonical stream labels.
+
+### Staging and production in the same store
+
+Use distinct authenticated sender identities. The monitoring proxy on `data2`
+binds `slk-staging` to `environment=staging,host=slk-staging` and
+`slk-production` to `environment=production,host=slk-production-1` using
+`VL-Extra-Fields` after authentication. Strip caller-provided `VL-*` headers
+before setting the fixed VictoriaLogs parser and stream headers. Preserve the
+private reader and ingestion-only public endpoint. [VictoriaLogs ingestion documentation](https://docs.victoriametrics.com/victorialogs/data-ingestion/)
+
+The staging host uses Compose project `slk-podman-staging`. On its systemd 255
+runtime the Vector journal source uses `current_boot_only: true` and
+`include_matches.CONTAINER_NAME` for `slk-podman-staging_frontend_1`,
+`slk-podman-staging_directus_1` and the three exact CampaignManager names above
+when the CampaignManager stack runs on that host. Keep log driver `journald`
+for these containers. Check collector receipt and compare oldest and newest
+stored records with the journal before declaring a past window recovered.
+[Vector journald source](https://vector.dev/docs/reference/configuration/sources/journald/)
+
+The analyser on `data2` uses `LOG_ENVIRONMENTS=production,staging` and emits
+one digest with environment-specific source coverage and findings. An absent
+staging deployment appears as a missing source. Use the actual Compose names
+when onboarding it and confirm the three fresh canonical streams.
 
 ## 7. Confirm delivery in Grafana and test recovery
 
@@ -333,3 +372,25 @@ acceptance checks. [Component comparison](LOGGING_ALTERNATIVES.md).
 - [VictoriaLogs Vector ingestion](https://docs.victoriametrics.com/victorialogs/data-ingestion/vector/)
 - [VictoriaLogs retention/storage](https://docs.victoriametrics.com/victorialogs/)
 - [VictoriaLogs Grafana integration](https://docs.victoriametrics.com/victorialogs/integrations/grafana/)
+
+## Dependency health and native severity
+
+Directus container liveness checks `/server/ping`. Stack and release readiness
+check `/server/info`, which exercises the database-backed API without SMTP.
+A Directus hook checks `/server/health` on loopback every five minutes and logs a
+bounded degradation event. Check authenticated mail delivery separately with a
+controlled inbox and the configured relay. Investigate SMTP credentials and
+reachability through the operator's private configuration workflow.
+
+Vector uses native severity for known Meilisearch and PostgreSQL formats and
+for trusted CampaignManager server logs. PostgreSQL checkpoints and statement
+companions count as informational. JVM stack frames stay searchable at debug
+severity alongside the originating error where available. Public CMS diagnostic
+rows expose a fixed collection label and the Directus-generated request ID
+alongside the Nuxt request ID. Keep these IDs inside the private log system.
+
+If `serial-getty@ttyS0.service` is restarting on a host without a working serial
+TTY, first confirm the provider console and recovery login work. Correct the
+virtual serial device if needed. If the provider console uses another path,
+disable the unused serial-getty unit as an authorized host maintenance change,
+then verify that its restart counter stays stable.

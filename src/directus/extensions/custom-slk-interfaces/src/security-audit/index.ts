@@ -2,6 +2,7 @@ import type { HookConfig } from "@directus/types";
 import type { Request, Response, NextFunction } from "express";
 import { randomUUID } from "node:crypto";
 import { extensionLog, withLogContext, setExtensionLogActor } from "../../../shared/securityLogger.ts";
+import { publicCmsResource } from "../../../../../frontend/shared/publicCmsLog.ts";
 import { statusLevel } from "../../../../../frontend/shared/securityLog.ts";
 
 function routeTemplate(path: string): string {
@@ -57,7 +58,24 @@ function authOperation(path: string): string | undefined {
   };
   return route ? events[route] : undefined;
 }
-const securityAudit: HookConfig = ({ action, init, filter }, { logger }) => {
+const securityAudit: HookConfig = ({ action, init, filter, schedule }, { logger }) => {
+  schedule("*/5 * * * *", async () => {
+    try {
+      const result = await fetch("http://127.0.0.1:8055/server/health", { signal: AbortSignal.timeout(8_000) });
+      if (!result.ok) {
+        extensionLog(logger, "warn", "directus.dependencies.degraded", {
+          status: result.status,
+          upstreamRequestId: result.headers.get("x-request-id"),
+          failureKind: "upstream",
+        });
+      }
+      await result.body?.cancel();
+    } catch (error) {
+      extensionLog(logger, "warn", "directus.dependencies.degraded", {
+        failureKind: error instanceof Error && error.name === "TimeoutError" ? "timeout" : "network",
+      });
+    }
+  });
   init("middlewares.before", ({ app }) => {
     app.use((req: Request, res: Response, next: NextFunction) => {
       const request = req as Request & { accountability?: { user?: string | null }; slkLogRequestId?: string };
@@ -81,6 +99,7 @@ const securityAudit: HookConfig = ({ action, init, filter }, { logger }) => {
                 userId: request.accountability?.user,
                 route: routeTemplate(req.originalUrl),
                 method: req.method,
+                resource: publicCmsResource(req.originalUrl),
                 status: res.statusCode,
                 durationMs: performance.now() - start,
                 requestId,

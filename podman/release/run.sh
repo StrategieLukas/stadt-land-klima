@@ -128,7 +128,7 @@ rollback() {
   # Only this migration's untouched seed may be removed. Authored content wins.
   if [[ -f "$state/import.started" ]]; then
     compose up -d --no-build --no-deps directus || return 1
-    wait_ready "http://127.0.0.1:${SLK_PODMAN_CMS_PORT:-9001}/server/health" || return 1
+    wait_ready "http://127.0.0.1:${SLK_PODMAN_CMS_PORT:-9001}/server/info" || return 1
     compose run --rm --no-deps -T --entrypoint /usr/local/bin/slk-env \
       -v "$SCRIPT_DIR/../src/directus/cli/tasks:/directus/cli/tasks:ro,z" \
       -v "$SCRIPT_DIR/../src/directus/cli/rollbackHomepage.ts:/directus/cli/rollbackHomepage.ts:ro,z" \
@@ -141,7 +141,7 @@ rollback() {
   export SLK_PODMAN_TAG="$previous_tag"
   persist_tag "$previous_tag" || return 1
   compose up -d --no-build --no-deps directus || return 1
-  wait_ready "http://127.0.0.1:${SLK_PODMAN_CMS_PORT:-9001}/server/health" || return 1
+  wait_ready "http://127.0.0.1:${SLK_PODMAN_CMS_PORT:-9001}/server/info" || return 1
   host_command translation-worker || return 1
   compose up -d --no-build --no-deps frontend || return 1
   wait_ready "http://127.0.0.1:${SLK_PODMAN_WEB_PORT:-9000}/" || return 1
@@ -218,7 +218,7 @@ case "$action" in
     trap 'status=$?; rollback || echo "Rollback needs operator attention; maintenance retained." >&2; exit "$status"' ERR
     remove_app_containers
     compose up -d --no-build --no-deps directus
-    wait_ready "http://127.0.0.1:${SLK_PODMAN_CMS_PORT:-9001}/server/health"
+    wait_ready "http://127.0.0.1:${SLK_PODMAN_CMS_PORT:-9001}/server/info"
     # Record whether the old homepage had authored blocks before enabling rollback.
     if node -e 'const fs=require("fs");const blocks=JSON.parse(fs.readFileSync(process.argv[1],"utf8")).blocks;if (!Array.isArray(blocks))throw Error("Invalid blocks checkpoint");if (blocks.length!==0)process.exit(1)' "$state/blocks.before.json"; then
       touch "$state/import.started"

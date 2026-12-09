@@ -49,9 +49,37 @@ if candidate != "" {
     level_source = "application"
   }
 }
+# Podman assigns STDERR a journal error priority irrespective of application log level.
+# Only trusted service routes enable parsing of known plain-text formats.
+if candidate == "" {
+  native_level = ""
+  if service == "meilisearch" && project == "stadt-land-klima" {
+    clean = replace(message, r'\x1b\[[0-9;]*m', "")
+    native = parse_regex(clean, r'^\d{4}-\d{2}-\d{2}T\S+\s+(?P<level>TRACE|DEBUG|INFO|WARN|ERROR)\s+') ?? {}
+    native_level = downcase(string(native.level) ?? "")
+  }
+  if service == "postgresql" && includes(["stadt-land-klima", "campaignmanager"], project) {
+    native = parse_regex(message, r'^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?:\.\d+)? [A-Za-z0-9+:-]+ \[\d+\] (?P<level>DEBUG[1-5]?|LOG|INFO|NOTICE|WARNING|ERROR|FATAL|PANIC|DETAIL|HINT|CONTEXT|STATEMENT):') ?? {}
+    native_level = downcase(string(native.level) ?? "")
+    if includes(["log", "detail", "hint", "context", "statement"], native_level) { native_level = "info" }
+    if starts_with(native_level, "debug") { native_level = "debug" }
+    if native_level == "panic" { native_level = "fatal" }
+  }
+  if service == "server" && project == "campaignmanager" {
+    native = parse_regex(message, r'^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d+ \[[^\]\r\n]+\] (?P<level>TRACE|DEBUG|INFO|WARN|ERROR)\s+') ?? {}
+    native_level = downcase(string(native.level) ?? "")
+    if native_level == "" && match(message, r'^\s+(?:at\s+[a-zA-Z0-9_$.]+\(|\.\.\. \d+ more$)') {
+      native_level = "debug"
+    }
+  }
+  if native_level != "" {
+    level = native_level
+    level_source = "application"
+  }
+}
 
 details = {}
-for_each(["event", "severity", "userId", "actorType", "requestId", "route", "method", "status", "durationMs", "outcome", "failureKind"]) -> |_index, key| {
+for_each(["event", "severity", "userId", "actorType", "requestId", "upstreamRequestId", "resource", "route", "method", "status", "durationMs", "outcome", "failureKind"]) -> |_index, key| {
   value = get(parsed, [key]) ?? null
   if is_string(value) || is_integer(value) || is_float(value) || is_boolean(value) {
     details = set!(details, [key], value)

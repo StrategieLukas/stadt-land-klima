@@ -14,7 +14,7 @@ import { defineEventHandler, setResponseHeader } from "h3";
 import { createDirectusServerClient } from "../../utils/directusServerClient";
 
 export default defineEventHandler(async (event) => {
-  const client = createDirectusServerClient();
+  const client = createDirectusServerClient(event);
   const [news, articles, events, catalogs, visitReports] = await Promise.all([
     client
       .request(
@@ -110,7 +110,7 @@ export default defineEventHandler(async (event) => {
   ]);
   setResponseHeader(event, "Cache-Control", "public, max-age=60");
   return {
-    news: parseCms(z.array(NewsListSchema), news),
+    news: parseCms(z.array(NewsListSchema), news, event, "news_items"),
     articles: parseCms(
       z.array(
         ProjectIdentitySchema.extend({

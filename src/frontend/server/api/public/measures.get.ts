@@ -14,10 +14,10 @@ const measureFields = publicMeasureFields;
 
 export default defineEventHandler(async (event) => {
   setResponseHeader(event, "Cache-Control", "public, max-age=60");
-  const client = createDirectusServerClient();
+  const client = createDirectusServerClient(event);
   const query = getQuery(event);
 
-  const catalogs = await readMunicipalityCatalogs(client);
+  const catalogs = await readMunicipalityCatalogs(client, event);
   const selectedCatalog = catalogForRequest(catalogs, query.v, false);
 
   const filter: Record<string, unknown> = {
@@ -47,5 +47,5 @@ export default defineEventHandler(async (event) => {
     .then(cmsRows);
 
   if (measures.length > 500) throw createError({ statusCode: 502, statusMessage: "Measure limit exceeded" });
-  return { measures: parseCms(z.array(MeasureSchema), measures), catalogVersion: selectedCatalog };
+  return { measures: parseCms(z.array(MeasureSchema), measures, event, "measures"), catalogVersion: selectedCatalog };
 });

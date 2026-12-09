@@ -16,7 +16,7 @@ const municipalityNavFields = ["id", "slug", "name"];
 
 export default defineEventHandler(async (event) => {
   setResponseHeader(event, "Cache-Control", "public, max-age=300");
-  const client = createDirectusServerClient();
+  const client = createDirectusServerClient(event);
 
   const [pages, municipalities, navigationConfig] = await Promise.all([
     // Pages: published only (enforced by policy), sorted
@@ -50,9 +50,13 @@ export default defineEventHandler(async (event) => {
       .then(cmsRecord),
   ]);
 
-  return parseCms(SiteLayoutSchema, {
-    pages: pages.map((p) => pick(p, pageFields)),
-    municipalities: municipalities.map((m) => pick(m, municipalityNavFields)),
-    navigationConfig: pick(navigationConfig, ["header_items", "footer_columns"]),
-  });
+  return parseCms(
+    SiteLayoutSchema,
+    {
+      pages: pages.map((p) => pick(p, pageFields)),
+      municipalities: municipalities.map((m) => pick(m, municipalityNavFields)),
+      navigationConfig: pick(navigationConfig, ["header_items", "footer_columns"]),
+    },
+    event,
+  );
 });

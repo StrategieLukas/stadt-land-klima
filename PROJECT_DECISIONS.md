@@ -435,8 +435,11 @@ explicit `ADMIN_TOKEN` exists. Refuse weak/example initial tokens; never apply
 this fallback to an existing user.
 Development mail uses a local sendmail logger, pinned through the mounted-env launcher
 and a private empty Directus file configuration; production mail transport and
-stored SMTP credentials are preserved. Private setup readiness checks the
-database-backed API; the normal service retains its complete health check.
+stored SMTP credentials are preserved. Directus container liveness uses the
+HTTP ping. Setup and release readiness require the database-backed server info
+API, followed by public content checks where the frontend is in scope. An
+independent scheduled dependency probe records a bounded health result for
+SMTP and other configured dependencies.
 Development frontend startup/restart must provision/reuse the restricted website
 service identities and synchronize private Nuxt credentials before recreation.
 Use the existing service-user provisioner; never substitute public-role access or

@@ -1,6 +1,6 @@
 import { cmsRows } from "~/server/utils/cmsValue";
 import { readItems } from "@directus/sdk";
-import { createError } from "h3";
+import { createError, type H3Event } from "h3";
 import { createDirectusServerClient } from "./directusServerClient";
 
 export const publicBlockFields = [
@@ -25,11 +25,11 @@ const parentCollections = new Set([
 ]);
 
 /** A block is public only through a published parent, never through its UUID alone. */
-export async function readPublicBlocks(entityType: string, entityUuid: string, fieldName = "content") {
+export async function readPublicBlocks(entityType: string, entityUuid: string, fieldName = "content", event?: H3Event) {
   if (!parentCollections.has(entityType) || !/^[\w-]{1,100}$/.test(entityUuid) || !/^[a-z_]{1,100}$/.test(fieldName)) {
     throw createError({ statusCode: 400, statusMessage: "Invalid block scope" });
   }
-  const client = createDirectusServerClient();
+  const client = createDirectusServerClient(event);
   const parentFilter =
     entityType === "success_project_tour_stops"
       ? {

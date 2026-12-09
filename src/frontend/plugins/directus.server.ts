@@ -1,3 +1,4 @@
+import { observeCmsFetch } from "../server/utils/publicCmsObservation";
 import { requestLog } from "../server/utils/securityLogging";
 import {
   defineNuxtPlugin,
@@ -25,7 +26,11 @@ export default defineNuxtPlugin(async () => {
   useHead({ htmlAttrs: { lang: locale } });
   useState("slk-locale", () => locale).value = locale;
   useState("slk-machine-translations", () => config.contentTranslationEnabled).value = config.contentTranslationEnabled;
-  const directus = createDirectus(serviceBaseUrl(config.directusServerUrl, "http://directus:8055"))
+  const event = useRequestEvent();
+  const directus = createDirectus(
+    serviceBaseUrl(config.directusServerUrl, "http://directus:8055"),
+    event ? { globals: { fetch: observeCmsFetch(event) } } : undefined,
+  )
     .with(rest())
     .with(staticToken(config.directusFrontendServerToken));
   const state = useState<TranslationEntry[]>("directus-translations", () => []);
@@ -35,7 +40,6 @@ export default defineNuxtPlugin(async () => {
     );
   } catch {
     state.value = [];
-    const event = useRequestEvent();
     if (event) requestLog(event, "warn", "nuxt.translations.unavailable");
   }
   const translator = createTranslator(state.value);

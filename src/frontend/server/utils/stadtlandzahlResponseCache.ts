@@ -11,7 +11,7 @@ import {
   OverviewRegionsSchema,
 } from "~/shared/contracts/municipalityOverview";
 
-type CachedResponse = { body: string; headers: [string, string][]; expiresAt: number };
+type CachedResponse = { body: string; headers: [string, string][]; expiresAt: number; staleUntil: number };
 const entries = new Map<string, CachedResponse>();
 const MAX_ENTRIES = 128;
 const MAX_BYTES = 8 * 1024 * 1024;
@@ -55,12 +55,22 @@ export function forgetStadtlandzahlResponse(key: string | undefined) {
 export function readStadtlandzahlResponse(key: string | undefined): CachedResponse | undefined {
   if (!key) return;
   const entry = entries.get(key);
-  if (entry && entry.expiresAt > Date.now()) return entry;
+  if (entry && entry.staleUntil > Date.now()) return entry;
   forgetStadtlandzahlResponse(key);
   return undefined;
 }
 
-/** A hit is never served without a new upstream visibility/publication check. */
+/** Only explicitly immutable public responses may be used during an outage. */
+export function staleStadtlandzahlResponse(entry: CachedResponse | undefined): Response | undefined {
+  if (!entry || entry.staleUntil <= entry.expiresAt || entry.staleUntil <= Date.now()) return undefined;
+  const headers = new Headers(entry.headers);
+  headers.delete("etag");
+  headers.delete("last-modified");
+  headers.set("cache-control", "no-store");
+  return new Response(entry.body, { status: 200, headers });
+}
+
+/** Reuse the body after the origin has confirmed its validator. */
 export function revalidatedStadtlandzahlResponse(response: Response, cached: CachedResponse): Response {
   const headers = new Headers(cached.headers);
   for (const [name, value] of response.headers) headers.set(name, value);
@@ -71,7 +81,7 @@ export function storeStadtlandzahlResponse(key: string | undefined, path: string
   forgetStadtlandzahlResponse(key);
   if (!key || response.status !== 200 || response.headers.has("set-cookie")) return;
   const policy = response.headers.get("cache-control") ?? "";
-  if (!/(?:^|,)\s*public(?:\s*,|\s*$)/i.test(policy) || /(?:no-store|private|stale-if-error)/i.test(policy)) return;
+  if (!/(?:^|,)\s*public(?:\s*,|\s*$)/i.test(policy) || /(?:no-store|private)/i.test(policy)) return;
   const vary = (response.headers.get("vary") ?? "")
     .toLowerCase()
     .split(",")
@@ -91,12 +101,19 @@ export function storeStadtlandzahlResponse(key: string | undefined, path: string
   } catch {
     return;
   }
-  // Short-lived and bounded even for immutable publications. HTTP reads always revalidate.
+  // Only the origin can opt immutable data into stale reuse. Mutable publication
+  // responses still require successful revalidation on every request.
+  const staleSeconds =
+    /(?:^|,)\s*immutable\s*(?:,|$)/i.test(policy) && !/(?:no-cache|must-revalidate|proxy-revalidate)/i.test(policy)
+      ? Math.min(Number(/(?:^|,)\s*stale-if-error=(\d+)/i.exec(policy)?.[1] ?? 0), 120)
+      : 0;
+  const expiresAt = Date.now() + Math.min(maxAge, 60) * 1000;
+
   while (entries.size >= MAX_ENTRIES || bytes + size > MAX_BYTES) {
     const oldest = entries.keys().next().value;
     if (!oldest) break;
     forgetStadtlandzahlResponse(oldest);
   }
-  entries.set(key, { body, headers: [...response.headers], expiresAt: Date.now() + Math.min(maxAge, 60) * 1000 });
+  entries.set(key, { body, headers: [...response.headers], expiresAt, staleUntil: expiresAt + staleSeconds * 1000 });
   bytes += size;
 }
