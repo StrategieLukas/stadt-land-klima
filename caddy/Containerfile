@@ -2,22 +2,27 @@
 FROM docker.io/library/caddy:2.11.9-builder@sha256:345264d8c6b50f44f4a4d507d4e6b6bcae40eef2f210d70f76e717fd8cc31baf AS builder
 ENV XCADDY_SKIP_CLEANUP=1 GOTOOLCHAIN=go1.27.4
 COPY geoip /src/geoip
-RUN cd /src/geoip && CGO_ENABLED=0 go build -trimpath -o /usr/bin/slk-geoip ./cmd/slk-geoip
-RUN xcaddy build v2.11.9 \
-    --with github.com/mholt/caddy-ratelimit@5625512f24f6f59d6f64fb3aafe5eecff0b286db \
-    --with stadt-land-klima.de/caddy/geoip=/src/geoip \
-    --replace golang.org/x/net=golang.org/x/net@v0.62.0 \
-    --output /usr/bin/caddy
-
+# Verify the generated entrypoint graph and discard compiler caches before
+# committing the builder layer. Only the binaries and build metadata ship.
 # The generic binary scanner reports an OpenPGP advisory against x/crypto as a
 # whole. Forbid those unused packages in the exact generated entrypoint graph.
-RUN cd /tmp/buildenv_* \
+RUN (cd /src/geoip && CGO_ENABLED=0 go build -trimpath -o /usr/bin/slk-geoip ./cmd/slk-geoip) \
+    && xcaddy build v2.11.9 \
+       --with github.com/mholt/caddy-ratelimit@5625512f24f6f59d6f64fb3aafe5eecff0b286db \
+       --with stadt-land-klima.de/caddy/geoip=/src/geoip \
+       --replace golang.org/x/net=golang.org/x/net@v0.62.0 \
+       --output /usr/bin/caddy \
+    && cd /tmp/buildenv_* \
     && go test -mod=readonly stadt-land-klima.de/caddy/geoip/... \
     && go list -mod=readonly -deps -f '{{.ImportPath}}' . > /tmp/slk-imports.txt \
     && if grep -Eq '^golang.org/x/crypto/openpgp(/|$)' /tmp/slk-imports.txt; then \
          echo 'Unsafe OpenPGP package entered the gateway build' >&2; exit 1; \
        fi \
-    && cp go.mod /tmp/slk-go.mod && cp go.sum /tmp/slk-go.sum
+    && cp go.mod /tmp/slk-go.mod && cp go.sum /tmp/slk-go.sum \
+    && go clean -cache -modcache \
+    && build_workspace="$PWD" \
+    && cd / \
+    && rm -rf -- "$build_workspace"
 
 FROM docker.io/library/caddy:2.11.9-alpine@sha256:0bbb055bda6793c999bde78b1b5ce3e89f829fb031af2cf50056ea1246559fee
 RUN apk upgrade --no-cache
