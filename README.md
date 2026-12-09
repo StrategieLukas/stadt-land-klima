@@ -346,9 +346,10 @@ Run `./bin/slk deploy staging` from the repository root to update staging.
 The command uses the `staging` SSH alias as root and switches to the `deploy`
 login account. It uses `~/stadt-land-klima` and the private
 `~/.config/slk/staging.env` configuration. The tagged release fetches
-`origin/main`, verifies a recovery checkpoint and imports the Directus YAML
-before starting the updated frontend. Staging needs the release backup service
-and the current CLI in its checkout before the first run.
+`origin/main`, imports the Directus YAML, and verifies the updated application.
+Staging retains application rollback and skips the production resource preflight
+and verified release checkpoint. Before the first run, fast-forward the host
+checkout to the current `origin/main` and install the locked CLI dependencies.
 
 After the one-time [production updater installation](docs/PRODUCTION_UPDATE.md),
 run as deploy from the repository root:

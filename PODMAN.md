@@ -392,7 +392,7 @@ use [`slk host plan/install/verify`](docs/HOST_REPRODUCIBILITY.md) from the appr
 revision. Application releases remain deployment-user operations; privileged host
 installation uses a separately reviewed root-owned checkout.
 
-The production-only `slk release` command accepts `backup`, `stage`,
+The `slk release` command uses the production build profile and accepts `backup`, `stage`,
 `stage-prebuilt`, `activate` and `rollback` with a private host config, next tag
 and previous tag. It retains the upstream release protocol internally in
 `podman/release/run.sh`; operators use the TypeScript CLI.
@@ -407,9 +407,11 @@ arguments. Manual actions remain available for rehearsals and recovery.
 Tags must contain 8–40 lowercase hexadecimal revision characters and match a clean
 checkout. Runtime base images are prepared separately; prebuilt application images
 need matching OCI revision labels. Staging never replaces the active output.
-Activation requires both stage.ok and an off-host verified backup record, starts
-maintenance, snapshots the homepage/output, imports YAML, checks the new app and
-rolls back once on failure. Guarded homepage rollback preserves authored blocks
+Activation requires `stage.ok` and, on production, a verified backup record. It
+starts maintenance, records the previous homepage and application output, imports
+YAML, checks the new app and rolls back once on failure. A private host config
+explicitly marked `SLK_DEPLOYMENT_TARGET=staging` can activate after staging
+without a backup record. Guarded homepage rollback preserves authored blocks
 and editor drafts. Data-service containers remain running. Temporary volume
 overrides are flattened by the shared runtime provider.
 

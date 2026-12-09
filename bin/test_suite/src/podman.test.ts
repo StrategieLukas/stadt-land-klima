@@ -793,7 +793,7 @@ test("failed translation provisioning after YAML import retains maintenance and 
   assert.doesNotMatch(calls + result.stderr, /private-canary/);
 });
 
-test("release staging failure leaves the live application untouched and activation requires a verified backup", (t) => {
+test("release build failures preserve the live application and only staging can activate without a backup", (t) => {
   const directory = mkdtempSync(join(tmpdir(), "slk-release-"));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const tools = join(directory, "tools");
@@ -872,6 +872,7 @@ case "$*" in *host.env*) echo 600:1000 ;; *) echo 700:1000 ;; esac
     spawnSync("bash", [script, config, action, "release-deadbeef", "release-b477ac14"], {
       env: {
         ...env,
+        SLK_DEPLOYMENT_TARGET: "staging",
         RELEASE_PROBE_ALLOW_START: allowStart ? "1" : "0",
         RELEASE_PROBE_FAIL_AUDIT: failAudit ? "1" : "0",
       },
@@ -947,4 +948,9 @@ esac
       activation.indexOf("production compose up -d --no-build --no-deps frontend"),
   );
   assert.match(rollbackCalls, /release-b477ac14:production translation-worker/);
+  rmSync(join(state, "backup.verified"));
+  writeFileSync(config, readFileSync(config, "utf8") + "SLK_DEPLOYMENT_TARGET=staging\n");
+  const staging = run("activate", true);
+  assert.equal(staging.status, 0, staging.stderr);
+  assert.match(readFileSync(calls, "utf8").slice(releaseCalls.length), /import-all\.sh/);
 });

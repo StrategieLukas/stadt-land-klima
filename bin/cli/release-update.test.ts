@@ -279,13 +279,14 @@ test("unchanged runtime inputs skip rebuilding; shared runtime changes invalidat
 });
 
 test(
-  "automatic release checks out main only after verified cloud backup and restore, rolls back failed reads, and preserves datastores",
+  "automatic releases require verified backups on production, skip them on staging, and roll back failed reads",
   { skip: process.platform === "win32" },
   async (t) => {
     for (const [deployment, failure] of [
       ["production", ""],
       ["staging", ""],
-      ["staging", "backup-service"],
+      ["staging", "health"],
+      ["production", "backup-service"],
       ["production", "cloud"],
       ["production", "stage"],
       ["production", "health"],
@@ -305,11 +306,15 @@ test(
       const execute: UpdateCommand = async (tool, args, options) => {
         calls.push({ tool, args });
         if (tool === "git") return run(tool, args, { ...options, cwd: f.repo, capture: true });
-        if (tool === "systemctl") return failure === "backup-service" ? "not-found" : "loaded";
+        if (tool === "systemctl")
+          return deployment === "staging" || failure === "backup-service" ? "not-found" : "loaded";
         if (tool === process.execPath) {
           const action = args[2];
           if (action === "backup") checkpoint(state);
-          if (action === "stage" && failure === "stage") throw new Error("stage failed");
+          if (action === "stage") {
+            mkdirSync(state, { recursive: true, mode: 0o700 });
+            if (failure === "stage") throw new Error("stage failed");
+          }
           if (action === "activate") activated = true;
           if (action === "rollback") activated = false;
         }
@@ -366,24 +371,27 @@ test(
       if (failure) await assert.rejects(promise);
       else await promise;
       const actions = calls.filter((c) => c.tool === process.execPath).map((c) => c.args[2]);
-      assert.deepEqual(
-        actions,
+      const backup = deployment === "production" ? ["backup"] : [];
+      const deploymentActions =
         failure === "cloud"
-          ? ["backup"]
+          ? []
           : failure === "stage"
-            ? ["backup", "stage"]
+            ? ["stage"]
             : failure === "health" || failure === "maintenance"
-              ? ["backup", "stage", "activate", "rollback"]
-              : ["backup", "stage", "activate"],
-      );
-      assert.equal(existsSync(join(state, "backup.verified")), failure !== "cloud");
+              ? ["stage", "activate", "rollback"]
+              : ["stage", "activate"];
+      assert.deepEqual(actions, [...backup, ...deploymentActions]);
+      assert.equal(existsSync(join(state, "backup.verified")), deployment === "production" && failure !== "cloud");
+      if (deployment === "staging")
+        assert.ok(calls.every(({ tool, args }) => tool !== "systemctl" && tool !== "sudo" && !args.includes("-i")));
       assert.equal(existsSync(join(state, "update.ok")), !failure);
       if (failure !== "cloud") {
         assert.equal(f.git("branch", "--show-current"), "main");
         assert.equal(f.git("rev-parse", "HEAD"), f.target);
         const cloud = calls.findIndex((c) => c.tool === "sudo" && c.args[1] !== "-l");
         const switched = calls.findIndex((c) => c.tool === "git" && c.args[0] === "switch");
-        assert(cloud < switched);
+        assert(switched >= 0);
+        if (deployment === "production") assert(cloud >= 0 && cloud < switched);
       }
       assert.equal(activated, !failure);
       assert.equal(
