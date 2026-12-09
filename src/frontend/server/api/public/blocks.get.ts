@@ -11,7 +11,7 @@ export default defineEventHandler(async (event) => {
   ) {
     throw createError({ statusCode: 400, statusMessage: "A parent content scope is required" });
   }
-  const blocks = await readPublicBlocks(entityType, query.entityUuid, query.fieldName);
+  const blocks = await readPublicBlocks(entityType, query.entityUuid, query.fieldName, event);
   setResponseHeader(event, "Cache-Control", "public, max-age=60");
   return { blocks };
 });

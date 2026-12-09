@@ -1,3 +1,4 @@
+import * as stadtlandzahlAvailability from "../../../src/frontend/server/utils/stadtlandzahlAvailability.js";
 import * as stadtlandzahlResponseCache from "../../../src/frontend/server/utils/stadtlandzahlResponseCache.js";
 import { loggingModule } from "./lib/loggingModules.js";
 import { test } from "node:test";
@@ -189,17 +190,24 @@ test("StadtLandZahl proxy forwards Node request bytes while replacing credential
   const requests: { url: string; init: RequestInit }[] = [];
   const limitKeys: string[] = [];
   let denyOverview = false;
+  let alternate = false;
+  let primaryStatus = 200;
+  let secondaryStatus = 200;
+  let cacheControl = "";
   runInNewContext(compiled.outputText, {
     module,
     exports: module.exports,
     Headers,
     Response,
+    AbortSignal,
+    performance,
     URL,
     Buffer,
     Uint8Array,
     require: (id: string) => {
       const logging = loggingModule(id);
       if (logging) return logging;
+      if (id === "../../utils/stadtlandzahlAvailability") return stadtlandzahlAvailability;
       if (id === "../../utils/stadtlandzahlResponseCache") return stadtlandzahlResponseCache;
       assert.equal(id, "../../utils/rateLimit");
       return {
@@ -212,12 +220,28 @@ test("StadtLandZahl proxy forwards Node request bytes while replacing credential
     createError: (options: object) => Object.assign(new Error("Rejected proxy request"), options),
     defineEventHandler: (handler: unknown) => handler,
     getStadtlandzahlAuthorization: () => "Basic upstream-fixture",
-    getStadtlandzahlBaseUrls: () => [new URL("https://upstream.example.org")],
+    getStadtlandzahlBaseUrls: () => [
+      new URL("https://upstream.example.org"),
+      ...(alternate ? [new URL("https://backup.example.org")] : []),
+    ],
     resolveStadtlandzahlUrl: (path: string, _query: unknown, base: URL) => new URL(path, base),
     rewriteStadtlandzahlUrl: (url: string) => url.replace("https://upstream.example.org", "/api/stadtlandzahl"),
     rewriteStadtlandzahlPayload: (value: unknown) => value,
     fetch: async (url: URL, init: RequestInit) => {
       requests.push({ url: String(url), init });
+      const status = url.hostname === "upstream.example.org" ? primaryStatus : secondaryStatus;
+      if (status === 403 && url.searchParams.has("interrupted-denial")) {
+        const body = new ReadableStream({
+          start(controller) {
+            controller.error(new Error("Fixture stream was interrupted"));
+          },
+        });
+        return new Response(body, { status, headers: { "content-type": "application/json" } });
+      }
+      if (status !== 200) return new Response(null, { status });
+      if (url.pathname === "/api/manifests/collections-index") {
+        return Response.json({ collections: [] }, { headers: { "cache-control": cacheControl, etag: '"fixture"' } });
+      }
       if (url.pathname.endsWith(".pbf"))
         return new Response(new Uint8Array([0, 255, 1]), {
           headers: { "content-type": "application/vnd.mapbox-vector-tile" },
@@ -294,4 +318,50 @@ test("StadtLandZahl proxy forwards Node request bytes while replacing credential
     { statusCode: 429 },
   );
   assert.equal(requests.length, beforeDenied);
+
+  const get = (query = "") =>
+    module.exports.default({
+      method: "GET",
+      path: `/api/stadtlandzahl/api/manifests/collections-index${query}`,
+      node: { req: { headers: {} } },
+    });
+  alternate = true;
+  primaryStatus = 503;
+  const beforeFailover = requests.length;
+  assert.equal((await get()).status, 200);
+  assert.deepEqual(
+    requests.slice(beforeFailover).map(({ url }) => new URL(url).hostname),
+    ["upstream.example.org", "backup.example.org"],
+  );
+  assert.ok(requests.slice(beforeFailover).every(({ init }) => init.signal));
+
+  primaryStatus = 200;
+  cacheControl = "public, immutable, max-age=60, stale-if-error=120";
+  assert.equal((await get("?immutable")).status, 200);
+  primaryStatus = 503;
+  secondaryStatus = 504;
+  const stale = await get("?immutable");
+  assert.equal(stale.status, 200);
+  assert.equal(stale.headers.get("cache-control"), "no-store");
+  assert.deepEqual(await stale.json(), { collections: [] });
+
+  secondaryStatus = 403;
+  assert.equal((await get("?immutable")).status, 403);
+  primaryStatus = 404;
+  const beforeMissing = requests.length;
+  assert.equal((await get("?immutable")).status, 404);
+  assert.equal(requests.length, beforeMissing + 1);
+
+  primaryStatus = 403;
+  secondaryStatus = 200;
+  const beforeDeniedStream = requests.length;
+  assert.equal((await get("?interrupted-denial")).status, 403);
+  assert.equal(requests.length, beforeDeniedStream + 1);
+
+  primaryStatus = 200;
+  cacheControl = "public, max-age=60, stale-if-error=120";
+  assert.equal((await get("?mutable")).status, 200);
+  primaryStatus = 503;
+  secondaryStatus = 504;
+  assert.equal((await get("?mutable")).status, 504);
 });

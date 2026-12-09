@@ -332,7 +332,7 @@ export async function performStack(
         if (dataServices.length) await rt.raw(["restart", ...dataServices]);
         if (others.includes("directus"))
           await rt.raw(["up", "-d", "--no-build", "--no-deps", "--force-recreate", "directus"]);
-        await rt.ready(`http://127.0.0.1:${rt.cmsPort}/server/health`);
+        await rt.ready(`http://127.0.0.1:${rt.cmsPort}/server/info`);
         await reconcileDevelopmentServiceUsers(rt);
         await reconcileTranslationWorker(rt);
         await rt.raw(["up", "-d", "--no-build", "--no-deps", "--force-recreate", "frontend"]);
@@ -343,7 +343,7 @@ export async function performStack(
         const others = args.filter((service) => service !== "directus");
         if (others.length) await rt.raw(["restart", ...others]);
         await rt.raw(["up", "-d", "--no-build", "--no-deps", "--force-recreate", "directus"]);
-        return rt.ready(`http://127.0.0.1:${rt.cmsPort}/server/health`);
+        return rt.ready(`http://127.0.0.1:${rt.cmsPort}/server/info`);
       }
       return rt.raw(["restart", ...args]);
     case "translation-worker":
@@ -433,7 +433,7 @@ export async function performStack(
         ]);
       }
       await rt.raw(["up", "-d", "--no-build", "--no-deps", "--force-recreate", "directus"]);
-      await rt.ready(`http://127.0.0.1:${rt.cmsPort}/server/health`);
+      await rt.ready(`http://127.0.0.1:${rt.cmsPort}/server/info`);
       if (options.prepareOnly) break;
       await reconcileDevelopmentServiceUsers(rt);
       await reconcileTranslationWorker(rt);

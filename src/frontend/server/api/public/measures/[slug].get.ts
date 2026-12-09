@@ -12,7 +12,7 @@ const measureDetailFields = publicMeasureFields;
 
 export default defineEventHandler(async (event) => {
   setResponseHeader(event, "Cache-Control", "public, max-age=60");
-  const client = createDirectusServerClient();
+  const client = createDirectusServerClient(event);
   const slug = getRouterParam(event, "slug");
   const query = getQuery(event);
 
@@ -20,7 +20,7 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 404, statusMessage: "Measure not found" });
   }
 
-  const catalogs = await readMunicipalityCatalogs(client);
+  const catalogs = await readMunicipalityCatalogs(client, event);
   const selectedCatalog = catalogForRequest(catalogs, query.v, false);
 
   const measures = await client

@@ -9,7 +9,7 @@ const pageFields = ["id", "slug", "name", "contents", "status"];
 
 export default defineEventHandler(async (event) => {
   setResponseHeader(event, "Cache-Control", "public, max-age=60");
-  const client = createDirectusServerClient();
+  const client = createDirectusServerClient(event);
   const slug = getRouterParam(event, "slug");
 
   if (!slug || !/^[a-z0-9-]{1,160}$/.test(slug)) {
@@ -30,5 +30,5 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 404, statusMessage: "Page not found" });
   }
 
-  return { page: parseCms(ContentPageSchema, pages[0]) };
+  return { page: parseCms(ContentPageSchema, pages[0], event, "pages") };
 });

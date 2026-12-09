@@ -19,6 +19,7 @@ import {
   extensionError,
   setExtensionLogActor,
 } from "../../../src/directus/extensions/shared/securityLogger.ts";
+import { observeCmsFetch } from "../../../src/frontend/server/utils/publicCmsObservation.ts";
 import { safeRequestRoute } from "../../../src/frontend/server/utils/securityLogging.ts";
 import { loggingPatches } from "../../../podman/directus/security-patches/logging-patches.ts";
 const userA = "11111111-1111-4111-8111-111111111111";
@@ -128,7 +129,7 @@ test("Nuxt route labels never contain credentials, editor targets, slugs or quer
   assert.equal(safeRequestRoute(`/api/unknown/${secret}`), "/api/unmatched");
   assert.equal(safeRequestRoute(`/elections/thesen/${secret}`), "/page");
 });
-function loadHook() {
+function loadHook(upstreamFetch: typeof fetch = fetch) {
   const file = new URL(
     "../../../src/directus/extensions/custom-slk-interfaces/src/security-audit/index.ts",
     import.meta.url,
@@ -143,6 +144,8 @@ function loadHook() {
       exports: module.exports,
       require: createRequire(file),
       performance,
+      AbortSignal,
+      fetch: upstreamFetch,
     },
   );
   return module.exports.default!;
@@ -155,6 +158,7 @@ test("Directus mutation/login/logout hooks exclude payloads and preserve HTTP ac
     {
       action: (name: string, callback: (...args: any[]) => void) => actions.set(name, callback),
       filter() {},
+      schedule() {},
       init: (_name: string, callback: (context: unknown) => void) =>
         callback({
           app: {
@@ -192,6 +196,70 @@ test("Directus mutation/login/logout hooks exclude payloads and preserve HTTP ac
   assert.ok(f.rows.some((row) => row.record.event === "directus.auth.logout"));
   assert.doesNotMatch(JSON.stringify(f.rows), /PRIVATE-CREDENTIAL|private@example|203\.0\.113|password|forged/);
 });
+test("Public CMS diagnostics retain only the collection, status and server-generated correlation ID", async (t) => {
+  const consoleError = t.mock.method(console, "error", () => {});
+  const event = {
+    context: { securityLogRequestId: userA },
+    path: "/api/public/catalogs",
+    method: "GET",
+    node: { req: { headers: {} } },
+  } as unknown as Parameters<typeof observeCmsFetch>[0];
+  const cmsFetch = observeCmsFetch(
+    event,
+    async () => new Response(secret, { status: 403, headers: { "X-Request-ID": userB } }),
+  );
+  const rejected = await cmsFetch(`https://cms.example.org/items/measure_catalog/${secret}?secret=${secret}`);
+  assert.equal(rejected.status, 403);
+  const output = String(consoleError.mock.calls[0]?.arguments[0]);
+  assert.deepEqual(
+    (({ event, resource, status, requestId, upstreamRequestId }) => ({
+      event,
+      resource,
+      status,
+      requestId,
+      upstreamRequestId,
+    }))(JSON.parse(output)),
+    {
+      event: "nuxt.cms.read_failed",
+      resource: "measure_catalog",
+      status: 403,
+      requestId: userA,
+      upstreamRequestId: userB,
+    },
+  );
+  assert.ok(!output.includes(secret));
+  await cmsFetch(`https://cms.example.org/items/${secret}`);
+  assert.equal(consoleError.mock.callCount(), 1);
+});
+
+test("Directus separately probes dependencies and emits only a safe failure summary", async () => {
+  const f = sink();
+  let probe: (() => Promise<void>) | undefined;
+  loadHook(async (input, init) => {
+    assert.equal(input, "http://127.0.0.1:8055/server/health");
+    assert.ok(init?.signal);
+    return new Response(secret, { status: 503, headers: { "x-request-id": userB } });
+  })(
+    {
+      action() {},
+      filter() {},
+      init() {},
+      schedule: (cron: string, callback: () => Promise<void>) => {
+        assert.equal(cron, "*/5 * * * *");
+        probe = callback;
+      },
+    },
+    { logger: f.logger },
+  );
+  assert.ok(probe);
+  await probe();
+  const record = f.rows[0]?.record;
+  assert.equal(record?.event, "directus.dependencies.degraded");
+  assert.equal(record?.status, 503);
+  assert.equal(record?.upstreamRequestId, userB);
+  assert.doesNotMatch(JSON.stringify(f.rows), new RegExp(secret));
+});
+
 test("pinned native error patches remove exception serialization while retaining user identity", () => {
   const rows: unknown[] = [];
   const logger = { error: (...args: unknown[]) => rows.push(args) };

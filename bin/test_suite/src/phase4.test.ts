@@ -313,6 +313,7 @@ test("server and client plugins share the request locale and translations withou
       const app = {
         defineNuxtPlugin: (factory: unknown) => factory,
         useCookie: () => ({ value: embedded ? language : null }),
+        useRequestEvent: () => undefined,
         useRequestURL: () =>
           new URL(embedded ? "http://site.test/embed/wahlcheck/test" : "http://site.test/elections/wahlcheck/test"),
         useRuntimeConfig: () => config,
@@ -322,6 +323,7 @@ test("server and client plugins share the request locale and translations withou
       const sdkClient: Row = { with: () => sdkClient, request: async () => translations };
       const dependencies = {
         "#app": app,
+        "../server/utils/publicCmsObservation": { observeCmsFetch: () => {} },
         "~/shared/resolveFullLocaleCode": { __esModule: true, default: resolveLocale },
         "~/shared/createTranslator": { __esModule: true, default: createTranslator },
         "~/shared/i18n": i18n,

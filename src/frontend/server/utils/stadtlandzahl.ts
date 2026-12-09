@@ -1,3 +1,5 @@
+import { isStadtlandzahlAvailabilityStatus } from "./stadtlandzahlAvailability";
+
 const STADTLANDZAHL_PROXY_BASE = "/api/stadtlandzahl";
 
 type StadtlandzahlRuntimeConfig = {
@@ -135,19 +137,23 @@ export async function fetchStadtlandzahl(
   headers.delete("authorization");
   if (authorization) headers.set("authorization", authorization);
 
-  for (const baseUrl of getStadtlandzahlBaseUrls()) {
+  const origins = getStadtlandzahlBaseUrls();
+  const deadline = performance.now() + (fetchOptions.timeout ?? 10000);
+  for (const [index, baseUrl] of origins.entries()) {
+    const remaining = Math.floor(deadline - performance.now());
+    if (remaining <= 0) break;
     const url = resolveStadtlandzahlUrl(path, params ?? query, baseUrl);
     try {
       const data: unknown = await $fetch(url.toString(), {
         ...fetchOptions,
-        timeout: fetchOptions.timeout ?? 10000,
+        timeout: Math.max(1, Math.floor(remaining / (origins.length - index))),
         retry: 0,
         headers,
       });
       return rewriteStadtlandzahlPayload(data);
     } catch (error) {
       const upstreamStatus = (error as { response?: { status?: number } })?.response?.status;
-      if (upstreamStatus) {
+      if (upstreamStatus && (!isStadtlandzahlAvailabilityStatus(upstreamStatus) || index === origins.length - 1)) {
         throw createError({
           statusCode: 502,
           statusMessage: `Stadtlandzahl upstream returned HTTP ${upstreamStatus}`,

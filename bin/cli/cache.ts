@@ -58,7 +58,7 @@ export async function flushApplicationCaches(rt: Runtime): Promise<void> {
     await rt.raw(["stop", "frontend"]);
     console.log("Restarting Directus to clear extension memory caches...");
     await rt.raw(["restart", "directus"]);
-    await rt.ready(`http://127.0.0.1:${rt.cmsPort}/server/health`);
+    await rt.ready(`http://127.0.0.1:${rt.cmsPort}/server/info`);
     if (rt.environment === "development") {
       console.log("Clearing Nuxt and Vite development caches...");
       // Reuse the existing image and mounts, without its application entrypoint,

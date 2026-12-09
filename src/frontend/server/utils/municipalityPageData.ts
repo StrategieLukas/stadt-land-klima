@@ -94,7 +94,7 @@ const ratingFields = [
   "date_updated",
 ];
 
-export async function readMunicipalityCatalogs(client: Client): Promise<Catalog[]> {
+export async function readMunicipalityCatalogs(client: Client, event?: H3Event): Promise<Catalog[]> {
   const rows = await client
     .request(
       readItems("measure_catalog", {
@@ -105,7 +105,7 @@ export async function readMunicipalityCatalogs(client: Client): Promise<Catalog[
     )
     .then(cmsRows);
   if (rows.length > 100) throw createError({ statusCode: 502, statusMessage: "Catalog limit exceeded" });
-  return parseCms(z.array(CatalogSchema), rows);
+  return parseCms(z.array(CatalogSchema), rows, event, "measure_catalog");
 }
 
 export function catalogForRequest(catalogs: Catalog[], name: unknown, preview: boolean): Catalog {
