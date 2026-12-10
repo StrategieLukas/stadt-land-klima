@@ -198,12 +198,19 @@ On election approval, the CMS records the dispatch inputs. Before sending, revie
 the data, published theses, rendered copy, logo and recipient scope. Reapprove
 after a relevant change. Test messages use a preview link and the controlled test
 mailbox. The sender caps actual deliveries per election, actor, address and the
-whole CMS in a rolling day. Recipients are not copied on each other’s messages,
-and the former administrative CC is not used to distribute candidate access
-links. Use `ELECTION_MAIL_DISABLED=true` to suspend the sender. Review reserved or
-uncertain entries through a designated mail operator before any retry. Verify
-SPF, DKIM, DMARC, bounce handling and real delivery on the mail provider before
-enabling production dispatch.
+whole CMS in a rolling day. Each candidate or party receives an individual
+message. After a live batch, `wahlcheck@stadt-land-klima.de` receives one report
+with the parties or candidates attempted and their initial transport outcomes.
+The report omits recipient addresses and access links. Preview emails and runs
+with no new delivery attempts generate no report.
+
+Monitor the sending mailbox and the mail provider for later mailer-daemon
+rejections and other bounces, including for entries the report marks accepted.
+If the report itself fails, check `directus.election.mail_report_failed` in the
+CMS logs and consult the recorded delivery entries. Review reserved or uncertain
+entries through a designated mail operator before any retry. Use
+`ELECTION_MAIL_DISABLED=true` to suspend the sender. Verify SPF, DKIM, DMARC,
+bounce handling and real delivery before enabling production dispatch.
 
 ## Processing, providers and recurring review
 

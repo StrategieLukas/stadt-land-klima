@@ -55,6 +55,137 @@ function response() {
   };
 }
 
+async function dispatchElectionMails(options: {
+  testMode?: boolean;
+  alreadyReserved?: boolean;
+  candidateSendsFail?: boolean;
+  reportFails?: boolean;
+}) {
+  const reportAddress = "wahlcheck@stadt-land-klima.de";
+  const messages: Array<{ to: string; subject: string; html: string; text?: string }> = [];
+  const diagnostics: string[] = [];
+  const election = {
+    id: 1,
+    descriptor: "Landtagswahl & Klima\r\n2026",
+    is_approved: true,
+    is_party_election: true,
+    response_cutoff_date: "2026-12-20",
+    candidate_email_subject: "Wahlcheck für {{candidate_name}}",
+    candidate_email_template:
+      '<!doctype html><html lang="de"><head><title>Wahlcheck</title></head><body><p>{{personal_link}}</p></body></html>',
+  };
+  const candidates = Array.from({ length: 42 }, (_, index) => {
+    const id = index + 1;
+    return {
+      id,
+      party: id === 1 ? "Gruene" : `Partei <${id}>`,
+      email: id === 42 ? "invalid-address" : `partei-${id}@example.invalid`,
+      access_token: `private-token-${id}`,
+    };
+  });
+  const database = Object.assign(
+    (table: string) => {
+      const query = {
+        leftJoin: () => query,
+        where: () => query,
+        select: () => query,
+        first: async () => election,
+        orderBy: async () => (table === "questions" ? Array.from({ length: 7 }, (_, id) => ({ id })) : candidates),
+      };
+      return query;
+    },
+    { raw: () => "" },
+  );
+  const operation = load<{
+    default: { handler(input: unknown, context: unknown): Promise<{ sentCount: number; failedCount: number }> };
+  }>(
+    "election-check/src/send-candidate-mails/api.ts",
+    {},
+    {
+      "../validationError.ts": { ActionValidationError: Error },
+      "../mail-governance.ts": {
+        dispatchDigest: () => "approved",
+        reserveDispatch: async (_database: unknown, { recipients }: { recipients: Array<{ candidate: number }> }) =>
+          new Map(
+            (options.alreadyReserved ? [] : recipients.filter(({ candidate }) => candidate !== 41)).map(
+              ({ candidate }) => [String(candidate), String(candidate)],
+            ),
+          ),
+        recordDispatchOutcome: async () => {},
+      },
+      "../../../shared/securityLogger.ts": {
+        extensionLog: (_logger: unknown, _level: string, event: string) => diagnostics.push(event),
+      },
+    },
+  );
+  const result = await operation.default.handler(
+    { election_id: election.id, test_mode: options.testMode },
+    {
+      database,
+      logger: {},
+      accountability: { user: "test-operator" },
+      getSchema: async () => ({}),
+      env: { FRONTEND_BASE_URL: "https://example.invalid" },
+      services: {
+        ItemsService: class {
+          async readOne() {
+            return election;
+          }
+          async updateOne() {}
+        },
+        AssetsService: class {},
+        MailService: class {
+          async send(message: (typeof messages)[number]) {
+            messages.push(message);
+            const fail = message.to === reportAddress ? options.reportFails : options.candidateSendsFail;
+            if (fail || message.to === "partei-40@example.invalid") {
+              throw new Error("SMTP failure");
+            }
+          }
+        },
+      },
+    },
+  );
+  return { messages, report: messages.find(({ to }) => to === reportAddress), diagnostics, result };
+}
+
+test("Wahlcheck reports all 40 attempted deliveries once without sharing addresses or access links", async () => {
+  const { messages, report, result } = await dispatchElectionMails({});
+  assert.equal(messages.length, 41);
+  assert.equal(result.sentCount, 39);
+  assert.equal(result.failedCount, 2);
+  assert.ok(report);
+  assert.equal(messages.at(-1), report);
+  assert.match(report.subject, /Landtagswahl & Klima 2026.*Einladungs-E-Mail/);
+  assert.doesNotMatch(report.subject, /[\r\n]/);
+  assert.equal((report.html.match(/<th scope="row"/g) ?? []).length, 40);
+  assert.match(report.html, /Grüne<\/th><td>Vom Mailserver angenommen<\/td>/);
+  assert.match(report.html, /Partei &lt;40&gt;<\/th><td>Versand nicht bestätigt<\/td>/);
+  assert.match(report.text ?? "", /Grüne\tVom Mailserver angenommen/);
+  for (const body of [report.html, report.text ?? ""]) {
+    assert.match(body, /Mailer-Daemon/);
+    assert.doesNotMatch(body, /@example\.invalid|private-token|#token=|Partei (<|&lt;)4[12]/);
+  }
+});
+
+test("Wahlcheck skips reports for previews and duplicate batches and preserves results when reporting fails", async () => {
+  const preview = await dispatchElectionMails({ testMode: true });
+  assert.equal(preview.messages.length, 1);
+  assert.match(preview.messages[0]!.html, /\/elections\/thesen\/preview/);
+  assert.equal(preview.report, undefined);
+  const duplicate = await dispatchElectionMails({ alreadyReserved: true });
+  assert.equal(duplicate.messages.length, 0);
+
+  const allUnconfirmed = await dispatchElectionMails({ candidateSendsFail: true });
+  assert.equal(allUnconfirmed.result.sentCount, 0);
+  assert.equal((allUnconfirmed.report?.html.match(/<td>Versand nicht bestätigt<\/td>/g) ?? []).length, 40);
+
+  const failedReport = await dispatchElectionMails({ reportFails: true });
+  assert.equal(failedReport.result.sentCount, 39);
+  assert.equal(failedReport.result.failedCount, 2);
+  assert.ok(failedReport.diagnostics.includes("directus.election.mail_report_failed"));
+});
+
 test("every maintained Directus extension has a strict source-complete compiler gate before bundling", () => {
   let packages = 0;
   let sources = 0;

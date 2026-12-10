@@ -109,6 +109,7 @@ interface MailConfiguration {
 const MIN_QUESTIONS = 7;
 const MIN_CANDIDATES = 2;
 const ALWAYS_CC = "info@stadt-land-klima.de";
+const DISPATCH_REPORT_RECIPIENT = "wahlcheck@stadt-land-klima.de";
 const EMAIL_PATTERN = /^[A-Za-z0-9_!#$%&'*+/=?`{|}~^.-]+@[A-Za-z0-9.-]+$/;
 const STADT_LAND_KLIMA_LOGO_CONTENT_ID = "stadt-land-klima-logo@stadt-land-klima.de";
 // PNG rendition of frontend/assets/images/Stadt-Land-Klima-Logo.svg. Keeping it
@@ -389,6 +390,53 @@ function formatFailure(summary: CandidateMailSummary): string {
   const recipient = summary.email ? `${summary.name} <${summary.email}>` : summary.name;
 
   return `${recipient}: ${summary.message ?? "Unbekannter Fehler"}`;
+}
+
+function reportRecipientName(candidate: Candidate, isPartyElection: boolean): string {
+  if (!isPartyElection) return candidateDisplayName(candidate);
+  const party = candidatePartyLabel(candidate.party);
+  if (party && party !== "Sonstige") return party;
+  return candidate.name?.trim() || `${party || "Partei"} (Eintrag ${candidate.id})`;
+}
+
+function dispatchReport(
+  election: Election,
+  mailLabel: string,
+  attempts: ReadonlyArray<{ name: string; accepted: boolean }>,
+) {
+  const electionName = election.descriptor?.trim().replace(/\s+/gu, " ") || `Wahl ${election.id}`;
+  const subject = `Wahlcheck-Versandbericht – ${electionName} – ${mailLabel}`;
+  const scope = election.is_party_election ? "Partei" : "Kandidat:in";
+  const notice =
+    "„Vom Mailserver angenommen“ bestätigt die erste Übergabe. Bitte weiterhin auf Unzustellbarkeitsmeldungen " +
+    "(z. B. vom Mailer-Daemon) und andere Rückläufer achten.";
+  const rows = attempts.map(({ name, accepted }) => ({
+    name,
+    status: accepted ? "Vom Mailserver angenommen" : "Versand nicht bestätigt",
+  }));
+  return {
+    to: DISPATCH_REPORT_RECIPIENT,
+    subject,
+    text: [
+      subject,
+      [`${scope}\tErgebnis beim Versand`, ...rows.map(({ name, status }) => `${name}\t${status}`)].join("\n"),
+      notice,
+    ].join("\n\n"),
+    html: `<!doctype html>
+<html lang="de">
+<head><meta charset="utf-8"><title>${escapeHtml(subject)}</title></head>
+<body>
+  <h1>${escapeHtml(subject)}</h1>
+  <table cellpadding="8" style="border-collapse: collapse">
+    <thead><tr><th scope="col" align="left">${scope}</th><th scope="col" align="left">Ergebnis beim Versand</th></tr></thead>
+    <tbody>${rows
+      .map(({ name, status }) => `<tr><th scope="row" align="left">${escapeHtml(name)}</th><td>${status}</td></tr>`)
+      .join("\n")}</tbody>
+  </table>
+  <p>${notice}</p>
+</body>
+</html>`,
+  };
 }
 
 /**
@@ -728,6 +776,7 @@ export default {
     // 4. Send mails
     // -----------------------------------------------------------------------
 
+    const attempts: Array<{ name: string; accepted: boolean }> = [];
     for (const candidate of withTokens) {
       const recipient = test_mode ? ALWAYS_CC : normalizeEmail(candidate.email);
       if (!recipient) {
@@ -750,6 +799,7 @@ export default {
       const candidateEmailHtml = renderTemplate(candidateEmailTemplate, variables);
       const candidateEmailSubject = renderSubject(candidateEmailSubjectTemplate, variables).trim();
 
+      let accepted = false;
       try {
         await mailSvc.send({
           to: recipient,
@@ -758,6 +808,7 @@ export default {
           subject: candidateEmailSubject,
           html: candidateEmailHtml,
         });
+        accepted = true;
         await recordDispatchOutcome(database, reservation.get(String(candidate.id))!, "accepted");
 
         sent.push(summarizeCandidate({ ...candidate, email: recipient }));
@@ -780,6 +831,9 @@ export default {
           outcome: "failed",
         });
       }
+      if (!test_mode) {
+        attempts.push({ name: reportRecipientName(candidate, election.is_party_election === true), accepted });
+      }
     }
 
     // -----------------------------------------------------------------------
@@ -791,6 +845,19 @@ export default {
       await electionSvc.updateOne(election_id, { [mailConfiguration.sentFlag]: true });
     } else if (!test_mode) {
       extensionLog(logger, "warn", "app.election-check.send-candidate-mails.api.degraded");
+    }
+
+    if (attempts.length) {
+      try {
+        await mailSvc.send(dispatchReport(election, mailConfiguration.label, attempts));
+      } catch {
+        extensionLog(logger, "error", "directus.election.mail_report_failed", {
+          resource: "elections",
+          resourceId: election_id,
+          count: attempts.length,
+          outcome: "failed",
+        });
+      }
     }
 
     const updatedElection = (await electionSvc.readOne(election_id, {
