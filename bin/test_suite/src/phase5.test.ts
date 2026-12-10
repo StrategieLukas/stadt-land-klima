@@ -1,3 +1,4 @@
+import { olderAreaRatingLabel } from "../../../src/frontend/shared/areaSearchPresentation.js";
 import { isRaster } from "../../../src/frontend/shared/utils.js";
 import { jobCompensation } from "../../../src/frontend/shared/jobCompensation.js";
 import { withCollectionBarAxes } from "../../../src/frontend/shared/collectionChartAxes.js";
@@ -568,6 +569,7 @@ test("multiple municipality search fields have unique labels and dropdown owners
     "AdministrativeAreaSearchBar.vue",
     {},
     {
+      "~/shared/areaSearchPresentation": { olderAreaRatingLabel },
       "#components": { NuxtLink: vue.defineComponent({ render: () => vue.h("a") }) },
       "vue-router": { useRoute: () => ({}), useRouter: () => ({ push: () => {} }) },
       "~/composables/getCatalogVersion": { getCatalogVersion: async () => ({ id: "current", name: "current" }) },

@@ -85,10 +85,7 @@ test("release health checks reject maintenance HTML, empty catalogs and credenti
     );
   }
   assert.throws(() => checkReleaseRead("/api/public/site-layout", "<html>Maintenance</html>"), /non-JSON/);
-  assert.throws(
-    () => checkReleaseRead("/api/public/site-layout", JSON.stringify({ pages: [], municipalities: [] })),
-    /missing/,
-  );
+  assert.throws(() => checkReleaseRead("/api/public/site-layout", JSON.stringify({ pages: [] })), /missing/);
   assert.throws(() => checkReleaseRead("/api/public/catalogs", "[]"), /missing/);
   assert.doesNotThrow(() => checkReleaseRead("/api/public/wahlcheck", "[]"));
 });
@@ -340,7 +337,7 @@ test(
           return failure === "maintenance"
             ? "<html>Maintenance</html>"
             : args.at(-1)?.endsWith("/site-layout")
-              ? JSON.stringify({ pages: [{}], municipalities: [] })
+              ? JSON.stringify({ pages: [{}] })
               : "[{}]";
         return "";
       };

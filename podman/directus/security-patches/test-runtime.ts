@@ -640,6 +640,20 @@ await check("legacy glob retains the reviewed v7 ignore implementation", () => {
   }
 });
 
+await check("the fixed CSS selector parser works with legacy css-select and the patched SVG optimizer", async () => {
+  const selector = createRequire("/directus/node_modules/.pnpm/css-select@5.2.2/node_modules/css-select/package.json");
+  const { parse, stringify } = selector("css-what");
+  const rule = "svg > g[data-kind='label']";
+  assert.deepEqual(parse(stringify(parse(rule))), parse(rule));
+  assert.equal(typeof selector("css-select").compile(rule), "function");
+
+  const runtime = createRequire("/opt/slk-directus-runtime-security/package.json");
+  const { optimize } = runtime("slk-svgo-4");
+  const input =
+    '<svg xmlns="http://www.w3.org/2000/svg"><style>.label{fill:red}</style><path class="label" d="M0 0h5v5z"/></svg>';
+  assert.match(optimize(input).data, /<svg/);
+});
+
 await check("every bundled vulnerable-library location resolves to the reviewed replacement", async () => {
   const { readdirSync } = await import("node:fs");
   for (const { name, original, version } of dependencyReplacements) {

@@ -76,9 +76,10 @@ const slug = routeSlug(route.params.slug);
 if (!slug) throw createError({ statusCode: 404, statusMessage: "Not found" });
 const { backHref, backLabel } = useReferrer("/events", $t("events.title"));
 const legacyRedirected = await useLegacyTourRedirect("stop", slug);
-const { data: eventData } = await useAsyncData(`event-${slug}`, () =>
+const { data: eventData, error: detailError } = await useAsyncData(`event-${slug}`, () =>
   fetchContent(`/api/public/events/${encodeURIComponent(slug)}`),
 );
+throwContentPageFetchError(detailError.value);
 const event = computed(() => eventData.value?.event);
 if (!event.value && !legacyRedirected)
   throw createError({ statusCode: 404, statusMessage: $t("events.not_found"), fatal: true });

@@ -25,7 +25,8 @@ const Row = z.object({
 const Cursor = z.object({ at: z.iso.datetime({ offset: true }), id: z.uuid() }).strict();
 
 export default defineEventHandler(async (event) => {
-  await rateLimit(event, "municipality-updates");
+  if (!(await rateLimit(event, "municipality-updates")))
+    throw createError({ statusCode: 429, statusMessage: "Too many requests" });
   setResponseHeader(event, "Cache-Control", "private, no-store");
   const query = getQuery(event);
   const limit = queryLimit(query.limit, 20, 50);

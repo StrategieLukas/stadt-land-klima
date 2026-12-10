@@ -1,4 +1,4 @@
-import { readWithOrganisationDarkLogo } from "~/server/utils/organisationLogos";
+import { publicJobOrganisation, readWithOrganisationDarkLogo } from "~/server/utils/organisationLogos";
 import { readItems } from "@directus/sdk";
 import { createError, defineEventHandler, getQuery, setResponseHeader } from "h3";
 import { createTypedDirectusServerClient } from "../../utils/directusServerClient";
@@ -60,25 +60,7 @@ export default defineEventHandler(async (event) => {
       weekly_hours: job.weekly_hours ?? null,
       salary: job.salary ?? null,
       hourly_wage: job.hourly_wage ?? null,
-      organisation: job.organisation
-        ? {
-            id: job.organisation.id,
-            name: job.organisation.name,
-            link: job.organisation.link ?? null,
-            logo: job.organisation.logo
-              ? {
-                  id: job.organisation.logo.id,
-                  type: job.organisation.logo.type ?? null,
-                }
-              : null,
-            logo_dark: job.organisation.logo_dark
-              ? {
-                  id: job.organisation.logo_dark.id,
-                  type: job.organisation.logo_dark.type ?? null,
-                }
-              : null,
-          }
-        : null,
+      organisation: publicJobOrganisation(job.organisation),
     })),
   };
 

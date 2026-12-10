@@ -10,8 +10,6 @@ import { readMunicipalityCatalogs, catalogForRequest } from "../../utils/municip
 export default defineEventHandler(async (event) => {
   const client = createDirectusServerClient();
   const query = getQuery(event);
-  const catalogs = await readMunicipalityCatalogs(client);
-  const selectedCatalog = catalogForRequest(catalogs, query.v, false);
   const ars =
     typeof query.ars === "string"
       ? query.ars
@@ -37,13 +35,18 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 400, statusMessage: "Invalid municipality selection" });
   }
   if (!ars.length && !slugs.length && !arsPrefix) return { municipalities: [] };
+  const catalogs = await readMunicipalityCatalogs(client);
+  const selectedCatalog = catalogForRequest(catalogs, query.v, false);
+  const identities = [
+    ...(ars.length ? [{ ars: { _in: ars } }] : []),
+    ...(slugs.length ? [{ slug: { _in: slugs } }] : []),
+  ];
   const municipalities = await client
     .request(
       readItems("municipalities", {
         filter: {
           status: { _eq: "published" },
-          ...(ars.length ? { ars: { _in: ars } } : {}),
-          ...(slugs.length ? { slug: { _in: slugs } } : {}),
+          ...(identities.length ? { _or: identities } : {}),
           ...(arsPrefix ? { ars: { _starts_with: arsPrefix } } : {}),
         },
         fields: ["id", "ars", "slug", "name", "status", "localteam_id", "image", "image_credits"],
@@ -69,14 +72,15 @@ export default defineEventHandler(async (event) => {
         .then(cmsRows)
     : [];
   if (scores.length > 10000) throw createError({ statusCode: 502, statusMessage: "Score limit exceeded" });
+  const scoresByMunicipality = Map.groupBy(scores, (score) => score.municipality);
+  const catalogNames = new Map(catalogs.map(({ id, name }) => [id, name]));
   setResponseHeader(event, "Cache-Control", "public, max-age=60");
   return {
     municipalities: parseCms(
       z.array(PublicMunicipalitySchema),
       municipalities.map((row) => ({
         ...row,
-        scores: scores
-          .filter((score) => score.municipality === row.id)
+        scores: (scoresByMunicipality.get(row.id) ?? [])
           .sort(
             (a, b) =>
               Number(b.catalog_version === selectedCatalog.id) - Number(a.catalog_version === selectedCatalog.id),
@@ -85,7 +89,7 @@ export default defineEventHandler(async (event) => {
             ...score,
             catalog_version: {
               id: score.catalog_version,
-              name: catalogs.find((catalog) => catalog.id === score.catalog_version)?.name,
+              name: typeof score.catalog_version === "string" ? catalogNames.get(score.catalog_version) : undefined,
             },
           })),
       })),

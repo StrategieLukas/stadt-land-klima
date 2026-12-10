@@ -645,6 +645,18 @@ Directus version matches. The reviewed gate requires the exact dispositions,
 runtime regressions and production controls. The next review expires on
 14 December 2026.
 
+### CSS selector parser replacement (2026-12-10)
+
+The pinned Directus Linux image uses `css-what@8.1.0` for the vendor
+`css-what@6.2.2` store copy and the runtime security package's former
+`css-what@7.0.0` dependencies. Both paths use the locked upstream fix for
+[GHSA-4x64-245j-54h4](https://github.com/advisories/GHSA-4x64-245j-54h4),
+[GHSA-2xp8-p559-r942](https://github.com/advisories/GHSA-2xp8-p559-r942) and
+[GHSA-9j36-46c5-8qff](https://github.com/advisories/GHSA-9j36-46c5-8qff).
+The rebuilt image audit reports none of these matches. The runtime gate exercises
+ordinary selector parsing and serialization, legacy CommonJS `css-select`
+compilation and SVG optimization with the pinned Node runtime.
+
 ### Linux-only advisory disposition
 
 The 2026-12-01 review scoped `cross-spawn@7.0.6` to Windows batch-file execution.

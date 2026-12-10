@@ -2,7 +2,11 @@
   "name": "slk-directus-runtime-security",
   "private": true,
   "type": "module",
+  "overrides": {
+    "css-what": "8.1.0"
+  },
   "dependencies": {
+    "css-what": "8.1.0",
     "liquidjs": "10.30.1",
     "minimatch": "11.0.10",
     "proxy-addr": "2.0.8",

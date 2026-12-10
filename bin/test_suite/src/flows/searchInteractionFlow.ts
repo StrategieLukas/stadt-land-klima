@@ -60,12 +60,15 @@ export async function runSearchInteractionFlow(
           (route) => route.fulfill({ json: { municipalities: [] } }),
         );
         await page.route(
+          (url) => url.pathname === "/api/public/area-municipalities",
+          (route) => route.fulfill({ json: { municipalities: [] } }),
+        );
+        await page.route(
           (url) => url.pathname === "/api/public/site-layout",
           (route) =>
             route.fulfill({
               json: {
                 pages: [],
-                municipalities: [],
                 navigationConfig: {
                   header_items: [
                     {

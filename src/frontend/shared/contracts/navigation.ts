@@ -25,13 +25,11 @@ export const SiteLayoutSchema = z.object({
       id: z.string(),
       slug: z.string(),
       name: z.string(),
-      contents: z.string().nullable(),
       sort_order: z.number().nullable(),
       menus: z.array(z.string()).nullish(),
       icon_svg: z.string().nullish(),
     }),
   ),
-  municipalities: z.array(z.object({ id: z.string(), slug: z.string(), name: z.string() })),
   navigationConfig: z
     .object({
       header_items: z.array(NavigationItemSchema).nullish(),

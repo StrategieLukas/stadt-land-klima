@@ -11,6 +11,8 @@ COPY --chown=1000:1000 \
     src/frontend/shared/contentTranslationProtocol.ts \
     src/frontend/shared/municipalityClassification.ts \
     src/frontend/shared/publicCmsLog.ts \
+    src/frontend/shared/routeValues.ts \
+    src/frontend/shared/searchDocumentContent.ts \
     src/frontend/shared/securityLog.ts \
     src/frontend/shared/thesisCategories.ts \
     /frontend/shared/

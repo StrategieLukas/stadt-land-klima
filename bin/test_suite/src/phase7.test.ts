@@ -300,7 +300,8 @@ test("the actual MapLibre component validates its constructed style before creat
           throw new Error("The inline-style fixture must not fetch remote collections");
         },
       },
-      "~/assets/images/Stadt-Land-Klima-Logo.svg": "logo",
+      "~/utils/visualizationExport": {},
+      "~/utils/collectionChartTheme": await import("../../../src/frontend/utils/collectionChartTheme.js"),
       "@iconify/vue": { Icon: {} },
       "maplibre-gl": mapModule,
       "maplibre-gl/dist/maplibre-gl-worker.mjs?url": "/_nuxt/maplibre-worker-test.mjs",

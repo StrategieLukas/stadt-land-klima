@@ -281,40 +281,20 @@
       <!-- /collapsible -->
     </div>
 
-    <!-- Mobile: Single column layout -->
-    <div class="block lg:hidden">
-      <!-- Conditional Content -->
-      <div>
-        <section>
-          <TheMap v-if="isMapView" :municipality-scores="filteredMapScores" :catalog-version="selectedCatalogVersion" />
-          <TheRanking
-            v-else
-            :municipality-scores="filteredMunicipalityScores"
-            :catalog-version="selectedCatalogVersion"
-          />
-        </section>
-      </div>
-    </div>
-
-    <!-- Desktop: Two column layout -->
-    <div class="hidden w-full lg:grid lg:grid-cols-3 lg:gap-8">
-      <!-- Left Column: Municipality Ranking (2/3 width) -->
-      <div ref="rankingColumn" class="lg:col-span-2">
-        <!-- Conditional Content -->
-        <div class="w-full max-w-(--breakpoint-xl)">
-          <TheMap v-if="isMapView" :municipality-scores="filteredMapScores" :catalog-version="selectedCatalogVersion" />
-          <TheRanking
-            v-else
-            :municipality-scores="filteredMunicipalityScores"
-            :catalog-version="selectedCatalogVersion"
-          />
-        </div>
-      </div>
+    <div class="w-full lg:grid lg:grid-cols-3 lg:gap-8">
+      <section ref="rankingColumn" class="min-w-0 self-start lg:col-span-2">
+        <TheMap v-if="isMapView" :municipality-scores="filteredMapScores" :catalog-version="selectedCatalogVersion" />
+        <TheRanking
+          v-else
+          :municipality-scores="filteredMunicipalityScores"
+          :catalog-version="selectedCatalogVersion"
+        />
+      </section>
 
       <!-- Right Column: Success Projects (1/3 width) -->
       <div
         v-if="projects && projects.length > 0"
-        class="mb-3 overflow-y-auto lg:col-span-1"
+        class="mb-3 hidden overflow-y-auto lg:col-span-1 lg:block"
         :style="{ maxHeight: rankingColumnHeight + 'px' }"
       >
         <div class="sticky">
@@ -467,7 +447,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, computed, nextTick, watch } from "vue";
+import { ref, onMounted, onUnmounted, computed, watch } from "vue";
 import lodash from "lodash";
 import { isRaster } from "~/shared/utils";
 import { municipalityType } from "~/shared/municipalityClassification";
@@ -496,20 +476,14 @@ function updateRankingColumnHeight() {
   }
 }
 
+let rankingResizeObserver: ResizeObserver | undefined;
 onMounted(() => {
-  // Initial measurement after DOM renders
-  void nextTick(updateRankingColumnHeight);
-
-  // Re-measure on window resize (only on client)
-  if (import.meta.client) {
-    window.addEventListener("resize", updateRankingColumnHeight);
-  }
+  if (!rankingColumn.value) return;
+  rankingResizeObserver = new ResizeObserver(updateRankingColumnHeight);
+  rankingResizeObserver.observe(rankingColumn.value);
+  updateRankingColumnHeight();
 });
-
-// Also re-measure whenever the DOM changes (reactively)
-watchEffect(() => {
-  void nextTick(updateRankingColumnHeight);
-});
+onUnmounted(() => rankingResizeObserver?.disconnect());
 
 //MetaTags
 const title = ref($t("municipalities.nav_label"));
@@ -519,7 +493,7 @@ usePageSeo({
 
 const route = useRoute();
 const router = useRouter();
-const isMapView = computed(() => route.query.view === "map"); // Default to map view if no query param or 'map'
+const isMapView = computed(() => route.query.view === "map");
 
 const selectedCatalogVersion = ref(await getCatalogVersion(route));
 onMounted(() => {
@@ -529,7 +503,10 @@ onMounted(() => {
 // Rankings retain the published projection; the map has a separate progress DTO.
 const { data: rankingData } = await useAsyncData<Statistics>(
   () => `municipalities_ranking_scores_${selectedCatalogVersion.value.name}`,
-  () => fetchContent<Statistics>(`/api/public/stats/${encodeURIComponent(selectedCatalogVersion.value.name)}`),
+  () =>
+    fetchContent<Statistics>(`/api/public/stats/${encodeURIComponent(selectedCatalogVersion.value.name)}`, {
+      query: { view: "ranking" },
+    }),
 );
 const { data: mapData } = await useAsyncData<MapResponse | null>(
   () => `municipalities-map-${selectedCatalogVersion.value.name}`,
@@ -588,27 +565,23 @@ function getSublist(condition: (score: NonNullable<typeof municipalityScores.val
   return municipalityScores.value?.filter(condition) || [];
 }
 
-const lastUpdatedAtStr = ref("");
-onMounted(() => {
+const lastUpdatedAtStr = computed(() => {
   const scores = municipalityScores.value;
-  if (!Array.isArray(scores) || scores.length === 0) return;
+  if (scores.length === 0) return "";
 
   // sort by nested municipality.date_updated
   const sorted = lodash.sortBy(scores, (s) => lodash.get(s, "municipality.date_updated"));
 
   const latest = lodash.get(lodash.last(sorted), "municipality.date_updated");
-  if (!latest) return;
+  if (!latest) return "";
 
   const lastUpdatedAt = new Date(latest);
 
-  lastUpdatedAtStr.value =
-    lastUpdatedAt.toLocaleDateString($locale, {
-      year: "numeric",
-      month: "2-digit",
-      day: "numeric",
-    }) +
-    ", " +
-    lastUpdatedAt.toLocaleTimeString($locale);
+  return `${lastUpdatedAt.toLocaleDateString($locale, {
+    year: "numeric",
+    month: "2-digit",
+    day: "numeric",
+  })}, ${lastUpdatedAt.toLocaleTimeString($locale)}`;
 });
 
 // Toggle between cities, towns, or all — persisted in the URL so catalog changes retain it

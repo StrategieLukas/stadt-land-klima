@@ -1,3 +1,4 @@
+import * as searchDocumentContent from "../../../src/frontend/shared/searchDocumentContent.js";
 import * as pdfFilename from "../../../src/directus/extensions/endpoint-pdf-service/src/filename.ts";
 import * as municipalityClassification from "../../../src/frontend/shared/municipalityClassification.ts";
 import { loggingModule } from "./lib/loggingModules.js";
@@ -323,7 +324,7 @@ test("search cleanup removes UUID and legacy-slug children before deletion and e
   const rows: Row = {
     pages: [page],
     measures: [{ id: 1, slug: "measure", status: "draft", catalog_version: "catalog" }],
-    measure_catalog: [{ id: "catalog", hidden: false, isCurrentFrontend: true }],
+    measure_catalog: [{ id: "catalog", name: "v1.0", hidden: false, isCurrentFrontend: true }],
     news_items: [{ ...page, title: "News", teaser: "Public news" }],
     blocks: [
       {
@@ -385,6 +386,7 @@ test("search cleanup removes UUID and legacy-slug children before deletion and e
     return builder;
   };
   const hook = load("src/directus/extensions/hook-search-index/src/index.ts", {
+    "../../../../frontend/shared/searchDocumentContent.ts": searchDocumentContent,
     meilisearch: {
       Meilisearch: class {
         index() {
@@ -438,7 +440,7 @@ test("search cleanup removes UUID and legacy-slug children before deletion and e
   assert.ok(removed.includes("measure_measure"));
   rows.measures[0].status = "published";
   await update("measures", [1]);
-  assert.ok(added.some((doc) => doc.id === "measure_measure"));
+  assert.ok(added.some((doc) => doc.id === "measure_measure" && doc.url === "/measures/measure?v=v1.0"));
   added.length = 0;
   rows.measure_catalog[0].hidden = true;
   await update("measure_catalog", ["catalog"]);
@@ -449,7 +451,7 @@ test("search cleanup removes UUID and legacy-slug children before deletion and e
   assert.equal(added.length, 0);
   rows.measure_catalog[0].isCurrentFrontend = true;
   await update("measure_catalog", ["catalog"]);
-  assert.ok(added.some((doc) => doc.id === "measure_measure"));
+  assert.ok(added.some((doc) => doc.id === "measure_measure" && doc.url === "/measures/measure?v=v1.0"));
   removed.length = 0;
   await filters.get("items.update")!({ slug: "renamed" }, { collection: "measures", keys: [1] }, { database });
   assert.ok(removed.includes("measure_measure"));

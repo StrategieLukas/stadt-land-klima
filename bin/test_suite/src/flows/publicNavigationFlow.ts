@@ -1097,6 +1097,28 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
       assertNotIncludes(JSON.stringify(feed), hidden, "News feed must exclude draft content");
       await page.close();
     });
+    await runner.step(
+      "Public CMS detail: temporary upstream failure keeps its status during client navigation",
+      async () => {
+        const page = await context.newPage();
+        const path = `/${slug}-temporarily-unavailable`;
+        try {
+          await page.route(
+            (url) => url.pathname === `/api/public/pages${path}`,
+            (route) => route.fulfill({ status: 503, json: { statusCode: 503, statusMessage: "Service Unavailable" } }),
+          );
+          await page.goto(`${config.frontendUrl}/${slug}`, { waitUntil: "domcontentloaded" });
+          await waitForHydration(page);
+          await page.evaluate(() => {
+            (window as unknown as Record<string, unknown>).publicNavigationMarker = true;
+          });
+          await clientNavigate(page, path);
+          await page.locator("main").getByText("503", { exact: true }).waitFor();
+        } finally {
+          await page.close();
+        }
+      },
+    );
   } finally {
     await context.close();
     for (const row of created.reverse()) {

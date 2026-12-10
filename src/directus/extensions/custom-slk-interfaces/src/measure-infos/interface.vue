@@ -3,12 +3,8 @@
     <p class="id-info">ID: {{ measureData.measure_id }}</p>
 
     <!-- Link to Frontend -->
-    <div v-if="measureData.slug && measureData.sector" class="measure-link">
-      <a
-        :href="`https://stadt-land-klima.de/measures/sectors/${measureData.sector}#${measureData.measure_id}`"
-        target="_blank"
-        rel="noopener noreferrer"
-      >
+    <div v-if="measureLink" class="measure-link">
+      <a :href="measureLink" target="_blank" rel="noopener noreferrer">
         {{ $t("directus.fields.view_measure_on_frontend") }}
       </a>
     </div>
@@ -87,6 +83,7 @@ import { clientFailure } from "../../../../../frontend/shared/securityLog";
 
 import { ref, computed, watch, inject, getCurrentInstance, type Ref } from "vue";
 import DOMPurify from "dompurify";
+import { routeSlug } from "../../../../../frontend/shared/routeValues";
 
 type Api = {
   get: (path: string, config?: { params?: Record<string, string> }) => Promise<{ data?: { data?: unknown } }>;
@@ -97,9 +94,11 @@ const props = defineProps<{
   field: string;
   collection: string;
   primaryKey?: string | number | null;
+  frontend_base_url?: string;
   measure_field?: string;
   fields_to_display?: string[];
   options?: {
+    frontend_base_url?: string;
     measure_field?: string;
     fields_to_display?: string[];
   } | null;
@@ -162,6 +161,22 @@ const municipalityName: Ref<string | null> = ref(null);
 const loading: Ref<boolean> = ref(false);
 const error: Ref<string | null> = ref(null);
 const selectedSearchEngineId: Ref<string> = ref(SearchEngines[0].id);
+
+const measureLink = computed(() => {
+  const slug = routeSlug(measureData.value.slug);
+  const baseUrl = props.options?.frontend_base_url ?? props.frontend_base_url;
+  if (!slug || !baseUrl) return null;
+  try {
+    const url = new URL(`${baseUrl.replace(/\/+$/, "")}/measures/${encodeURIComponent(slug)}`);
+    if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) return null;
+    const catalog = measureData.value.catalog_version;
+    if (catalog && typeof catalog === "object" && "name" in catalog && typeof catalog.name === "string")
+      url.searchParams.set("v", catalog.name);
+    return url.href;
+  } catch {
+    return null;
+  }
+});
 
 const hasMeasureData = computed(() => Object.keys(measureData.value).length > 0);
 
@@ -261,7 +276,7 @@ async function fetchMeasure(id: string | number): Promise<void> {
   loading.value = true;
   error.value = null;
   try {
-    const fields = [...new Set([...fieldsToDisplay.value, "sector", "slug", "measure_id"])].join(",");
+    const fields = [...new Set([...fieldsToDisplay.value, "slug", "measure_id", "catalog_version.name"])].join(",");
     const response = await api.get(`/items/measures/${id}`, { params: { fields } });
     measureData.value = (response?.data?.data as Record<string, unknown>) ?? {};
   } catch (err) {

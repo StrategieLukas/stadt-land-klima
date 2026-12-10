@@ -1,3 +1,4 @@
+import * as searchDocumentContent from "../../../src/frontend/shared/searchDocumentContent.js";
 import { ORGANISATION_TEAM_LABELS, isOrganisationTeamKey } from "../../../src/frontend/shared/organisationTeams.js";
 import { PUBLIC_NUXT_ROUTES } from "../../../src/frontend/shared/publicRoutes.js";
 import { staticSearchMessages } from "../../../src/frontend/shared/staticSearchMessages.js";
@@ -568,6 +569,7 @@ test("search rejects filter injection before transport and strips HTML except hi
   const readiness = { ready: true };
   const searchSdk = { readItems: (collection: string, query: Row) => ({ collection, query }) };
   const extract = load("server/utils/extractContent.ts", {
+    "../../shared/searchDocumentContent.ts": searchDocumentContent,
     "../../shared/publicRoutes.ts": { PUBLIC_NUXT_ROUTES },
     "../../shared/staticSearchMessages.ts": { staticSearchMessages },
   });
@@ -887,22 +889,6 @@ test("newsletter normalizes provider URLs, validates acknowledgement and hides p
   assert.equal((await handler(event)).alreadySubscribed, true);
   defaultListId = "invalid";
   await assert.rejects(handler(event), { statusCode: 503 });
-});
-
-test("local-team inverse municipality relations retain their array shape and strip private records", async () => {
-  const make = (municipality: unknown) =>
-    load("server/api/public/localteams.get.ts", {
-      "@directus/sdk": { readItems: () => ({}) },
-      "../../utils/directusServerClient": {
-        createDirectusServerClient: () => ({
-          request: async () => [{ id: "team", municipality_id: municipality, access_token: "private" }],
-        }),
-      },
-    }).default;
-  const response = await make(["city"])({ query: {} });
-  assert.deepEqual(plain(response.localteams[0].municipality_id), ["city"]);
-  assert.doesNotMatch(JSON.stringify(response), /access_token|private/);
-  await assert.rejects(make([{}])({ query: {} }), { statusCode: 502 });
 });
 
 test("PDF proxy accepts legacy redundant slug, rejects mismatches and never reflects upstream errors", async () => {

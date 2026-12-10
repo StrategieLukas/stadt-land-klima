@@ -1,7 +1,7 @@
 import { cmsRecord } from "~/server/utils/cmsValue";
 import { StatisticsSchema } from "~/shared/contracts/municipality";
 import { parseCms } from "~/server/utils/parseCms";
-import { defineEventHandler, getRouterParam, createError, setResponseHeader } from "h3";
+import { defineEventHandler, getQuery, getRouterParam, createError, setResponseHeader } from "h3";
 import { createDirectusServerClient } from "../../../utils/directusServerClient";
 import { readPublicItems } from "../../../utils/publicItems";
 import { readMunicipalityCatalogs, publicMeasureFields } from "../../../utils/municipalityPageData";
@@ -61,11 +61,15 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 404, statusMessage: "Catalog not found" });
   }
 
+  // The ranking only consumes scores. Keep the existing statistics response shape.
+  const rankingOnly = getQuery(event).view === "ranking";
   const [municipalities, scores, measures] = await Promise.all([
-    readPublicItems("municipalities", {
-      filter: { status: { _eq: "published" } },
-      fields: municipalityFields,
-    }),
+    rankingOnly
+      ? []
+      : readPublicItems("municipalities", {
+          filter: { status: { _eq: "published" } },
+          fields: municipalityFields,
+        }),
     readPublicItems("municipality_scores", {
       filter: {
         catalog_version: { _eq: selectedCatalog.id },
@@ -74,28 +78,31 @@ export default defineEventHandler(async (event) => {
       },
       fields: [...scoreFields, ...municipalityFields.map((field) => `municipality.${field}`)],
     }),
-    readPublicItems("measures", {
-      filter: {
-        catalog_version: { _eq: selectedCatalog.id },
-        status: { _eq: "published" },
-      },
-      fields: measureFields,
-    }),
+    rankingOnly
+      ? []
+      : readPublicItems("measures", {
+          filter: {
+            catalog_version: { _eq: selectedCatalog.id },
+            status: { _eq: "published" },
+          },
+          fields: measureFields,
+        }),
   ]);
   const localteams = [
     ...new Set(scores.map((score) => cmsRecord(score.municipality ?? {}).localteam_id).filter(Boolean)),
   ];
-  const ratings = localteams.length
-    ? await readPublicItems("ratings_measures", {
-        filter: {
-          measure_id: { catalog_version: { _eq: selectedCatalog.id }, status: { _eq: "published" } },
-          status: { _eq: "published" },
-          approved: { _eq: true },
-          localteam_id: { _in: localteams },
-        },
-        fields: ratingFields,
-      })
-    : [];
+  const ratings =
+    !rankingOnly && localteams.length
+      ? await readPublicItems("ratings_measures", {
+          filter: {
+            measure_id: { catalog_version: { _eq: selectedCatalog.id }, status: { _eq: "published" } },
+            status: { _eq: "published" },
+            approved: { _eq: true },
+            localteam_id: { _in: localteams },
+          },
+          fields: ratingFields,
+        })
+      : [];
 
   return parseCms(StatisticsSchema, {
     catalogVersion: selectedCatalog,

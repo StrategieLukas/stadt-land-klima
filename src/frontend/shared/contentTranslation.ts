@@ -60,7 +60,7 @@ export const CONTENT_TRANSLATION_POLICIES: Record<string, ContentTranslationPoli
   "/api/public/pages/:slug": { fields: [...text("page", "name"), ...html("page", "contents")] },
   "/api/public/blocks": { fields: [], blocks: true },
   "/api/public/site-layout": {
-    fields: [...text("pages.*", "name"), ...html("pages.*", "contents")],
+    fields: text("pages.*", "name"),
     navigation: true,
   },
   "/api/public/articles": { fields: project("articles.*") },

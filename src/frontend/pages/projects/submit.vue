@@ -316,6 +316,8 @@ import { captchaEventData, requestErrorData } from "~/shared/requestError";
 import { ArticleSubmissionErrorSchema } from "~/shared/articleSubmission";
 import {
   ARTICLE_SUBMISSION_LIMITS,
+  PROJECT_STATES,
+  PROJECT_SECTOR_KEYS,
   ARTICLE_SUBMISSION_MAX_IMAGE_BYTES,
   ARTICLE_SUBMISSION_MAX_SECTORS,
   type ArticleSubmissionErrorCode,
@@ -385,58 +387,11 @@ const errorTranslationKeys: Record<ArticleSubmissionErrorCode, string> = {
   url_too_long: "projects.submit.error.field_too_long",
 };
 
-const stateOptions = [
-  "Baden-Württemberg",
-  "Bayern",
-  "Berlin",
-  "Brandenburg",
-  "Bremen",
-  "Hamburg",
-  "Hessen",
-  "Mecklenburg-Vorpommern",
-  "Niedersachsen",
-  "Nordrhein-Westfalen",
-  "Rheinland-Pfalz",
-  "Saarland",
-  "Sachsen",
-  "Sachsen-Anhalt",
-  "Schleswig-Holstein",
-  "Thüringen",
-];
-
-const sectorValues = [
-  "Abfallwirtschaft",
-  "Finanzierung",
-  "Gebäude",
-  "Governance",
-  "Industrie",
-  "Kraftstoffe",
-  "LULUCF",
-  "Landwirtschaft",
-  "Sonstiges",
-  "Strom",
-  "Verkehr",
-  "Wärme",
-];
-
-const sectorKeyMap: Record<string, string> = {
-  Abfallwirtschaft: "waste_management",
-  Finanzierung: "financing",
-  Gebäude: "buildings",
-  Governance: "governance",
-  Industrie: "industry",
-  Kraftstoffe: "fuels",
-  LULUCF: "lulucf",
-  Landwirtschaft: "agriculture",
-  Sonstiges: "other",
-  Strom: "electricity",
-  Verkehr: "transport",
-  Wärme: "heating",
-};
+const stateOptions = PROJECT_STATES;
 
 const sectorOptions = computed(() =>
-  sectorValues.map((value) => ({
-    label: $translateDynamic(`projects.sector.${sectorKeyMap[value]}`),
+  Object.entries(PROJECT_SECTOR_KEYS).map(([value, key]) => ({
+    label: $translateDynamic(`projects.sector.${key}`),
     value,
   })),
 );
