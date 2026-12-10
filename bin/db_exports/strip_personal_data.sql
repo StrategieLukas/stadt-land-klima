@@ -157,6 +157,7 @@ SET
   description = CASE WHEN r.is_protected THEN u.description ELSE NULL END,
   tags = CASE WHEN r.is_protected THEN u.tags ELSE NULL END,
   bio = CASE WHEN r.is_protected THEN u.bio ELSE NULL END,
+  phone = CASE WHEN r.is_protected THEN u.phone ELSE NULL END,
   auth_data = CASE WHEN r.is_protected THEN u.auth_data ELSE NULL END,
   external_identifier = CASE WHEN r.is_protected THEN u.external_identifier ELSE NULL END,
   tfa_secret = CASE WHEN r.is_protected THEN u.tfa_secret ELSE NULL END,
@@ -164,96 +165,104 @@ SET
 FROM temp_user_email_replacements r
 WHERE u.id = r.user_id;
 
-CREATE TEMP TABLE temp_editor_matched_emails AS
-SELECT
-  e.id AS editor_id,
-  min(r.new_email) AS new_email
-FROM editors e
-JOIN temp_user_email_replacements r
-  ON e.email IS NOT NULL
-  AND r.original_email IS NOT NULL
-  AND lower(e.email) = lower(r.original_email)
-GROUP BY e.id;
-
-CREATE TEMP TABLE temp_editor_initial_unmatched AS
-SELECT e.id
-FROM editors e
-LEFT JOIN temp_editor_matched_emails m ON m.editor_id = e.id
-WHERE m.editor_id IS NULL;
-
-CREATE TEMP TABLE temp_editor_single_related_emails AS
-WITH related_users AS (
-  SELECT
-    e.id AS editor_id,
-    r.new_email,
-    count(*) OVER (PARTITION BY e.id) AS related_user_count
-  FROM temp_editor_initial_unmatched e
-  JOIN editors original_editor ON original_editor.id = e.id
-  JOIN junction_directus_users_localteams j
-    ON j.localteam_id = original_editor.localteam_id
-  JOIN temp_user_email_replacements r
-    ON r.user_id = j.directus_users_id
-),
-deduplicated_related_users AS (
-  SELECT
-    editor_id,
-    new_email,
-    row_number() OVER (PARTITION BY lower(new_email) ORDER BY editor_id) AS email_use_index
-  FROM related_users
-  WHERE related_user_count = 1
-    AND NOT EXISTS (
-      SELECT 1
-      FROM temp_editor_matched_emails matched
-      WHERE lower(matched.new_email) = lower(related_users.new_email)
-    )
-)
-SELECT
-  editor_id,
-  new_email
-FROM deduplicated_related_users
-WHERE email_use_index = 1;
-
-CREATE TEMP TABLE temp_editor_unmatched AS
-SELECT
-  e.id,
-  row_number() OVER (ORDER BY e.id) AS replacement_index
-FROM temp_editor_initial_unmatched e
-LEFT JOIN temp_editor_single_related_emails s ON s.editor_id = e.id
-WHERE s.editor_id IS NULL;
-
+-- Keep anonymizing legacy restores until they have run the editor-user migration.
+CREATE TEMP TABLE temp_editor_name_count (total integer NOT NULL);
 DO $$
 DECLARE
   used_user_names integer;
-  required_editor_names integer;
+  required_editor_names integer := 0;
   available_names integer;
 BEGIN
-  SELECT count(*) INTO used_user_names FROM temp_users_to_replace;
-  SELECT count(*) INTO required_editor_names FROM temp_editor_unmatched;
-  SELECT count(*) INTO available_names FROM temp_anon_name_pool;
+  IF EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = current_schema() AND table_name = 'editors' AND column_name = 'email'
+  ) THEN
+    CREATE TEMP TABLE temp_editor_matched_emails AS
+    SELECT
+      e.id AS editor_id,
+      min(r.new_email) AS new_email
+    FROM editors e
+    JOIN temp_user_email_replacements r
+      ON e.email IS NOT NULL
+      AND r.original_email IS NOT NULL
+      AND lower(e.email) = lower(r.original_email)
+    GROUP BY e.id;
 
-  IF used_user_names + required_editor_names > available_names THEN
-    RAISE EXCEPTION 'Not enough anonymized names for unmatched editors: required %, available %',
-      used_user_names + required_editor_names,
-      available_names;
+    CREATE TEMP TABLE temp_editor_initial_unmatched AS
+    SELECT e.id
+    FROM editors e
+    LEFT JOIN temp_editor_matched_emails m ON m.editor_id = e.id
+    WHERE m.editor_id IS NULL;
+
+    CREATE TEMP TABLE temp_editor_single_related_emails AS
+    WITH related_users AS (
+      SELECT
+        e.id AS editor_id,
+        r.new_email,
+        count(*) OVER (PARTITION BY e.id) AS related_user_count
+      FROM temp_editor_initial_unmatched e
+      JOIN editors original_editor ON original_editor.id = e.id
+      JOIN junction_directus_users_localteams j
+        ON j.localteam_id = original_editor.localteam_id
+      JOIN temp_user_email_replacements r
+        ON r.user_id = j.directus_users_id
+    ),
+    deduplicated_related_users AS (
+      SELECT
+        editor_id,
+        new_email,
+        row_number() OVER (PARTITION BY lower(new_email) ORDER BY editor_id) AS email_use_index
+      FROM related_users
+      WHERE related_user_count = 1
+        AND NOT EXISTS (
+          SELECT 1
+          FROM temp_editor_matched_emails matched
+          WHERE lower(matched.new_email) = lower(related_users.new_email)
+        )
+    )
+    SELECT
+      editor_id,
+      new_email
+    FROM deduplicated_related_users
+    WHERE email_use_index = 1;
+
+    CREATE TEMP TABLE temp_editor_unmatched AS
+    SELECT
+      e.id,
+      row_number() OVER (ORDER BY e.id) AS replacement_index
+    FROM temp_editor_initial_unmatched e
+    LEFT JOIN temp_editor_single_related_emails s ON s.editor_id = e.id
+    WHERE s.editor_id IS NULL;
+
+    SELECT count(*) INTO used_user_names FROM temp_users_to_replace;
+    SELECT count(*) INTO required_editor_names FROM temp_editor_unmatched;
+    SELECT count(*) INTO available_names FROM temp_anon_name_pool;
+
+    IF used_user_names + required_editor_names > available_names THEN
+      RAISE EXCEPTION 'Not enough anonymized names for unmatched editors: required %, available %',
+        used_user_names + required_editor_names,
+        available_names;
+    END IF;
+
+    CREATE TEMP TABLE temp_editor_fallback_emails AS
+    SELECT
+      e.id AS editor_id,
+      p.email AS new_email
+    FROM temp_editor_unmatched e
+    JOIN temp_anon_name_pool p
+      ON p.name_index = e.replacement_index + (SELECT count(*) FROM temp_users_to_replace);
+
+    UPDATE editors e
+    SET
+      email = coalesce(m.new_email, s.new_email, f.new_email)
+    FROM temp_editor_matched_emails m
+    FULL JOIN temp_editor_single_related_emails s ON s.editor_id = m.editor_id
+    FULL JOIN temp_editor_fallback_emails f ON f.editor_id = coalesce(m.editor_id, s.editor_id)
+    WHERE e.id = coalesce(m.editor_id, s.editor_id, f.editor_id);
   END IF;
+  UPDATE editors SET internal_comment = NULL;
+  INSERT INTO temp_editor_name_count VALUES (required_editor_names);
 END $$;
-
-CREATE TEMP TABLE temp_editor_fallback_emails AS
-SELECT
-  e.id AS editor_id,
-  p.email AS new_email
-FROM temp_editor_unmatched e
-JOIN temp_anon_name_pool p
-  ON p.name_index = e.replacement_index + (SELECT count(*) FROM temp_users_to_replace);
-
-UPDATE editors e
-SET
-  email = coalesce(m.new_email, s.new_email, f.new_email),
-  internal_comment = NULL
-FROM temp_editor_matched_emails m
-FULL JOIN temp_editor_single_related_emails s ON s.editor_id = m.editor_id
-FULL JOIN temp_editor_fallback_emails f ON f.editor_id = coalesce(m.editor_id, s.editor_id)
-WHERE e.id = coalesce(m.editor_id, s.editor_id, f.editor_id);
 
 CREATE TEMP TABLE temp_candidate_replacements AS
 SELECT
@@ -270,7 +279,7 @@ FROM (
 JOIN temp_anon_name_pool p
   ON p.name_index = c.replacement_index
     + (SELECT count(*) FROM temp_users_to_replace)
-    + (SELECT count(*) FROM temp_editor_unmatched);
+    + (SELECT total FROM temp_editor_name_count);
 
 UPDATE candidate c
 SET

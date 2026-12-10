@@ -44,7 +44,7 @@ export const RATE_LIMIT_CONFIG: Record<string, RateLimitPreset> = {
   /** Generic form response submission */
   "form-response": { max: 10, windowSeconds: 60 },
   /** Municipality registration */
-  register: { max: 10, windowSeconds: 60 },
+  register: { max: 5, windowSeconds: 60 },
   /** Article submission */
   article: { max: 10, windowSeconds: 60 },
   /** Candidate answer submission */

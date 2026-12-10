@@ -1,3 +1,4 @@
+import { rejects } from "node:assert/strict";
 import type { Browser } from "playwright";
 import { assert, assertEqual, assertIncludes, assertNotIncludes } from "../lib/assert.js";
 import { gotoDirectusContent, loginDirectus, newContext, visibleText } from "../lib/browser.js";
@@ -15,7 +16,7 @@ interface DirectusUser {
 
 interface Editor {
   id: string;
-  email: string;
+  user_id: string | { id: string; email: string };
   organisation?: string | null;
   localteam_id: string | { id: string; name?: string };
 }
@@ -102,7 +103,7 @@ export async function runAddUserFlow(runner: TestRunner, fixture: TestFixture, b
       );
       const text = await gotoDirectusContent(page, fixture.config.backendUrl, "editors", "+");
       assertIncludes(text, "Erstelle Teammitglied", "Editor create page must render in Directus");
-      assertIncludes(text, "Email", "Editor create page must expose the email field");
+      assertIncludes(text, "E-Mail-Adresse für die Einladung", "Editor create page must expose the email field");
       assertIncludes(text, "Lokalteam", "Editor create page must expose the localteam field");
       assertIncludes(text, "Organisation", "Editor create page must expose the organisation field");
       assertIncludes(text, "Element auswählen", "Localteam field must be selectable in the Directus app");
@@ -117,7 +118,7 @@ export async function runAddUserFlow(runner: TestRunner, fixture: TestFixture, b
     let createError: unknown;
     try {
       await fixture.localteamMember.client.createItem<Editor>("editors", {
-        email: `forbidden-invite-${fixture.config.runId}@stadt-land-klima.de`,
+        invite_email: `forbidden-invite-${fixture.config.runId}@stadt-land-klima.de`,
         localteam_id: hiddenLocalteamId,
         organisation: `Forbidden Organisation ${fixture.config.runId}`,
       });
@@ -135,11 +136,10 @@ export async function runAddUserFlow(runner: TestRunner, fixture: TestFixture, b
       assert(hiddenLocalteamId, "Hidden localteam setup did not run");
 
       const editor = await fixture.localteamMember.client.createItem<Editor>("editors", {
-        email: fixture.invitedEmail,
+        invite_email: fixture.invitedEmail,
         localteam_id: fixture.localteam.id,
         organisation: `Automated Organisation ${fixture.config.runId}`,
       });
-      assertEqual(editor.email, fixture.invitedEmail, "Created editor must keep the invited email");
       assertEqual(
         relationId(editor.localteam_id),
         fixture.localteam.id,
@@ -155,6 +155,8 @@ export async function runAddUserFlow(runner: TestRunner, fixture: TestFixture, b
         { timeoutMs: 30_000 },
       );
 
+      assertEqual(relationId(editor.user_id), invitedUser.id, "Editor references the invited account");
+      assert(!("email" in editor), "Editor has no duplicate email field");
       assertEqual(invitedUser.status, "invited", "Editor flow must create an invited Directus user");
       assertEqual(roleName(invitedUser), "LokalteamMitglied", "Editor flow must assign LokalteamMitglied role");
 
@@ -169,11 +171,32 @@ export async function runAddUserFlow(runner: TestRunner, fixture: TestFixture, b
       assertEqual(junctions.length, 1, "Invited user must be linked to the invited localteam exactly once");
 
       const visibleEditors = await fixture.localteamMember.client.readItems<Editor>("editors", {
-        filter: { email: { _eq: fixture.invitedEmail } },
-        fields: ["id", "email", "localteam_id"],
+        filter: { user_id: { _eq: invitedUser.id } },
+        fields: ["id", "user_id.email", "localteam_id"],
         limit: 1,
       });
       assertEqual(visibleEditors.length, 1, "Inviting user must see the new editor record");
+      const visibleUser = visibleEditors[0]?.user_id;
+      assertEqual(
+        typeof visibleUser === "object" ? visibleUser.email : null,
+        fixture.invitedEmail,
+        "Email resolves from the user",
+      );
+      await rejects(
+        fixture.localteamMember.client.createItem("editors", {
+          invite_email: fixture.invitedEmail,
+          localteam_id: fixture.localteam.id,
+          user_id: fixture.localteamMember.id,
+        }),
+        /400/,
+      );
+      await rejects(
+        fixture.localteamMember.client.createItem("editors", {
+          invite_email: fixture.invitedEmail,
+          localteam_id: fixture.localteam.id,
+        }),
+        /409/,
+      );
     },
   );
 

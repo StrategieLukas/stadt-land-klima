@@ -1,0 +1,3 @@
+language: en-GB
+key: localteam.register.join_description
+value: "Enter your contact details to join the local team in :name."

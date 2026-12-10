@@ -1,0 +1,3 @@
+language: en-GB
+key: localteam.register.notify_members
+value: "Tell existing local team members that I want to participate"

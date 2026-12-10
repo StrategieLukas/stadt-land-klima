@@ -98,7 +98,8 @@ account. Use Directus's native invitation URL and acceptance/password flow.
 The shared helper awaits mail because the pinned native generic sender does not;
 new account creation rolls back on send failure. Advisory locks prevent duplicate
 invites. Persistent rate limits are shared across both invitation interfaces.
-Local-team invitations remain a separate supported workflow.
+Local-team invitations share their implementation between Directus Studio and
+website registration. See [the registration specification](docs/LOCALTEAM_REGISTRATION.md).
 The pinned mail flow operation is source-hash patched to await `MailService.send`
 and reject cancelled/failed sends with sanitized errors. Native per-flow and
 global mail rate limits remain in place; no Directus version upgrade is involved.
@@ -339,11 +340,11 @@ artifact/host review. No remote installation is implied by these checked files.
   Preview links are scoped to the selected catalogue. The deprecated
   `creator_verified` mirror grants no access. Inactive legacy flow YAML is retained
   to disable old deployed flows during import; deleting it can leave them active.
-- Registration uses exactly one visible backend catalogue and actual
-  `localteam_id`. Current-catalogue publication determines its completed state;
-  otherwise distinguish absent team, zero/missing progress and work in progress.
-  Do not infer team existence from URL/external slugs or another catalogue.
-  Registration status and public ranking eligibility have distinct contracts.
+- Registration determines team existence from the municipality's actual
+  `localteam_id`. Rating copy uses exactly one visible backend catalogue when
+  available, with publication and completion handled separately from team existence.
+  Older municipality records without an ARS require a Stadt.Land.Zahl name match.
+  URL and external slugs never select a team.
 - Score/rank hooks recalculate affected municipality/catalogue pairs, regroup all
   bulk rating changes and rank across the catalogue. Measure updates/deletes
   capture old publication/catalogue state before mutation. Progress/source/note

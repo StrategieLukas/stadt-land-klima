@@ -1,8 +1,8 @@
 name: createEditorUser
 icon: bolt
 color: null
-description: create Editor-User when in the collection a editor is created
-status: active
+description: Retired. Editor account invitations now use the editor-manager hook.
+status: inactive
 trigger: event
 accountability: all
 options:
@@ -12,12 +12,11 @@ options:
   collections:
     - editors
 operations:
-  - name: Add Editor
+  - name: Retired
     key: operation_add_editor_ggff4
-    type: operation-add-editor
-    position_x: 11
-    position_y: 25
+    type: exec
+    position_x: 1
+    position_y: 1
     options:
-      email: "{{$trigger.payload.email}}"
-      localteam_id: "{{$trigger.payload.localteam_id}}"
+      code: "module.exports = async function() { return null; };"
 operation_key: operation_add_editor_ggff4

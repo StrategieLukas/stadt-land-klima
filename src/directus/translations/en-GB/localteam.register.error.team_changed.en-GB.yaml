@@ -1,0 +1,3 @@
+language: en-GB
+key: localteam.register.error.team_changed
+value: "The local team status for this municipality has changed. Check which action is now available."

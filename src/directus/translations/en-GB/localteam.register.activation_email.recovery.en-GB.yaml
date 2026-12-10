@@ -1,0 +1,3 @@
+language: en-GB
+key: localteam.register.activation_email.recovery
+value: "If you do not receive an activation email, use “Forgot password” in the backend to set a password."

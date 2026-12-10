@@ -1,3 +1,3 @@
 language: en-GB
 key: localteam.register.error.email_registered
-value: "An account already exists for this email address. If you want to rate multiple municipalities, please register separate accounts with separate email addresses."
+value: "An account already uses this email address. Sign in or reset your password."

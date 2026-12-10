@@ -1,0 +1,3 @@
+language: it-IT
+key: localteam.register.join_description
+value: "Inserisci i tuoi recapiti per unirti al gruppo locale di :name."

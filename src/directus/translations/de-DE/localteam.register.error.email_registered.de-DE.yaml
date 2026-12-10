@@ -1,3 +1,3 @@
 language: de-DE
 key: localteam.register.error.email_registered
-value: "Für diese E-Mail-Adresse existiert bereits ein Account. Wenn du mehrere Kommunen bewerten möchtest, melde dich bitte mit einer separaten E-Mail-Adresse an."
+value: "Zu dieser E-Mail-Adresse gibt es bereits ein Konto. Melde dich an oder setze dein Passwort zurück."

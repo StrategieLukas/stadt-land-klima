@@ -1,0 +1,28 @@
+# Localteam registration
+
+The canonical public entry point is `/register_localteam`. Links from municipality and nearby-municipality pages can preselect an area by its official regional code (ARS). Visitors can also search for an eligible municipality or change the selection. The registration page checks Directus for a linked localteam before showing an action. A failed lookup offers a retry.
+
+| Selected municipality           | Action                  | Result                                                                                                                                                                                                                                                                |
+| ------------------------------- | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| An existing localteam is linked | **Lokalteam beitreten** | Creates an invited, unverified `LokalteamMitglied`, links it to the team, and adds a Teammitglieder (`editors`) record. The Directus invitation email opens the native account activation and password selection screen.                                              |
+| No localteam is linked          | **Lokalteam gründen**   | Creates an active, unverified `LokalteamAdmin` and assigns the account as the new draft team's admin and member. It creates a draft municipality and initializes the normal preview and assessment configuration. The welcome email contains the password setup link. |
+
+Both actions ask for a first name, last name and email address. An optional phone number uses international format, for example `+4915112345678`. The user account holds these details. The Teammitglieder record holds the account and localteam references, the organisation and the internal comment, along with system metadata. Directus Studio uses a temporary invitation email input and resolves the displayed email from the referenced user.
+
+## Email
+
+- A successful join or founding sends a signup notice to `info@stadt-land-klima.de`.
+- Joining shows a checked checkbox. With the checkbox selected, active members of the selected team receive a private email with the joiner's first name and email address. Other recipient addresses are hidden. The notice goes out after signup, while the joiner's account is still invited. Clearing the checkbox suppresses this notice.
+- The invite is sent through the same code as a Directus Studio invitation. A failure to send the invite rolls back that join. A failure in a post-commit notification is logged without cancelling signup. Welcome-mail failure on the founding path leaves the account available for Directus password recovery. A successful send indicates transport acceptance. Inbox delivery depends on the mail service.
+
+## Server and schema
+
+`GET /api/register-check` returns the team-existence flag and current rating summary without user identifiers. `POST /api/register-municipality` validates the request, checks both abuse challenges and limits writes to five requests per minute per IP. It calls the administrator-only `POST /localteam-registration` Directus endpoint. The browser never supplies a team or role ID. The server selects the team from the ARS, checks a trusted name for older municipality records without ARS, and rechecks the requested action before writing. A stale selection asks the visitor to refresh the choice. An existing account is left as-is. Creation uses an ARS lock and a database transaction so competing submissions cannot both found a team for the same municipality.
+
+Build the Directus application image and run `/directus/cli/import-all.sh` through the development stack when validating the feature locally. The importer adds the replacement field before the data backfill. Legacy editor rows link to an unambiguous account with the same team membership. Unmatched records keep their organisation and comment with an empty user reference. The migration removes the old copy from editor revisions. The schema import removes the old email column and deactivates the former editor flows. Development sends mail to its local logging transport.
+
+## Regression coverage
+
+- **REG** exercises the municipality selector, both signup actions, roles, membership records, optional phone and notification consent, stale selection, duplicate email, simultaneous founding. It also checks preview URLs and rating states.
+- **USR** exercises the Directus Studio invitation screen, the shared invitation path, the user relation and the team permission boundary.
+- **P6** checks input, CAPTCHA and rate-limit failures, conflict responses and signup mail status. Run with the readiness profile. SMTP message inspection runs when the development test suite has a `TEST_MAILPIT_URL` capture endpoint.
