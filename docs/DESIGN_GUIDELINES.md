@@ -165,6 +165,7 @@ References: [measure details](../src/frontend/components/StaticMeasureDetails.vu
 - Use the page's established heading color: for example `text-gray` for organisation/measures, `text-stats-dark` for news/events/tools, `text-orange` for jobs, and `text-light-blue` for projects.
 - Keep introductory copy at `max-w-3xl text-lg leading-relaxed text-gray`. Do not add a desktop `text-xl` size or extra font weight to a standard introduction.
 - Use the existing `mb-8` or `mb-10` header spacing to suit the page. Optional hero actions use `CanonicalButton`, a relevant icon, and the heading's color, preserving the component's shared styling.
+- Keep the Erfolgsprojekte RSS subscription as a compact, underlined link below the primary project actions. Preserve the existing button row and page gutters.
 - Keep section headings subordinate to the hero, normally `font-heading text-3xl font-bold`. Use smaller headings inside detail panels and member cards instead of increasing every heading level together.
 
 Reference implementations: [news](../src/frontend/pages/news/index.vue), [events](../src/frontend/pages/events/index.vue), [tools](../src/frontend/pages/tools/index.vue), [organisation](../src/frontend/pages/organisation/index.vue).

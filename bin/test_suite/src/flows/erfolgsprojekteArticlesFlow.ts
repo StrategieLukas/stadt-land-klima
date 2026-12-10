@@ -484,6 +484,43 @@ async function assertProjectOverviewVisibility(
       state.unpublishedArticle.title,
       "Projects overview must not show unpublished draft articles",
     );
+    const alternate = page.locator('head link[rel="alternate"][type="application/rss+xml"]');
+    const href = await alternate.getAttribute("href");
+    const canonical = await page.locator('head link[rel="canonical"]').getAttribute("href");
+    assert(canonical, "Projects overview must declare a canonical URL");
+    assertEqual(href, `${canonical}/feed.xml`, "Projects overview must advertise its canonical RSS feed");
+    const subscribe = page.getByRole("link", { name: "Erfolgsprojekte per RSS abonnieren" });
+    assert(await subscribe.isVisible(), "Projects overview must show a subscription link");
+    const path = await subscribe.getAttribute("href");
+    assertEqual(path, "/projects/feed.xml", "Projects subscription link must open the RSS endpoint");
+    const response = await page.request.get(new URL("/projects/feed.xml", fixture.config.frontendUrl).href);
+    assertEqual(response.status(), 200, "The project feed must be public");
+    assertIncludes(
+      response.headers()["content-type"] ?? "",
+      "application/rss+xml",
+      "The feed must declare its MIME type",
+    );
+    const items = await page.evaluate(
+      (source) => {
+        const doc = new DOMParser().parseFromString(source, "application/xml");
+        if (doc.querySelector("parsererror") || doc.documentElement.nodeName !== "rss") {
+          throw new Error("The project feed is not valid RSS XML");
+        }
+        return [...doc.querySelectorAll("channel > item")].map((item) => ({
+          title: item.querySelector("title")?.textContent,
+          url: item.querySelector("link")?.textContent,
+        }));
+      },
+      await response.text(),
+    );
+    for (const article of [state.sampleArticle, state.controlArticle, state.contributorArticle]) {
+      assertEqual(
+        items.find((item) => item.title === article.title)?.url,
+        `${canonical}/${article.slug}`,
+        "Published projects must link to their canonical project pages in RSS",
+      );
+    }
+    assert(!items.some((item) => item.title === state.unpublishedArticle.title), "RSS must exclude draft projects");
     assertNoVisibleErrorMessages(text, "Projects overview");
     assertNoBrowserErrors();
   } finally {
@@ -860,10 +897,13 @@ export async function runErfolgsprojekteArticlesFlow(
     },
   );
 
-  await runner.step("Erfolgsprojekte: projects overview shows published articles and excludes drafts", async () => {
-    assert(state, "Shared article state was not initialised");
-    await assertProjectOverviewVisibility(browser, fixture, state);
-  });
+  await runner.step(
+    "Erfolgsprojekte: projects overview and RSS show published articles and exclude drafts",
+    async () => {
+      assert(state, "Shared article state was not initialised");
+      await assertProjectOverviewVisibility(browser, fixture, state);
+    },
+  );
 
   await runner.step("Erfolgsprojekte: projects overview filters and savings sort work", async () => {
     assert(state, "Shared article state was not initialised");
