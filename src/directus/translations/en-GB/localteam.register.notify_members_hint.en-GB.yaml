@@ -1,0 +1,3 @@
+language: en-GB
+key: localteam.register.notify_members_hint
+value: "The message includes your first name and email address."

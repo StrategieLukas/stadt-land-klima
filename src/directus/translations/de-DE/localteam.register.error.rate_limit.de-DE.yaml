@@ -1,0 +1,3 @@
+language: de-DE
+key: localteam.register.error.rate_limit
+value: "Zu viele Anfragen. Warte bitte eine Minute und versuche es erneut."

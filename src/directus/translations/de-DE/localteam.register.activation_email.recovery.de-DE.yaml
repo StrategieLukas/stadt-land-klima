@@ -1,0 +1,3 @@
+language: de-DE
+key: localteam.register.activation_email.recovery
+value: "Wenn du keine Aktivierungs-E-Mail erhältst, kannst du über „Passwort vergessen“ im Backend ein Passwort festlegen."

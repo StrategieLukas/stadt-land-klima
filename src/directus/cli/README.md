@@ -17,8 +17,9 @@ the root (include the actual environment/storage overrides when necessary):
 That launcher checks types, preserves/transfers supported legacy tour data before
 schema removal, imports configuration in order, installs translation outbox
 triggers and seeds maintained native content idempotently. Keep those preflights
-for fresh/restored databases. The raw `import:all` command does not include these
-application-specific steps.
+for fresh/restored databases. The wrapper also links legacy editor records before
+removing the duplicate email field. The raw `import:all` command does not include
+these application-specific steps.
 
 Inside the container, inspect commands and defaults with:
 

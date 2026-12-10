@@ -2,10 +2,10 @@
 
 <h1>Willkommen bei Stadt.Land.Klima!</h1>
 
-<p>Hallo {{ firstName }},</p>
+<p>Hallo {{ firstName | escape }},</p>
 
 <p style="padding-bottom: 16px">
-  herzlich willkommen &ndash; dein Lokalteam für <strong>{{ municipalityName }}</strong> ist eingerichtet!
+  herzlich willkommen &ndash; dein Lokalteam für <strong>{{ municipalityName | escape }}</strong> ist eingerichtet!
   Bitte lege zunächst dein Passwort fest, damit du dich
   <a href="{{ backendUrl }}" rel="noopener" target="_blank">einloggen</a> kannst:
 </p>

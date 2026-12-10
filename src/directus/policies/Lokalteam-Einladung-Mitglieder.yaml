@@ -19,7 +19,8 @@ permissions:
               - $CURRENT_USER.localteams.localteam_id
     presets: null
     fields:
-      - email
+      - invite_email
+      - user_id
       - localteam_id
       - organisation
   - collection: editors

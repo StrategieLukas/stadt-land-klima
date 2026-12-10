@@ -521,7 +521,7 @@ export class TestFixture {
 
     const editors = await this.admin
       .readItems<{ id: string }>("editors", {
-        filter: { email: { _contains: runId } },
+        filter: { user_id: { email: { _contains: runId } } },
         fields: ["id"],
         limit: -1,
       })

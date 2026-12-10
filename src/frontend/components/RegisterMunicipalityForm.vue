@@ -2,6 +2,7 @@
   <!-- Processing + Durchstarten (merged) -->
   <div
     v-if="formState === 'processing' || formState === 'success'"
+    :aria-busy="!processingDone"
     class="overflow-hidden rounded-xs bg-white shadow-list"
   >
     <!-- Header: green tint once done, neutral while processing -->
@@ -93,15 +94,12 @@
 
     <!-- Error: retry -->
     <div v-if="processingError" class="px-4 py-5 sm:px-8">
-      <p class="mb-3 text-sm text-red-600">{{ processingError }}</p>
-      <CanonicalButton
-        v-if="existingTeam"
-        :href="localteamJoinHref(municipalityName)"
-        :label="$t('localteam.join')"
-        icon-slug="mdi:account-group-outline"
-        color="blue"
-      />
-      <button v-else type="button" class="text-sm text-light-blue hover:underline" @click="resetToIdle">
+      <p class="mb-3 text-sm text-red-600" role="alert">{{ processingError }}</p>
+      <button
+        type="button"
+        class="text-sm text-light-blue hover:underline"
+        @click="teamChanged ? emit('team-changed') : resetToIdle()"
+      >
         ← {{ $t("generic.try_again") }}
       </button>
     </div>
@@ -126,17 +124,24 @@
               {{ $t("localteam.register.activation_email.title") }}
             </h3>
             <p class="text-sm text-gray-500">
+              <span v-if="stepStatuses.email !== 'success'">{{
+                $t("localteam.register.activation_email.recovery")
+              }}</span>
+              <span v-else-if="mode === 'join'">{{
+                $t("localteam.register.invitation.body", { ":email": submittedEmail })
+              }}</span>
               <span
+                v-else
                 v-html="sanitizeHtml($t('localteam.register.activation_email.body', { ':email': submittedEmail }))"
               ></span>
             </p>
           </div>
         </div>
 
-        <div class="border-t border-gray-100" />
+        <div v-if="mode === 'create'" class="border-t border-gray-100" />
 
         <!-- Onboarding -->
-        <div class="flex gap-4">
+        <div v-if="mode === 'create'" class="flex gap-4">
           <div class="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-solid-green-10">
             <svg class="h-5 w-5 text-green" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" />
@@ -167,7 +172,7 @@
             </svg>
           </div>
           <div class="flex-1">
-            <h3 class="mb-0.5 text-sm font-semibold text-gray-800">Newsletter</h3>
+            <h3 class="mb-0.5 text-sm font-semibold text-gray-800">{{ $t("localteam.register.newsletter") }}</h3>
             <p class="mb-3 text-sm text-gray-500">
               {{ $t("newsletter.register.description") }}
             </p>
@@ -214,17 +219,26 @@
   <div v-else class="overflow-hidden rounded-xs bg-white shadow-list">
     <!-- Form header -->
     <div class="border-b border-gray-100 px-4 pt-7 pb-5 sm:px-8">
-      <h2 class="mb-1 font-heading text-h3 font-bold text-gray-800">
+      <h2 ref="formHeading" tabindex="-1" class="mb-1 font-heading text-h3 font-bold text-gray-800">
         {{ $t("localteam.register.contact_details.title") }}
       </h2>
       <p class="text-sm text-gray-500">
         <span
-          v-html="sanitizeHtml($t('localteam.register.contact_details.description', { ':name': municipalityName }))"
+          v-html="
+            sanitizeHtml(
+              $t(
+                mode === 'join'
+                  ? 'localteam.register.join_description'
+                  : 'localteam.register.contact_details.description',
+                { ':name': municipalityName },
+              ),
+            )
+          "
         ></span>
       </p>
     </div>
 
-    <form class="space-y-5 px-4 py-6 sm:px-8" novalidate @submit.prevent="submit">
+    <form class="space-y-5 px-4 py-6 sm:px-8" @submit.prevent="submit">
       <!-- Name -->
       <div class="grid grid-cols-1 gap-3 xs:grid-cols-2">
         <div>
@@ -236,6 +250,7 @@
             v-model="form.firstName"
             type="text"
             required
+            maxlength="200"
             autocomplete="given-name"
             :placeholder="$t('auth.first_name.placeholder')"
             class="w-full rounded-md border border-gray-300 px-3 py-2 shadow-xs transition-colors focus:border-green focus:ring-2 focus:ring-green focus:outline-hidden"
@@ -250,6 +265,7 @@
             v-model="form.lastName"
             type="text"
             required
+            maxlength="200"
             autocomplete="family-name"
             :placeholder="$t('auth.last_name.placeholder')"
             class="w-full rounded-md border border-gray-300 px-3 py-2 shadow-xs transition-colors focus:border-green focus:ring-2 focus:ring-green focus:outline-hidden"
@@ -267,6 +283,7 @@
           v-model="form.email"
           type="email"
           required
+          maxlength="254"
           autocomplete="email"
           :placeholder="$t('auth.email.placeholder')"
           class="w-full rounded-md border border-gray-300 px-3 py-2 shadow-xs transition-colors focus:border-green focus:ring-2 focus:ring-green focus:outline-hidden"
@@ -274,29 +291,51 @@
         <p class="mt-1 text-xs text-gray-400">{{ $t("localteam.register.email_hint") }}</p>
       </div>
 
-      <!-- Organisation -->
       <div>
-        <label for="reg-org" class="mb-1 block text-sm font-medium text-gray-700">
-          {{ $t("auth.organisation_or_role") }}
+        <label for="reg-phone" class="mb-1 block text-sm font-medium text-gray-700">
+          {{ $t("localteam.register.phone") }}
           <span class="font-normal text-gray-400">({{ $t("generic.optional") }})</span>
         </label>
         <input
-          id="reg-org"
-          v-model="form.organisation"
-          type="text"
-          autocomplete="organization"
-          :placeholder="$t('auth.organisation_or_role.placeholder')"
-          class="w-full rounded-md border border-gray-300 px-3 py-2 shadow-xs transition-colors focus:border-green focus:ring-2 focus:ring-green focus:outline-hidden"
+          id="reg-phone"
+          v-model.trim="form.phone"
+          type="tel"
+          autocomplete="tel"
+          pattern="\+[1-9][0-9]{6,14}"
+          maxlength="16"
+          placeholder="+4915112345678"
+          aria-describedby="reg-phone-hint"
+          class="w-full rounded-md border border-gray-300 px-3 py-2 shadow-xs focus:border-green focus:ring-2 focus:ring-green focus:outline-hidden"
         />
+        <p id="reg-phone-hint" class="mt-1 text-xs text-gray-500">{{ $t("localteam.register.phone_hint") }}</p>
+      </div>
+
+      <div v-if="mode === 'join'" class="flex items-start gap-2">
+        <input
+          id="reg-notify-members"
+          v-model="form.notifyMembers"
+          type="checkbox"
+          class="checkbox mt-0.5 shrink-0 checkbox-sm"
+          aria-describedby="reg-notify-hint"
+        />
+        <div>
+          <label for="reg-notify-members" class="text-sm font-medium text-gray-700">{{
+            $t("localteam.register.notify_members")
+          }}</label>
+          <p id="reg-notify-hint" class="mt-1 text-xs text-gray-500">
+            {{ $t("localteam.register.notify_members_hint") }}
+          </p>
+        </div>
       </div>
 
       <!-- Math challenge -->
       <div>
-        <label class="mb-1 block text-sm font-medium text-gray-700">
+        <label for="reg-math" class="mb-1 block text-sm font-medium text-gray-700">
           {{ $t("captcha.question", { ":first": mathChallenge.num1, ":second": mathChallenge.num2 }) }}
           <span class="text-red-500">*</span>
         </label>
         <input
+          id="reg-math"
           v-model="mathChallengeAnswer"
           type="text"
           inputmode="numeric"
@@ -316,7 +355,7 @@
             v-if="isDev"
             class="flex h-16 items-center justify-center rounded-md border border-yellow-200 bg-yellow-50"
           >
-            <span class="text-xs text-yellow-600">Dev-Modus: Sicherheitsabfrage übersprungen</span>
+            <span class="text-xs text-yellow-600">{{ $t("localteam.register.challenge_dev") }}</span>
           </div>
           <altcha-widget
             v-else
@@ -325,6 +364,7 @@
             hidefooter
             :language="$locale.startsWith('en') ? 'en' : 'de'"
             style="--altcha-border-radius: 6px; --altcha-color-border: #d1d5db; width: 100%"
+            @statechange="onAltchaStateChange"
           />
           <template #fallback>
             <div class="flex h-16 items-center justify-center rounded-md border border-gray-200 bg-gray-50">
@@ -349,7 +389,7 @@
           type="submit"
           class="w-full rounded-md bg-green px-6 py-2.5 font-semibold text-white transition-colors hover:opacity-90 focus:ring-2 focus:ring-green focus:ring-offset-2 focus:outline-hidden sm:ml-auto sm:w-auto"
         >
-          {{ $t("localteam.register.submit") }} →
+          {{ $t(mode === "join" ? "localteam.join" : "localteam.create") }} →
         </button>
       </div>
 
@@ -365,11 +405,11 @@
 import { sanitizeHtml } from "~/utils/sanitizeHtml";
 import { RegistrationRequestSchema } from "~/shared/contracts/submissions";
 import type { NewsletterRequest } from "~/shared/contracts/submissions";
-import { captchaEventData, requestErrorData, requestErrorMessage } from "~/shared/requestError";
-import { localteamJoinHref } from "~/utils/localteamContact";
+import { captchaEventData, captchaWidgetValue, requestErrorData, requestErrorMessage } from "~/shared/requestError";
 
 import { z } from "zod";
 const props = defineProps<{
+  mode: "join" | "create";
   municipalityName: string;
   ars: string;
   population?: number | null | undefined;
@@ -381,6 +421,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: "change-municipality"): void;
   (e: "success"): void;
+  (e: "team-changed"): void;
 }>();
 
 const { $translateDynamic, $t, $locale } = useNuxtApp();
@@ -396,7 +437,8 @@ const { mathChallenge, mathChallengeAnswer, mathChallengeError, loadMathChalleng
 
 const isDev = useRuntimeConfig().public.captchaDevBypass;
 
-const form = reactive({ firstName: "", lastName: "", email: "", organisation: "" });
+const form = reactive({ firstName: "", lastName: "", email: "", phone: "", notifyMembers: true });
+const formHeading = ref<HTMLElement | null>(null);
 
 // Newsletter state
 const newsletterEmail = ref("");
@@ -420,7 +462,7 @@ type RegistrationErrorData = z.infer<typeof RegistrationErrorSchema>;
 const stepStatuses = reactive<Record<StepKey, StepStatus>>({ user: "pending", team: "pending", email: "pending" });
 const stepErrorLabels = reactive<Record<StepKey, string>>({ user: "", team: "", email: "" });
 const processingError = ref("");
-const existingTeam = ref(false);
+const teamChanged = ref(false);
 const processingDone = ref(false);
 const stepInfos: Array<{ key: StepKey; label: string; errorLabel: string }> = [
   {
@@ -430,12 +472,14 @@ const stepInfos: Array<{ key: StepKey; label: string; errorLabel: string }> = [
   },
   {
     key: "team",
-    label: $t("localteam.register.step.create_localteam"),
+    label: $t(props.mode === "join" ? "localteam.register.step.join" : "localteam.register.step.create_localteam"),
     errorLabel: $t("localteam.register.error.localteam_create_failed"),
   },
   {
     key: "email",
-    label: $t("localteam.register.step.send_password_email"),
+    label: $t(
+      props.mode === "join" ? "localteam.register.step.send_invitation" : "localteam.register.step.send_password_email",
+    ),
     errorLabel: $t("localteam.register.error.email_send_failed"),
   },
 ];
@@ -453,18 +497,9 @@ async function resetToIdle() {
   captchaError.value = "";
   mathChallengeAnswer.value = "";
   mathChallengeError.value = "";
-  if (isDev) return;
+  await nextTick();
+  formHeading.value?.focus();
   await loadMathChallenge();
-  // The altcha-widget was unmounted while formState was 'processing' (v-else hides the form).
-  // After setting idle, wait two ticks for ClientOnly to re-render the new widget, then
-  // re-attach the statechange listener so the auto-solved payload is captured again.
-  await nextTick();
-  await nextTick();
-  const el = document.querySelector("altcha-widget");
-  if (el) {
-    el.removeEventListener("statechange", onAltchaStateChange); // guard against double-attach
-    el.addEventListener("statechange", onAltchaStateChange);
-  }
 }
 
 function resetStepErrorLabels() {
@@ -497,6 +532,7 @@ function onAltchaStateChange(e: Event) {
 }
 
 onMounted(async () => {
+  formHeading.value?.focus();
   await loadMathChallenge();
   // In dev, the altcha widget refuses to work over plain HTTP (no isSecureContext).
   // Pre-seed a static bypass payload; the server accepts it when appEnv=development.
@@ -504,28 +540,16 @@ onMounted(async () => {
     altchaPayload.value = btoa(JSON.stringify({ dev: true }));
     return;
   }
-  // Wait for <ClientOnly> to render its slot content (two ticks: one for ClientOnly to flip, one for Vue to render)
-  await nextTick();
-  await nextTick();
-  const el = document.querySelector("altcha-widget");
-  if (el) {
-    el.addEventListener("statechange", onAltchaStateChange);
-  }
-});
-
-onUnmounted(() => {
-  const el = document.querySelector("altcha-widget");
-  if (el) el.removeEventListener("statechange", onAltchaStateChange);
 });
 
 async function submit() {
+  if (formState.value !== "idle") return;
   captchaError.value = "";
   mathChallengeError.value = "";
 
   if (!validateMathChallenge()) return;
 
-  const widgetEl = document.querySelector<HTMLElement & { value?: string | undefined }>("altcha-widget");
-  const payload = altchaPayload.value || widgetEl?.value;
+  const payload = altchaPayload.value || captchaWidgetValue(altchaRef.value);
   if (!payload) {
     captchaError.value = $t("captcha.required");
     return;
@@ -535,7 +559,9 @@ async function submit() {
     firstName: form.firstName,
     lastName: form.lastName,
     email: form.email,
-    organisation: form.organisation,
+    mode: props.mode,
+    phone: form.phone || undefined,
+    notifyMembers: props.mode === "join" && form.notifyMembers,
     ars: props.ars,
     municipalityName: props.municipalityName,
     population: props.population ?? null,
@@ -544,7 +570,12 @@ async function submit() {
     altcha: payload,
     mathChallenge: { token: mathChallenge.value.token, answer: mathChallengeAnswer.value },
   };
-  submittedEmail.value = form.email;
+  const checked = RegistrationRequestSchema.safeParse(submitData);
+  if (!checked.success) {
+    captchaError.value = $t("localteam.register.error.invalid");
+    return;
+  }
+  submittedEmail.value = checked.data.email;
   newsletterEmail.value = form.email;
 
   formState.value = "processing";
@@ -558,7 +589,7 @@ async function submit() {
   try {
     const result = await $fetch("/api/register-municipality", {
       method: "POST",
-      body: RegistrationRequestSchema.parse(submitData),
+      body: checked.data,
     });
     stepStatuses.user = result?.steps?.user !== false ? "success" : "error";
     await delay(400);
@@ -585,7 +616,7 @@ async function submit() {
     stepStatuses.email = getFailedStepStatus("email", errSteps, failedStep);
     await delay(400);
     processingDone.value = true;
-    existingTeam.value = errData?.errorKey === "localteam.register.error.municipality_already_registered";
+    teamChanged.value = errData?.errorKey === "localteam.register.error.team_changed";
     processingError.value = errData?.errorKey
       ? $translateDynamic(errData.errorKey)
       : requestErrorMessage(err, $t("generic.error_try_again"));
@@ -626,5 +657,14 @@ async function subscribeNewsletter() {
 .fade-down-enter-from {
   opacity: 0;
   transform: translateY(-8px);
+}
+@media (prefers-reduced-motion: reduce) {
+  .fade-down-enter-active {
+    transition: none;
+  }
+  .fade-down-enter-from {
+    opacity: 1;
+    transform: none;
+  }
 }
 </style>

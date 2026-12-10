@@ -395,11 +395,12 @@ route and a dark-green CanonicalButton calendar action, then explain that contac
 messages are reserved for technical registration problems. Other categories hide
 this guidance. Keep the existing form layout and shared button styling.
 
-The standalone `Lokalteam beitreten` action on `/register_localteam` and its
-existing-team states uses the join contact category. Preserve the selected
-municipality in the editable subject and message when one is available. The
-join form can be submitted without choosing a municipality. A duplicate
-registration response also offers the join action.
+The registration page keeps the centered form width, municipality search, selected
+municipality map and rating summary. After lookup, a canonical action opens the
+same contact fields for either joining or founding a localteam. Move keyboard
+focus to the form heading on open. The join form shows a checked notification
+checkbox with a disclosure of what is shared. The contact page still accepts
+direct inquiries about localteams.
 
 Personal onboarding opens `CalBookingFrame` lazily in `OnboardingDialog`, a native
 modal dialog with a translated heading and close control, Escape support, focus

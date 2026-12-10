@@ -45,7 +45,7 @@
         </p>
         <div class="flex flex-wrap gap-2">
           <CanonicalButton
-            :href="localteamJoinHref(directusData.municipalityScore.municipality.name)"
+            :href="localteamContactHref(directusData.municipalityScore.municipality.name)"
             :label="$t('localteam.contact_action')"
             icon-slug="mdi:email-outline"
             color="orange"
@@ -133,7 +133,12 @@
         tone="green"
       >
         <CanonicalButton
-          :href="localteamJoinHref(directusData.municipalityScore.municipality.name)"
+          :href="
+            localteamRegistrationHref(
+              directusData.municipalityScore.municipality.ars,
+              directusData.municipalityScore.municipality.name,
+            )
+          "
           :label="$t('localteam.join')"
           icon-slug="mdi:email-outline"
           color="dark-green"
@@ -157,7 +162,12 @@
         tone="orange"
       >
         <CanonicalButton
-          :href="localteamJoinHref(directusData.municipalityScore.municipality.name)"
+          :href="
+            localteamRegistrationHref(
+              directusData.municipalityScore.municipality.ars,
+              directusData.municipalityScore.municipality.name,
+            )
+          "
           :label="$t('localteam.support')"
           icon-slug="icon_team"
           color="orange"
@@ -229,7 +239,7 @@
             tone="orange"
           >
             <CanonicalButton
-              :href="localteamJoinHref(slzArea.name)"
+              :href="localteamRegistrationHref(slzArea.ars, slzArea.name)"
               :label="$t('localteam.support')"
               icon-slug="icon_team"
               color="orange"
@@ -296,7 +306,7 @@ import { useReferrer } from "~/composables/useReferrer";
 import { MunicipalityPageSchema } from "~/shared/contracts/municipality";
 import { parseGeoCenter } from "~/shared/contracts/geometry";
 import { routeSlug, singleRouteValue } from "~/shared/routeValues";
-import { localteamJoinHref } from "~/utils/localteamContact";
+import { localteamContactHref, localteamRegistrationHref } from "~/utils/localteamContact";
 const fetchContent = useContentFetch();
 
 const { $t } = useNuxtApp();
