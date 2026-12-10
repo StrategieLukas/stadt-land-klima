@@ -389,6 +389,80 @@ test("measure projections select real columns rather than the feasibility interf
   assert.ok(publicMeasureFields.includes("description_about"));
 });
 
+test("municipality sector order uses the selected catalogue's published measure weights", async () => {
+  const measures = [
+    { id: "transport", sector: "transport", weight: 20 },
+    { id: "buildings", sector: "buildings", weight: 20 },
+    { id: "energy-1", sector: "energy", weight: 1 },
+    { id: "energy-2", sector: "energy", weight: 19 },
+    { id: "energy-3", sector: "energy", weight: 19 },
+    { id: "management", sector: "management", weight: null },
+  ].map((measure) => ({
+    ...measure,
+    measure_id: measure.id,
+    name: measure.id,
+    slug: measure.id,
+    image: null,
+    impact: null,
+    feasibility_economical: null,
+    feasibility_political: null,
+  }));
+  const rate = (id: string, applicable = true) => ({ id, measure_id: id, applicable, rating: 0.5 });
+  const transport = cms(({ collection, query }) => {
+    switch (collection) {
+      case "measure_catalog":
+        return catalogs;
+      case "municipalities": {
+        const slug = query.filter.id?._eq ?? query.filter._or[0].slug._eq;
+        return [{ id: slug, name: slug, slug, status: "published", localteam_id: { id: slug } }];
+      }
+      case "municipality_scores":
+        return [
+          {
+            id: "score",
+            published: true,
+            preview_enabled: true,
+            percentage_rated: 100,
+            score_total: 50,
+            score_max: 40,
+            score_points: 20,
+            rank: 1,
+            score_agriculture: null,
+            score_buildings: 50,
+            score_energy: 50,
+            score_industry: null,
+            score_management: null,
+            score_transport: 50,
+          },
+        ];
+      case "measures":
+        assert.equal(query.filter.status._eq, "published");
+        return query.filter.catalog_version._eq === "old-id"
+          ? measures.map((measure) => (measure.sector === "transport" ? { ...measure, weight: 100 } : measure))
+          : measures;
+      case "ratings_measures":
+        return query.filter.localteam_id._eq === "first"
+          ? [rate("management"), rate("transport"), rate("energy-1"), rate("buildings")]
+          : [rate("buildings"), rate("energy-1", false), rate("transport"), rate("management")];
+      default:
+        return [];
+    }
+  });
+  const { loadMunicipalityPageData } = load("server/utils/municipalityPageData.ts", {
+    ...transport.dependencies,
+    "./municipalityPreview": { verifyMunicipalityPreview: async () => true },
+  });
+  const expected = ["energy", "buildings", "transport", "management"];
+  for (const slug of ["first", "second"]) {
+    const data = await loadMunicipalityPageData(transport.client, slug);
+    assert.deepEqual(Object.keys(data.directusData.ratingsBySector), expected);
+  }
+  const preview = await loadMunicipalityPageData(transport.client, "second", "v1.0", "preview-token");
+  assert.deepEqual(Object.keys(preview.directusData.ratingsBySector), expected);
+  const older = await loadMunicipalityPageData(transport.client, "first", "beta");
+  assert.deepEqual(Object.keys(older.directusData.ratingsBySector), ["transport", "energy", "buildings", "management"]);
+});
+
 test("municipality public query accepts content locale without widening preview or unknown query access", async () => {
   const transport = cms(() => []);
   const { municipalityPageHandler } = load("server/utils/municipalityPageData.ts", {

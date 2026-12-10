@@ -268,6 +268,9 @@ Reference: [thesis listing](../src/frontend/pages/abschlussarbeiten/index.vue).
   catalogue version, rank marker, full-width rating progress and compact native
   PDF control on rated pages. Desktop keeps two-thirds content/one-third sticky
   sidebar; mobile stacks the same information.
+- Municipality sector cards follow the selected catalogue's total published
+  measure weight, highest first. Break ties by sector key. Use the same order
+  across municipalities and screen widths.
 - Municipality notices and lower actions remain compact bordered orange/green
   tinted boxes with small semantic icons and canonical actions. Reuse
   `MunicipalityActionBox`; keep older-catalogue notices pale blue with text links

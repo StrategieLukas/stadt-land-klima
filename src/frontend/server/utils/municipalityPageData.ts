@@ -250,6 +250,16 @@ export async function loadMunicipalityPageData(
         a.measure.measure_id.localeCompare(b.measure.measure_id, undefined, { numeric: true }),
     );
   }
+  // Use the entire published catalogue so local rating coverage cannot change the sector order.
+  const sectorWeights = new Map<string, number>();
+  for (const { sector, weight } of safeMeasures) {
+    sectorWeights.set(sector, (sectorWeights.get(sector) ?? 0) + (weight ?? 0));
+  }
+  const orderedRatingsBySector = Object.fromEntries(
+    Object.entries(ratingsBySector).sort(
+      ([a], [b]) => (sectorWeights.get(b) ?? 0) - (sectorWeights.get(a) ?? 0) || a.localeCompare(b, "en"),
+    ),
+  );
   return parseCms(MunicipalityPageSchema, {
     ...result,
     directusData: {
@@ -263,7 +273,7 @@ export async function loadMunicipalityPageData(
           }),
         },
       },
-      ratingsBySector,
+      ratingsBySector: orderedRatingsBySector,
     },
   });
 }
