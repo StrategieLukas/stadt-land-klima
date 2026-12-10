@@ -1,0 +1,13 @@
+collection: directus_users
+field: administered_localteams
+type: alias
+meta:
+  collection: directus_users
+  field: administered_localteams
+  hidden: true
+  readonly: true
+  required: false
+  searchable: false
+  special:
+    - o2m
+schema: null

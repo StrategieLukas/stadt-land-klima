@@ -315,6 +315,42 @@ Import the Directus YAML before starting the frontend revision that writes
 test mailbox on the intended Stalwart instance before routing website mail to a
 new group.
 
+### Localteam forwarding addresses
+
+Each draft or published Directus localteam with an active designated admin can
+receive email at `<slug>@stadt-land-klima.de`. Set the team's email address slug in
+Directus Studio. The sync normalizes it to lowercase and uses `localteam-<UUID>`
+when there is no usable slug. The address forwards to the current admin's account
+email. There is no separate mailbox or login for the forwarding address.
+
+After importing the Directus configuration, create a dedicated active service
+user with only the `Localteam-Mail-Sync` role and a static token. Add these values
+to the mail-sync host's private dotenv, alongside `SLK_STALWART_URL` and
+`SLK_STALWART_TOKEN` from above:
+
+```dotenv
+SLK_LOCALTEAM_DIRECTUS_URL=https://cms.example.org
+SLK_LOCALTEAM_DIRECTUS_TOKEN=
+SLK_LOCALTEAM_MAIL_DOMAIN=stadt-land-klima.de
+```
+
+```bash
+node --env-file=/path/to/mail-sync.env bin/slk mail-sync plan --localteams
+node --env-file=/path/to/mail-sync.env bin/slk mail-sync apply --localteams
+```
+
+The domain defaults to `stadt-land-klima.de` and must be enabled in Stalwart.
+Apply needs `sysMailingListDestroy` as well as the group-sync permissions above.
+After reviewing the initial plan, run `apply --localteams` from a single
+scheduled job and monitor nonzero exits and `unavailable` entries. The plan
+reports address slugs without printing the admins' email addresses. Changing the
+admin updates the recipient on the next apply. Changing the slug renames the
+address, and archiving a team or removing its eligible admin retires its managed
+list. The localteam sync only retires lists on the configured domain tagged
+`SLK localteam <UUID>`.
+Verify inbound delivery with an approved test address on the intended Stalwart
+instance before publishing team addresses.
+
 ## Newsletter SMTP routing on staging
 
 The newsletter service is operated separately in `/home/deploy/newsletter`.
