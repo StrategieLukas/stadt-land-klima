@@ -3,7 +3,7 @@ export default {
   name: "Delete Editor",
   // "person_remove" is a clearer icon for this destructive action.
   icon: "person_remove",
-  description: "Deletes the Directus user accounts linked to the given editor record keys.",
+  description: "Removes the linked localteam memberships and preserves the Directus user accounts.",
   overview: ({ keys }: { keys: string | string[] }) => {
     const keyList = Array.isArray(keys) ? keys : keys ? [keys] : [];
     return [

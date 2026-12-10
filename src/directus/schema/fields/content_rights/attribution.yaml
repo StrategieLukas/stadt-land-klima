@@ -1,0 +1,28 @@
+collection: content_rights
+field: attribution
+type: text
+meta:
+  collection: content_rights
+  field: attribution
+  interface: input-multiline
+  options:
+    trim: true
+  readonly: false
+  hidden: false
+  required: false
+  sort: 9
+  special: null
+  translations:
+    - language: de-DE
+      translation: "Namensnennung"
+  width: full
+schema:
+  name: attribution
+  table: content_rights
+  data_type: text
+  default_value: null
+  max_length: null
+  is_nullable: true
+  is_unique: false
+  is_primary_key: false
+  has_auto_increment: false

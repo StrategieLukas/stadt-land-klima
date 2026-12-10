@@ -1,8 +1,10 @@
 import { defineHook } from "@directus/extensions-sdk";
 import { ForbiddenError } from "@directus/errors";
 import type { EventContext, Query } from "@directus/types";
+import { readDispatchInputs } from "../send-candidate-mails/api.ts";
+import { recordDispatchApproval } from "../mail-governance.ts";
 
-export default defineHook(({ filter }, { services, getSchema }) => {
+export default defineHook(({ filter, action }, { services, getSchema, database, env }) => {
   // Permission validation sees the submitted FK, not the related election.
   // Check the relation with the caller's authority before any nested writes.
   const checkElection = async (
@@ -33,6 +35,26 @@ export default defineHook(({ filter }, { services, getSchema }) => {
   filter<Record<string, unknown>>("items.update", (payload, meta, context) =>
     checkElection(payload, meta, context, false),
   );
+
+  action("elections.items.update", async ({ payload, keys }, { accountability }) => {
+    const reviewer = accountability?.user;
+    if (!reviewer || payload?.is_approved !== true || !Array.isArray(keys)) return;
+    for (const id of keys) {
+      if (typeof id !== "string") continue;
+      await database.transaction(async (trx) => {
+        await trx.raw("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ");
+        const { election, snapshot } = await readDispatchInputs(trx, id);
+        if (election.is_approved) {
+          await recordDispatchApproval(trx, id, reviewer, {
+            ...snapshot,
+            origin: String(env.FRONTEND_BASE_URL ?? "")
+              .trim()
+              .replace(/\/+$/, ""),
+          });
+        }
+      });
+    }
+  });
 
   // Comments store a generic collection/item pair, without a question FK that
   // YAML permission filters could follow. Keep their text in the same scope.

@@ -1,0 +1,27 @@
+collection: feedback
+field: content_location
+type: string
+meta:
+  collection: feedback
+  field: content_location
+  interface: input
+  options:
+    trim: true
+  readonly: true
+  hidden: false
+  required: false
+  sort: 14
+  translations:
+    - language: de-DE
+      translation: Gemeldete Fundstelle
+  width: full
+schema:
+  name: content_location
+  table: feedback
+  data_type: character varying
+  default_value: null
+  max_length: 2000
+  is_nullable: true
+  is_unique: false
+  is_primary_key: false
+  has_auto_increment: false

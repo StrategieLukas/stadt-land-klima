@@ -1,0 +1,28 @@
+collection: content_rights
+field: permission_evidence
+type: text
+meta:
+  collection: content_rights
+  field: permission_evidence
+  interface: input-multiline
+  options:
+    trim: true
+  readonly: false
+  hidden: false
+  required: false
+  sort: 12
+  special: null
+  translations:
+    - language: de-DE
+      translation: "Nachweis der Erlaubnis"
+  width: full
+schema:
+  name: permission_evidence
+  table: content_rights
+  data_type: text
+  default_value: null
+  max_length: null
+  is_nullable: true
+  is_unique: false
+  is_primary_key: false
+  has_auto_increment: false

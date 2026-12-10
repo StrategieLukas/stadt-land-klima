@@ -12,8 +12,9 @@ const marker = "function a(t,n,e){";
 if (original.split(marker).length !== 2 || !original.includes("window.plausible.v=33"))
   throw new Error("Tracker implementation changed; review the privacy guard before repinning");
 // Pin the reviewed tracker and guard its one delivery function, including SPA transitions.
-const guard = `try{var s=new URL(n.u||location.href),c=new URL(location.href);if([s,c].some(function(u){return /^\\/elections\\/thesen(?:\\/|$)/.test(u.pathname)||['preview','preview_token','blokkliPreview','access_token','token'].some(function(k){return u.searchParams.has(k)||new URLSearchParams(u.hash.slice(1)).has(k)})})){e&&e.callback&&e.callback({status:204});return}}catch(_){return}`;
-const script = original.replace(marker, marker + guard);
+const prelude = `var slkAnalyticsReady=false;window.addEventListener("slk:analytics-choice",function(){slkAnalyticsReady=false});`;
+const guard = `try{if(!document.cookie.split(";").some(function(value){return value.trim()==="slk_analytics=1"})){e&&e.callback&&e.callback({status:204});return}var s=new URL(n.u||location.href),c=new URL(location.href);if([s,c,...(n.r?[new URL(n.r)]:[])].some(function(u){return /^\\/elections\\/thesen(?:\\/|$)/.test(u.pathname)||['preview','preview_token','blokkliPreview','access_token','token','share'].some(function(k){return u.searchParams.has(k)||new URLSearchParams(u.hash.slice(1)).has(k)})})){e&&e.callback&&e.callback({status:204});return}if(n.n==="engagement"&&!slkAnalyticsReady)return;if(n.n==="pageview")slkAnalyticsReady=true}catch(_){return}`;
+const script = original.replace(marker, prelude + marker + guard);
 const digest = createHash("sha256").update(script).digest("hex");
 const integrity = "sha384-" + createHash("sha384").update(script).digest("base64");
 const filename = `plausible-v33-${digest.slice(0, 12)}.js`;

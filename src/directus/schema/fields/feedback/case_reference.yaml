@@ -1,0 +1,27 @@
+collection: feedback
+field: case_reference
+type: string
+meta:
+  collection: feedback
+  field: case_reference
+  interface: input
+  options:
+    trim: true
+  readonly: true
+  hidden: false
+  required: false
+  sort: 13
+  translations:
+    - language: de-DE
+      translation: Aktenzeichen
+  width: full
+schema:
+  name: case_reference
+  table: feedback
+  data_type: character varying
+  default_value: null
+  max_length: 36
+  is_nullable: true
+  is_unique: true
+  is_primary_key: false
+  has_auto_increment: false

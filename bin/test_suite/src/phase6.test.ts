@@ -35,6 +35,36 @@ import { kMeans, pairwiseDominance, statisticsDatum } from "../../../src/fronten
 import { formatProjectDate } from "../../../src/frontend/shared/projectDate.js";
 import { resolveMailRecipient } from "../../../src/frontend/server/utils/mailRouting.js";
 import { escapeMailHtml } from "../../../src/frontend/server/utils/sendDirectusMailFlow.js";
+test("illegal content notices require precise, safe reporting data and allow the statutory exception", () => {
+  const ordinary = {
+    title: "Test",
+    type: "illegal_content",
+    content: "Explanation",
+    name: "Reporter",
+    contact: "reporter@example.org",
+    altcha: "proof",
+    mathChallenge: { token: "challenge", answer: "1" },
+  };
+  const notice = { location: "https://example.org/item#position", goodFaith: true, contactException: false };
+  assert(FeedbackRequestSchema.safeParse({ ...ordinary, notice }).success);
+  assert(!FeedbackRequestSchema.safeParse(ordinary).success);
+  assert(!FeedbackRequestSchema.safeParse({ ...ordinary, notice: { ...notice, goodFaith: false } }).success);
+  assert(
+    !FeedbackRequestSchema.safeParse({ ...ordinary, notice: { ...notice, location: "javascript:alert(1)" } }).success,
+  );
+  assert(!FeedbackRequestSchema.safeParse({ ...ordinary, name: "", contact: "", notice }).success);
+  assert(
+    FeedbackRequestSchema.safeParse({
+      ...ordinary,
+      name: "",
+      contact: "",
+      notice: { ...notice, contactException: true },
+    }).success,
+  );
+  assert(FeedbackRequestSchema.safeParse({ ...ordinary, type: "privacy_request" }).success);
+  assert(!FeedbackRequestSchema.safeParse({ ...ordinary, type: "privacy_request", notice }).success);
+});
+
 const frontend = createRequire(new URL("../../../src/frontend/package.json", import.meta.url));
 type Row = Record<string, any>;
 const h3 = {

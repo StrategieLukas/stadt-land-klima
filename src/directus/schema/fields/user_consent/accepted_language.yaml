@@ -1,0 +1,23 @@
+collection: user_consent
+field: accepted_language
+type: string
+meta:
+  collection: user_consent
+  field: accepted_language
+  interface: input
+  options:
+    trim: true
+  readonly: true
+  hidden: true
+  required: false
+  width: half
+schema:
+  name: accepted_language
+  table: user_consent
+  data_type: character varying
+  default_value: null
+  max_length: 16
+  is_nullable: true
+  is_unique: false
+  is_primary_key: false
+  has_auto_increment: false

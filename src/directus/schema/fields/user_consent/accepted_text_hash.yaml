@@ -1,0 +1,23 @@
+collection: user_consent
+field: accepted_text_hash
+type: string
+meta:
+  collection: user_consent
+  field: accepted_text_hash
+  interface: input
+  options:
+    trim: true
+  readonly: true
+  hidden: true
+  required: false
+  width: half
+schema:
+  name: accepted_text_hash
+  table: user_consent
+  data_type: character varying
+  default_value: null
+  max_length: 64
+  is_nullable: true
+  is_unique: false
+  is_primary_key: false
+  has_auto_increment: false

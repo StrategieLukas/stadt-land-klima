@@ -1,0 +1,10 @@
+collection: election_mail_approvals
+meta:
+  collection: election_mail_approvals
+  accountability: null
+  hidden: true
+  singleton: false
+  versioning: false
+  note: Restricted election mail evidence.
+schema:
+  name: election_mail_approvals

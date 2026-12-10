@@ -1,0 +1,3 @@
+language: en-GB
+key: privacy.analytics.optional
+value: "Allow optional usage analytics"

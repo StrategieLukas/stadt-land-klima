@@ -55,6 +55,8 @@ type ArticlePayload = {
   article_text: string;
   image: string;
   image_credits: string;
+  image_rights_confirmed_at: string;
+  image_rights_evidence: string;
   subtitle?: string;
   state?: string;
   link?: string;
@@ -455,6 +457,8 @@ async function submitArticle(event: H3Event) {
       article_text: articleText,
       image: imageId,
       image_credits: imageCredits,
+      image_rights_confirmed_at: new Date().toISOString(),
+      image_rights_evidence: "project-image-attestation-v1",
       ...(subtitle ? { subtitle } : {}),
       ...(state ? { state } : {}),
       ...(link ? { link } : {}),

@@ -131,18 +131,6 @@ permissions:
       - newsletter_subscribed
       - newsletter_subscribed_at
   - collection: user_consent
-    action: create
-    permissions: null
-    validation:
-      _and:
-        - user_id:
-            _eq: $CURRENT_USER
-    presets: null
-    fields:
-      - id
-      - consent_target
-      - user_id
-  - collection: user_consent
     action: read
     permissions:
       _and:

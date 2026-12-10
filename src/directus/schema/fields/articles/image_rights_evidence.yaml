@@ -1,0 +1,26 @@
+collection: articles
+field: image_rights_evidence
+type: string
+meta:
+  collection: articles
+  field: image_rights_evidence
+  interface: input
+  options:
+    trim: true
+  readonly: true
+  hidden: false
+  required: false
+  translations:
+    - language: de-DE
+      translation: Fassung der Bildrechte-Erklärung
+  width: half
+schema:
+  name: image_rights_evidence
+  table: articles
+  data_type: character varying
+  default_value: null
+  max_length: 64
+  is_nullable: true
+  is_unique: false
+  is_primary_key: false
+  has_auto_increment: false

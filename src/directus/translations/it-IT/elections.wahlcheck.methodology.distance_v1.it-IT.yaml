@@ -1,0 +1,3 @@
+language: it-IT
+key: elections.wahlcheck.methodology.distance_v1
+value: "Metodo 1. Ogni affermazione a cui entrambe le parti hanno risposto vale da zero a quattro punti in base alla distanza tra le risposte. La ponderazione doppia raddoppia i punti ottenuti e quelli possibili. Le risposte mancanti sono escluse. La corrispondenza è la percentuale arrotondata dei punti ottenuti rispetto a quelli possibili."

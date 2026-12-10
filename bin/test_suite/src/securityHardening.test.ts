@@ -988,6 +988,7 @@ test("pinned analytics retains normal delivery and drops candidate/preview event
     addEventListener() {},
     innerHeight: 100,
   };
+  const browserDocument = { cookie: "" };
   runInNewContext(script, {
     window,
     location,
@@ -1002,6 +1003,9 @@ test("pinned analytics retains normal delivery and drops candidate/preview event
       return { status: 202 };
     },
     document: {
+      get cookie() {
+        return browserDocument.cookie;
+      },
       currentScript: {
         src: "https://example.org" + plausibleManifest.src,
         getAttribute: (name: string) =>
@@ -1014,6 +1018,9 @@ test("pinned analytics retains normal delivery and drops candidate/preview event
       hasFocus: () => true,
     },
   });
+  assert.equal(calls.length, 0, "analytics requires an explicit preference");
+  browserDocument.cookie = "slk_analytics=1";
+  window.plausible("pageview");
   assert.equal(calls.length, 1);
   assert.equal(calls[0].url, "https://analytics.example.org/api/event");
   for (const path of [
@@ -1022,6 +1029,9 @@ test("pinned analytics retains normal delivery and drops candidate/preview event
     "/municipalities/test?preview=secret",
     "/public?blokkliPreview=1",
     "/public#access_token=secret",
+    "/elections/wahlcheck/example?share=profile",
+    "/elections/wahlcheck/example#share=profile",
+    "/embed/wahlcheck/example#share=profile",
   ]) {
     location.href = "https://example.org" + path;
     window.plausible("pageview");
@@ -1030,6 +1040,9 @@ test("pinned analytics retains normal delivery and drops candidate/preview event
   location.href = "https://example.org/public-again";
   window.plausible("pageview");
   assert.equal(calls.length, 2);
+  browserDocument.cookie = "";
+  window.plausible("pageview");
+  assert.equal(calls.length, 2, "withdrawing consent also stops an already loaded tracker");
 });
 
 test("pinned Directus runtime guards reject inherited deep paths, SQL geometry and oversized transforms without running a CMS", async () => {

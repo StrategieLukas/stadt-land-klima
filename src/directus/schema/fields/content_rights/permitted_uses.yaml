@@ -1,0 +1,28 @@
+collection: content_rights
+field: permitted_uses
+type: text
+meta:
+  collection: content_rights
+  field: permitted_uses
+  interface: input-multiline
+  options:
+    trim: true
+  readonly: false
+  hidden: false
+  required: false
+  sort: 10
+  special: null
+  translations:
+    - language: de-DE
+      translation: "Erlaubte Nutzungen"
+  width: full
+schema:
+  name: permitted_uses
+  table: content_rights
+  data_type: text
+  default_value: null
+  max_length: null
+  is_nullable: true
+  is_unique: false
+  is_primary_key: false
+  has_auto_increment: false

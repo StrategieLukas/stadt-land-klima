@@ -1,63 +1,47 @@
 import { extensionLog } from "../../../shared/securityLogger.ts";
-import { isEmpty } from "lodash-es";
-import { createError } from "@directus/errors";
-import type { Editor, OperationContext } from "../types";
-
-// ---------------------------------------------------------------------------
-// Custom typed error for missing keys input.
-// ---------------------------------------------------------------------------
-const NoKeysError = createError("NO_KEYS_PROVIDED", "At least one editor key must be provided for deletion.", 400);
+import { ForbiddenError, InvalidPayloadError } from "@directus/errors";
+import type { ApiExtensionContext } from "@directus/types";
+import type { OperationContext } from "../types";
 
 export default {
   id: "delete-editor",
-  handler: async ({ keys }: { keys: string | string[] }, context: OperationContext) => {
-    const keysToDelete = Array.isArray(keys) ? keys : [keys];
-
-    if (isEmpty(keysToDelete)) {
-      throw new NoKeysError();
+  handler: async (
+    { keys }: { keys: string | string[] },
+    context: OperationContext & { database: ApiExtensionContext["database"] },
+  ) => {
+    const actor = context.accountability;
+    if (!actor?.user) throw new ForbiddenError();
+    const ids = [...new Set(Array.isArray(keys) ? keys : [keys])];
+    if (!ids.length || ids.some((id) => typeof id !== "string" || !id)) {
+      throw new InvalidPayloadError({ reason: "Missing editor record keys" });
     }
 
-    // Elevate to admin so the operation can delete users regardless of the
-    // triggering user's own permissions.
-    context.accountability.admin = true;
+    // Resolve only the requested records under the original caller's permission.
+    const editors = await new context.services.ItemsService("editors", {
+      schema: await context.getSchema(),
+      accountability: actor,
+    }).readMany(ids);
+    if (editors.length !== ids.length) throw new ForbiddenError();
 
-    const { UsersService, ItemsService } = context.services;
-    const schema = await context.getSchema();
-
-    const usersService = new UsersService({ schema, accountability: context.accountability });
-    const editorsService = new ItemsService("editors", {
-      schema,
-      accountability: context.accountability,
+    await context.database.transaction(async (trx) => {
+      const current = await trx("editors").whereIn("id", ids).forUpdate().select("id", "email", "localteam_id");
+      if (current.length !== ids.length) throw new ForbiddenError();
+      for (const { id, email, localteam_id: team } of current) {
+        const owner = await trx("localteams").where({ id: team }).first("admin_id");
+        if (!owner || (!actor.admin && owner.admin_id !== actor.user)) throw new ForbiddenError();
+        const user = await trx("directus_users").whereRaw("lower(email) = lower(?)", [email]).first("id");
+        if (!user || owner.admin_id === user.id) continue;
+        await trx("junction_directus_users_localteams")
+          .where({ directus_users_id: user.id, localteam_id: team })
+          .delete();
+        extensionLog(context.logger, "info", "directus.editor.membership_removed", {
+          userId: actor.user,
+          resource: "editors",
+          resourceId: id,
+          outcome: "success",
+        });
+      }
     });
-
-    // ------------------------------------------------------------------
-    // Fetch editor records to resolve their linked Directus user emails.
-    // ------------------------------------------------------------------
-    const editors = (await editorsService.readMany(keysToDelete, { limit: -1 })) as Editor[];
-
-    if (isEmpty(editors)) {
-      extensionLog(context.logger, "warn", "app.editor-manager.delete-editor.api.degraded");
-      return;
-    }
-
-    // Resolve all user lookups in parallel for performance.
-    const userLookups = await Promise.all(
-      editors.map(async (editor) => {
-        const user = await usersService.getUserByEmail(editor.email);
-        if (!user) {
-          extensionLog(context.logger, "warn", "app.editor-manager.delete-editor.api.degraded");
-        }
-        return user?.id ?? null;
-      }),
-    );
-
-    const userIdsForDeletion = userLookups.filter((id): id is string => id !== null);
-
-    if (isEmpty(userIdsForDeletion)) {
-      extensionLog(context.logger, "warn", "app.editor-manager.delete-editor.api.degraded");
-      return;
-    }
-
-    await usersService.deleteMany(userIdsForDeletion);
+    return ids;
   },
 };

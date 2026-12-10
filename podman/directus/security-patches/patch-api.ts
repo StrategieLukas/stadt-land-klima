@@ -40,6 +40,40 @@ export const assetGuard = `
       if (['extend', 'affine', 'composite', 'joinChannel'].includes(slkMethod)) throw new IllegalAssetTransformationError({invalidTransformations: [slkMethod]});
     }
 `;
+
+const rasterUploadGuard = `
+const slkRasterTypes = new Map([['image/jpeg','jpeg'],['image/png','png'],['image/webp','webp']]);
+let slkRasterUploads = 0;
+async function slkCleanRaster(stream, format) {
+  if (++slkRasterUploads > 4) {
+    slkRasterUploads--;
+    throw new ServiceUnavailableError({service:'files',reason:'Image processing is busy. Try again.'});
+  }
+  try {
+    const maxBytes = 20 * 1024 * 1024;
+    const parts = [];
+    let length = 0;
+    for await (const chunk of stream) {
+      length += chunk.length;
+      if (length > maxBytes) throw new ContentTooLargeError();
+      parts.push(Buffer.from(chunk));
+    }
+    if (stream.truncated === true) throw new ContentTooLargeError();
+    const raster = (await import('sharp')).default(Buffer.concat(parts, length), {limitInputPixels:40000000, animated:true, failOn:'error'});
+    const metadata = await raster.metadata();
+    if (metadata.format !== format || (metadata.pages ?? 1) > 100) throw new InvalidPayloadError({reason:'Invalid raster image format'});
+    if ((metadata.pages ?? 1) === 1) raster.autoOrient();
+    const sanitized = await raster.toFormat(format).toBuffer();
+    if (sanitized.length > maxBytes) throw new ContentTooLargeError();
+    return sanitized;
+  } catch (error) {
+    if (error instanceof ContentTooLargeError || error instanceof InvalidPayloadError) throw error;
+    throw new InvalidPayloadError({reason:'Invalid or oversized raster image'});
+  } finally {
+    slkRasterUploads--;
+  }
+}
+`;
 export function patchDirectusApi(root: string) {
   const definitions = [
     [
@@ -71,6 +105,27 @@ export function patchDirectusApi(root: string) {
     ...authorizationPatches,
     ...loggingPatches,
     ...mailPatches,
+    {
+      file: "dist/services/files.js",
+      sha256: "9ab6b06dd1b72791cb81e8a243106647fe60fffa279ed306e26ad19547c68e4b",
+      replacements: [
+        [
+          "//#region src/services/files.ts",
+          "import { Readable as SLKReadable } from 'node:stream';\n" +
+            rasterUploadGuard +
+            "//#region src/services/files.ts",
+        ],
+        [
+          "\t\tconst disk = storage.location(payload.storage);",
+          "\t\tconst format = slkRasterTypes.get(payload.type);\n" +
+            "\t\tif (format) {\n" +
+            "\t\t\tstream = SLKReadable.from([await slkCleanRaster(stream, format)]);\n" +
+            "\t\t\tdelete payload.metadata;\n" +
+            "\t\t}\n" +
+            "\t\tconst disk = storage.location(payload.storage);",
+        ],
+      ] as [string, string][],
+    },
   ];
   // Several independent guards can protect the same pinned file. Compose their
   // replacements before writing, so one guard can never overwrite another.

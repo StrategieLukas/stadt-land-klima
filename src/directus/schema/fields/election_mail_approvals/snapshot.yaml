@@ -1,0 +1,22 @@
+collection: election_mail_approvals
+field: snapshot
+type: json
+meta:
+  collection: election_mail_approvals
+  field: snapshot
+  interface: input-code
+  options: null
+  readonly: true
+  hidden: false
+  required: false
+  special: null
+schema:
+  name: snapshot
+  table: election_mail_approvals
+  data_type: json
+  default_value: null
+  max_length: null
+  is_nullable: false
+  is_unique: false
+  is_primary_key: false
+  has_auto_increment: false

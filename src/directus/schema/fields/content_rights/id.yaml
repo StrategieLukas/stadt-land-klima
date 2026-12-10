@@ -1,0 +1,27 @@
+collection: content_rights
+field: id
+type: uuid
+meta:
+  collection: content_rights
+  field: id
+  interface: input
+  options: null
+  readonly: true
+  hidden: true
+  required: false
+  sort: 1
+  special: [uuid]
+  translations:
+    - language: de-DE
+      translation: "ID"
+  width: full
+schema:
+  name: id
+  table: content_rights
+  data_type: uuid
+  default_value: null
+  max_length: null
+  is_nullable: false
+  is_unique: true
+  is_primary_key: true
+  has_auto_increment: false

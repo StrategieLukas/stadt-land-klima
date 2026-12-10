@@ -1,0 +1,26 @@
+collection: feedback
+field: notice_good_faith
+type: boolean
+meta:
+  collection: feedback
+  field: notice_good_faith
+  interface: boolean
+  options: null
+  readonly: true
+  hidden: false
+  required: false
+  sort: 15
+  translations:
+    - language: de-DE
+      translation: Erklärung nach bestem Wissen
+  width: full
+schema:
+  name: notice_good_faith
+  table: feedback
+  data_type: boolean
+  default_value: null
+  max_length: null
+  is_nullable: true
+  is_unique: false
+  is_primary_key: false
+  has_auto_increment: false

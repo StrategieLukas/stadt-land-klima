@@ -7,6 +7,11 @@ REQ-01 through REQ-33 against the current repository. It also identifies relevan
 omissions. It records proposed work, implementation options and their effects;
 unchecked items are not claims that a legal obligation has already been fulfilled.
 
+The current implementation and remaining acceptance work are recorded in the
+[implementation handover](COMPLIANCE_IMPLEMENTATION.md) and
+[operations runbook](COMPLIANCE_OPERATIONS.md). The assessment below retains
+its original observations and requirement numbering.
+
 Much of the concept is technically feasible within the existing Nuxt/Directus
 stack, and several proposed safeguards already exist. The largest gaps concern
 publication defaults, evidence of acceptance and rights, mail approval,

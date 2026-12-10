@@ -18,11 +18,11 @@ export async function editorIdentity(accessToken: string) {
   });
   return AuthUserSchema.parse(result.data);
 }
-export async function loginEditor(email: string, password: string) {
+export async function loginEditor(email: string, password: string, otp?: string) {
   const tokens = Tokens.parse(
     await $fetch(base() + "/auth/login", {
       method: "POST",
-      body: { email, password, mode: "json" },
+      body: { email, password, mode: "json", ...(otp ? { otp } : {}) },
       timeout: 10_000,
       retry: 0,
     }),

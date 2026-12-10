@@ -183,7 +183,9 @@ permissions:
   - '*'
 - collection: feedback
   action: read
-  permissions: {}
+  permissions:
+    type:
+      _nin: [illegal_content, privacy_request]
   validation: {}
   presets: null
   fields:

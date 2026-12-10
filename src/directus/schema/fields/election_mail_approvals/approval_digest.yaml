@@ -1,0 +1,23 @@
+collection: election_mail_approvals
+field: approval_digest
+type: string
+meta:
+  collection: election_mail_approvals
+  field: approval_digest
+  interface: input
+  options:
+    trim: true
+  readonly: true
+  hidden: false
+  required: false
+  special: null
+schema:
+  name: approval_digest
+  table: election_mail_approvals
+  data_type: character varying
+  default_value: null
+  max_length: 255
+  is_nullable: false
+  is_unique: false
+  is_primary_key: false
+  has_auto_increment: false

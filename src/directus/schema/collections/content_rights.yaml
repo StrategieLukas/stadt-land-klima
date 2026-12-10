@@ -1,0 +1,13 @@
+collection: content_rights
+meta:
+  collection: content_rights
+  group: Legal
+  icon: policy
+  hidden: false
+  singleton: false
+  versioning: false
+  accountability: all
+  display_template: "{{content_collection}} / {{content_id}}"
+  note: Restricted evidence of rights and permissions for content versions.
+schema:
+  name: content_rights

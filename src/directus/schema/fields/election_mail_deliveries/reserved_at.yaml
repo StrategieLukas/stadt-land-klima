@@ -1,0 +1,22 @@
+collection: election_mail_deliveries
+field: reserved_at
+type: timestamp
+meta:
+  collection: election_mail_deliveries
+  field: reserved_at
+  interface: datetime
+  options: null
+  readonly: true
+  hidden: false
+  required: false
+  special: null
+schema:
+  name: reserved_at
+  table: election_mail_deliveries
+  data_type: timestamp with time zone
+  default_value: null
+  max_length: null
+  is_nullable: false
+  is_unique: false
+  is_primary_key: false
+  has_auto_increment: false

@@ -1,0 +1,27 @@
+collection: feedback
+field: decision_basis
+type: text
+meta:
+  collection: feedback
+  field: decision_basis
+  interface: input-multiline
+  options:
+    trim: true
+  readonly: false
+  hidden: false
+  required: false
+  sort: 17
+  translations:
+    - language: de-DE
+      translation: Rechtliche oder vertragliche Begründung
+  width: full
+schema:
+  name: decision_basis
+  table: feedback
+  data_type: text
+  default_value: null
+  max_length: null
+  is_nullable: true
+  is_unique: false
+  is_primary_key: false
+  has_auto_increment: false

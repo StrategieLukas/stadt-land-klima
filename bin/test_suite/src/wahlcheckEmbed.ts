@@ -155,7 +155,9 @@ export async function assertWahlcheckEmbed(
       answers: { [question.id]: 4 },
       doubleWeighted: [],
     };
-    standalone.searchParams.set("share", Buffer.from(encodeURIComponent(JSON.stringify(state))).toString("base64"));
+    standalone.hash = new URLSearchParams({
+      share: Buffer.from(encodeURIComponent(JSON.stringify(state))).toString("base64"),
+    }).toString();
     parent.searchParams.set("url", standalone.href);
     if (mode === "standard") {
       await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: parent.origin });
@@ -183,7 +185,8 @@ export async function assertWahlcheckEmbed(
       const copied = new URL(copiedValue);
       assertEqual(copied.origin, standalone.origin, "Copied result keeps its origin");
       assertEqual(copied.pathname, standalone.pathname, "Copied result opens the normal public page");
-      assert(copied.searchParams.has("share"), "Copied result retains answers");
+      assert(new URLSearchParams(copied.hash.slice(1)).has("share"), "Copied result retains answers in the fragment");
+      assert(!copied.searchParams.has("share"), "Copied result does not transmit answers in HTTP");
     }
     await results.getByTestId("wahlcheck-result-toggle").first().click();
     await results.getByTestId("wahlcheck-match-details").waitFor({ timeout: 10_000 });

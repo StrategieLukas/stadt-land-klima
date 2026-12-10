@@ -1,7 +1,7 @@
 name: deleteEditorUser
 icon: restore_from_trash
 color: "#E01B24"
-description: deletes the coresponding user
+description: Removes the corresponding team membership and preserves the account
 status: active
 trigger: event
 accountability: all
@@ -12,7 +12,7 @@ options:
   collections:
     - editors
 operations:
-  - name: delete Editor
+  - name: Remove team membership
     key: delete_editor_b27l9
     type: delete-editor
     position_x: 20

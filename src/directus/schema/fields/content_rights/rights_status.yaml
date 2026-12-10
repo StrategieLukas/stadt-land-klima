@@ -1,0 +1,36 @@
+collection: content_rights
+field: rights_status
+type: string
+meta:
+  collection: content_rights
+  field: rights_status
+  interface: select-dropdown
+  options:
+    choices:
+      - text: $t:rights.status.unresolved
+        value: unresolved
+      - text: $t:rights.status.documented
+        value: documented
+      - text: $t:rights.status.confirmed
+        value: confirmed
+      - text: $t:rights.status.prohibited
+        value: prohibited
+  readonly: false
+  hidden: false
+  required: true
+  sort: 5
+  special: null
+  translations:
+    - language: de-DE
+      translation: "Rechtestatus"
+  width: full
+schema:
+  name: rights_status
+  table: content_rights
+  data_type: character varying
+  default_value: unresolved
+  max_length: 255
+  is_nullable: true
+  is_unique: false
+  is_primary_key: false
+  has_auto_increment: false

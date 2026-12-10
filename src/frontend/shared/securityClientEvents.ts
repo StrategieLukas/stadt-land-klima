@@ -41,7 +41,6 @@ export const SECURITY_CLIENT_EVENTS = [
   "app.pages.elections.wahlcheck._municipalitySlug_.loadFromSessionStorage.failed",
   "app.pages.elections.wahlcheck._municipalitySlug_.saveToSessionStorage.failed",
   "app.pages.elections.wahlcheck._municipalitySlug_.trackWahlcheckCompletion.degraded",
-  "app.pages.elections.wahlcheck._municipalitySlug_.updateShareableUrl.failed",
   "app.pages.events.index.degraded",
   "app.pages.index.failed",
   "app.pages.news._slug_.failed",
