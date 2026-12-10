@@ -50,9 +50,9 @@
 
       <!-- Outdated: old catalog score chip + update CTA -->
       <template v-else-if="result.ctaType === 'outdated'">
-        <span class="slk-badge slk-badge--warning rounded-full px-2 py-0.5 text-xs whitespace-nowrap"
-          >{{ result.scoreDisplay }} ({{ $t("search.rating.old") }})</span
-        >
+        <span class="slk-badge slk-badge--warning rounded-full px-2 py-0.5 text-xs whitespace-nowrap">{{
+          olderAreaRatingLabel(result.scoreDisplay, $t("search.rating.old"))
+        }}</span>
         <button
           type="button"
           class="slk-badge slk-badge--success slk-badge-action relative z-10 rounded-full border px-2 py-0.5 text-xs whitespace-nowrap transition-colors"
@@ -95,6 +95,7 @@
 </template>
 
 <script setup lang="ts">
+import { olderAreaRatingLabel } from "~/shared/areaSearchPresentation";
 import type { AreaChipAction, AreaResult } from "~/types/components/navigation";
 import { computed, type PropType } from "vue";
 import { NuxtLink } from "#components";

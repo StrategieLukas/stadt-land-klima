@@ -26,7 +26,8 @@ async function previewFont(): Promise<string> {
   return fontFile;
 }
 export default defineEventHandler(async (event) => {
-  await rateLimit(event, "municipality-social-image");
+  if (!(await rateLimit(event, "municipality-social-image")))
+    throw createError({ statusCode: 429, statusMessage: "Too many requests" });
   const slug = getRouterParam(event, "slug") ?? "";
   const query = getQuery(event);
   if (!/^[a-z0-9-]{1,160}$/.test(slug) || Object.keys(query).some((key) => !["v", "lang"].includes(key)))

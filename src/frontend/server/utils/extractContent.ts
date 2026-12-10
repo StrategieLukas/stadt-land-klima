@@ -1,6 +1,16 @@
+import {
+  articleSearchFields,
+  measureSearchFields,
+  stripHtml,
+  stripMd,
+  bundleLabel,
+  extractBlockText,
+} from "../../shared/searchDocumentContent.ts";
 import { PUBLIC_NUXT_ROUTES } from "../../shared/publicRoutes.ts";
 import { staticSearchMessages } from "../../shared/staticSearchMessages.ts";
 import { z } from "zod";
+
+export { stripHtml, stripMd, bundleLabel, extractBlockText };
 const text = z
   .string()
   .nullish()
@@ -40,95 +50,6 @@ const blockContent = z.object({
     .nullish()
     .transform((value) => value ?? {}),
 });
-export function stripHtml(input: unknown): string {
-  const s = typeof input === "string" ? input : "";
-  return (s || "")
-    .replace(/<[^>]+>/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
-export function stripMd(input: unknown): string {
-  const s = typeof input === "string" ? input : "";
-  return (s || "")
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1") // [label](url) → label
-    .replace(/[#*_`~>]/g, "")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
-const BUNDLE_LABELS: Record<string, string> = {
-  text: "Text",
-  richtext: "Fließtext",
-  heading: "Überschrift",
-  hero: "Hero",
-  citation: "Zitat",
-  stat: "Kennzahl",
-  timeline: "Zeitstrahl",
-  timeline_item: "Zeitleisten-Eintrag",
-  button: "Schaltfläche",
-  image: "Bild",
-  video: "Video",
-  progress_bar: "Fortschrittsbalken",
-};
-
-export function bundleLabel(bundle: string): string {
-  return BUNDLE_LABELS[bundle] ?? bundle;
-}
-
-export function extractBlockText(bundle: string, props: Record<string, unknown>): string {
-  const p = props || {};
-  const parts: string[] = [];
-  const add = (...vals: unknown[]) => {
-    vals.forEach((value) => {
-      if (typeof value === "string" || typeof value === "number") parts.push(String(value).trim());
-    });
-  };
-
-  switch (bundle) {
-    case "text":
-      parts.push(stripHtml(p.content));
-      break;
-    case "richtext":
-      parts.push(stripMd(p.content));
-      break;
-    case "heading":
-      add(p.text);
-      break;
-    case "hero":
-      add(p.title, p.subtitle);
-      break;
-    case "citation":
-      add(p.quote, p.attribution);
-      break;
-    case "stat":
-      add(p.label, p.description, p.value);
-      break;
-    case "timeline":
-      add(p.title);
-      break;
-    case "timeline_item":
-      add(p.title, p.description, p.date);
-      break;
-    case "button":
-      add(p.label);
-      break;
-    case "image":
-      add(p.caption, p.alt);
-      break;
-    case "video":
-      add(p.caption);
-      break;
-    case "progress_bar":
-      add(p.label, p.description);
-      break;
-    default:
-      break;
-  }
-
-  return parts.filter(Boolean).join(" ");
-}
-
 export type SiteContentDoc = {
   id: string;
   type:
@@ -241,49 +162,15 @@ export function buildArticleDoc(input: unknown): SiteContentDoc | null {
   if (!parsed.success) return null;
   const article = parsed.data;
   if (article.status !== "published") return null;
-  const text = [article.subtitle, stripMd(article.abstract || ""), stripMd(article.article_text || "")]
-    .filter(Boolean)
-    .join(" ");
-  return {
-    id: `article_${article.slug}`,
-    type: "article",
-    title: article.title || "",
-    text,
-    url: `/projects/${article.slug}`,
-    meta: null,
-  };
+  return { ...articleSearchFields(article), title: article.title || "" };
 }
-
-const MEASURE_DESC_FIELDS = [
-  "description",
-  "description_about",
-  "description_benefit",
-  "description_evaluation_criteria",
-  "description_implementation",
-  "description_legal",
-  "description_funding",
-  "description_verification",
-];
 
 export function buildMeasureDoc(input: unknown, catalogVersionName?: string): SiteContentDoc | null {
   const parsed = content.safeParse(input);
   if (!parsed.success) return null;
   const measure = parsed.data;
   if (measure.status !== "published") return null;
-  const text = MEASURE_DESC_FIELDS.map((f) => stripHtml(measure[f as keyof typeof measure]))
-    .filter(Boolean)
-    .join(" ");
-  const url = catalogVersionName
-    ? `/measures/${measure.slug}?v=${encodeURIComponent(catalogVersionName)}`
-    : `/measures/${measure.slug}`;
-  return {
-    id: `measure_${measure.slug}`,
-    type: "measure",
-    title: measure.name || "",
-    text,
-    url,
-    meta: measure.sector || null,
-  };
+  return { ...measureSearchFields(measure, catalogVersionName), title: measure.name || "" };
 }
 
 export function buildBlockDoc(

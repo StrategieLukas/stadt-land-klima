@@ -167,21 +167,13 @@ export function useAreaSearch({
             ),
           ),
         ];
-        const identityFilters: { ars?: { _in: string[] }; slug?: { _in: string[] } }[] = [];
-        if (arsCodes.length > 0) identityFilters.push({ ars: { _in: arsCodes } });
-        if (candidateSlugs.length > 0) identityFilters.push({ slug: { _in: candidateSlugs } });
-
         let municipalities: PublicMunicipality[] = [];
-        if (identityFilters.length > 0) {
+        if (arsCodes.length || candidateSlugs.length) {
           try {
-            const arsCodes = identityFilters.find((f) => f.ars)?.ars?._in || [];
-            const candidateSlugs = identityFilters.find((f) => f.slug)?.slug?._in || [];
             const query: Record<string, string> = {};
             if (arsCodes.length) query.ars = arsCodes.join(",");
             if (candidateSlugs.length) query.slugs = candidateSlugs.join(",");
-            const catalogs = await getAllCatalogVersions();
-            const selectedCatalog = catalogs.find((catalog) => catalog.id === requestedCatalogId);
-            if (selectedCatalog) query.v = selectedCatalog.name;
+            if (catalogRef.value) query.v = catalogRef.value;
             const result = await $fetch("/api/public/area-municipalities", { query });
             municipalities = MunicipalitiesResponseSchema.parse(result).municipalities;
           } catch {

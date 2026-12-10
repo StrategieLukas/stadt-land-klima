@@ -94,9 +94,10 @@ const slug = routeSlug(route.params.slug);
 if (!slug) throw createError({ statusCode: 404, statusMessage: "Not found" });
 
 // Use server routes — $directus is only available during SSR, not on client
-const { data: articleResult } = await useAsyncData(`article-detail-${slug}`, async () =>
+const { data: articleResult, error: detailError } = await useAsyncData(`article-detail-${slug}`, async () =>
   fetchContent(`/api/public/articles/${slug}`),
 );
+throwContentPageFetchError(detailError.value);
 const article = computed(() => articleResult.value?.article ?? null);
 
 if (!article.value) {

@@ -74,15 +74,7 @@ export function checkReleaseRead(path: string, text: string): void {
     throw new Error("Public release read returned non-JSON content");
   }
   if (path === "/api/public/site-layout") {
-    if (
-      !body ||
-      typeof body !== "object" ||
-      !("pages" in body) ||
-      !Array.isArray(body.pages) ||
-      !body.pages.length ||
-      !("municipalities" in body) ||
-      !Array.isArray(body.municipalities)
-    )
+    if (!body || typeof body !== "object" || !("pages" in body) || !Array.isArray(body.pages) || !body.pages.length)
       throw new Error("Public site layout is missing its checked content");
   } else if (!Array.isArray(body) || (path === "/api/public/catalogs" && !body.length)) {
     throw new Error("Public release read is missing its checked content");

@@ -134,7 +134,7 @@ test("assessment history seeds once, retains future changes and ignores metadata
   assert.ok(entries.every((entry) => !JSON.stringify(entry).includes("Secret")));
 });
 
-function publicHistory(rows: unknown[]) {
+function publicHistory(rows: unknown[], allowed = true) {
   const module = { exports: {} as { default: (event: unknown) => Promise<any> } };
   const source = readFileSync(
     new URL("../../../src/frontend/server/api/public/municipality-updates.get.ts", import.meta.url),
@@ -164,7 +164,7 @@ function publicHistory(rows: unknown[]) {
       parseCms: (schema: { parse(value: unknown): unknown }, value: unknown) => schema.parse(value),
     },
     "~/server/utils/publicQuery": { queryText: (value: unknown) => value, queryLimit: () => 1 },
-    "~/server/utils/rateLimit": { rateLimit: async () => {} },
+    "~/server/utils/rateLimit": { rateLimit: async () => allowed },
   };
   runInNewContext(
     ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } })
@@ -181,6 +181,12 @@ function publicHistory(rows: unknown[]) {
   );
   return { handler: module.exports.default, commands };
 }
+
+test("history API rejects rate-limited reads before accessing Directus", async () => {
+  const { handler, commands } = publicHistory([], false);
+  await assert.rejects(handler({}), { statusCode: 429 });
+  assert.equal(commands.length, 0);
+});
 
 test("history API checks current publication, strips internal fields, and paginates deterministically", async () => {
   const entry = {

@@ -11,7 +11,8 @@ meta:
   hidden: false
   interface: measure-preview
   note: null
-  options: null
+  options:
+    frontend_base_url: "${FRONTEND_BASE_URL}"
   readonly: true
   required: false
   searchable: true

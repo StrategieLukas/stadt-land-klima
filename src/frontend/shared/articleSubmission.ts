@@ -1,4 +1,39 @@
 import { z } from "zod";
+
+export const PROJECT_STATES = [
+  "Baden-Württemberg",
+  "Bayern",
+  "Berlin",
+  "Brandenburg",
+  "Bremen",
+  "Hamburg",
+  "Hessen",
+  "Mecklenburg-Vorpommern",
+  "Niedersachsen",
+  "Nordrhein-Westfalen",
+  "Rheinland-Pfalz",
+  "Saarland",
+  "Sachsen",
+  "Sachsen-Anhalt",
+  "Schleswig-Holstein",
+  "Thüringen",
+] as const;
+
+export const PROJECT_SECTOR_KEYS = {
+  Abfallwirtschaft: "waste_management",
+  Finanzierung: "financing",
+  Gebäude: "buildings",
+  Governance: "governance",
+  Industrie: "industry",
+  Kraftstoffe: "fuels",
+  LULUCF: "lulucf",
+  Landwirtschaft: "agriculture",
+  Sonstiges: "other",
+  Strom: "electricity",
+  Verkehr: "transport",
+  Wärme: "heating",
+};
+
 export const ARTICLE_SUBMISSION_LIMITS = {
   title: 180,
   subtitle: 255,

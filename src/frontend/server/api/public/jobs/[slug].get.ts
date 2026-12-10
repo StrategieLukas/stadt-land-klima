@@ -1,4 +1,4 @@
-import { readWithOrganisationDarkLogo } from "~/server/utils/organisationLogos";
+import { publicJobOrganisation, readWithOrganisationDarkLogo } from "~/server/utils/organisationLogos";
 import { readItems } from "@directus/sdk";
 import { defineEventHandler, getRouterParam, createError, setResponseHeader } from "h3";
 import { createTypedDirectusServerClient } from "../../../utils/directusServerClient";
@@ -54,6 +54,7 @@ export default defineEventHandler(async (event) => {
   }
 
   // Build allowlisted response — only approved fields reach the browser
+  const organisation = publicJobOrganisation(job.organisation);
   const response = {
     job: {
       id: job.id,
@@ -70,45 +71,9 @@ export default defineEventHandler(async (event) => {
       start_date: job.start_date ?? null,
       end_date: job.end_date ?? null,
       application_url: job.application_url ?? null,
-      organisation: job.organisation
-        ? {
-            id: job.organisation.id,
-            name: job.organisation.name,
-            link: job.organisation.link ?? null,
-            logo: job.organisation.logo
-              ? {
-                  id: job.organisation.logo.id,
-                  type: job.organisation.logo.type ?? null,
-                }
-              : null,
-            logo_dark: job.organisation.logo_dark
-              ? {
-                  id: job.organisation.logo_dark.id,
-                  type: job.organisation.logo_dark.type ?? null,
-                }
-              : null,
-          }
-        : null,
+      organisation,
     },
-    organisation: job.organisation
-      ? {
-          id: job.organisation.id,
-          name: job.organisation.name,
-          link: job.organisation.link ?? null,
-          logo: job.organisation.logo
-            ? {
-                id: job.organisation.logo.id,
-                type: job.organisation.logo.type ?? null,
-              }
-            : null,
-          logo_dark: job.organisation.logo_dark
-            ? {
-                id: job.organisation.logo_dark.id,
-                type: job.organisation.logo_dark.type ?? null,
-              }
-            : null,
-        }
-      : null,
+    organisation,
   };
 
   // Validate against public contract before returning

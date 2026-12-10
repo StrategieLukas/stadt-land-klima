@@ -368,9 +368,10 @@ const mobileHeaderHidden = useMobileHeaderHidden();
 const isDesktop = useState<boolean>("layout-isDesktop");
 
 // Use server routes — $directus is only available during SSR, not on client
-const { data: seriesResult } = await useAsyncData(`tour-${slug}`, async () =>
+const { data: seriesResult, error: detailError } = await useAsyncData(`tour-${slug}`, async () =>
   fetchContent("/api/public/tour-detail", { query: { slug } }),
 );
+throwContentPageFetchError(detailError.value);
 const series = computed<Series | null>(() => seriesResult.value?.series ?? null);
 if (!series.value) throw createError({ statusCode: 404, statusMessage: $t("page_not_found"), fatal: true });
 const sanitizedIntroduction = computed(() => sanitizeHtml(series.value?.introduction));

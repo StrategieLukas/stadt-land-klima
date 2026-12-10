@@ -147,7 +147,7 @@
         </article>
 
         <!-- Loading skeleton while measure is being fetched -->
-        <div v-else class="mb-8 animate-pulse space-y-4">
+        <div v-else-if="measureStatus === 'pending'" class="mb-8 space-y-4">
           <div class="flex items-center gap-3">
             <div class="h-8 w-16 rounded-lg bg-gray-200"></div>
             <div class="h-8 w-64 rounded-sm bg-gray-200"></div>
@@ -197,6 +197,7 @@
 import { ref, computed, watch, onMounted, onUnmounted } from "vue";
 import { useHeaderHeight } from "~/composables/useHeaderHeight";
 import { useMobileHeaderHidden } from "~/composables/useMobileHeaderHidden";
+import { requestErrorStatus } from "~/shared/requestError";
 import { routeSlug } from "~/shared/routeValues";
 const fetchContent = useContentFetch();
 
@@ -251,13 +252,29 @@ onUnmounted(() => {
 
 // Function key includes the version ID, so Nuxt never serves stale data from a different
 // version. The watch option triggers an automatic re-fetch when currentCatalogVersion changes.
-const { data: measureData } = await useAsyncData(
+const {
+  data: measureData,
+  error: measureError,
+  status: measureStatus,
+} = await useAsyncData(
   () => `measure-${slug}-${currentCatalogVersion.value.id}`,
   () =>
     fetchContent(`/api/public/measures/${encodeURIComponent(slug!)}`, {
       query: { v: currentCatalogVersion.value.name },
     }),
 );
+function measurePageError(error: unknown) {
+  const statusCode = requestErrorStatus(error) ?? 502;
+  return createError({
+    statusCode,
+    ...(statusCode === 404 ? { statusMessage: $t("page_not_found") } : { cause: error }),
+    fatal: import.meta.client,
+  });
+}
+if (measureError.value) throw measurePageError(measureError.value);
+watch(measureError, (error) => {
+  if (error) showError(measurePageError(error));
+});
 const measure = computed(() => measureData.value?.measure ?? null);
 const measureVersions = computed(() => measureData.value?.versions ?? []);
 const measureImageId = computed(() => {
@@ -376,6 +393,19 @@ const nextMeasure = computed(() =>
   siblingIndex.value < siblingMeasures.value.length - 1 ? siblingMeasures.value[siblingIndex.value + 1] : null,
 );
 function handleArrowKey(e: KeyboardEvent) {
+  if (
+    e.defaultPrevented ||
+    e.isComposing ||
+    e.altKey ||
+    e.ctrlKey ||
+    e.metaKey ||
+    e.shiftKey ||
+    (e.target instanceof Element &&
+      e.target.closest(
+        'input, textarea, select, [contenteditable], [role="textbox"], [role="slider"], [role="combobox"], [role="dialog"]',
+      ))
+  )
+    return;
   if (e.key === "ArrowLeft" && prevMeasure.value) {
     e.preventDefault();
     void router.push(measureDetailLocation(prevMeasure.value.slug));

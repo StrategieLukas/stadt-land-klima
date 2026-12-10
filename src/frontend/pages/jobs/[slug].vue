@@ -148,7 +148,7 @@ const { data: jobData, error } = await useAsyncData(`job-${slug}`, () =>
   fetchContent(`/api/public/jobs/${encodeURIComponent(slug)}`),
 );
 
-if (error.value && error.value.status !== 404) throw error.value;
+throwContentPageFetchError(error.value);
 if (!jobData.value) {
   throw createError({ statusCode: 404, statusMessage: $t("jobs.not_found"), fatal: import.meta.client });
 }

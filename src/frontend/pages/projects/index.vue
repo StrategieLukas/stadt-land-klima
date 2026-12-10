@@ -226,6 +226,7 @@
 
 <script setup lang="ts">
 import { computed, ref } from "vue";
+import { PROJECT_STATES, PROJECT_SECTOR_KEYS } from "~/shared/articleSubmission";
 import { isRaster } from "~/shared/utils";
 import type { ProjectMapItem } from "~/shared/projectMap";
 const fetchContent = useContentFetch();
@@ -298,58 +299,11 @@ const activeFilterCount = computed(() => {
 });
 
 // ── Static dropdown options ─────────────────────────────────────────────────
-const stateOptions = [
-  "Baden-Württemberg",
-  "Bayern",
-  "Berlin",
-  "Brandenburg",
-  "Bremen",
-  "Hamburg",
-  "Hessen",
-  "Mecklenburg-Vorpommern",
-  "Niedersachsen",
-  "Nordrhein-Westfalen",
-  "Rheinland-Pfalz",
-  "Saarland",
-  "Sachsen",
-  "Sachsen-Anhalt",
-  "Schleswig-Holstein",
-  "Thüringen",
-].map((s) => ({ label: s, value: s }));
-
-const sectorValues = [
-  "Abfallwirtschaft",
-  "Finanzierung",
-  "Gebäude",
-  "Governance",
-  "Industrie",
-  "Kraftstoffe",
-  "LULUCF",
-  "Landwirtschaft",
-  "Sonstiges",
-  "Strom",
-  "Verkehr",
-  "Wärme",
-];
-
-const sectorKeyMap: Record<string, string> = {
-  Abfallwirtschaft: "waste_management",
-  Finanzierung: "financing",
-  Gebäude: "buildings",
-  Governance: "governance",
-  Industrie: "industry",
-  Kraftstoffe: "fuels",
-  LULUCF: "lulucf",
-  Landwirtschaft: "agriculture",
-  Sonstiges: "other",
-  Strom: "electricity",
-  Verkehr: "transport",
-  Wärme: "heating",
-};
+const stateOptions = PROJECT_STATES.map((state) => ({ label: state, value: state }));
 
 const sectorOptions = computed(() =>
-  sectorValues.map((value) => ({
-    label: $translateDynamic(`projects.sector.${sectorKeyMap[value]}`),
+  Object.entries(PROJECT_SECTOR_KEYS).map(([value, key]) => ({
+    label: $translateDynamic(`projects.sector.${key}`),
     value,
   })),
 );

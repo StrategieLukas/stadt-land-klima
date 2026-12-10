@@ -33,15 +33,6 @@ export async function getCurrentFrontendCatalogVersion() {
   return versions.find((v) => v.isCurrentFrontend === true);
 }
 
-export async function getCurrentBackendCatalogVersion() {
-  const versions = await fetchCatalogs();
-  const matched = versions.filter((v) => v.isCurrentBackend === true);
-  if (matched.length !== 1) {
-    throw new Error("Exactly one visible catalog version with isCurrentBackend===true is required.");
-  }
-  return matched[0]!;
-}
-
 // Fetches the catalog version and updates the URL to match it
 export async function setCatalogVersionUrl(route: CatalogRoute, router: Router, selectedCatalogVersion: Catalog) {
   // Change the URL to match the catalog version, if it didn't to begin with

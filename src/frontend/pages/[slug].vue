@@ -61,9 +61,10 @@ if (!slug) throw createError({ statusCode: 404, statusMessage: "Page not found" 
 const showClimateCheckLink = slug === "presse" || slug === "ueber-uns";
 
 // Fetch page by slug
-const { data: pageResult } = await useAsyncData(`page-${slug}`, () => {
+const { data: pageResult, error: detailError } = await useAsyncData(`page-${slug}`, () => {
   return fetchContent(`/api/public/pages/${encodeURIComponent(slug)}`);
 });
+throwContentPageFetchError(detailError.value);
 const page = computed(() => pageResult.value?.page || null);
 
 // Throw a real 404 so error.vue is rendered instead of the layout fallback

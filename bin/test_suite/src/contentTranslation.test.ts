@@ -1,3 +1,4 @@
+import { requestErrorStatus } from "../../../src/frontend/shared/requestError.js";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
@@ -470,6 +471,7 @@ test("typed frontend fetch captures SSR/client locale, preserves query/options a
       "composables/useContentFetch.ts",
       {
         "#app": { useNuxtApp: () => ({ $locale: locale }) },
+        "~/shared/requestError": { requestErrorStatus },
         "~/shared/contentTranslation": { CONTENT_LOCALE_QUERY: "contentLocale", contentTranslationPolicy },
       },
       {

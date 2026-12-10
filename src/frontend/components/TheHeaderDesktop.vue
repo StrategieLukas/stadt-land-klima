@@ -165,8 +165,7 @@
 
 <script setup lang="ts">
 import type { PropType } from "vue";
-import type { Municipality } from "~/types/components/municipality";
-import type { NavigationPage, NavigationItem } from "~/types/components/navigation";
+import type { NavigationItem } from "~/types/components/navigation";
 
 import { ref, watch, onMounted, onUnmounted, nextTick } from "vue";
 import { useSearchPalette } from "~/composables/useSearchPalette";
@@ -180,8 +179,6 @@ const { isOpen, isVisible, query, embeddedInput, navigationDropdownOpen, openEmb
   useSearchPalette();
 
 defineProps({
-  municipalities: { type: Array as PropType<Municipality[] | undefined>, default: () => [] },
-  pages: { type: Array as PropType<NavigationPage[] | undefined>, default: () => [] },
   navItems: { type: Array as PropType<NavigationItem[] | undefined>, default: () => [] },
 });
 

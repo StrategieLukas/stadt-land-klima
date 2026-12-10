@@ -1,5 +1,5 @@
 import { escapeText } from "entities";
-import { defineEventHandler, setHeader } from "h3";
+import { defineEventHandler, setHeader, setResponseStatus } from "h3";
 import { resolveSiteOrigin } from "~/shared/serviceUrl";
 import { rateLimit } from "../utils/rateLimit";
 import { readPublicClimateReferences } from "../utils/publicClimateReferences";
@@ -245,6 +245,7 @@ function renderProfile(references: ClimateReferences | null) {
 export default defineEventHandler(async (event) => {
   // Rate limit to prevent abuse
   if (!(await rateLimit(event, "ai-register"))) {
+    setResponseStatus(event, 429);
     setHeader(event, "Content-Type", "text/html; charset=utf-8");
     return '<!DOCTYPE html><html><head><meta charset="utf-8"><title>Zu viele Anfragen</title></head><body><p>Zu viele Anfragen. Bitte warten Sie einen Moment.</p></body></html>';
   }

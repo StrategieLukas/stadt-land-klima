@@ -1,3 +1,5 @@
+import type { PublicOrganisation } from "~/shared/contracts/jobs";
+import type { DirectusAssets } from "../types/directus";
 import { z } from "zod";
 
 const MissingDarkLogoErrorSchema = z.object({
@@ -26,4 +28,24 @@ export async function readWithOrganisationDarkLogo<T>(read: (includeDarkLogo: bo
       throw error;
     return read(false);
   }
+}
+
+export function publicJobOrganisation(
+  organisation: {
+    id: number;
+    name: string;
+    link?: string | null;
+    logo?: DirectusAssets | null;
+    logo_dark?: DirectusAssets | null;
+  } | null,
+): PublicOrganisation | null {
+  if (!organisation) return null;
+  const logo = (file: DirectusAssets | null | undefined) => (file ? { id: file.id, type: file.type ?? null } : null);
+  return {
+    id: organisation.id,
+    name: organisation.name,
+    link: organisation.link ?? null,
+    logo: logo(organisation.logo),
+    logo_dark: logo(organisation.logo_dark),
+  };
 }

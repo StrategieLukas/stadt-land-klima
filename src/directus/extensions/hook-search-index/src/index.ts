@@ -1,3 +1,11 @@
+import {
+  articleSearchFields,
+  measureSearchFields,
+  MEASURE_DESC_FIELDS,
+  stripHtml,
+  bundleLabel,
+  extractBlockText,
+} from "../../../../frontend/shared/searchDocumentContent.ts";
 import { extensionLog, extensionError } from "../../shared/securityLogger.ts";
 import { Meilisearch } from "meilisearch";
 import type { ApiExtensionContext } from "@directus/types";
@@ -8,114 +16,6 @@ type Logger = ApiExtensionContext["logger"];
 const SKIP_BUNDLES = ["container", "carousel", "directus_page", "vega_chart", "page_nav"];
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-// ── Text extraction helpers ──
-
-function stripHtml(s: string | null | undefined): string {
-  return (s || "")
-    .replace(/<[^>]+>/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
-function stripMd(s: string | null | undefined): string {
-  return (s || "")
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
-    .replace(/[#*_`~>]/g, "")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
-const BUNDLE_LABELS: Record<string, string> = {
-  text: "Text",
-  richtext: "Fließtext",
-  heading: "Überschrift",
-  hero: "Hero",
-  citation: "Zitat",
-  stat: "Kennzahl",
-  timeline: "Zeitstrahl",
-  timeline_item: "Zeitleisten-Eintrag",
-  button: "Schaltfläche",
-  image: "Bild",
-  video: "Video",
-  progress_bar: "Fortschrittsbalken",
-};
-
-function bundleLabel(bundle: string): string {
-  return BUNDLE_LABELS[bundle] ?? bundle;
-}
-
-interface BlockProps {
-  content?: string;
-  text?: string;
-  subtitle?: string;
-  title?: string;
-  quote?: string;
-  attribution?: string;
-  label?: string;
-  description?: string;
-  value?: string | number;
-  date?: string;
-  caption?: string;
-  alt?: string;
-  [key: string]: any;
-}
-
-interface Block {
-  uuid: string;
-  bundle: string;
-  props?: BlockProps;
-  entity_uuid?: string;
-}
-
-function extractBlockText(bundle: string, props?: BlockProps): string {
-  const p = props || {};
-  const parts: string[] = [];
-  const add = (...vals: (string | undefined)[]) => vals.forEach((v) => v && parts.push(String(v).trim()));
-
-  switch (bundle) {
-    case "text":
-      parts.push(stripHtml(p.content));
-      break;
-    case "richtext":
-      parts.push(stripMd(p.content));
-      break;
-    case "heading":
-      add(p.text);
-      break;
-    case "hero":
-      add(p.title, p.subtitle);
-      break;
-    case "citation":
-      add(p.quote, p.attribution);
-      break;
-    case "stat":
-      add(p.label, p.description, String(p.value ?? ""));
-      break;
-    case "timeline":
-      add(p.title);
-      break;
-    case "timeline_item":
-      add(p.title, p.description, p.date);
-      break;
-    case "button":
-      add(p.label);
-      break;
-    case "image":
-      add(p.caption, p.alt);
-      break;
-    case "video":
-      add(p.caption);
-      break;
-    case "progress_bar":
-      add(p.label, p.description);
-      break;
-    default:
-      break;
-  }
-
-  return parts.filter(Boolean).join(" ");
-}
-
 interface SearchDoc {
   id: string;
   type: string;
@@ -125,7 +25,7 @@ interface SearchDoc {
   meta: string | null;
 }
 
-function buildBlockDoc(block: Block, pageName?: string, entitySlug = block.entity_uuid): SearchDoc | null {
+function buildBlockDoc(block: BlockRow, pageName?: string, entitySlug = block.entity_uuid): SearchDoc | null {
   const text = extractBlockText(block.bundle, block.props || {});
   if (!text) return null;
   return {
@@ -191,29 +91,8 @@ interface Article {
 
 function buildArticleDoc(article: Article): SearchDoc | null {
   if (article.status !== "published") return null;
-  const text = [article.subtitle, stripMd(article.abstract || ""), stripMd(article.article_text || "")]
-    .filter(Boolean)
-    .join(" ");
-  return {
-    id: `article_${article.slug}`,
-    type: "article",
-    title: article.title || "",
-    text,
-    url: `/projects/${article.slug}`,
-    meta: null,
-  };
+  return { ...articleSearchFields(article), title: article.title || "" };
 }
-
-const MEASURE_DESC_FIELDS = [
-  "description",
-  "description_about",
-  "description_benefit",
-  "description_evaluation_criteria",
-  "description_implementation",
-  "description_legal",
-  "description_funding",
-  "description_verification",
-];
 
 interface Measure {
   slug: string;
@@ -224,19 +103,9 @@ interface Measure {
   [key: string]: any;
 }
 
-function buildMeasureDoc(measure: Measure): SearchDoc | null {
+function buildMeasureDoc(measure: Measure, catalogName?: string): SearchDoc | null {
   if (measure.status !== "published") return null;
-  const text = MEASURE_DESC_FIELDS.map((f) => stripHtml(measure[f] || ""))
-    .filter(Boolean)
-    .join(" ");
-  return {
-    id: `measure_${measure.slug}`,
-    type: "measure",
-    title: measure.name || "",
-    text,
-    url: `/measures/${measure.slug}`,
-    meta: measure.sector || null,
-  };
+  return { ...measureSearchFields(measure, catalogName), title: measure.name || "" };
 }
 
 interface User {
@@ -297,7 +166,7 @@ interface ActionContext {
 interface BlockRow {
   uuid: string;
   bundle: string;
-  props?: BlockProps;
+  props?: Record<string, unknown>;
   entity_uuid: string;
   entity_type: string;
   field_name: string;
@@ -440,7 +309,7 @@ export default (
     }
 
     const pageName = pageRows[0]?.name || pageRows[0]?.title || row.entity_uuid;
-    const doc = buildBlockDoc(row as unknown as Block, pageName, pageRows[0]?.slug || row.entity_uuid);
+    const doc = buildBlockDoc(row, pageName, pageRows[0]?.slug || row.entity_uuid);
     if (doc) {
       if (row.entity_type === "news_items") doc.url = `/news${doc.url}`;
       await upsert(doc);
@@ -761,7 +630,7 @@ export default (
     const catalogs = await database("measure_catalog")
       .where("hidden", false)
       .where("isCurrentFrontend", true)
-      .select("id")
+      .select("id", "name")
       .limit(1);
     const rows = catalogs[0]
       ? await database("measures")
@@ -772,7 +641,7 @@ export default (
           .select("slug", "name", "sector", "status", ...MEASURE_DESC_FIELDS)
           .limit(1)
       : [];
-    const doc = rows[0] ? buildMeasureDoc(rows[0] as Measure) : null;
+    const doc = rows[0] ? buildMeasureDoc(rows[0] as Measure, catalogs[0]?.name) : null;
     if (doc) await upsert(doc);
     else await remove(`measure_${slug}`);
   }

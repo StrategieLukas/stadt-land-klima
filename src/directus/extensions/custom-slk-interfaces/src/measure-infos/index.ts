@@ -12,6 +12,12 @@ const config: DirectusInterfaceConfig = {
   group: "other",
   options: [
     {
+      field: "frontend_base_url",
+      type: "string",
+      name: "Frontend Base URL",
+      meta: { width: "full", interface: "input", options: { trim: true } },
+    },
+    {
       field: "measure_field",
       type: "string",
       name: "Measure Reference Field",

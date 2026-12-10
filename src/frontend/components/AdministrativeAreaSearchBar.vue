@@ -82,7 +82,10 @@
                 </div>
                 <div class="flex shrink-0 flex-col items-end space-y-1">
                   <!-- Published: score -->
-                  <div v-if="suggestion.ctaType === 'complete'" class="flex flex-col gap-1 sm:flex-row sm:gap-2">
+                  <div
+                    v-if="suggestion.ctaType === 'complete' && suggestion.scoreDisplay"
+                    class="flex flex-col gap-1 sm:flex-row sm:gap-2"
+                  >
                     <span
                       class="slk-rating-chip inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap"
                       :class="`bg-${suggestion.scoreTotalColorClass}`"
@@ -97,9 +100,21 @@
                   >
                     {{ $t("rating.in_progress") }}
                   </div>
+                  <span
+                    v-else-if="suggestion.ctaType === 'outdated'"
+                    class="slk-badge slk-badge--warning rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap"
+                  >
+                    {{ olderAreaRatingLabel(suggestion.scoreDisplay, $t("search.rating.old")) }}
+                  </span>
+                  <span
+                    v-else-if="suggestion.ctaType === 'not-started'"
+                    class="slk-badge rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap"
+                  >
+                    {{ $t("rating.not_started") }}
+                  </span>
                   <!-- No localteam yet -->
                   <div
-                    v-else
+                    v-else-if="suggestion.ctaType === 'none'"
                     class="slk-badge inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap"
                   >
                     {{ $t("administrative_areas.not_rated_yet") }}
@@ -143,6 +158,7 @@
 </template>
 
 <script setup lang="ts">
+import { olderAreaRatingLabel } from "~/shared/areaSearchPresentation";
 import type { AreaResult, AreaRouteBuilder } from "~/types/components/navigation";
 import type { RouteLocationRaw } from "vue-router";
 
@@ -232,8 +248,8 @@ const {
 /** Compute navigation URL for a result based on linkMode and basePath */
 function getResultUrl(result: AreaResult) {
   if (result.isMunicipality) {
-    if (props.linkMode === "slug" && result.ctaType === "complete" && result._slug) {
-      const catalogName = selectedCatalogVersion.value?.name;
+    if (props.linkMode === "slug" && (result.ctaType === "complete" || result.ctaType === "outdated") && result._slug) {
+      const catalogName = result._oldCatalogName ?? selectedCatalogVersion.value?.name;
       return `/municipalities/${result._slug}${catalogName ? `?v=${encodeURIComponent(catalogName)}` : ""}`;
     }
     return `${props.basePath}/${result.ars}`;

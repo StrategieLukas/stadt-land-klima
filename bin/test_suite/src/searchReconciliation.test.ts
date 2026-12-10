@@ -1,3 +1,4 @@
+import * as searchDocumentContent from "../../../src/frontend/shared/searchDocumentContent.js";
 import { ORGANISATION_TEAM_LABELS, isOrganisationTeamKey } from "../../../src/frontend/shared/organisationTeams.js";
 import { PUBLIC_NUXT_ROUTES } from "../../../src/frontend/shared/publicRoutes.js";
 import { staticSearchMessages } from "../../../src/frontend/shared/staticSearchMessages.js";
@@ -37,6 +38,7 @@ function load(name: string, dependencies: Row = {}, globals: Row = {}): Row {
   return module.exports;
 }
 const extract = load("server/utils/extractContent.ts", {
+  "../../shared/searchDocumentContent.ts": searchDocumentContent,
   "../../shared/staticSearchMessages.ts": { staticSearchMessages },
   "../../shared/publicRoutes.ts": { PUBLIC_NUXT_ROUTES },
 });

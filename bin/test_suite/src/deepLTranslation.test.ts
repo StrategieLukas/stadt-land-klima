@@ -262,13 +262,16 @@ function harness(sourceData: { pages?: { name: string; contents: string }[]; too
     },
   };
   const source: TranslationSourceReader = {
-    records: async () => [],
-    fetch: async (path: string) =>
-      path === "/api/public/site-layout"
-        ? { pages: sourceData.pages ?? [] }
-        : path === "/api/public/climate-tools"
-          ? { tools: sourceData.tools ?? [] }
-          : {},
+    records: async (collection) =>
+      collection === "pages"
+        ? (sourceData.pages ?? []).map((_, index) => ({ slug: `test-${index}`, status: "published" }))
+        : [],
+    fetch: async (path: string) => {
+      if (path === "/api/public/site-layout") return { pages: (sourceData.pages ?? []).map(({ name }) => ({ name })) };
+      if (path === "/api/public/climate-tools") return { tools: sourceData.tools ?? [] };
+      const match = /^\/api\/public\/pages\/test-(\d+)$/.exec(path);
+      return match ? { page: sourceData.pages?.[Number(match[1])] } : {};
+    },
   };
   return {
     rows,
@@ -759,7 +762,7 @@ test("offline DeepL plan measures deduplicated text rather than billing markup, 
   const plan = planDeepLUsage([
     {
       path: "/api/public/site-layout",
-      data: { pages: [{ name: "Hallo", contents: '<p>Hallo</p><code>NO BILLING</code><a href="/stable">Welt</a>' }] },
+      data: { pages: [{ name: "Hallo" }] },
     },
     {
       path: "/api/public/pages/a",
@@ -785,7 +788,6 @@ test("staging sample planning bounds fields, Unicode characters and explicit app
       contents: "Large body excluded",
       sort_order: index,
     })),
-    municipalities: [],
     navigationConfig: null,
   };
   const args = ["--frontend-url", "https://staging.example.org", "--directus-url", "http://127.0.0.1:9001"];
@@ -848,7 +850,6 @@ test("bounded staging apply persists both locales, verifies public overlays and 
       contents: null,
       sort_order: index,
     })),
-    municipalities: [],
     navigationConfig: null,
   };
   let billed = 0;

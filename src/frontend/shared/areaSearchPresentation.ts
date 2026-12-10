@@ -54,3 +54,7 @@ export function areaSearchPresentation(area: UnifiedArea, catalogName: string | 
     _oldCatalogName: oldCatalogName,
   };
 }
+
+export function olderAreaRatingLabel(score: string | null | undefined, label: string) {
+  return score ? `${score} (${label})` : label;
+}

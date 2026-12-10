@@ -6,6 +6,8 @@ import type { H3Event } from "h3";
 import {
   ArticleSubmissionErrorSchema,
   ARTICLE_SUBMISSION_LIMITS,
+  PROJECT_STATES,
+  PROJECT_SECTOR_KEYS,
   ARTICLE_SUBMISSION_MAX_IMAGE_BYTES,
   ARTICLE_SUBMISSION_MAX_MULTIPART_BYTES,
   ARTICLE_SUBMISSION_MAX_SECTORS,
@@ -22,38 +24,8 @@ import { rateLimit } from "../utils/rateLimit";
 
 const ARTICLE_IMAGE_FOLDER_ID = "82d3f1c5-9a8d-4aeb-8335-ca9330a43b90";
 const ALLOWED_IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
-const ALLOWED_STATES = new Set([
-  "Baden-Württemberg",
-  "Bayern",
-  "Berlin",
-  "Brandenburg",
-  "Bremen",
-  "Hamburg",
-  "Hessen",
-  "Mecklenburg-Vorpommern",
-  "Niedersachsen",
-  "Nordrhein-Westfalen",
-  "Rheinland-Pfalz",
-  "Saarland",
-  "Sachsen",
-  "Sachsen-Anhalt",
-  "Schleswig-Holstein",
-  "Thüringen",
-]);
-const ALLOWED_SECTORS = new Set([
-  "Abfallwirtschaft",
-  "Finanzierung",
-  "Gebäude",
-  "Governance",
-  "Industrie",
-  "Kraftstoffe",
-  "LULUCF",
-  "Landwirtschaft",
-  "Sonstiges",
-  "Strom",
-  "Verkehr",
-  "Wärme",
-]);
+const ALLOWED_STATES = new Set<string>(PROJECT_STATES);
+const ALLOWED_SECTORS = new Set(Object.keys(PROJECT_SECTOR_KEYS));
 
 type MultipartPart = {
   name?: string;

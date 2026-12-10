@@ -1,4 +1,7 @@
-import { readWithOrganisationDarkLogo } from "../../../src/frontend/server/utils/organisationLogos.js";
+import {
+  publicJobOrganisation,
+  readWithOrganisationDarkLogo,
+} from "../../../src/frontend/server/utils/organisationLogos.js";
 import { loggingModule } from "./lib/loggingModules.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -50,7 +53,7 @@ function load(path: string, dependencies: Record<string, unknown>, globals: Row 
           if (id === "~/shared/contentTranslation") return { CONTENT_LOCALE_QUERY };
           if (id === "~/server/utils/parseCms" || id === "./parseCms")
             return load("server/utils/parseCms.ts", { h3, zod: frontend("zod") });
-          if (id === "~/server/utils/organisationLogos") return { readWithOrganisationDarkLogo };
+          if (id === "~/server/utils/organisationLogos") return { publicJobOrganisation, readWithOrganisationDarkLogo };
           if (id === "./publicQuery") return load("server/utils/publicQuery.ts", { h3 });
         }
         assert.ok(id in dependencies, `Unexpected dependency in ${path}: ${id}`);
@@ -279,6 +282,14 @@ test("statistics accept dotted catalog names and retain map coordinates through 
   assert.deepEqual(reads.find((read) => read.collection === "ratings_measures")!.query.filter.localteam_id._in, [
     "team",
   ]);
+  reads.length = 0;
+  const ranking = await route.default({ params: { catalog: "v1.0" }, query: { view: "ranking" } });
+  assert.deepEqual(
+    reads.map((read) => read.collection),
+    ["municipality_scores"],
+  );
+  assert.deepEqual(plain(ranking.scores), plain(result.scores));
+  assert.deepEqual(plain(ranking.ratings), []);
   await assert.rejects(() => route.default({ params: { catalog: "../private" } }), { statusCode: 400 });
   await assert.rejects(() => route.default({ params: { catalog: "missing" } }), { statusCode: 404 });
 });
@@ -424,7 +435,13 @@ test("area enrichment joins municipality scores, keeps catalog metadata and pref
       catalogForRequest: (_catalogs: Row[], name: string) => catalogs.find((c) => c.name === name) ?? catalogs[0],
     },
   });
-  const result = await route.default({ query: { slugs: "city", v: "v1.0" } });
+  const result = await route.default({ query: { ars: "110000000001", slugs: "city", arsPrefix: "11", v: "v1.0" } });
+  const selection = transport.commands.find((c) => c.collection === "municipalities")!.query.filter;
+  assert.deepEqual(selection, {
+    status: { _eq: "published" },
+    _or: [{ ars: { _in: ["110000000001"] } }, { slug: { _in: ["city"] } }],
+    ars: { _starts_with: "11" },
+  });
   assert.deepEqual(plain(result.municipalities[0].scores.map((s: Row) => s.catalog_version.name)), ["v1.0", "beta"]);
   assert.equal(result.municipalities[0].scores[0].score_total, 75);
   const query = transport.commands.find((c) => c.collection === "municipality_scores")!.query;
@@ -538,7 +555,6 @@ function areaSearchHarness(scores: Row[], upstreamFails = false) {
           },
         },
       }),
-      getAllCatalogVersions: async () => catalogs,
       $fetch: async (path: string, options: Row) => {
         requests.push({ path, ...plain(options) });
         return {
@@ -562,7 +578,7 @@ function areaSearchHarness(scores: Row[], upstreamFails = false) {
   };
 }
 
-test("area search resolves catalog IDs to names and classifies current and older complete published assessments", async () => {
+test("area search passes the selected catalogue name and classifies current and older complete published assessments", async () => {
   const harness = areaSearchHarness([
     { catalog_version: { id: "old-id", name: "beta" }, published: true, percentage_rated: 100, score_total: 40 },
     { catalog_version: { id: "current-id", name: "v1.0" }, published: true, percentage_rated: 100, score_total: 75 },
@@ -616,8 +632,8 @@ test("site layout reads the navigation singleton, retains nested links and strip
         footer_columns: [],
       };
     }
-    if (command.collection === "municipalities")
-      return [{ id: "m", name: "Town", slug: "town", preview_token: "secret" }];
+    assert.equal(command.collection, "pages");
+    assert.ok(!command.query.fields.includes("contents"));
     assert.ok(command.query.fields.includes("menus"));
     assert.ok(command.query.fields.includes("icon_svg"));
     return [
@@ -625,7 +641,7 @@ test("site layout reads the navigation singleton, retains nested links and strip
         id: "p",
         slug: "start",
         name: "Start",
-        contents: null,
+        contents: "secret",
         sort_order: 1,
         menus: ["main", "dock"],
         icon_svg: '<svg viewBox="0 0 24 24"><path d="M0 0h24v24z" /></svg>',
@@ -636,8 +652,37 @@ test("site layout reads the navigation singleton, retains nested links and strip
   const route = load("server/api/public/site-layout.get.ts", transport.dependencies).default;
   const result = plain(await route({}));
   assert.equal(result.navigationConfig.header_items[0].children[0].label, "Child");
-  assert.equal(result.municipalities[0].slug, "town");
+  assert.equal(result.municipalities, undefined);
+  assert.equal(result.pages[0].contents, undefined);
   assert.deepEqual(result.pages[0].menus, ["main", "dock"]);
   assert.match(result.pages[0].icon_svg, /viewBox/);
   assert.doesNotMatch(JSON.stringify(result), /secret|private|preview_token/);
+});
+
+test("municipality social image returns 429 before reading or rendering", async () => {
+  const { default: handler } = load("server/api/public/municipalities/[slug]/social-image.get.ts", {
+    h3,
+    "@resvg/resvg-js": {
+      Resvg: class {
+        constructor() {
+          assert.fail("Rendered after rate-limit denial");
+        }
+      },
+    },
+    "node:fs/promises": {},
+    "node:path": {},
+    "node:os": {},
+    "~/server/utils/municipalityPageData": {
+      loadMunicipalityPageData: () => assert.fail("Read after rate-limit denial"),
+    },
+    "~/server/utils/directusServerClient": {
+      createDirectusServerClient: () => assert.fail("Opened CMS client after rate-limit denial"),
+    },
+    "~/server/utils/rateLimit": { rateLimit: async () => false },
+    "~/server/utils/publicQuery": {},
+    "~/server/utils/sectorPreview": {},
+    "~/shared/seoMessages": {},
+    "~/shared/municipality-score-publishing": {},
+  });
+  await assert.rejects(handler({ params: { slug: "city" } }), { statusCode: 429 });
 });
