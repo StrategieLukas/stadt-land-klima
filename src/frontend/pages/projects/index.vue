@@ -23,6 +23,13 @@
           text-color="white"
         />
       </div>
+      <a
+        :href="PROJECT_FEED_PATH"
+        :type="PROJECT_FEED_TYPE"
+        class="mt-4 inline-block text-sm text-stats-dark underline"
+      >
+        {{ $t("projects.rss.subscribe") }}
+      </a>
     </header>
 
     <div class="mb-5 flex flex-wrap items-center justify-between gap-3">
@@ -227,11 +234,17 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import { PROJECT_STATES, PROJECT_SECTOR_KEYS } from "~/shared/articleSubmission";
+import { PROJECT_FEED_PATH, PROJECT_FEED_TYPE } from "~/shared/projectFeed";
+import { canonicalUrl } from "~/shared/seo";
 import { isRaster } from "~/shared/utils";
 import type { ProjectMapItem } from "~/shared/projectMap";
 const fetchContent = useContentFetch();
 
 const { $t, $translateDynamic } = useNuxtApp();
+const feedUrl = canonicalUrl(useRuntimeConfig().public.siteUrl, PROJECT_FEED_PATH, {});
+useHead(() => ({
+  link: [{ rel: "alternate", type: PROJECT_FEED_TYPE, href: feedUrl, title: $t("projects.rss.subscribe") }],
+}));
 const route = useRoute();
 const router = useRouter();
 const isMapView = computed(() => route.query.view === "map");

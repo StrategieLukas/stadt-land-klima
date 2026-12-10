@@ -929,6 +929,7 @@ export const translationKeys = [
   "projects.map.municipality_location",
   "projects.map.project_location",
   "projects.map.view_label",
+  "projects.rss.subscribe",
   "projects.sector.agriculture",
   "projects.sector.buildings",
   "projects.sector.electricity",
