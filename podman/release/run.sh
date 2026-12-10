@@ -206,7 +206,10 @@ case "$action" in
     touch "$state/stage.ok"
     ;;
   activate)
-    [[ -f "$state/stage.ok" && -f "$state/backup.verified" && "$(cat "$state/revision")" == "$(git rev-parse HEAD)" && -z "$(git status --porcelain)" ]] || { echo 'A clean staged revision and verified backup are required.' >&2; exit 1; }
+    [[ -f "$state/stage.ok" && "$(cat "$state/revision")" == "$(git rev-parse HEAD)" && -z "$(git status --porcelain)" ]] || { echo 'A clean staged revision is required.' >&2; exit 1; }
+    # Only an explicit staging setting in the private host file waives the backup.
+    deployment_target="$(env -u SLK_DEPLOYMENT_TARGET node "$SCRIPT_DIR/cli/host-environment.ts" "$config" node -p 'process.env.SLK_DEPLOYMENT_TARGET === "staging" ? "staging" : "production"')"
+    [[ "$deployment_target" == staging || -f "$state/backup.verified" ]] || { echo 'A verified backup is required for activation.' >&2; exit 1; }
     curl --fail --silent "http://127.0.0.1:${SLK_PODMAN_WEB_PORT:-9000}/api/public/pages/index" | node -e 'let b="";for await(const c of process.stdin)b+=c;const p=JSON.parse(b).page;if(!p?.id)throw Error("Missing homepage");process.stdout.write(JSON.stringify(p))' > "$state/homepage.before.json"
     # Snapshot block state for guarded rollback using the public read endpoint.
     page_id="$(node -e 'const p=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); console.log(p.id)' "$state/homepage.before.json")"

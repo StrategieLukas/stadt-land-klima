@@ -241,7 +241,7 @@ NEVER deploy to PRODUCTION or any other server. Ask user to confirm-verify if yo
 
 ### Rules for deployment
 
-- Use the deployment CLI to fetch application code from a pushed Git branch in the target server's checkout. Production deploys `origin/main`. Staging deploys the remote branch configured for its checkout.
-- Never transfer deployment source using Git bundles, source archives, file copies, or synced local working trees. Put all code changes on the target branch in Git before deploying.
-- Use the `deploy` user (i.e. `su deploy`) to run the deployment and keep all files there
-- DO NOT change files that are checked into the repository locally for the deployment. Instead, change them in the repository and inform the user that they need to be pushed.
+- Every deployment must use a clean `main` branch in the target environment's designated checkout, at the latest fetched `origin/main` commit. Use the deployment CLI as the `deploy` user. Verify that the running application serves the exact commit used for the build.
+- Every build must be reproducible from that commit using the checked-in build instructions, dependency lockfiles, and pinned build inputs. Record the full commit SHA for the release.
+- Merge all deployment source changes into `origin/main` before deployment. Never use Git bundles, source archives, file copies, synced working trees, feature branches, or any other workaround to deploy different source.
+- Never edit files or application state directly on a deployed environment. Make tracked changes in the repository and deploy them through the standard workflow. Change an environment's configuration directly only when the user explicitly requests that configuration change.

@@ -269,6 +269,18 @@ for these containers. Check collector receipt and compare oldest and newest
 stored records with the journal before declaring a past window recovered.
 [Vector journald source](https://vector.dev/docs/reference/configuration/sources/journald/)
 
+Staging also runs a `host_journal` source with `current_boot_only: true` and
+`since_now: true`. Its `exclude_matches.CONTAINER_NAME` list matches the
+application source's include list, and `exclude_matches._SYSTEMD_UNIT` contains
+`slk-vector.service`. Add it to the existing `records` transform inputs so new
+host records use the same normalized envelope and authenticated sink. Preserve
+the application source's cursor when activating host forwarding.
+
+Staging's retained text syslog and authentication history can be imported with
+its original timestamps under `service_name="syslog-archive"`. Tag imports
+with their migration and source file identifiers. Compare per-file receipt
+counts in VictoriaLogs before removing local copies.
+
 The analyser on `data2` uses `LOG_ENVIRONMENTS=production,staging` and emits
 one digest with environment-specific source coverage and findings. An absent
 staging deployment appears as a missing source. Use the actual Compose names

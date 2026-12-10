@@ -402,6 +402,13 @@ Its stack, CMS, database, extension, deployment and test groups share the provid
 port. Do not reintroduce another engine/proxy path. Existing private data/backups
 from the old deployment are preserved; source cleanup never deletes them.
 
+Automatic staging deployments fetch `origin/main` through the same tagged
+application release workflow as production. The fixed RAM, swap and disk
+preflight and verified recovery checkpoint apply to production. Staging keeps
+revision verification, the staged build, Directus YAML import and application
+rollback. Skipping the backup record during activation requires an explicit
+staging target in the private host configuration.
+
 Development acceptance on the installed Podman 5.4.2/podman-compose 1.6.0 host
 allows a verified AppArmor-enabled kernel where rootless Podman reports no
 effective LSM support. Production preflight still requires effective AppArmor or

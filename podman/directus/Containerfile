@@ -7,7 +7,15 @@ USER node
 COPY --chown=1000:1000 src/directus/cli /directus/cli
 COPY --chown=1000:1000 src/directus/extensions /directus/extensions
 # Keep shared application code at its source paths for CMS extensions.
-COPY --chown=1000:1000 src/frontend/shared/securityLog.ts src/frontend/shared/contentTranslationProtocol.ts src/frontend/shared/municipalityClassification.ts src/frontend/shared/thesisCategories.ts /frontend/shared/
+COPY --chown=1000:1000 \
+    src/frontend/shared/contentTranslationProtocol.ts \
+    src/frontend/shared/municipalityClassification.ts \
+    src/frontend/shared/publicCmsLog.ts \
+    src/frontend/shared/routeValues.ts \
+    src/frontend/shared/searchDocumentContent.ts \
+    src/frontend/shared/securityLog.ts \
+    src/frontend/shared/thesisCategories.ts \
+    /frontend/shared/
 USER root
 RUN mkdir -p /frontend/node_modules && ln -s /directus/cli/node_modules/zod /frontend/node_modules/zod
 USER node

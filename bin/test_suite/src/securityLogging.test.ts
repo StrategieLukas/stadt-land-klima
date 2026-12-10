@@ -26,6 +26,21 @@ const userA = "11111111-1111-4111-8111-111111111111";
 const userB = "22222222-2222-4222-8222-222222222222";
 const secret = "PRIVATE-CREDENTIAL-DO-NOT-LOG";
 const ua = `Mozilla/5.0 (Linux) Chrome/140.0 HeadlessChrome/140.0 email=private@example.org ip=203.0.113.42 token=${secret}\r\nforged`;
+
+test("the Directus application image copies shared audit and extension modules", () => {
+  const containerfile = readFileSync(new URL("../../../podman/directus/Containerfile", import.meta.url), "utf8");
+  const sharedCopy = containerfile
+    .replace(/\\\r?\n\s*/g, " ")
+    .split("\n")
+    .find((line) => line.startsWith("COPY ") && line.endsWith(" /frontend/shared/"));
+  assert.ok(sharedCopy);
+  const sources = new Set(sharedCopy.split(/\s+/));
+  assert.ok(sources.has("src/frontend/shared/securityLog.ts"));
+  assert.ok(sources.has("src/frontend/shared/publicCmsLog.ts"));
+  assert.ok(sources.has("src/frontend/shared/routeValues.ts"));
+  assert.ok(sources.has("src/frontend/shared/searchDocumentContent.ts"));
+});
+
 function sink() {
   const rows: { level: string; record: Record<string, unknown> }[] = [];
   const logger = Object.fromEntries(

@@ -325,54 +325,58 @@ export async function updateApplicationRelease(
     }
   }
   if (!tag) throw new Error("Existing release attempts must be reviewed before retrying");
-  const unit = releaseBackupUnit(tag);
-  if (
-    (await execute("systemctl", ["show", unit, "--property=LoadState", "--value"], { capture: true })).trim() !==
-    "loaded"
-  )
-    throw new Error("Install the reviewed host maintenance configuration once to enable release backups");
-  try {
-    await execute("sudo", ["-n", "-l", "/usr/bin/systemctl", "start", unit], { capture: true });
-  } catch {
-    throw new Error("Install the reviewed release-backup sudo rule before updating; no application was changed");
-  }
   const state = join(releases, tag);
   environment.SLK_RELEASE_PREVIOUS_REVISION = active;
   const release = (action: string) => cli(["release", action, config, tag, previous, "--env", "production"]);
-  console.log(`Backing up ${previous}; preparing ${tag} from origin/main.`);
-  await release("backup");
-  await verifyCheckpoint(state, process.getuid!());
-  const request = join(releases, `backup.request.${randomUUID()}.tmp`);
-  writeFileSync(request, JSON.stringify({ tag }) + "\n", { mode: 0o600, flag: "wx" });
-  renameSync(request, join(releases, "backup.request.json"));
-  await execute("sudo", ["-n", "/usr/bin/systemctl", "start", unit]);
-  privateReleasePath(join(state, "backup.offhost.json"), process.getuid!());
-  const proof = JSON.parse(readFileSync(join(state, "backup.offhost.json"), "utf8")) as Record<string, unknown>;
-  if (
-    proof.tag !== tag ||
-    typeof proof.snapshot !== "string" ||
-    !/^[a-f0-9]{8,64}$/.test(proof.snapshot) ||
-    proof.manifest !== (await fileDigest(join(state, "backups.sha256")))
-  )
-    throw new Error("Off-host verification does not match this checkpoint");
-  const database = await execute(
-    "podman",
-    [
-      "--remote=false",
-      "ps",
-      "-q",
-      "--filter",
-      `label=io.podman.compose.project=${project}`,
-      "--filter",
-      "label=io.podman.compose.service=db",
-    ],
-    { capture: true },
-  );
-  await restoreReleaseDatabase(state, database, execute);
-  writeFileSync(join(state, "backup.verified"), "Off-host checksums and isolated database restore verified.\n", {
-    mode: 0o600,
-    flag: "wx",
-  });
+  if (deployment === "production") {
+    const unit = releaseBackupUnit(tag);
+    if (
+      (await execute("systemctl", ["show", unit, "--property=LoadState", "--value"], { capture: true })).trim() !==
+      "loaded"
+    )
+      throw new Error("Install the reviewed host maintenance configuration once to enable release backups");
+    try {
+      await execute("sudo", ["-n", "-l", "/usr/bin/systemctl", "start", unit], { capture: true });
+    } catch {
+      throw new Error("Install the reviewed release-backup sudo rule before updating; no application was changed");
+    }
+    console.log(`Backing up ${previous}; preparing ${tag} from origin/main.`);
+    await release("backup");
+    await verifyCheckpoint(state, process.getuid!());
+    const request = join(releases, `backup.request.${randomUUID()}.tmp`);
+    writeFileSync(request, JSON.stringify({ tag }) + "\n", { mode: 0o600, flag: "wx" });
+    renameSync(request, join(releases, "backup.request.json"));
+    await execute("sudo", ["-n", "/usr/bin/systemctl", "start", unit]);
+    privateReleasePath(join(state, "backup.offhost.json"), process.getuid!());
+    const proof = JSON.parse(readFileSync(join(state, "backup.offhost.json"), "utf8")) as Record<string, unknown>;
+    if (
+      proof.tag !== tag ||
+      typeof proof.snapshot !== "string" ||
+      !/^[a-f0-9]{8,64}$/.test(proof.snapshot) ||
+      proof.manifest !== (await fileDigest(join(state, "backups.sha256")))
+    )
+      throw new Error("Off-host verification does not match this checkpoint");
+    const database = await execute(
+      "podman",
+      [
+        "--remote=false",
+        "ps",
+        "-q",
+        "--filter",
+        `label=io.podman.compose.project=${project}`,
+        "--filter",
+        "label=io.podman.compose.service=db",
+      ],
+      { capture: true },
+    );
+    await restoreReleaseDatabase(state, database, execute);
+    writeFileSync(join(state, "backup.verified"), "Off-host checksums and isolated database restore verified.\n", {
+      mode: 0o600,
+      flag: "wx",
+    });
+  } else {
+    console.log(`Preparing ${tag} from origin/main for staging.`);
+  }
   await selectMain();
   await execute("npm", ["ci", "--prefix", "bin", "--ignore-scripts", "--no-audit", "--no-fund"]);
   await prepareReleaseRuntimes(repository, execute);
@@ -474,9 +478,13 @@ export async function releaseUpdate(explicit: string | undefined, deployment: Re
   process.env.XDG_RUNTIME_DIR ||= `/run/user/${process.getuid()}`;
   process.env.DBUS_SESSION_BUS_ADDRESS ||= `unix:path=${process.env.XDG_RUNTIME_DIR}/bus`;
   const rt = await runtime("production", "doctor");
-  const store = await run("podman", ["--remote=false", "info", "--format", "{{.Store.GraphRoot}}"], { capture: true });
-  const disk = statfsSync(store);
-  assertReleaseResources(readFileSync("/proc/meminfo", "utf8"), disk.bavail * disk.bsize);
+  if (deployment === "production") {
+    const store = await run("podman", ["--remote=false", "info", "--format", "{{.Store.GraphRoot}}"], {
+      capture: true,
+    });
+    const disk = statfsSync(store);
+    assertReleaseResources(readFileSync("/proc/meminfo", "utf8"), disk.bavail * disk.bsize);
+  }
   const lock = join(process.env.XDG_RUNTIME_DIR, "slk-podman", `${rt.project}.update.lock`);
   const unit = `slk-release-update-${rt.project}-${randomUUID().slice(0, 8)}`;
   console.log(`Updating ${deployment} from origin/main. Follow progress: journalctl --user -u ${unit} -f`);
