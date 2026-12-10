@@ -179,3 +179,28 @@ test("candidate deadlines use Berlin end of day across summer and winter time", 
   assert.equal(getBerlinEndOfDay("2026-07-01")?.toISOString(), "2026-07-01T21:59:59.999Z");
   assert.equal(getBerlinEndOfDay("2026-12-01")?.toISOString(), "2026-12-01T22:59:59.999Z");
 });
+
+test("local group responses retain leading-zero ARS and strip source metadata", async () => {
+  const { LocalGroupsResponseSchema } = await import("../../../src/frontend/shared/contracts/localGroups.js");
+  const area = { ars: "010020000000", name: "Kiel" };
+  const id = randomUUID();
+  const logo = { id: randomUUID(), type: "image/png", uploadOrigin: "private" };
+  const group = {
+    id,
+    name: "Kiel Climate Group",
+    url: "https://example.org/kiel",
+    logo,
+    source_snapshot: { internal: true },
+  };
+  assert.deepEqual(LocalGroupsResponseSchema.parse({ area, groups: [group] }), {
+    area,
+    groups: [{ id, name: group.name, url: group.url, logo: { id: logo.id, type: logo.type } }],
+  });
+  for (const url of ["https://service:credential@example.org/", "javascript:alert(1)", "//example.org/"]) {
+    assert.equal(LocalGroupsResponseSchema.safeParse({ area, groups: [{ ...group, url }] }).success, false);
+  }
+  assert.equal(
+    LocalGroupsResponseSchema.safeParse({ area: { ...area, ars: "10020000000" }, groups: [] }).success,
+    false,
+  );
+});
