@@ -541,6 +541,32 @@ permissions:
       - status
       - image
       - image_credits
+  - collection: local_group_areas
+    action: read
+    permissions:
+      group_id:
+        status:
+          _eq: published
+    validation: {}
+    presets: null
+    fields:
+      - ars
+      - area_name
+      - area_slug
+      - group_id
+  - collection: local_groups
+    action: read
+    permissions:
+      status:
+        _eq: published
+    validation: {}
+    presets: null
+    fields:
+      - id
+      - name
+      - url
+      - logo
+      - status
   - collection: municipalities
     action: read
     permissions: {}

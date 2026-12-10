@@ -21,7 +21,11 @@ const { renderToString } = frontend(
   "@vue/server-renderer",
 ) as typeof import("../../../src/frontend/node_modules/@vue/server-renderer/dist/server-renderer.d.ts");
 
-function loadComposables(route: { path: string; query: Record<string, unknown> }, locale: Locale) {
+function loadComposables(
+  route: { path: string; query: Record<string, unknown> },
+  locale: Locale,
+  noindexPath: string | null,
+) {
   const source = readFileSync(new URL("../../../src/frontend/composables/usePageSeo.ts", import.meta.url), "utf8");
   const compiled = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
@@ -32,6 +36,7 @@ function loadComposables(route: { path: string; query: Record<string, unknown> }
     "#imports": {
       ...unhead,
       useRoute: () => route,
+      useState: () => vue.ref(noindexPath),
       useRuntimeConfig: () => ({
         public: { siteUrl: "https://future.stadt-land-klima.de", clientDirectusUrl: "/backend" },
       }),
@@ -59,10 +64,11 @@ async function renderMetadata(
   options: unknown = {},
   locale: Locale = "de-DE",
   query: Record<string, unknown> = {},
+  noindexPath: string | null = null,
 ) {
   const head = createHead();
   head.push({ link: [{ rel: "stylesheet", href: "/app.css" }], style: [{ textContent: "x".repeat(40_000) }] });
-  const hooks = loadComposables({ path, query }, locale);
+  const hooks = loadComposables({ path, query }, locale, noindexPath);
   const page = {
     setup() {
       hooks.usePageSeo(options);
@@ -164,6 +170,16 @@ test("preview/candidate URLs emit no canonical or secret-bearing social identifi
         !html.includes("Private draft prose"),
     );
   }
+});
+
+test("a mapped municipality 404 emits noindex and omits the canonical link", async () => {
+  const path = "/municipalities/stadtkreis-stuttgart";
+  const missing = await renderMetadata(path, {}, "de-DE", {}, path);
+  const known = await renderMetadata("/municipalities/kreisfreie-stadt-kiel", {}, "de-DE", {}, path);
+  assert.equal(meta(missing, "robots"), "noindex, nofollow, noarchive");
+  assert.doesNotMatch(missing, /rel="canonical"/);
+  assert.match(meta(known, "robots"), /^index, follow/);
+  assert.match(known, /rel="canonical"/);
 });
 
 test("metadata prose preserves Unicode and word boundaries while discarding markup, scripts and CMS placeholders", () => {

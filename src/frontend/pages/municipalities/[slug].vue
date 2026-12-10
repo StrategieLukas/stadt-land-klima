@@ -27,6 +27,7 @@
         </div>
       </div>
     </div>
+    <LocalGroupLinks :groups="localGroups" invite />
   </div>
 
   <!-- IN_PROGRESS_LOCKED: incomplete rating, requires ?preview=true -->
@@ -53,6 +54,7 @@
         </div>
       </div>
     </div>
+    <LocalGroupLinks :groups="localGroups" invite />
     <NearbyMunicipalitiesCarousel
       v-if="directusData.municipalityScore.municipality.ars"
       :ars="directusData.municipalityScore.municipality.ars"
@@ -117,6 +119,7 @@
       <detail-municipality
         :municipality-score="directusData.municipalityScore"
         :ratings-by-sector="directusData.ratingsBySector ?? {}"
+        :local-groups="localGroups"
       ></detail-municipality>
     </article>
 
@@ -259,6 +262,7 @@
               color="dark-green"
             />
           </MunicipalityActionBox>
+          <LocalGroupLinks :groups="localGroups" invite />
         </div>
         <div class="pb-4 lg:col-span-1">
           <div class="space-y-6 lg:sticky lg:top-24">
@@ -289,6 +293,13 @@
     <NuxtLink :to="backHref" class="font-heading text-h4 text-light-blue"> ← {{ backLabel }} </NuxtLink>
   </div>
 
+  <!-- Municipality lookup failed, but the curated area has local groups. -->
+  <div v-else-if="missing && groupData?.area && localGroups.length" class="my-8">
+    <NuxtLink :to="backHref" class="font-heading text-h4 text-light-blue"> ← {{ backLabel }} </NuxtLink>
+    <MunicipalityDetailHero :name="groupData.area.name" :introduction="$t('municipality.hero.unrated_introduction')" />
+    <LocalGroupLinks :groups="localGroups" invite />
+  </div>
+
   <!-- Case 3: Not found anywhere -->
   <div v-else>
     <NuxtLink :to="backHref" class="font-heading text-h4 text-light-blue"> ← {{ backLabel }} </NuxtLink>
@@ -303,6 +314,7 @@ import type { Municipality } from "~/types/components/municipality";
 import { Icon } from "@iconify/vue";
 import { useMunicipalityPageState } from "~/composables/useMunicipalityPageState";
 import { useReferrer } from "~/composables/useReferrer";
+import { LocalGroupsResponseSchema, MunicipalityArsSchema } from "~/shared/contracts/localGroups";
 import { MunicipalityPageSchema } from "~/shared/contracts/municipality";
 import { parseGeoCenter } from "~/shared/contracts/geometry";
 import { routeSlug, singleRouteValue } from "~/shared/routeValues";
@@ -371,6 +383,7 @@ const { backHref, backLabel } = useReferrer(
 // Change the URL to match the catalog version, if it didn't to begin with
 if (import.meta.client && route.query.v != selectedCatalogVersion.name) {
   onMounted(() => {
+    if (missing) return;
     void router.replace({ query: { ...route.query, v: selectedCatalogVersion.name } });
   });
 }
@@ -378,7 +391,7 @@ if (import.meta.client && route.query.v != selectedCatalogVersion.name) {
 // If no Directus data, fetch the area through the Nuxt server endpoint so the
 // same lookup works during SSR and client-side navigation.
 const slzAreaLookup = useAsyncData(`slz-area-${slug}`, async () => {
-  if (directusData?.municipalityScore) return null;
+  if (directusData?.municipalityScore?.published) return null;
   try {
     const data = await $fetch("/api/area-by-slug", {
       query: { slug },
@@ -435,17 +448,38 @@ const {
   previewAuthorized,
 });
 
-// Show 404 once all look-ups have settled and nothing was found.
-// Guard: if directusMuniBySlug resolves (published-but-unscored edge case), suppress the 404.
-watch(
-  [pageView, directusMuniBySlug],
-  ([view, muniBySlug]) => {
-    if (view === PV.NOT_FOUND && !muniBySlug) {
-      showError({ statusCode: 404, statusMessage: "Gemeinde nicht gefunden" });
-    }
-  },
-  { immediate: true },
+// A verified public area or a published score supplies the ARS. The curated
+// alias is used only when the municipality route would otherwise return 404.
+const missing = pageView.value === PV.NOT_FOUND && !directusMuniBySlug.value;
+const ars = MunicipalityArsSchema.safeParse(
+  (directusData.municipalityScore?.published ? directusData.municipalityScore.municipality.ars : null) ??
+    slzArea.value?.ars,
 );
+const groupSelector = ars.success ? ars.data : missing ? slug : null;
+const { data: groupData } = await useAsyncData(`municipality-local-groups-${groupSelector}`, async () => {
+  if (!groupSelector) return { area: null, groups: [] };
+  try {
+    return LocalGroupsResponseSchema.parse(
+      await $fetch(`/api/public/local-groups/${encodeURIComponent(groupSelector)}`, { timeout: 2000 }),
+    );
+  } catch {
+    return { area: null, groups: [] };
+  }
+});
+const localGroups = computed(() => groupData.value?.groups ?? []);
+const noindexPath = useState<string | null>("slk-noindex-path", () => null);
+if (!missing && noindexPath.value === route.path) noindexPath.value = null;
+if (missing) {
+  if (!groupData.value?.area || !groupData.value.groups.length) {
+    throw createError({ statusCode: 404, statusMessage: "Municipality not found", fatal: true });
+  }
+  noindexPath.value = route.path;
+  if (import.meta.server) {
+    const event = useRequestEvent();
+    if (event) setResponseStatus(event, 404);
+    useResponseHeader("X-Robots-Tag").value = "noindex, nofollow, noarchive";
+  }
+}
 
 // Copy-to-clipboard state for share buttons
 const copiedState = reactive({ preview: false, draft: false });
@@ -469,7 +503,8 @@ const previewMuniName = computed(
 );
 
 // MetaTags
-const pageTitle = directusData?.municipalityScore?.municipality?.name ?? slzArea.value?.name ?? slug;
+const pageTitle =
+  directusData?.municipalityScore?.municipality?.name ?? slzArea.value?.name ?? groupData.value?.area?.name ?? slug;
 const title = ref(pageTitle);
 const seoText = useSeoText();
 const { $locale } = useNuxtApp();

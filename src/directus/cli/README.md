@@ -109,3 +109,34 @@ confirmed destination copy with its source still published, which a retry can
 finish if the destination still matches. Keep editing paused during migration.
 
 Run `npm test` for compiler, source-coverage, migration regression and CLI gates.
+
+### Refresh local climate groups
+
+Run the catalog refresh from the checkout using the CLI operator credential and
+a website origin that can resolve Stadt.Land.Zahl areas. Run one refresh at a
+time per source. Review each source about twice a year.
+
+```bash
+node --env-file=src/directus/.env --import ./src/directus/cli/node_modules/tsx/dist/loader.mjs \
+  src/directus/cli/importLocalGroups.ts --source fff
+```
+
+Set `FRONTEND_DIRECTUS_URL` to the Directus origin and `LOCAL_GROUP_AREAS_URL` to
+the website origin when running outside the Compose network. Sources are `fff`,
+`ffb` and `localzero`. Preview the additions, changed source entries, unresolved
+rows and missing entries before repeating the command with `--apply`. The latter
+creates drafts for new groups with a usable link and refreshes source snapshots.
+Review possible duplicates across networks, stale links, and unresolved coverage
+in Directus. Published fields, logos, assignments and status remain editor-owned.
+
+Use `--mapping mapping.json` for reviewed ARS matches. The JSON object maps partner
+entry keys from the report to ARS strings. Use `--input export.json` for a reviewed
+export with an array of `{ "key", "name", "url", "place", "state", "ars" }` records.
+Use JSON null for an unavailable field. Place, state and ARS can be omitted. For
+district chapters, review coverage manually and add each municipality in Directus.
+
+Select a curated asset from `local_group_logos` before publishing. To add an
+independent initiative, create it in **Lokale Klimagruppen** and add its coverage
+under **Einsatzorte** using the Stadt.Land.Zahl place picker or a known ARS. For an
+existing CMS municipality, its local group picker uses the saved ARS. Assignments
+made in the picker are saved immediately.

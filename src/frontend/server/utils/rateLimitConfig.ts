@@ -17,6 +17,8 @@ export interface RateLimitPreset {
 }
 
 export const RATE_LIMIT_CONFIG: Record<string, RateLimitPreset> = {
+  "local-group-logo": { max: 10, windowSeconds: 60 },
+  "local-group-area-search": { max: 10, windowSeconds: 60 },
   "municipality-updates": { max: 10, windowSeconds: 60 },
   "municipality-social-image": { max: 10, windowSeconds: 60 },
   "job-social-image": { max: 10, windowSeconds: 60 },

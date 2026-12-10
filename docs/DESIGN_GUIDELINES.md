@@ -431,3 +431,13 @@ flow references and manual-only gaps current when these designs change.
 Regional travel-time KPIs use inclusive upper bands at 20, 40, 60 and 90 minutes,
 from dark green to red as travel time rises. KPI cards, collection tiles and the
 threshold bar share this direction; missing values retain their neutral state.
+
+## Local climate groups
+
+Show the shared local group list inside the rated municipality's **Mitmachen**
+accordion at both breakpoints. The accordion also opens for group links when
+there is no contact text. Place the same list near the join or start-team action
+for an unrated town and in the municipality-specific 404 when an exact area match
+exists. Use compact, wrapping links with contained logos and visible names.
+Keep a legible logo backing in dark mode and a visible keyboard focus outline.
+Omit the list when there are no public groups. See the [link component](../src/frontend/components/LocalGroupLinks.vue).
