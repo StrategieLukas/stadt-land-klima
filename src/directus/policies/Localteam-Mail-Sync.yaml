@@ -1,0 +1,37 @@
+name: Localteam-Mail-Sync
+icon: forward_to_inbox
+description: Private mail-sync access to current localteams and their active administrators.
+enforce_tfa: false
+admin_access: false
+app_access: false
+permissions:
+  - collection: directus_users
+    action: read
+    permissions:
+      status:
+        _eq: active
+      administered_localteams:
+        _some:
+          status:
+            _in:
+              - draft
+              - published
+    validation: null
+    presets: null
+    fields:
+      - email
+      - status
+  - collection: localteams
+    action: read
+    permissions:
+      status:
+        _in:
+          - draft
+          - published
+    validation: null
+    presets: null
+    fields:
+      - id
+      - slug
+      - status
+      - admin_id

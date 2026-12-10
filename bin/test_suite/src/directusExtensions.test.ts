@@ -312,7 +312,7 @@ test("consent hook retains service-role exemptions and requires both current leg
     }
     async readByQuery(query: { filter?: { name?: { _in: string[] } } }) {
       if (this.collection === "directus_roles") {
-        for (const name of ["Frontend-Public", "Frontend-Server", "Frontend-Preview"])
+        for (const name of ["Frontend-Public", "Frontend-Server", "Frontend-Preview", "Localteam-Mail-Sync"])
           assert.ok(query.filter?.name?._in.includes(name));
         return [{ id: "frontend-role" }];
       }

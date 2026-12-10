@@ -1,0 +1,5 @@
+name: Localteam-Mail-Sync
+icon: forward_to_inbox
+description: Service role for resolving localteam forwarding recipients.
+policies:
+  - Localteam-Mail-Sync
