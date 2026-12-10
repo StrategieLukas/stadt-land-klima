@@ -881,10 +881,21 @@ async function completePublicWahlcheck(
     );
     assertEqual(sharepicPng.readUInt32BE(16), 1080, "The personal sharepic download must use Instagram Story width");
     assertEqual(sharepicPng.readUInt32BE(20), 1920, "The personal sharepic download must use Instagram Story height");
-    await waitFor("public Wahlcheck share URL generated", async () => page.url().includes("share="), {
-      timeoutMs: 10_000,
-      intervalMs: 500,
+    const resultUrl = new URL(page.url());
+    assert(
+      !resultUrl.searchParams.has("share") && !resultUrl.hash.includes("share="),
+      "Ordinary result URLs contain no profile",
+    );
+    await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: resultUrl.origin });
+    await page.getByTestId("wahlcheck-share-link-copy").click();
+    const copied = await waitFor("explicit profile link in clipboard", async () => {
+      const value = await page.evaluate(() => navigator.clipboard.readText());
+      return value || false;
     });
+    const copiedUrl = new URL(copied);
+    assert(new URLSearchParams(copiedUrl.hash.slice(1)).has("share"), "Explicit share links use a fragment");
+    assert(!copiedUrl.searchParams.has("share"), "Copying never puts a profile in the HTTP query");
+    assertEqual(page.url(), resultUrl.href, "Copying keeps the browser URL clear");
 
     await waitFor(
       "public Wahlcheck completion tracked",

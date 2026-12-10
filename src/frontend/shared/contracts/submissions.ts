@@ -8,6 +8,8 @@ const mathChallenge = z.object({
 });
 export const FeedbackTypeSchema = z.enum([
   "legal",
+  "illegal_content",
+  "privacy_request",
   "bug",
   "inaccuracy",
   "suggestion",
@@ -19,16 +21,36 @@ export const FeedbackTypeSchema = z.enum([
   "other",
 ]);
 export type FeedbackType = z.infer<typeof FeedbackTypeSchema>;
-export const FeedbackRequestSchema = z.strictObject({
-  title: requiredText(200),
-  type: FeedbackTypeSchema,
-  content: requiredText(5000),
-  name: requiredText(200),
-  contact: email,
-  sendCopy: z.boolean().default(false),
-  altcha: captcha,
-  mathChallenge,
-});
+export const FeedbackRequestSchema = z
+  .strictObject({
+    title: requiredText(200),
+    type: FeedbackTypeSchema,
+    content: requiredText(5000),
+    name: z.string().trim().max(200),
+    contact: z.union([email, z.literal("")]),
+    notice: z
+      .strictObject({
+        location: requiredText(2000).refine((value) => {
+          try {
+            const url = new URL(value);
+            return ["https:", "http:"].includes(url.protocol) && !url.username && !url.password;
+          } catch {
+            return false;
+          }
+        }),
+        goodFaith: z.literal(true),
+        contactException: z.boolean(),
+      })
+      .optional(),
+    sendCopy: z.boolean().default(false),
+    altcha: captcha,
+    mathChallenge,
+  })
+  .refine(({ type, notice, name, contact }) =>
+    type === "illegal_content"
+      ? Boolean(notice && (notice.contactException ? !name && !contact : name && contact))
+      : Boolean(!notice && name && contact),
+  );
 export type FeedbackRequest = z.input<typeof FeedbackRequestSchema>;
 export const RegistrationRequestSchema = z.strictObject({
   firstName: requiredText(200),

@@ -78,8 +78,8 @@
       },
       {
         "type": "hook",
-        "name": "public-assets",
-        "source": "./src/public-assets/index.ts"
+        "name": "moderation-case",
+        "source": "./src/moderation-case/index.ts"
       },
       {
         "type": "hook",

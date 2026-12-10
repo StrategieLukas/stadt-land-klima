@@ -1,0 +1,22 @@
+collection: agreement_versions
+field: released_at
+type: timestamp
+meta:
+  collection: agreement_versions
+  field: released_at
+  interface: datetime
+  options: null
+  readonly: true
+  hidden: true
+  required: false
+  width: half
+schema:
+  name: released_at
+  table: agreement_versions
+  data_type: timestamp with time zone
+  default_value: null
+  max_length: null
+  is_nullable: true
+  is_unique: false
+  is_primary_key: false
+  has_auto_increment: false

@@ -120,16 +120,17 @@ test("consent endpoints reject anonymous callers and resolve a missing request s
     async readByQuery() {
       return this.collection === "agreement_versions"
         ? [
-            { id: "terms", type: "terms_of_service", version: "1" },
+            { id: "terms", type: "terms_of_service", version: "1", legal_text: "Terms" },
             { id: "privacy", type: "data_protection", version: "2" },
           ]
         : [{ consent_target: "terms" }, { consent_target: "privacy" }];
     }
   }
-  const extension = load<{ default: (router: unknown, context: unknown) => void }>(
+  const extension = load<{ default: { id: string; handler: (router: unknown, context: unknown) => void } }>(
     "consent-management/src/consent/endpoint/index.ts",
   );
-  extension.default(
+  assert.equal(extension.default.id, "consent");
+  extension.default.handler(
     {
       get: (path: string, handler: Handler) => routes.set(path, handler),
       post: (path: string, handler: Handler) => routes.set(path, handler),
@@ -143,7 +144,7 @@ test("consent endpoints reject anonymous callers and resolve a missing request s
       },
     },
   );
-  assert.equal(routes.size, 4);
+  assert.equal(routes.size, 3);
   for (const handler of routes.values()) {
     const reply = response();
     await handler({}, reply);
@@ -152,7 +153,7 @@ test("consent endpoints reject anonymous callers and resolve a missing request s
   assert.equal(schemaReads, 0);
   assert.equal(serviceOptions.length, 0);
   const reply = response();
-  await routes.get("/consent/status")!({ accountability: { user: "fixture-user" } }, reply);
+  await routes.get("/status")!({ accountability: { user: "fixture-user" } }, reply);
   assert.equal(schemaReads, 1);
   assert.equal(reply.code, 200);
   assert.equal((reply.body as { hasAccepted: boolean }).hasAccepted, true);
@@ -160,7 +161,7 @@ test("consent endpoints reject anonymous callers and resolve a missing request s
     assert.equal(options.schema, schema);
     assert.equal(options.accountability, null);
   }
-  await routes.get("/consent/status")!({ accountability: { user: "fixture-user" }, schema }, response());
+  await routes.get("/status")!({ accountability: { user: "fixture-user" }, schema }, response());
   assert.equal(schemaReads, 1, "reuse the request schema when Directus provides it");
 });
 
@@ -299,7 +300,7 @@ test("weekly rating reports support both production hostnames and recheck before
   }
 });
 
-test("consent hook retains service-role exemptions and requires both current legal agreements", async () => {
+test("consent hook retains service-role exemptions and protects contribution writes", async () => {
   type Filter = (items: unknown, meta: { collection: string }, context: unknown) => Promise<unknown>;
   const filters = new Map<string, Filter>();
   let role = "ordinary-role";
@@ -317,13 +318,8 @@ test("consent hook retains service-role exemptions and requires both current leg
         return [{ id: "frontend-role" }];
       }
       if (this.collection === "agreement_versions")
-        return configured
-          ? [
-              { id: "terms", type: "terms_of_service" },
-              { id: "privacy", type: "data_protection" },
-            ]
-          : [];
-      return accepted.map((consent_target) => ({ consent_target }));
+        return configured ? [{ id: "terms", type: "terms_of_service" }] : [];
+      return accepted.filter((target) => target === "terms").map((id) => ({ id }));
     }
   }
   const extension = load<{ default: (registrar: unknown, context: unknown) => void }>(
@@ -342,9 +338,9 @@ test("consent hook retains service-role exemptions and requires both current leg
     role = "frontend-role";
     assert.equal(await handler(items, { collection: "ratings_measures" }, context), items);
     role = "ordinary-role";
-    accepted = ["terms"];
+    accepted = ["privacy"];
     await assert.rejects(handler(items, { collection: "ratings_measures" }, context), { code: "CONSENT_NOT_ACCEPTED" });
-    accepted = ["terms", "privacy"];
+    accepted = ["terms"];
     assert.equal(await handler(items, { collection: "ratings_measures" }, context), items);
     configured = false;
     await assert.rejects(handler(items, { collection: "ratings_measures" }, context), {
@@ -611,7 +607,7 @@ test("Wahlcheck relation guards reject foreign and nested election writes and sc
     { "@directus/extensions-sdk": { defineHook: (handler: unknown) => handler } },
   );
   hook.default(
-    { filter: (name: string, handler: Filter) => filters.set(name, handler) },
+    { filter: (name: string, handler: Filter) => filters.set(name, handler), action() {} },
     {
       services: { ItemsService },
       getSchema: async () => ({ collections: {} }),
@@ -657,6 +653,8 @@ test("contact notifications use checked server routing, keep legacy defaults and
   runInNewContext(prepare.options.code, { module }, { timeout: 1000 });
   const expected = {
     legal: "legal",
+    illegal_content: "legal",
+    privacy_request: "legal",
     inaccuracy: "legal",
     bug: "info",
     suggestion: "info",
@@ -695,7 +693,10 @@ test("contact notifications use checked server routing, keep legacy defaults and
       },
     });
     assert.equal(prepared.recipient, `${mailbox}@stadt-land-klima.de`, type);
-    assert.equal(prepared.content, "&lt;script&gt;bad()&lt;/script&gt;&amp;");
+    if (type === "illegal_content" || type === "privacy_request") {
+      assert.match(prepared.content, /Vorgang in Directus/);
+      assert.equal(prepared.sender_contact, "");
+    } else assert.equal(prepared.content, "&lt;script&gt;bad()&lt;/script&gt;&amp;");
     assert.ok(!prepared.sender_name.includes("<"));
   }
   const prepareRecipient = async (notification_email: string) =>

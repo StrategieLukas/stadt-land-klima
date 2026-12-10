@@ -1,0 +1,28 @@
+collection: content_rights
+field: content_collection
+type: string
+meta:
+  collection: content_rights
+  field: content_collection
+  interface: input
+  options:
+    trim: true
+  readonly: false
+  hidden: false
+  required: true
+  sort: 2
+  special: null
+  translations:
+    - language: de-DE
+      translation: "Inhaltssammlung"
+  width: full
+schema:
+  name: content_collection
+  table: content_rights
+  data_type: character varying
+  default_value: null
+  max_length: 255
+  is_nullable: true
+  is_unique: false
+  is_primary_key: false
+  has_auto_increment: false

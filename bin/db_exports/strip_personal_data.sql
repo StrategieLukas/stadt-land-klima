@@ -288,6 +288,19 @@ SET
   content = 'Anonymisierter Inhalt',
   internal_response_summary = NULL;
 
+-- Reporting evidence may contain user data, third-party details or sensitive URLs.
+DELETE FROM feedback WHERE type IN ('illegal_content', 'privacy_request');
+
+DO $$
+BEGIN
+  IF to_regclass('content_rights') IS NOT NULL THEN
+    TRUNCATE content_rights;
+  END IF;
+  IF to_regclass('election_mail_deliveries') IS NOT NULL THEN
+    TRUNCATE election_mail_deliveries, election_mail_approvals;
+  END IF;
+END $$;
+
 UPDATE localteams
 SET internal_comment = NULL;
 

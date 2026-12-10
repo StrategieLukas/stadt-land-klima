@@ -198,6 +198,21 @@ rollback. Commands are in [the deployment runbook](DEPLOYMENT_CHECKLIST.md).
 - PDF execution bounds input, time, termination and output buffers; Typst downloads
   are checksum verified. CSV export escapes spreadsheet formula prefixes.
 
+- Terms acceptance binds the displayed version and hash to an authenticated
+  account in a transaction. The privacy notice is information. Newsletter
+  subscription and withdrawal stay with Listmonk.
+- Content notices and data-rights requests use a separate MFA-protected reviewer
+  role. Routine notification email carries a case reference and does not carry
+  the evidence. See [compliance operations](docs/COMPLIANCE_OPERATIONS.md) for
+  decisions, reversible restrictions and response workflows.
+- Folderless files stay private. The spare Frontend-Public identity reads only
+  the explicit public folder. Native raster upload and import decode and re-encode
+  JPEG, PNG and WebP under the pinned runtime before storage.
+- Election mail requires an approved input fingerprint and a persistent
+  reservation before delivery. Recipient links are never copied to an
+  administrative CC. Ordinary visitor result addresses contain no answer
+  profile. Analytics is opt-in and third-party video is click-to-load.
+
 ## Pinned Directus and dependency security
 
 The pinned CMS image applies exact-source guards before startup. Unknown source

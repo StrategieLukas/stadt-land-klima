@@ -1,0 +1,3 @@
+language: en-GB
+key: auth.otp.invalid
+value: "That code is invalid. Enter a new code."

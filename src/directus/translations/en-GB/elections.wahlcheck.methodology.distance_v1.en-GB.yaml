@@ -1,0 +1,3 @@
+language: en-GB
+key: elections.wahlcheck.methodology.distance_v1
+value: "Method 1. Each statement answered by both sides is worth zero to four points based on the distance between their answers. Double weighting doubles both the earned and possible points. Missing answers are skipped. The match is the earned share of possible points, rounded to the nearest percent."

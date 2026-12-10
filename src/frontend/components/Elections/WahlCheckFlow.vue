@@ -246,89 +246,31 @@ function loadFromSessionStorage() {
   }
 }
 
-// Update URL with shareable parameters when answers change
-function updateShareableUrl() {
-  if (currentStep.value !== 3) {
-    return;
-  }
-  if (typeof window === "undefined") {
-    return;
-  }
-
-  try {
-    // Check if we have election data
-    if (!electionData.value?.election?.id) {
-      return;
-    }
-
-    // Check if we have user answers
-    if (Object.keys(userAnswers.value).length === 0) {
-      return;
-    }
-
-    // Encode user answers and double-weighted questions
-    const doubleWeightedArray = Array.from(doubleWeightedQuestions.value);
-
-    const shareData = {
-      answers: userAnswers.value,
-      doubleWeighted: doubleWeightedArray,
-      electionId: electionData.value?.election?.id,
-    };
-
-    // Convert to JSON and encode
-    const jsonString = JSON.stringify(shareData);
-    const encoded = btoa(encodeURIComponent(jsonString));
-
-    // Update URL without reloading
-    const query =
-      wahlcheckTheme.value === "localzero"
-        ? new URLSearchParams({ share: encoded, theme: "localzero" }).toString()
-        : `share=${encoded}`;
-    const newUrl = `${window.location.pathname}?${query}`;
-    window.history.replaceState({}, "", newUrl);
-  } catch (error) {
-    clientFailure("app.pages.elections.wahlcheck._municipalitySlug_.updateShareableUrl.failed", error);
-  }
+// Read explicitly shared profiles locally and remove them from the address bar.
+function takeSharedResult(): string | null {
+  const url = new URL(window.location.href);
+  const fragment = new URLSearchParams(url.hash.slice(1));
+  const candidates = [...fragment.getAll("share"), ...url.searchParams.getAll("share")];
+  if (!candidates.length) return null;
+  if (fragment.has("share")) url.hash = "";
+  url.searchParams.delete("share");
+  window.history.replaceState(window.history.state, "", url);
+  return candidates.length === 1 && candidates[0]!.length <= 20_000 ? candidates[0]! : null;
 }
 
-// Check for shared results in URL and load them
-function checkForSharedResults() {
-  if (typeof window === "undefined") {
-    return;
-  }
-
+function checkForSharedResults(encoded: string | null) {
+  if (!encoded) return;
   try {
-    const urlParams = new URLSearchParams(window.location.search);
-    const shareParam = urlParams.get("share");
-
-    if (shareParam && shareParam.length <= 20000 && urlParams.getAll("share").length === 1) {
-      try {
-        const decoded = decodeURIComponent(atob(shareParam));
-        const shareData = checkedWahlcheckState(
-          JSON.parse(decoded),
-          electionData.value?.election.id ?? "",
-          electionData.value?.questions.map((q) => q.id) ?? [],
-        );
-        if (!shareData) return;
-
-        if (shareData.answers) {
-          userAnswers.value = shareData.answers;
-        }
-        if (shareData.doubleWeighted) {
-          doubleWeightedQuestions.value = new Set(shareData.doubleWeighted);
-        }
-
-        // Save to session storage as well
-        saveToSessionStorage();
-
-        // If we have answers, automatically go to results page
-        if (Object.keys(shareData.answers).length > 0) {
-          currentStep.value = 3;
-        }
-      } catch (error) {
-        clientFailure("app.pages.elections.wahlcheck._municipalitySlug_.checkForSharedResults.failed", error);
-      }
-    }
+    const shared = checkedWahlcheckState(
+      JSON.parse(decodeURIComponent(atob(encoded))),
+      electionData.value?.election.id ?? "",
+      electionData.value?.questions.map((question) => question.id) ?? [],
+    );
+    if (!shared || !Object.keys(shared.answers).length) return;
+    userAnswers.value = shared.answers;
+    doubleWeightedQuestions.value = new Set(shared.doubleWeighted);
+    saveToSessionStorage();
+    currentStep.value = 3;
   } catch (error) {
     clientFailure("app.pages.elections.wahlcheck._municipalitySlug_.checkForSharedResults.failed", error);
   }
@@ -435,11 +377,6 @@ function handleSummaryNext() {
   currentStep.value = 3;
   scrollToProgress();
   void trackWahlcheckCompletion();
-  // Update shareable URL when reaching results page
-  // Use setTimeout to ensure this runs after the step change is processed
-  setTimeout(() => {
-    updateShareableUrl();
-  }, 50);
 }
 
 function handlePrev() {
@@ -475,11 +412,10 @@ function toggleDoubleWeight(questionId: string) {
 
 // Load data on mount
 onMounted(async () => {
+  const sharedResult = takeSharedResult();
   await loadElectionData();
   loadFromSessionStorage();
-  checkForSharedResults();
-  // Update shareable URL if we're already at step 3 (e.g., page refresh)
-  updateShareableUrl();
+  checkForSharedResults(sharedResult);
 });
 
 // Update data when route changes
@@ -490,12 +426,11 @@ watch(
   },
 );
 
-// Save to session storage and update URL when user data changes
+// Keep answers local to the browser session.
 watch(
   [userAnswers, doubleWeightedQuestions],
   () => {
     saveToSessionStorage();
-    updateShareableUrl();
   },
   { deep: true },
 );

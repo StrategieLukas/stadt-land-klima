@@ -1,0 +1,26 @@
+collection: feedback
+field: notice_contact_exception
+type: boolean
+meta:
+  collection: feedback
+  field: notice_contact_exception
+  interface: boolean
+  options: null
+  readonly: true
+  hidden: false
+  required: false
+  sort: 16
+  translations:
+    - language: de-DE
+      translation: Gesetzliche Ausnahme für Kontaktdaten
+  width: full
+schema:
+  name: notice_contact_exception
+  table: feedback
+  data_type: boolean
+  default_value: null
+  max_length: null
+  is_nullable: true
+  is_unique: false
+  is_primary_key: false
+  has_auto_increment: false

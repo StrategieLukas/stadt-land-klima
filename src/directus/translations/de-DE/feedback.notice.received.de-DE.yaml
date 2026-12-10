@@ -1,0 +1,3 @@
+language: de-DE
+key: feedback.notice.received
+value: "Deine Meldung ist eingegangen. Bewahre dieses Aktenzeichen auf: :reference"

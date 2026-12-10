@@ -2,11 +2,6 @@ import type { RegisterFunctions, HookExtensionContext, SchemaOverview } from "@d
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
-interface AgreementVersion {
-  id: string;
-  type: "terms_of_service" | "data_protection" | "newsletter";
-}
-
 interface DirectusRole {
   id: string;
   name: string;
@@ -20,10 +15,7 @@ class ConsentNotAcceptedError extends Error {
   status = 400;
 
   constructor() {
-    super(
-      "Du musst die AGB und Datenschutzerklärung akzeptieren, um auf diese Inhalte zugreifen " +
-        "zu können. Bitte akzeptiere die Vereinbarungen im Consent Management Modul.",
-    );
+    super("Bitte akzeptiere die aktuellen AGB im Consent Management Modul, um Beiträge zu bearbeiten.");
   }
 }
 
@@ -33,10 +25,7 @@ class ConsentConfigurationError extends Error {
   status = 500;
 
   constructor() {
-    super(
-      "Die aktuellen AGB oder die aktuelle Datenschutzerklärung sind nicht konfiguriert. " +
-        "Bitte veröffentliche beide Versionen im Consent Management Modul.",
-    );
+    super("Die aktuellen AGB sind nicht eindeutig konfiguriert. Bitte prüfe die veröffentlichten Vereinbarungen.");
   }
 }
 
@@ -60,7 +49,7 @@ const EXEMPT_ROLE_NAMES = [
 
 // ─── Hook ─────────────────────────────────────────────────────────────────────
 
-export default ({ filter }: Pick<RegisterFunctions, "filter">, { services }: HookExtensionContext) => {
+export default ({ filter }: Pick<RegisterFunctions, "filter">, { services, getSchema }: HookExtensionContext) => {
   const { ItemsService } = services;
 
   // ── Helpers ────────────────────────────────────────────────────────────────
@@ -79,47 +68,19 @@ export default ({ filter }: Pick<RegisterFunctions, "filter">, { services }: Hoo
     return new Set(roles.map((r) => r.id));
   }
 
-  async function getRequiredVersionIds(
-    schema: SchemaOverview,
-  ): Promise<{ agbId: string; dataProtectionId: string } | null> {
-    const versionsService = new ItemsService<AgreementVersion>("agreement_versions", {
-      accountability: null,
-      schema,
-    });
-
-    const versions = (await versionsService.readByQuery({
-      filter: { isCurrentVersion: { _eq: true } },
-      fields: ["id", "type"],
-      limit: -1,
-    })) as AgreementVersion[];
-
-    const agb = versions.find((v) => v.type === "terms_of_service");
-    const dp = versions.find((v) => v.type === "data_protection");
-
-    return agb && dp ? { agbId: agb.id, dataProtectionId: dp.id } : null;
-  }
-
-  async function userHasAcceptedRequiredAgreements(userId: string | number, schema: SchemaOverview): Promise<boolean> {
-    const versionIds = await getRequiredVersionIds(schema);
-
-    if (!versionIds) throw new ConsentConfigurationError();
-
-    const consentsService = new ItemsService("user_consent", {
-      accountability: null,
-      schema,
-    });
-
-    const consents = (await consentsService.readByQuery({
-      filter: {
-        user_id: { _eq: userId },
-        consent_target: { _in: [versionIds.agbId, versionIds.dataProtectionId] },
-      },
-      fields: ["consent_target"],
+  async function userHasAcceptedTerms(userId: string | number, schema: SchemaOverview): Promise<boolean> {
+    const versions = await new ItemsService("agreement_versions", { accountability: null, schema }).readByQuery({
+      filter: { isCurrentVersion: { _eq: true }, type: { _eq: "terms_of_service" } },
+      fields: ["id"],
       limit: 2,
-    })) as { consent_target: string }[];
-
-    const accepted = new Set(consents.map((c) => c.consent_target));
-    return accepted.has(versionIds.agbId) && accepted.has(versionIds.dataProtectionId);
+    });
+    if (versions.length !== 1) throw new ConsentConfigurationError();
+    const consents = await new ItemsService("user_consent", { accountability: null, schema }).readByQuery({
+      filter: { user_id: { _eq: userId }, consent_target: { _eq: versions[0]!.id } },
+      fields: ["id"],
+      limit: 1,
+    });
+    return consents.length > 0;
   }
 
   async function isUserRoleExempt(userId: string | number, schema: SchemaOverview): Promise<boolean> {
@@ -136,39 +97,62 @@ export default ({ filter }: Pick<RegisterFunctions, "filter">, { services }: Hoo
     return Boolean(roleId && ignoredRoleIds.has(roleId));
   }
 
-  // ── Filter registration ────────────────────────────────────────────────────
-  //
-  const GATED_EVENTS = ["items.create", "items.update", "items.read"] as const;
+  for (const event of ["items.create", "items.update", "items.delete"] as const) {
+    filter(event, async (payload, meta, context) => {
+      const { collection, keys } = meta as { collection: string; keys?: (string | number)[] };
+      if (collection === "agreement_versions") {
+        const input = payload as Record<string, unknown>;
+        const publish = input.isCurrentVersion === true || input.isCurrentVersion === "true";
+        const retire = input.isCurrentVersion === false || input.isCurrentVersion === "false";
+        if (event === "items.create") {
+          if (publish) return { ...input, released_at: new Date().toISOString() };
+          return payload;
+        }
 
-  GATED_EVENTS.forEach((event) => {
-    filter(event, async (items, meta, context) => {
-      const { collection } = meta as { collection: string };
+        const ids = event === "items.delete" ? (payload as (string | number)[]) : keys;
+        if (!Array.isArray(ids) || !ids.length) return payload;
+        if ((publish || retire) && ids.length !== 1)
+          throw Object.assign(new Error("Bitte veröffentliche oder archiviere jeweils eine Vereinbarung."), {
+            name: "DirectusError",
+            code: "AGREEMENT_SINGLE_RELEASE",
+            status: 409,
+          });
+        const database = context.database;
+        const released = await database("agreement_versions")
+          .whereIn("id", ids)
+          .andWhere(function () {
+            this.where("isCurrentVersion", true)
+              .orWhereNotNull("released_at")
+              .orWhereIn("id", database("user_consent").select("consent_target"));
+          })
+          .first("id");
 
-      // Always allow operations on consent-related collections so the
-      // acceptance flow can never deadlock itself.
-      if (CONSENT_COLLECTIONS.has(collection)) return items;
+        if (
+          released &&
+          (event === "items.delete" ||
+            ["type", "version", "legal_text", "language", "released_at"].some((key) => Object.hasOwn(input, key)))
+        ) {
+          throw Object.assign(new Error("Veröffentlichte Vereinbarungen sind unveränderlich."), {
+            name: "DirectusError",
+            code: "AGREEMENT_IMMUTABLE",
+            status: 409,
+          });
+        }
+        if (publish && !released) return { ...input, released_at: new Date().toISOString() };
+        if (retire && released) {
+          const version = await database("agreement_versions").where({ id: ids[0] }).first("released_at");
+          if (!version?.released_at) return { ...input, released_at: new Date().toISOString() };
+        }
+        return payload;
+      }
 
-      const { accountability, schema } = context as {
-        accountability: { user?: string | number; role?: string } | null;
-        schema: SchemaOverview;
-      };
-
-      const userId = accountability?.user;
-
-      // No authenticated user (e.g. public API call or system operation) —
-      // pass through. Public routes should be secured at the policy level.
-      if (!userId) return items;
-
-      // Run role-exemption check and — if not exempt — the consent check.
-      // We check exemption first because it's cheaper when the cache is warm:
-      // one Set.has() vs two DB queries.
-      const exempt = await isUserRoleExempt(userId, schema);
-      if (exempt) return items;
-
-      const hasAccepted = await userHasAcceptedRequiredAgreements(userId, schema);
-      if (!hasAccepted) throw new ConsentNotAcceptedError();
-
-      return items;
+      if (CONSENT_COLLECTIONS.has(collection) || collection.startsWith("directus_")) return payload;
+      const user = context.accountability?.user;
+      if (!user || context.accountability?.admin) return payload;
+      const schema = context.schema ?? (await getSchema());
+      if (await isUserRoleExempt(user, schema)) return payload;
+      if (!(await userHasAcceptedTerms(user, schema))) throw new ConsentNotAcceptedError();
+      return payload;
     });
-  });
+  }
 };

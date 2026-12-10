@@ -210,17 +210,20 @@ const { data: layoutData } = await useAsyncData("site-layout", fetchLayout, {
 const pages = computed(() => layoutData.value?.pages || []);
 const navigationConfig = computed(() => layoutData.value?.navigationConfig);
 
+const analyticsPreference = useAnalyticsPreference();
 useHead({
   htmlAttrs: {
     lang: $locale,
   },
   link: [{ rel: "icon", type: "image/png", href: "/favicon.png" }],
-  script:
+  script: computed(() =>
+    analyticsPreference.value === "1" &&
     plausibleAnalyticsUrl &&
     plausibleAnalyticsDomain &&
     !analyticsRoute.path.startsWith("/elections/thesen") &&
     !analyticsRoute.query.blokkliPreview &&
     !analyticsRoute.query.preview &&
+    !analyticsRoute.query.share &&
     !analyticsRoute.query.preview_token
       ? [
           {
@@ -233,6 +236,7 @@ useHead({
           },
         ]
       : [],
+  ),
 });
 //
 </script>

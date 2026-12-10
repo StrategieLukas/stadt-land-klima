@@ -1,0 +1,25 @@
+collection: articles
+field: image_rights_confirmed_at
+type: timestamp
+meta:
+  collection: articles
+  field: image_rights_confirmed_at
+  interface: datetime
+  options: null
+  readonly: true
+  hidden: false
+  required: false
+  translations:
+    - language: de-DE
+      translation: Bestätigung der Bildrechte
+  width: half
+schema:
+  name: image_rights_confirmed_at
+  table: articles
+  data_type: timestamp with time zone
+  default_value: null
+  max_length: null
+  is_nullable: true
+  is_unique: false
+  is_primary_key: false
+  has_auto_increment: false

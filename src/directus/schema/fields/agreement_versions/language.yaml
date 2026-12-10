@@ -1,0 +1,23 @@
+collection: agreement_versions
+field: language
+type: string
+meta:
+  collection: agreement_versions
+  field: language
+  interface: input
+  options:
+    trim: true
+  readonly: false
+  hidden: false
+  required: false
+  width: half
+schema:
+  name: language
+  table: agreement_versions
+  data_type: character varying
+  default_value: de-DE
+  max_length: 16
+  is_nullable: true
+  is_unique: false
+  is_primary_key: false
+  has_auto_increment: false

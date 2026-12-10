@@ -1,0 +1,22 @@
+collection: election_mail_deliveries
+field: id
+type: uuid
+meta:
+  collection: election_mail_deliveries
+  field: id
+  interface: input
+  options: null
+  readonly: true
+  hidden: false
+  required: false
+  special: [uuid]
+schema:
+  name: id
+  table: election_mail_deliveries
+  data_type: uuid
+  default_value: null
+  max_length: null
+  is_nullable: false
+  is_unique: true
+  is_primary_key: true
+  has_auto_increment: false

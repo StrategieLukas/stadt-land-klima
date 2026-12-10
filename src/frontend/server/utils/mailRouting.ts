@@ -10,6 +10,8 @@ import {
 const community = "community@stadt-land-klima.de";
 const defaults = {
   legal: "legal@stadt-land-klima.de",
+  illegal_content: "legal@stadt-land-klima.de",
+  privacy_request: "legal@stadt-land-klima.de",
   inaccuracy: "legal@stadt-land-klima.de",
   bug: "info@stadt-land-klima.de",
   suggestion: "info@stadt-land-klima.de",

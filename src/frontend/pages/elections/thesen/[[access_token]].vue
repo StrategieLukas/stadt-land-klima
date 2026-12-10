@@ -71,6 +71,12 @@
 
       <!-- Survey Form -->
       <div v-else-if="questions && questions.length > 0" class="space-y-8">
+        <p class="text-sm text-(--slk-text-muted)">
+          {{ $t("elections.theses.privacy_notice") }}
+          <a href="/datenschutz" target="_blank" rel="noopener noreferrer" class="underline">{{
+            $t("privacy_policy.title")
+          }}</a>
+        </p>
         <div
           v-if="isPastCutoff"
           class="mb-8 border border-orange bg-solid-orange-10 p-6 text-center font-bold text-orange-700"

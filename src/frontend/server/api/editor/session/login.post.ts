@@ -10,13 +10,26 @@ export default defineEventHandler(async (event) => {
   if (!(await rateLimit(event, "editor-login"))) throw createError({ statusCode: 429 });
   setResponseHeader(event, "Cache-Control", "private, no-store");
   const body = z
-    .strictObject({ email: z.email().max(255), password: z.string().min(1).max(4096) })
+    .strictObject({
+      email: z.email().max(255),
+      password: z.string().min(1).max(4096),
+      otp: z
+        .string()
+        .regex(/^\d{6}$/)
+        .optional(),
+    })
     .safeParse(await readRequestBody(event, 8192));
   if (!body.success) throw createError({ statusCode: 400 });
   let session;
   try {
-    session = await loginEditor(body.data.email, body.data.password);
-  } catch {
+    session = await loginEditor(body.data.email, body.data.password, body.data.otp);
+  } catch (error) {
+    const upstream = z
+      .object({ data: z.object({ errors: z.array(z.object({ extensions: z.object({ code: z.string() }) })) }) })
+      .safeParse(error);
+    if (upstream.success && upstream.data.data.errors.some(({ extensions }) => extensions.code === "INVALID_OTP")) {
+      throw createError({ statusCode: 401, data: { code: "OTP_REQUIRED" } });
+    }
     throw createError({ statusCode: 401, statusMessage: "Invalid user credentials" });
   }
   const result = await openEditorSession(event, session);

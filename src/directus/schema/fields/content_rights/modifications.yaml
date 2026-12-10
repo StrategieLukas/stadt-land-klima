@@ -1,0 +1,28 @@
+collection: content_rights
+field: modifications
+type: text
+meta:
+  collection: content_rights
+  field: modifications
+  interface: input-multiline
+  options:
+    trim: true
+  readonly: false
+  hidden: false
+  required: false
+  sort: 11
+  special: null
+  translations:
+    - language: de-DE
+      translation: "Änderungen"
+  width: full
+schema:
+  name: modifications
+  table: content_rights
+  data_type: text
+  default_value: null
+  max_length: null
+  is_nullable: true
+  is_unique: false
+  is_primary_key: false
+  has_auto_increment: false

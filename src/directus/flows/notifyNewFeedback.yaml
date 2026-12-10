@@ -25,6 +25,8 @@ operations:
           let recipient;
           switch (payload.type) {
             case 'legal':
+            case 'illegal_content':
+            case 'privacy_request':
             case 'inaccuracy': recipient = 'legal@stadt-land-klima.de'; break;
             case 'cooperation': recipient = 'kooperationen@stadt-land-klima.de'; break;
             case 'press': recipient = 'presse@stadt-land-klima.de'; break;
@@ -39,7 +41,16 @@ operations:
           if (typeof configuredRecipient === 'string' && /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(configuredRecipient)) {
             recipient = configuredRecipient;
           }
-          return { recipient, ...Object.fromEntries(fields.map(key => [key, escape(payload[key])])) };
+          const prepared = Object.fromEntries(fields.map(key => [key, escape(payload[key])]));
+          const notice = payload.type === 'illegal_content' || payload.type === 'privacy_request';
+          const caseReference = /^[a-f0-9-]{36}$/i.test(payload.case_reference ?? '') ? payload.case_reference : '';
+          if (notice) {
+            prepared.title = 'Vertraulicher Vorgang';
+            prepared.sender_name = '';
+            prepared.sender_contact = '';
+            prepared.content = 'Öffne den Vorgang in Directus. Aktenzeichen: ' + caseReference;
+          }
+          return { recipient, ...prepared, notice, caseReference, acknowledge: notice && Boolean(caseReference && payload.sender_contact) };
         };
   - name: Send Notification Email
     key: send_feedback_email
@@ -50,7 +61,7 @@ operations:
     options:
       to:
         - "{{prepare_feedback_email.recipient}}"
-      subject: "Neue Kontaktanfrage: {{$trigger.payload.title}}"
+      subject: "Neue Kontaktanfrage: {{prepare_feedback_email.title}}"
       body:
         <p>Eine neue Kontaktanfrage ist eingegangen.</p><p><strong>Name:</strong>
         {{prepare_feedback_email.sender_name}}</p><p><strong>Kontakt:</strong>
@@ -70,6 +81,7 @@ operations:
             send_copy:
               _eq: true
     resolve_key: send_feedback_copy
+    reject_key: condition_acknowledge_notice
   - name: Send Copy Email
     key: send_feedback_copy
     type: mail
@@ -83,5 +95,29 @@ operations:
         deines Feedbacks.</p><p><strong>Betreff:</strong>
         {{prepare_feedback_email.title}}</p><p><strong>Typ:</strong>
         {{prepare_feedback_email.type}}</p><p><strong>Nachricht:</strong></p><p>{{prepare_feedback_email.content}}</p>
+      type: wysiwyg
+  - name: Acknowledge Illegal Content Notice
+    key: condition_acknowledge_notice
+    type: condition
+    position_x: 38
+    position_y: 21
+    options:
+      filter:
+        prepare_feedback_email:
+          acknowledge:
+            _eq: true
+    resolve_key: send_notice_acknowledgement
+  - name: Send Case Reference
+    key: send_notice_acknowledgement
+    type: mail
+    position_x: 57
+    position_y: 21
+    options:
+      to:
+        - "{{$trigger.payload.sender_contact}}"
+      subject: "Stadt.Land.Klima! · Eingangsbestätigung {{prepare_feedback_email.caseReference}}"
+      body: >-
+        <p>Wir haben deinen Vorgang erhalten. Bitte bewahre das Aktenzeichen
+        {{prepare_feedback_email.caseReference}} auf. Wir prüfen dein Anliegen und melden uns bei dir.</p>
       type: wysiwyg
 operation_key: prepare_feedback_email

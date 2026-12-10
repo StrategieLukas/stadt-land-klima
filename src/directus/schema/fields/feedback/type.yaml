@@ -11,6 +11,14 @@ meta:
         icon: gavel
         text: $t:feedback.type.legal
         value: legal
+      - color: "#9141AC"
+        icon: flag
+        text: $t:feedback.type.illegal_content
+        value: illegal_content
+      - color: "#9141AC"
+        icon: privacy_tip
+        text: $t:feedback.type.privacy_request
+        value: privacy_request
       - color: "#E65100"
         icon: bug_report
         text: $t:feedback.type.bug
@@ -56,6 +64,10 @@ meta:
     choices:
       - text: $t:feedback.type.legal
         value: legal
+      - text: $t:feedback.type.illegal_content
+        value: illegal_content
+      - text: $t:feedback.type.privacy_request
+        value: privacy_request
       - text: $t:feedback.type.bug
         value: bug
       - text: $t:feedback.type.inaccuracy

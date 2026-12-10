@@ -429,3 +429,15 @@ flow references and manual-only gaps current when these designs change.
 Regional travel-time KPIs use inclusive upper bands at 20, 40, 60 and 90 minutes,
 from dark green to red as travel time rises. KPI cards, collection tiles and the
 threshold bar share this direction; missing values retain their neutral state.
+
+## Privacy and notice interactions
+
+- Keep the ordinary Wahlcheck result address free of answers. Copying the result
+  link requires an explicit action and a disclosure that recipients can see the
+  answers. Link-only social actions retain the general election link.
+- The contact form keeps its standard controls and anti-abuse flow. Structured
+  notices add a labelled location and good-faith declaration, an email
+  alternative, and an inline case reference.
+- Optional analytics uses a non-blocking footer preference. External video
+  blocks reserve their existing aspect ratio and wait for an explicit action
+  before loading a provider.

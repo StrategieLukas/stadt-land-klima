@@ -1,0 +1,27 @@
+collection: feedback
+field: decision_scope
+type: text
+meta:
+  collection: feedback
+  field: decision_scope
+  interface: input-multiline
+  options:
+    trim: true
+  readonly: false
+  hidden: false
+  required: false
+  sort: 18
+  translations:
+    - language: de-DE
+      translation: Maßnahme, Umfang und Frist
+  width: full
+schema:
+  name: decision_scope
+  table: feedback
+  data_type: text
+  default_value: null
+  max_length: null
+  is_nullable: true
+  is_unique: false
+  is_primary_key: false
+  has_auto_increment: false
