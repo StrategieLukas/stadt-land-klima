@@ -24,8 +24,20 @@ function fixture(t: TestContext) {
       `#!/usr/bin/env node
 if (process.env.SLK_TEST_SSH_USER !== 'deploy') process.exit(93);
 if (process.env.XDG_RUNTIME_DIR || process.env.DBUS_SESSION_BUS_ADDRESS) process.exit(94);
-console.log(JSON.stringify({ cwd: process.cwd(), args: process.argv.slice(2) }));
-process.exitCode = Number(process.env.SLK_TEST_REMOTE_STATUS || 0);
+const args = process.argv.slice(2);
+if (args[0] === 'prebuilt') {
+  // Report what reached the remote import through SSH stdin, decompressed.
+  const chunks = [];
+  process.stdin.on('data', (chunk) => chunks.push(chunk));
+  process.stdin.on('end', () => {
+    const body = require('node:zlib').gunzipSync(Buffer.concat(chunks)).toString();
+    console.log(JSON.stringify({ cwd: process.cwd(), args, body }));
+    process.exitCode = Number(process.env.SLK_TEST_REMOTE_STATUS || 0);
+  });
+} else {
+  console.log(JSON.stringify({ cwd: process.cwd(), args }));
+  process.exitCode = Number(process.env.SLK_TEST_REMOTE_STATUS || 0);
+}
 `,
       { mode: 0o700 },
     );
@@ -47,10 +59,13 @@ exec "$@"
     join(base, "su"),
     `#!/bin/sh
 [ "$SLK_TEST_SSH_USER" = root ] && [ "$1" = - ] && [ "$2" = deploy ] && [ "$3" = -c ] || exit 96
+script=$4
+shift 4
 export HOME="$SLK_TEST_DEPLOY_HOME" SLK_TEST_SSH_USER=deploy
 unset XDG_RUNTIME_DIR DBUS_SESSION_BUS_ADDRESS
 cd "$HOME" || exit
-exec sh -c "$4"
+# util-linux su passes the remaining arguments to the login shell after -c.
+exec sh -c "$script" "$@"
 `,
     { mode: 0o700 },
   );
@@ -66,11 +81,12 @@ if (env.SLK_TEST_SSH_USER === 'root') {
   env.XDG_RUNTIME_DIR = '/run/user/0';
   env.DBUS_SESSION_BUS_ADDRESS = 'unix:path=/run/user/0/bus';
 }
+if (env.SLK_TEST_SSH_UNREACHABLE === '1') process.exit(255);
 process.exitCode = spawnSync("sh", ["-c", args.at(-1)], { stdio: "inherit", env }).status ?? 255;
 `,
     { mode: 0o700 },
   );
-  function cli(args: string[], remoteStatus = 0, sshUser = "deploy") {
+  function cli(args: string[], remoteStatus = 0, sshUser = "deploy", extra: NodeJS.ProcessEnv = {}) {
     const result = spawnSync(process.execPath, [join(root, "bin/slk"), ...args], {
       cwd: base,
       encoding: "utf8",
@@ -84,6 +100,7 @@ process.exitCode = spawnSync("sh", ["-c", args.at(-1)], { stdio: "inherit", env 
         SLK_TEST_REMOTE_STATUS: String(remoteStatus),
         SLK_TEST_SSH_ARGS: sshArgs,
         SLK_TEST_SSH_USER: sshUser,
+        ...extra,
       },
       timeout: 10_000,
     });
@@ -91,7 +108,17 @@ process.exitCode = spawnSync("sh", ["-c", args.at(-1)], { stdio: "inherit", env 
     assert.equal(result.signal, null);
     return result;
   }
-  return { checkout, config, defaultCheckout, stagingConfig, sshArgs, cli };
+  const env = (sshUser: string): NodeJS.ProcessEnv => ({
+    ...process.env,
+    PATH: `${base}${delimiter}${process.env.PATH ?? ""}`,
+    HOME: sshUser === "deploy" ? deployHome : base,
+    XDG_RUNTIME_DIR: "",
+    DBUS_SESSION_BUS_ADDRESS: "",
+    SLK_TEST_DEPLOY_HOME: deployHome,
+    SLK_TEST_SSH_ARGS: sshArgs,
+    SLK_TEST_SSH_USER: sshUser,
+  });
+  return { base, checkout, config, defaultCheckout, stagingConfig, sshArgs, cli, env };
 }
 
 test("release update honors a deploy SSH alias and passes literal remote paths", unixOnly, (t) => {
@@ -137,24 +164,56 @@ test("deploy update switches a root SSH login to deploy and uses the default rem
   });
 });
 
-test("staging deployment uses root SSH and the deploy login shell", unixOnly, (t) => {
-  const { defaultCheckout, stagingConfig, sshArgs, cli } = fixture(t);
-  const result = cli(["deploy", "staging"], 0, "root");
-  assert.equal(result.status, 0, result.stderr);
-  assert.deepEqual(JSON.parse(result.stdout), {
-    cwd: defaultCheckout,
-    args: ["release", "update", stagingConfig, "--env", "production", "--target", "staging"],
-  });
-  const args: string[] = JSON.parse(readFileSync(sshArgs, "utf8"));
-  assert.equal(args.at(-2), "root@staging");
-  assert.ok(args.includes("BatchMode=yes"));
+test(
+  "staging deployment uses the staging alias, switches root to the deploy login shell and honors --remote",
+  unixOnly,
+  (t) => {
+    const { checkout, config, defaultCheckout, stagingConfig, sshArgs, cli } = fixture(t);
+    const result = cli(["deploy", "staging"], 0, "root");
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(JSON.parse(result.stdout), {
+      cwd: defaultCheckout,
+      args: ["release", "update", stagingConfig, "--env", "production", "--target", "staging"],
+    });
+    const args: string[] = JSON.parse(readFileSync(sshArgs, "utf8"));
+    assert.equal(args.at(-2), "staging", "The SSH alias decides the login user");
+    assert.ok(args.includes("BatchMode=yes"));
 
-  rmSync(defaultCheckout, { recursive: true, force: true });
-  const missingCheckout = cli(["deploy", "staging"], 0, "root");
-  assert.equal(missingCheckout.status, 1);
-  assert.match(missingCheckout.stderr, /stadt-land-klima/);
-  assert.equal(missingCheckout.stdout, "");
-});
+    // A deploy login, an explicit alias, checkout and private config; --env is irrelevant for staging.
+    const custom = cli(
+      [
+        "deploy",
+        "staging",
+        "--remote",
+        "slk-staging",
+        "--remote-dir",
+        checkout,
+        "--config",
+        config,
+        "-e",
+        "production",
+      ],
+      0,
+      "deploy",
+    );
+    assert.equal(custom.status, 0, custom.stderr);
+    assert.deepEqual(JSON.parse(custom.stdout), {
+      cwd: checkout,
+      args: ["release", "update", config, "--env", "production", "--target", "staging"],
+    });
+    assert.equal(JSON.parse(readFileSync(sshArgs, "utf8")).at(-2), "slk-staging");
+
+    const unreachable = cli(["deploy", "staging"], 0, "root", { SLK_TEST_SSH_UNREACHABLE: "1" });
+    assert.equal(unreachable.status, 1);
+    assert.match(unreachable.stderr, /could not reach "staging".*--remote <alias>/);
+
+    rmSync(defaultCheckout, { recursive: true, force: true });
+    const missingCheckout = cli(["deploy", "staging"], 0, "root");
+    assert.equal(missingCheckout.status, 1);
+    assert.match(missingCheckout.stderr, /stadt-land-klima/);
+    assert.equal(missingCheckout.stdout, "");
+  },
+);
 
 test("release update rejects SSH logins outside the supported accounts", unixOnly, (t) => {
   const { cli } = fixture(t);
@@ -177,8 +236,14 @@ test("invalid remote release options fail before starting SSH or a local update"
     [["release", "update", ...production, ...remote.slice(0, 2), "--remote-dir", "checkout"], /absolute checkout path/],
     [["release", "update", "host.env", ...production, ...remote], /absolute path for the private config/],
     [["release", "stage", "/host.env", "new", "previous", ...production, ...remote], /available for release update/],
-    [["deploy", "update", ...remote], /require update --env production/],
-    [["deploy", "staging", ...production, ...remote], /require update --env production/],
+    [["deploy", "update", ...remote], /deploy update require --env production/],
+    [["deploy", "staging", "--remote", "root@slk-staging"], /SSH host alias/],
+    [["deploy", "staging", "--remote-dir", "checkout"], /absolute checkout path/],
+    [["deploy", "staging", "--config", "staging.env"], /absolute path for the private config/],
+    [["deploy", "staging", "--no-backup"], /skip flags are unavailable/],
+    [["deploy", "update", ...production, "--local-build"], /only available for staging/],
+    [["release", "update", ...production, "--prebuilt", "a".repeat(40)], /--prebuilt needs/],
+    [["release", "update", "/host.env", ...production, "--target", "staging", "--prebuilt", "abc"], /--prebuilt needs/],
     [["deploy", "update", ...production, ...remote, "--no-backup"], /skip flags are unavailable/],
   ];
   for (const [args, error] of cases) {
@@ -187,4 +252,36 @@ test("invalid remote release options fail before starting SSH or a local update"
     assert.match(result.stderr, error);
     assert.equal(existsSync(sshArgs), false, args.join(" "));
   }
+});
+
+test("prebuilt transfers stream compressed data to the deploy import over SSH stdin", unixOnly, (t) => {
+  const { defaultCheckout, stagingConfig, sshArgs, env } = fixture(t);
+  const revision = "b".repeat(40);
+  const module = JSON.stringify(new URL("./release-prebuilt.ts", import.meta.url).href);
+  // The transfer inherits its children's output, so run it in a separate process and inspect that.
+  const transfer = (producer: string, action: string) =>
+    spawnSync(
+      process.execPath,
+      [
+        "--input-type=module",
+        "-e",
+        `const { streamToStaging } = await import(${module});
+await streamToStaging([process.execPath, ["-e", ${JSON.stringify(producer)}]], "slk-staging", {}, "${action}", "${revision}");`,
+      ],
+      { encoding: "utf8", env: env("root"), timeout: 10_000 },
+    );
+  const sent = transfer("process.stdout.write('prebuilt payload')", "import-images");
+  assert.equal(sent.status, 0, sent.stderr);
+  assert.deepEqual(JSON.parse(sent.stdout), {
+    cwd: defaultCheckout,
+    args: ["prebuilt", "import-images", stagingConfig, revision, "--env", "production"],
+    body: "prebuilt payload",
+  });
+  const args: string[] = JSON.parse(readFileSync(sshArgs, "utf8"));
+  assert.equal(args[0], "-T", "Transfers forward stdin; ordinary commands keep -n");
+  assert.equal(args.at(-2), "slk-staging");
+
+  const failed = transfer("process.stdout.write('partial'); process.exit(3)", "import-output");
+  assert.notEqual(failed.status, 0);
+  assert.match(failed.stderr, /output transfer failed \(local 3/);
 });

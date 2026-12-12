@@ -1,0 +1,42 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { frontendBuildArguments } from "./release-prebuilt.ts";
+
+const builder = {
+  image: `localhost/slk-podman-frontend:prebuilt-${"a".repeat(40)}`,
+  entrypoint: ["/usr/local/bin/slk-env"],
+  command: ["/bin/sh", "-ec", "npm ci; npm run build; cp -a .output/. /release/"],
+  environment: { NODE_ENV: "production", NODE_OPTIONS: "--max-old-space-size=3072" },
+  user: "1000:1000",
+  userns_mode: "keep-id:uid=1000,gid=1000",
+  mem_limit: "4G",
+  memswap_limit: "8G",
+  tmpfs: ["/tmp:rw,nosuid,nodev,noexec,size=256m,mode=1777"],
+  volumes: ["frontend-output:/release:U"],
+};
+
+test("the local frontend build mirrors the rendered Compose builder with hardened, private-config-free settings", () => {
+  const args = frontendBuildArguments(builder, "slk-prebuild_frontend-output_aaaaaaaaaaaa");
+  const value = (flag: string) => args[args.indexOf(flag) + 1];
+  assert.equal(value("--volume"), "slk-prebuild_frontend-output_aaaaaaaaaaaa:/release:U");
+  assert.equal(value("--cap-drop"), "ALL");
+  assert.equal(value("--security-opt"), "no-new-privileges");
+  assert.equal(value("--userns"), "keep-id:uid=1000,gid=1000");
+  assert.equal(value("--memory"), "4G");
+  assert.equal(value("--memory-swap"), "8G");
+  assert.equal(value("--entrypoint"), JSON.stringify(["/usr/local/bin/slk-env"]));
+  assert.ok(args.includes("--pull=never"), "Never pull a substitute for the freshly built image");
+  assert.deepEqual(args.slice(-4), [builder.image, ...builder.command]);
+  assert.ok(!args.some((arg) => /env-file|SECRET|\.env/.test(arg)), "No private environment reaches the build");
+});
+
+test("the local frontend build refuses unexpected mounts instead of exposing host paths", () => {
+  for (const volumes of [
+    ["./src:/frontend"],
+    ["frontend-output:/frontend/.output:ro,U"],
+    ["frontend-output:/release:U", "uploads:/uploads"],
+    [],
+  ])
+    assert.throws(() => frontendBuildArguments({ ...builder, volumes }, "volume"), /mount|exactly one/);
+  assert.throws(() => frontendBuildArguments({ ...builder, user: undefined }, "volume"), /Incomplete/);
+});

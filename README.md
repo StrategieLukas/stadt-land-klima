@@ -343,13 +343,31 @@ coordination and private CMS-origin checkpoints are described in
 [PODMAN.md](PODMAN.md#application-release-coordination).
 
 Run `./bin/slk deploy staging` from the repository root to update staging.
-The command uses the `staging` SSH alias as root and switches to the `deploy`
-login account. It uses `~/stadt-land-klima` and the private
-`~/.config/slk/staging.env` configuration. The tagged release fetches
-`origin/main`, imports the Directus YAML, and verifies the updated application.
-Staging retains application rollback and skips the production resource preflight
-and verified release checkpoint. Before the first run, fast-forward the host
-checkout to the current `origin/main` and install the locked CLI dependencies.
+The command uses the `staging` SSH alias by default; pass `--remote <alias>` for
+another alias, such as `slk-staging`. The alias may log in as `root` or `deploy`;
+the command always continues in the `deploy` login environment. It uses
+`~/stadt-land-klima` and the private `~/.config/slk/staging.env` configuration;
+`--remote-dir` and `--config` select other absolute paths on the host. The tagged
+release fetches `origin/main`, imports the Directus YAML, and verifies the updated
+application. Staging retains application rollback and skips the production RAM
+preflight and verified release checkpoint. Before building, it removes images and
+staged outputs of abandoned release attempts and requires 6 GiB free in the
+Podman image store. Before the first run, fast-forward the host checkout to the
+current `origin/main` and install the locked CLI dependencies.
+
+Add `--local-build` to build on the workstation instead. The command fetches
+`origin/main`, builds the Directus and frontend images and the frontend output in
+a temporary clean worktree, and streams them over SSH to the `deploy` account.
+The host then fetches the same `origin/main` revision, verifies the image labels
+and output fingerprint, and activates without building the application. It needs
+rootless Podman and `podman-compose` on the workstation, no private configuration,
+and about 3 GiB free on the host. The workstation's runtime base images
+(`slk-runtime-env`, `slk-podman-{directus,frontend}-runtime:local`) are rebuilt
+from `origin/main` when their inputs differ. A changed `origin/main` between
+transfer and update is refused; rerun the command. Production never accepts
+workstation-built images. The host imports through its own checkout, so that
+checkout must already contain `slk prebuilt`: fast-forward it to `origin/main`
+once, as for the first run, before the first `--local-build`.
 
 After the one-time [production updater installation](docs/PRODUCTION_UPDATE.md),
 run as deploy from the repository root:

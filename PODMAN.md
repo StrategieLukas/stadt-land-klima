@@ -407,6 +407,14 @@ arguments. Manual actions remain available for rehearsals and recovery.
 Tags must contain 8–40 lowercase hexadecimal revision characters and match a clean
 checkout. Runtime base images are prepared separately; prebuilt application images
 need matching OCI revision labels. Staging never replaces the active output.
+`slk deploy staging --local-build` imports workstation-built images
+(`prebuilt-<revision>` tags) and frontend output through `slk prebuilt
+import-images|import-output` under the update lock. `slk release update --target
+staging --prebuilt <revision>` then retags them for the chosen release, copies the
+output into its staged volume and runs `stage-prebuilt`. With
+`SLK_RELEASE_PREBUILT_OUTPUT` set, a frontend output that fails verification is
+refused instead of rebuilt on the host. The private host configuration must select
+`SLK_DEPLOYMENT_TARGET=staging`.
 Activation requires `stage.ok` and, on production, a verified backup record. It
 starts maintenance, records the previous homepage and application output, imports
 YAML, checks the new app and rolls back once on failure. A private host config
