@@ -137,6 +137,24 @@ Verify suspension/token removal and website access. Resume the same plan after a
 partial failure; never restore exposed tokens as rollback or rotate retained
 candidate/preview links as part of this operation.
 
+## Localteam forwarding rollout
+
+Details are in [the README](README.md#localteam-forwarding-addresses). The sync
+stays off until `SLK_LOCALTEAM_MAIL_SYNC` is set in the private Directus dotenv.
+
+1. Import the YAML so `receive_mail`, `previous_slugs` and the profile opt-in exist.
+2. On staging, set `plan` with a Stalwart key limited to `sysDomainGet` and
+   `sysMailingListGet`. Restart Directus and review the
+   `app.localteam-mail-sync.*` events. To test delivery on staging, use a test
+   domain with `SLK_LOCALTEAM_MAIL_TEST_RECIPIENT` instead; staging never writes
+   `stadt-land-klima.de`.
+3. On production, start with `plan` and the same read-only key. Review the planned
+   creates and retirements against live data.
+4. Switch production to `apply` with the write key (`sysMailingListCreate`,
+   `sysMailingListUpdate`, `sysMailingListDestroy` added) and restart Directus.
+   Confirm no `guarded.*` warning, and verify inbound delivery with an approved
+   test team before publishing team addresses.
+
 ## Finish acceptance
 
 Run actual image regressions/audits with Podman and retain raw artifacts. The
