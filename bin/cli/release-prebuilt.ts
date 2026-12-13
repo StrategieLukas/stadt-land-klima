@@ -232,6 +232,21 @@ export async function streamToStaging(
     throw new Error(`Prebuilt ${action.slice(7)} transfer failed (local ${sourceStatus}, remote ${sshStatus}).`);
 }
 
+/**
+ * Check out the build source with ordinary file modes. The CLI runs with umask 077, which would make every checked-out
+ * file 0600; image COPY steps keep those modes, so the containers' unprivileged users could not read them. The
+ * private temporary parent directory keeps the worktree inaccessible to other local users.
+ */
+export async function checkoutBuildSource(repository: string, worktree: string, revision: string) {
+  const previous = process.umask(0o022);
+  try {
+    await run("git", ["worktree", "add", "--detach", worktree, revision], { cwd: repository, capture: true });
+    await run("git", ["submodule", "update", "--init", "--recursive"], { cwd: worktree });
+  } finally {
+    process.umask(previous);
+  }
+}
+
 /** Workstation entry point for `slk deploy staging --local-build`. */
 export async function deployPrebuiltStaging(remote: RemoteOptions = {}) {
   const host = checkRemoteOptions({ ...remote, host: remote.host ?? DEFAULT_STAGING_ALIAS });
@@ -245,8 +260,7 @@ export async function deployPrebuiltStaging(remote: RemoteOptions = {}) {
   const worktree = join(base, "source");
   console.log(`Building staging release ${revision.slice(0, 12)} from origin/main in a clean worktree.`);
   try {
-    await git(["worktree", "add", "--detach", worktree, revision]);
-    await run("git", ["submodule", "update", "--init", "--recursive"], { cwd: worktree });
+    await checkoutBuildSource(root, worktree, revision);
     await buildPrebuiltRelease(worktree, revision, volume);
     console.log(`Transferring images to ${host}.`);
     await streamToStaging(

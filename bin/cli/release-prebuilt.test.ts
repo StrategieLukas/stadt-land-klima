@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { frontendBuildArguments, PREBUILT_IMAGE_IMPORT_DISK_GIB } from "./release-prebuilt.ts";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, mkdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { checkoutBuildSource, frontendBuildArguments, PREBUILT_IMAGE_IMPORT_DISK_GIB } from "./release-prebuilt.ts";
 import { assertReleaseDisk } from "./release-update.ts";
 
 const builder = {
@@ -46,4 +50,29 @@ test("the image import requires room for the buffered archive and the extracted 
   // Staging ran out of disk loading ~2 GiB of images with 3.3 GiB free: podman buffers the archive before extracting.
   assert.throws(() => assertReleaseDisk(3.3 * 1024 ** 3, PREBUILT_IMAGE_IMPORT_DISK_GIB), /5 GiB/);
   assert.doesNotThrow(() => assertReleaseDisk(5.5 * 1024 ** 3, PREBUILT_IMAGE_IMPORT_DISK_GIB));
+});
+
+test("the build source keeps readable file modes although the CLI runs with umask 077", async (t) => {
+  const base = mkdtempSync(join(tmpdir(), "slk-prebuild-test-"));
+  t.after(() => rmSync(base, { recursive: true, force: true }));
+  const repository = join(base, "repository");
+  mkdirSync(join(repository, "patches"), { recursive: true });
+  writeFileSync(join(repository, "patches", "test-runtime.ts"), "export {};\n");
+  const git = (args: string[]) =>
+    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", ...args], {
+      cwd: repository,
+      encoding: "utf8",
+    }).trim();
+  git(["init", "-q"]);
+  git(["add", "."]);
+  git(["commit", "-qm", "fixture"]);
+  const previous = process.umask(0o077);
+  try {
+    await checkoutBuildSource(repository, join(base, "source"), git(["rev-parse", "HEAD"]));
+    assert.equal(process.umask(), 0o077, "the CLI umask is restored");
+  } finally {
+    process.umask(previous);
+  }
+  assert.equal(statSync(join(base, "source", "patches", "test-runtime.ts")).mode & 0o777, 0o644);
+  assert.equal(statSync(join(base, "source", "patches")).mode & 0o777, 0o755);
 });
