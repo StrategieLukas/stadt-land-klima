@@ -344,6 +344,22 @@ SLK_STALWART_TOKEN=
 SLK_LOCALTEAM_MAIL_DOMAIN=stadt-land-klima.de
 ```
 
+Staging runs the production profile on restored production data, so the hook
+only writes `stadt-land-klima.de` on the real production deployment
+(`SLK_ENV=production`, `SLK_DEPLOYMENT_TARGET=production` and `PUBLIC_URL`
+`https://stadt-land-klima.de`). Everywhere else `apply` for that domain falls
+back to read-only `plan` and logs `app.localteam-mail-sync.guarded.production-domain`.
+Staging and development may apply to a separate test domain only with
+`SLK_LOCALTEAM_MAIL_TEST_RECIPIENT`: the lists still mirror the teams, but every
+list forwards only to that inbox, never to restored member addresses. Without
+it, `apply` falls back to `plan` (`guarded.test-recipient-missing`). Production
+refuses a test inbox and leaves the sync disabled.
+
+To preview production changes without any write, run staging or the first
+production rollout with `plan` and a Stalwart key limited to `sysDomainGet` and
+`sysMailingListGet`; Stalwart then rejects writes even if the configuration is
+wrong. A staging plan reflects the restored snapshot, not live production data.
+
 The domain must be enabled in Stalwart. The API key needs only `sysDomainGet`,
 `sysMailingListGet`, `sysMailingListCreate`, `sysMailingListUpdate` and
 `sysMailingListDestroy`. Roll

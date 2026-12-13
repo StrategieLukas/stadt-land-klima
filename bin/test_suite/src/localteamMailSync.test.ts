@@ -23,6 +23,14 @@ const second = "00000000-0000-4000-8000-000000000002";
 const third = "00000000-0000-4000-8000-000000000003";
 const domain = "stadt-land-klima.de";
 const stalwart = { origin: "https://mail.example.org", token: "stalwart-token" };
+const access = { SLK_STALWART_URL: stalwart.origin, SLK_STALWART_TOKEN: stalwart.token };
+const production = {
+  SLK_ENV: "production",
+  SLK_DEPLOYMENT_TARGET: "production",
+  PUBLIC_URL: "https://stadt-land-klima.de",
+};
+// Staging runs the production profile on restored production data.
+const staging = { ...production, SLK_DEPLOYMENT_TARGET: "staging", PUBLIC_URL: "https://staging.example.org" };
 
 type MailingList = {
   name: string;
@@ -185,10 +193,13 @@ test("localteam reconcile creates, renames with aliases, retires archived teams 
 test("the sync runner coalesces a burst of triggers into one follow-up run", async () => {
   let runs = 0;
   let release: () => void = () => {};
-  const runner = createSyncRunner(async () => {
-    runs++;
-    if (runs === 1) await new Promise<void>((resolve) => (release = resolve));
-  }, (error) => assert.fail(String(error)));
+  const runner = createSyncRunner(
+    async () => {
+      runs++;
+      if (runs === 1) await new Promise<void>((resolve) => (release = resolve));
+    },
+    (error) => assert.fail(String(error)),
+  );
   const pending = runner.request();
   for (let index = 0; index < 5; index++) void runner.request();
   release();
@@ -204,12 +215,79 @@ test("localteam mail sync stays off without explicit mode and complete Stalwart 
   assert.throws(() => mailSyncConfig({ SLK_LOCALTEAM_MAIL_SYNC: "apply" }), /SLK_STALWART_URL/);
   assert.deepEqual(
     mailSyncConfig({
+      ...access,
       SLK_LOCALTEAM_MAIL_SYNC: "Plan",
-      SLK_STALWART_URL: stalwart.origin,
-      SLK_STALWART_TOKEN: stalwart.token,
       SLK_LOCALTEAM_MAIL_DOMAIN: "Staging.Example.org",
     }),
-    { mode: "plan", origin: stalwart.origin, token: stalwart.token, domain: "staging.example.org" },
+    {
+      mode: "plan",
+      guard: null,
+      origin: stalwart.origin,
+      token: stalwart.token,
+      domain: "staging.example.org",
+      production: false,
+      testRecipient: null,
+    },
+  );
+});
+
+test("only real production may write the production domain; elsewhere apply needs a test inbox", () => {
+  const apply = { ...access, SLK_LOCALTEAM_MAIL_SYNC: "apply" };
+  const resolve = (env: Record<string, unknown>) => {
+    const { mode, guard, production: real, testRecipient } = mailSyncConfig(env);
+    return { mode, guard, production: real, testRecipient };
+  };
+  assert.deepEqual(resolve({ ...apply, ...production }), {
+    mode: "apply",
+    guard: null,
+    production: true,
+    testRecipient: null,
+  });
+  // Every production signal is required; a missing or different one fails closed.
+  for (const variant of [
+    { SLK_ENV: "development" },
+    { SLK_DEPLOYMENT_TARGET: "staging" },
+    { SLK_DEPLOYMENT_TARGET: undefined },
+    { PUBLIC_URL: "https://staging.stadt-land-klima.de" },
+    { PUBLIC_URL: "http://stadt-land-klima.de" },
+    { PUBLIC_URL: "https://stadt-land-klima.de:8443" },
+    { PUBLIC_URL: "not a url" },
+  ])
+    assert.deepEqual(resolve({ ...apply, ...production, ...variant }), {
+      mode: "plan",
+      guard: "production-domain",
+      production: false,
+      testRecipient: null,
+    });
+  // A test inbox on staging still never writes the production domain.
+  assert.deepEqual(resolve({ ...apply, ...staging, SLK_LOCALTEAM_MAIL_TEST_RECIPIENT: "Inbox@Example.org" }), {
+    mode: "plan",
+    guard: "production-domain",
+    production: false,
+    testRecipient: "inbox@example.org",
+  });
+  const stagingDomain = { ...apply, ...staging, SLK_LOCALTEAM_MAIL_DOMAIN: "staging.example.org" };
+  assert.deepEqual(resolve(stagingDomain), {
+    mode: "plan",
+    guard: "test-recipient-missing",
+    production: false,
+    testRecipient: null,
+  });
+  assert.deepEqual(resolve({ ...stagingDomain, SLK_LOCALTEAM_MAIL_TEST_RECIPIENT: "inbox@example.org" }), {
+    mode: "apply",
+    guard: null,
+    production: false,
+    testRecipient: "inbox@example.org",
+  });
+  // Plan is read-only, so it needs no guard anywhere.
+  assert.equal(resolve({ ...access, ...staging, SLK_LOCALTEAM_MAIL_SYNC: "plan" }).guard, null);
+  assert.throws(
+    () => mailSyncConfig({ ...stagingDomain, SLK_LOCALTEAM_MAIL_TEST_RECIPIENT: "not an address" }),
+    /Invalid mail address/,
+  );
+  assert.throws(
+    () => mailSyncConfig({ ...apply, ...production, SLK_LOCALTEAM_MAIL_TEST_RECIPIENT: "inbox@example.org" }),
+    /must not redirect/,
   );
 });
 
@@ -260,11 +338,7 @@ function register(env: Record<string, unknown>, rows: Row[]) {
 test("Directus triggers reconcile localteam lists on relevant changes and a daily repair", async (t) => {
   const { lists, writes } = fakeStalwart(t);
   const rows: Row[] = [team(first, "koeln", { members: ["member@example.net"] }), team(second, "bonn")];
-  const env = {
-    SLK_LOCALTEAM_MAIL_SYNC: "apply",
-    SLK_STALWART_URL: stalwart.origin,
-    SLK_STALWART_TOKEN: stalwart.token,
-  };
+  const env = { ...access, ...production, SLK_LOCALTEAM_MAIL_SYNC: "apply" };
 
   const off = register({}, rows);
   assert.deepEqual([...off.filters.keys()], ["localteams.items.create", "localteams.items.update"]);
@@ -325,4 +399,52 @@ test("slug changes keep former addresses as aliases and never hand them to anoth
   await assert.rejects(update({ slug: null }, { keys: [first, second] }), { code: "LOCALTEAM_SLUG_RESERVED" });
   await assert.rejects(create({ slug: "beuel" }, {}), { code: "LOCALTEAM_SLUG_RESERVED" });
   assert.deepEqual(await update({ public_contact: "x" }, { keys: [first, second] }), { public_contact: "x" });
+});
+
+test("staging plans production-domain changes read-only and delivers test-domain lists only to the test inbox", async (t) => {
+  const { lists, writes, options } = fakeStalwart(t);
+  const rows: Row[] = [team(first, "koeln", { members: ["member@example.net"] }), team(second, "bonn")];
+  const apply = { ...access, ...staging, SLK_LOCALTEAM_MAIL_SYNC: "apply" };
+
+  const guarded = register(apply, rows);
+  await guarded.runner!.request();
+  assert.equal(options.reads, 1);
+  assert.equal(writes.length, 0);
+  assert.ok(guarded.records.some(({ event }) => event === "app.localteam-mail-sync.guarded.production-domain"));
+  assert.ok(guarded.records.some(({ event }) => event === "app.localteam-mail-sync.create"));
+
+  const stagingDomain = { ...apply, SLK_LOCALTEAM_MAIL_DOMAIN: "staging.example.org" };
+  const withoutInbox = register(stagingDomain, rows);
+  await withoutInbox.runner!.request();
+  assert.equal(writes.length, 0);
+  assert.ok(
+    withoutInbox.records.some(({ event }) => event === "app.localteam-mail-sync.guarded.test-recipient-missing"),
+  );
+
+  const inbox = register({ ...stagingDomain, SLK_LOCALTEAM_MAIL_TEST_RECIPIENT: "inbox@example.org" }, rows);
+  await inbox.runner!.request();
+  assert.equal(writes.length, 1);
+  assert.deepEqual(
+    [...lists.values()].map(({ name, domainId, recipients }) => ({ name, domainId, recipients })),
+    [
+      { name: "koeln", domainId: "staging", recipients: { "inbox@example.org": true } },
+      { name: "bonn", domainId: "staging", recipients: { "inbox@example.org": true } },
+    ],
+  );
+  assert.ok(inbox.records.some(({ event }) => event === "app.localteam-mail-sync.test-inbox"));
+  assert.doesNotMatch(JSON.stringify(inbox.records), /@/);
+
+  // Production refuses a test inbox instead of diverting real team mail.
+  const misconfigured = register(
+    {
+      ...access,
+      ...production,
+      SLK_LOCALTEAM_MAIL_SYNC: "apply",
+      SLK_LOCALTEAM_MAIL_TEST_RECIPIENT: "inbox@example.org",
+    },
+    rows,
+  );
+  assert.equal(misconfigured.runner, undefined);
+  assert.equal(misconfigured.actions.size, 0);
+  assert.ok(misconfigured.records.some(({ event }) => event === "app.localteam-mail-sync.configuration.failed"));
 });

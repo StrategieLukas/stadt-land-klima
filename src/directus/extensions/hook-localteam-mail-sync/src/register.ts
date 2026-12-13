@@ -14,6 +14,7 @@ import {
   mailSyncConfig,
   normalizeSlug,
   previousSlugs,
+  redirectRecipients,
   type MemberRow,
   type TeamRow,
 } from "./localteamLists.ts";
@@ -119,13 +120,16 @@ export function registerLocalteamMailSync({ filter, action, schedule }: HookRegi
     extensionLog(logger, "info", "app.localteam-mail-sync.disabled");
     return;
   }
-  const { mode, origin, token, domain } = config;
+  const { mode, origin, token, domain, testRecipient } = config;
+  if (config.guard) extensionLog(logger, "warn", `app.localteam-mail-sync.guarded.${config.guard}`);
+  if (testRecipient) extensionLog(logger, "info", "app.localteam-mail-sync.test-inbox");
 
   const runner = createSyncRunner(
     async () => {
       const { teams, members } = await readSnapshot(database);
       const { lists, unavailable } = buildLocalteamLists(teams, members, domain);
-      const results = await reconcileMailLists(mode, lists, localteamMailMarker, { origin, token }, { domain });
+      const desired = redirectRecipients(lists, testRecipient);
+      const results = await reconcileMailLists(mode, desired, localteamMailMarker, { origin, token }, { domain });
       for (const { id } of unavailable)
         extensionLog(logger, "warn", "app.localteam-mail-sync.unavailable", { resource: LOCALTEAMS, resourceId: id });
       logResults(logger, mode, results);

@@ -199,6 +199,10 @@ rollback. Commands are in [the deployment runbook](DEPLOYMENT_CHECKLIST.md).
   key therefore lives in the CMS environment; a CMS compromise could rewrite
   localteam forwarding, so the key is limited to domain reads and mailing-list
   management, and the hook is off unless `SLK_LOCALTEAM_MAIL_SYNC` enables it.
+  Because staging runs the production profile on restored data, only the real
+  production deployment (profile, host target and public origin) may write the
+  production domain; elsewhere `apply` needs a test domain and a test inbox that
+  replaces every recipient, and otherwise falls back to read-only `plan`.
 - Shared SSR/browser sanitization constrains HTML/SVG and URL protocols. Static
   checked-in SVG exceptions remain explicit. Nonce CSP excludes script
   `unsafe-inline`/`unsafe-eval`; style attributes remain supported for Vue/maps/

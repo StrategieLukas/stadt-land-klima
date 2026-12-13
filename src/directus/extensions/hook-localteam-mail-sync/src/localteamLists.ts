@@ -113,19 +113,63 @@ export function createSyncRunner(run: () => Promise<void>, onError: (error: unkn
 }
 
 export type MailSyncMode = "off" | "plan" | "apply";
+/** Why a requested `apply` was reduced to read-only `plan`. */
+export type MailSyncGuard = "production-domain" | "test-recipient-missing";
 
+export const PRODUCTION_MAIL_DOMAIN = "stadt-land-klima.de";
+const PRODUCTION_HOSTS = new Set(["stadt-land-klima.de", "www.stadt-land-klima.de"]);
+
+function text(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+/**
+ * Production images also run on staging with restored production data. Only the
+ * real production deployment, identified by profile, host target and public
+ * origin, counts as production; anything absent or unknown fails closed.
+ */
+export function isRealProduction(env: Record<string, unknown>): boolean {
+  if (text(env.SLK_ENV) !== "production" || text(env.SLK_DEPLOYMENT_TARGET) !== "production") return false;
+  try {
+    const url = new URL(text(env.PUBLIC_URL));
+    return (
+      url.protocol === "https:" && !url.username && !url.password && !url.port && PRODUCTION_HOSTS.has(url.hostname)
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Resolves the effective sync mode. Outside real production the sync never writes
+ * the production domain, and it writes other domains only with a test inbox that
+ * replaces every recipient, so restored member addresses never receive mail.
+ */
 export function mailSyncConfig(env: Record<string, unknown>) {
-  const raw = typeof env.SLK_LOCALTEAM_MAIL_SYNC === "string" ? env.SLK_LOCALTEAM_MAIL_SYNC.trim().toLowerCase() : "";
-  const mode: MailSyncMode = raw === "plan" || raw === "apply" ? raw : "off";
-  const origin = typeof env.SLK_STALWART_URL === "string" ? env.SLK_STALWART_URL.trim() : "";
-  const token = typeof env.SLK_STALWART_TOKEN === "string" ? env.SLK_STALWART_TOKEN.trim() : "";
-  const domain = (
-    typeof env.SLK_LOCALTEAM_MAIL_DOMAIN === "string" && env.SLK_LOCALTEAM_MAIL_DOMAIN.trim()
-      ? env.SLK_LOCALTEAM_MAIL_DOMAIN.trim()
-      : "stadt-land-klima.de"
-  ).toLowerCase();
-  if (mode === "off") return { mode, origin, token, domain };
+  const raw = text(env.SLK_LOCALTEAM_MAIL_SYNC).toLowerCase();
+  const requested: MailSyncMode = raw === "plan" || raw === "apply" ? raw : "off";
+  const origin = text(env.SLK_STALWART_URL);
+  const token = text(env.SLK_STALWART_TOKEN);
+  const domain = (text(env.SLK_LOCALTEAM_MAIL_DOMAIN) || PRODUCTION_MAIL_DOMAIN).toLowerCase();
+  const production = isRealProduction(env);
+  const base = { origin, token, domain, production, testRecipient: null as string | null };
+  if (requested === "off") return { ...base, mode: requested, guard: null as MailSyncGuard | null };
   if (!origin || !token) throw new Error("Set SLK_STALWART_URL and SLK_STALWART_TOKEN for localteam mail sync");
   parseMailAddress(`localteam@${domain}`);
-  return { mode, origin, token, domain };
+
+  const inbox = text(env.SLK_LOCALTEAM_MAIL_TEST_RECIPIENT);
+  if (production) {
+    if (inbox) throw new Error("Production must not redirect localteam mail to a test inbox");
+    return { ...base, mode: requested, guard: null as MailSyncGuard | null };
+  }
+  const testRecipient = inbox ? parseMailAddress(inbox).toLowerCase() : null;
+  let guard: MailSyncGuard | null = null;
+  if (requested === "apply" && domain === PRODUCTION_MAIL_DOMAIN) guard = "production-domain";
+  else if (requested === "apply" && !testRecipient) guard = "test-recipient-missing";
+  return { ...base, testRecipient, mode: guard ? ("plan" as const) : requested, guard };
+}
+
+/** Sends every list to the test inbox while keeping which lists exist unchanged. */
+export function redirectRecipients(lists: ForwardingList[], testRecipient: string | null): ForwardingList[] {
+  return testRecipient ? lists.map((list) => ({ ...list, recipients: [testRecipient] })) : lists;
 }
