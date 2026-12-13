@@ -1,0 +1,41 @@
+collection: directus_users
+field: localteam_mail
+type: alias
+meta:
+  collection: directus_users
+  conditions:
+    - name: OnlyWhenLocalteam
+      hidden: false
+      options: null
+      rule:
+        _and:
+          - role:
+              _in:
+                - b8c043a2-a245-42d1-b28f-20c657270926
+                - 18781584-6436-49b7-a69d-69f4f5e5db8b
+  display: null
+  display_options: null
+  field: localteam_mail
+  group: null
+  hidden: true
+  interface: localteam-mail-preferences
+  note: null
+  options: null
+  readonly: false
+  required: false
+  searchable: false
+  sort: 2
+  special:
+    - alias
+    - no-data
+  translations:
+    - language: de-DE
+      translation: E-Mails an Lokalteam-Adressen
+    - language: en-GB
+      translation: Local team address email
+    - language: it-IT
+      translation: Email agli indirizzi dei team locali
+  validation: null
+  validation_message: null
+  width: full
+schema: null

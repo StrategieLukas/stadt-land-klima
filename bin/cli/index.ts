@@ -30,18 +30,9 @@ const parser = yargs(hideBin(process.argv))
   .wrap(Math.min(110, process.stdout.columns || 110))
   .command(
     "mail-sync <action>",
-    "Reconcile forwarding addresses with Stalwart mailing lists",
-    (p) =>
-      p.positional("action", { choices: ["plan", "apply"] as const }).option("localteams", {
-        type: "boolean",
-        description: "Sync Directus localteam forwarding addresses instead of Authentik groups",
-      }),
+    "Reconcile Authentik department and project addresses with Stalwart mailing lists",
+    (p) => p.positional("action", { choices: ["plan", "apply"] as const }),
     async (argv) => {
-      if (argv.localteams) {
-        const { syncLocalteamMail } = await import("./localteam-mail.ts");
-        for (const { key, change } of await syncLocalteamMail(argv.action!)) console.log(`${key}: ${change}`);
-        return;
-      }
       const { syncGroupMail } = await import("./mail-sync.ts");
       for (const { group, change } of await syncGroupMail(argv.action!)) console.log(`${group}: ${change}`);
     },

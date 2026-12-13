@@ -189,12 +189,16 @@ rollback. Commands are in [the deployment runbook](DEPLOYMENT_CHECKLIST.md).
   require private administrator authentication and a fixed welcome template;
   configured aliases provide UUIDs only, requests use the private CMS URL and
   reject redirects. Newsletter lists are allowlisted with existing double opt-in.
-- Localteam forwarding uses one Stalwart list per draft or published team with an
-  active designated admin. A private Directus sync role resolves the address and
-  current recipient and uses the consent gate's machine-role exemption. Changes
-  are reconciled on the mail host, including retirement when a team is archived
-  or its active admin becomes unavailable. Public website and editor credentials
-  are separate from the mail-sync credential.
+- Localteam forwarding uses one Stalwart list per draft or published team. The
+  active designated admin always receives the mail; members receive it after
+  opting in per membership on their profile. Directus is the single writer for
+  these lists: a CMS hook reads one database snapshot and reconciles all tagged
+  lists after team, membership and user changes, plus once a day as drift
+  repair. Archived or deleted teams and teams without a recipient are retired.
+  Former slugs stay aliases and cannot be reused by another team. The Stalwart
+  key therefore lives in the CMS environment; a CMS compromise could rewrite
+  localteam forwarding, so the key is limited to domain reads and mailing-list
+  management, and the hook is off unless `SLK_LOCALTEAM_MAIL_SYNC` enables it.
 - Shared SSR/browser sanitization constrains HTML/SVG and URL protocols. Static
   checked-in SVG exceptions remain explicit. Nonce CSP excludes script
   `unsafe-inline`/`unsafe-eval`; style attributes remain supported for Vue/maps/

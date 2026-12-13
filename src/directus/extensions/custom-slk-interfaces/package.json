@@ -58,6 +58,11 @@
       },
       {
         "type": "interface",
+        "name": "localteam-mail-preferences",
+        "source": "./src/localteam-mail-preferences/index.ts"
+      },
+      {
+        "type": "interface",
         "name": "measure-preview",
         "source": "./src/measure-infos/index.ts"
       },

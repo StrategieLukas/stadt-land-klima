@@ -101,7 +101,7 @@ test("every maintained Directus extension has a strict source-complete compiler 
       sources++;
     }
   }
-  assert.equal(packages, 16);
+  assert.equal(packages, 17);
   assert.ok(sources >= 62);
 });
 
@@ -312,7 +312,7 @@ test("consent hook retains service-role exemptions and requires both current leg
     }
     async readByQuery(query: { filter?: { name?: { _in: string[] } } }) {
       if (this.collection === "directus_roles") {
-        for (const name of ["Frontend-Public", "Frontend-Server", "Frontend-Preview", "Localteam-Mail-Sync"])
+        for (const name of ["Frontend-Public", "Frontend-Server", "Frontend-Preview"])
           assert.ok(query.filter?.name?._in.includes(name));
         return [{ id: "frontend-role" }];
       }

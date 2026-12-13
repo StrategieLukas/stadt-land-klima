@@ -9,7 +9,7 @@ meta:
   one_collection: directus_users
   one_collection_field: null
   one_deselect_action: nullify
-  one_field: administered_localteams
+  one_field: null
   sort_field: null
 schema:
   table: localteams

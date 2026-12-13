@@ -1,0 +1,3 @@
+language: en-GB
+key: directus.interfaces.localteam_mail_preferences.error_saving
+value: "Your choice could not be saved. Please try again."

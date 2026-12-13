@@ -55,7 +55,6 @@ const EXEMPT_ROLE_NAMES = [
   "Frontend-Public",
   "Frontend-Server",
   "Frontend-Preview",
-  "Localteam-Mail-Sync",
   "frontend",
 ] as const;
 

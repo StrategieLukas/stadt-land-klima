@@ -1,0 +1,3 @@
+language: de-DE
+key: directus.interfaces.localteam_mail_preferences.error_loading
+value: "Die Lokalteams konnten nicht geladen werden."
