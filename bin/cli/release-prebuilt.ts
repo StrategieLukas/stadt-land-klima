@@ -198,6 +198,14 @@ export async function buildPrebuiltRelease(worktree: string, revision: string, v
   ]);
 }
 
+/**
+ * Run an export command with its stdout on a real pipe. Podman reopens `/dev/stdout` by path for exports, which
+ * fails with ENXIO on the socket Node gives child processes; pipefail keeps the exporter's exit status.
+ */
+export function pipedProducer(program: string, args: string[]): [string, string[]] {
+  return ["bash", ["-c", 'set -o pipefail; "$@" | cat', "slk-export", program, ...args]];
+}
+
 /** Stream a local Podman export, gzip-compressed, into a staging import over SSH. */
 export async function streamToStaging(
   producer: [string, string[]],
@@ -242,7 +250,12 @@ export async function deployPrebuiltStaging(remote: RemoteOptions = {}) {
     await buildPrebuiltRelease(worktree, revision, volume);
     console.log(`Transferring images to ${host}.`);
     await streamToStaging(
-      ["podman", ["--remote=false", "save", "-m", ...prebuiltServices.map((service) => imageName(service, tag))]],
+      pipedProducer("podman", [
+        "--remote=false",
+        "save",
+        "-m",
+        ...prebuiltServices.map((service) => imageName(service, tag)),
+      ]),
       host,
       remote,
       "import-images",
@@ -250,7 +263,7 @@ export async function deployPrebuiltStaging(remote: RemoteOptions = {}) {
     );
     console.log(`Transferring the frontend output to ${host}.`);
     await streamToStaging(
-      ["podman", ["--remote=false", "volume", "export", volume]],
+      pipedProducer("podman", ["--remote=false", "volume", "export", volume]),
       host,
       remote,
       "import-output",

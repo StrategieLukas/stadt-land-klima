@@ -259,17 +259,22 @@ test("prebuilt transfers stream compressed data to the deploy import over SSH st
   const revision = "b".repeat(40);
   const module = JSON.stringify(new URL("./release-prebuilt.ts", import.meta.url).href);
   // The transfer inherits its children's output, so run it in a separate process and inspect that.
-  const transfer = (producer: string, action: string) =>
+  const run = (producerExpression: string, action: string) =>
     spawnSync(
       process.execPath,
       [
         "--input-type=module",
         "-e",
-        `const { streamToStaging } = await import(${module});
-await streamToStaging([process.execPath, ["-e", ${JSON.stringify(producer)}]], "slk-staging", {}, "${action}", "${revision}");`,
+        `const { streamToStaging, pipedProducer } = await import(${module});
+await streamToStaging(${producerExpression}, "slk-staging", {}, "${action}", "${revision}");`,
       ],
       { encoding: "utf8", env: env("root"), timeout: 10_000 },
     );
+  const transfer = (producer: string, action: string) =>
+    run(`[process.execPath, ["-e", ${JSON.stringify(producer)}]]`, action);
+  // Podman exports reopen /dev/stdout by path, which fails on the socket a Node child gets as stdout.
+  const reopening = (script: string, action: string) =>
+    run(`pipedProducer("sh", ["-c", ${JSON.stringify(script)}])`, action);
   const sent = transfer("process.stdout.write('prebuilt payload')", "import-images");
   assert.equal(sent.status, 0, sent.stderr);
   assert.deepEqual(JSON.parse(sent.stdout), {
@@ -284,4 +289,10 @@ await streamToStaging([process.execPath, ["-e", ${JSON.stringify(producer)}]], "
   const failed = transfer("process.stdout.write('partial'); process.exit(3)", "import-output");
   assert.notEqual(failed.status, 0);
   assert.match(failed.stderr, /output transfer failed \(local 3/);
+
+  const reopened = reopening("printf 'volume payload' > /dev/stdout", "import-output");
+  assert.equal(reopened.status, 0, reopened.stderr);
+  assert.equal(JSON.parse(reopened.stdout).body, "volume payload");
+  const reopenedFailure = reopening("printf partial > /dev/stdout; exit 3", "import-output");
+  assert.match(reopenedFailure.stderr, /output transfer failed \(local 3/);
 });
