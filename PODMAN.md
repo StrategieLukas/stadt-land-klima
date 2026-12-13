@@ -302,6 +302,34 @@ file to prevent Podman Compose from mounting two sources at one destination. Pre
 accepting writes needs a fresh consistent transfer; starting an old snapshot
 would lose new writes. Normal backups retain the separate bootstrap operator.
 
+### Image storage on small disks
+
+Every service runs with `userns_mode: keep-id:…` so mounted private dotenv files
+stay readable without changing their host owner. Rootless native overlay cannot
+remap image ownership (`podman info --format '{{json .Store.GraphStatus}}'`
+reports `"Supports shifting":"false"`), so Podman stores a complete re-owned copy
+of each image per running container (`diff1` in the container layer, about
+2.5 GB for the whole stack). A release briefly needs the old images, the new
+images and both sets of copies.
+
+On space-constrained hosts, such as staging, let `fuse-overlayfs` map ownership
+instead. As the deployment account, add to `~/.config/containers/storage.conf`:
+
+```toml
+[storage]
+driver = "overlay"
+
+[storage.options.overlay]
+mount_program = "/usr/bin/fuse-overlayfs"
+```
+
+`podman info` must then report `"Supports shifting":"true"`. Existing images and
+volumes stay valid; containers drop their copies when the next release or stack
+start recreates them. Named volumes are plain directories and keep native I/O;
+only image file access goes through FUSE. To roll back, remove the
+`[storage.options.overlay]` block and recreate the containers. Never use
+`podman system reset` for this change: it deletes the named volumes.
+
 ## Verification and boot
 
 `npm --prefix bin/test_suite run test:runtime-environment` exercises the actual
