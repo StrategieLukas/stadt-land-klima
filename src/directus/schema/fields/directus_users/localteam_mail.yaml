@@ -3,21 +3,12 @@ field: localteam_mail
 type: alias
 meta:
   collection: directus_users
-  conditions:
-    - name: OnlyWhenLocalteam
-      hidden: false
-      options: null
-      rule:
-        _and:
-          - role:
-              _in:
-                - b8c043a2-a245-42d1-b28f-20c657270926
-                - 18781584-6436-49b7-a69d-69f4f5e5db8b
+  conditions: null
   display: null
   display_options: null
   field: localteam_mail
   group: null
-  hidden: true
+  hidden: false
   interface: localteam-mail-preferences
   note: null
   options: null

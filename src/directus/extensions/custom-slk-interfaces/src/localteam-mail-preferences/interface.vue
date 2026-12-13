@@ -87,6 +87,17 @@ function teamName(team: TeamRecord): string {
   return String(team.id);
 }
 
+/** People without localteam permissions get 403: for them this is simply "no teams". */
+async function readOrEmpty<T>(path: string): Promise<T[]> {
+  try {
+    return (await api!.get<T[]>(path)).data?.data ?? [];
+  } catch (error) {
+    const status = (error as { response?: { status?: unknown } } | null)?.response?.status;
+    if (status === 403) return [];
+    throw error;
+  }
+}
+
 function query(filter: Record<string, unknown>, fields: string[]): string {
   return `filter=${encodeURIComponent(JSON.stringify(filter))}&fields=${fields.join(",")}&limit=-1`;
 }
@@ -99,7 +110,7 @@ async function load(): Promise<void> {
   loadFailed.value = false;
   try {
     const [memberships, administered] = await Promise.all([
-      api.get<MembershipRecord[]>(
+      readOrEmpty<MembershipRecord>(
         `/items/junction_directus_users_localteams?${query({ directus_users_id: { _eq: userId.value } }, [
           "id",
           "receive_mail",
@@ -109,7 +120,7 @@ async function load(): Promise<void> {
           "localteam_id.status",
         ])}`,
       ),
-      api.get<TeamRecord[]>(
+      readOrEmpty<TeamRecord>(
         `/items/localteams?${query({ admin_id: { _eq: userId.value }, status: { _in: ACTIVE_STATES } }, [
           "id",
           "name",
@@ -118,7 +129,7 @@ async function load(): Promise<void> {
       ),
     ]);
     const byId = new Map<string, Team>();
-    for (const row of memberships.data?.data ?? []) {
+    for (const row of memberships) {
       const team = row.localteam_id;
       if (!team || typeof team.id !== "string" || !ACTIVE_STATES.includes(String(team.status))) continue;
       if (typeof row.id !== "string" && typeof row.id !== "number") continue;
@@ -131,7 +142,7 @@ async function load(): Promise<void> {
         saving: false,
       });
     }
-    for (const team of administered.data?.data ?? []) {
+    for (const team of administered) {
       if (typeof team.id !== "string") continue;
       const existing = byId.get(team.id);
       byId.set(team.id, {
