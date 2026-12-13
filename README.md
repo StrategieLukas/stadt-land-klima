@@ -352,8 +352,10 @@ release fetches `origin/main`, imports the Directus YAML, and verifies the updat
 application. Staging retains application rollback and skips the production RAM
 preflight and verified release checkpoint. Before building, it removes images and
 staged outputs of abandoned release attempts and requires 6 GiB free in the
-Podman image store. Before the first run, fast-forward the host checkout to the
-current `origin/main` and install the locked CLI dependencies.
+Podman image store; when less is available, the error suggests `--local-build`.
+A failed update prints the last lines of its remote systemd unit journal. Before
+the first run, fast-forward the host checkout to the current `origin/main` and
+install the locked CLI dependencies.
 
 Add `--local-build` to build on the workstation instead. The command fetches
 `origin/main`, builds the Directus and frontend images and the frontend output in

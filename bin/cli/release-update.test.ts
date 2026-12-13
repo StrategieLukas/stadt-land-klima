@@ -21,6 +21,8 @@ import {
   assertReleaseDisk,
   assertReleaseResources,
   releaseUpdateServiceArguments,
+  releaseUnitJournalArguments,
+  STAGING_LOCAL_BUILD_HINT,
   prepareReleaseRuntimes,
   releasePublicOrigin,
   checkReleaseRead,
@@ -69,6 +71,14 @@ test("low-memory production builds require real RAM/swap and disk headroom befor
   assert.throws(() => assertReleaseResources("MemAvailable: 6000000 kB\nSwapFree: 0 kB", 1024 ** 3), /8 GiB/);
   assert.throws(() => assertReleaseDisk(Number.NaN, 1), /1 GiB/);
   assert.doesNotThrow(() => assertReleaseDisk(2 * 1024 ** 3, 1));
+  assert.throws(() => assertReleaseDisk(3 * 1024 ** 3, 6, STAGING_LOCAL_BUILD_HINT), /6 GiB.*--local-build/);
+});
+
+test("failed update units show their own journal lines only", () => {
+  const args = releaseUnitJournalArguments("slk-release-update-slk-podman-staging-abc8a6d5");
+  assert.deepEqual(args.slice(0, 3), ["--user", "--unit", "slk-release-update-slk-podman-staging-abc8a6d5"]);
+  for (const unit of ["ssh.service", "slk-release-update-app-abc8a6d5 --since=-1y", "slk-release-update-app-ABC8A6D5"])
+    assert.throws(() => releaseUnitJournalArguments(unit), /Invalid release update unit/);
 });
 
 test("release health checks reject maintenance HTML, empty catalogs and credential-bearing public origins", (t) => {

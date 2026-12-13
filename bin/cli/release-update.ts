@@ -48,10 +48,14 @@ export function assertReleaseResources(meminfo: string, diskBytes: number) {
 export const STAGING_BUILD_DISK_GIB = 6;
 export const STAGING_PREBUILT_DISK_GIB = 1;
 
-export function assertReleaseDisk(diskBytes: number, minimumGiB: number) {
+export function assertReleaseDisk(diskBytes: number, minimumGiB: number, alternative?: string) {
   if (!Number.isFinite(diskBytes) || diskBytes < minimumGiB * 1024 ** 3)
-    throw new Error(`Free at least ${minimumGiB} GiB in the Podman image store before updating`);
+    throw new Error(
+      `Free at least ${minimumGiB} GiB in the Podman image store before updating${alternative ? `, ${alternative}` : ""}`,
+    );
 }
+
+export const STAGING_LOCAL_BUILD_HINT = "or build on a workstation with ./bin/slk deploy staging --local-build";
 
 /** Available bytes in the rootless Podman image store, measured with the deployment's own command runner. */
 export async function podmanStoreAvailableBytes(execute: UpdateCommand) {
@@ -441,6 +445,7 @@ export async function updateApplicationRelease(
     assertReleaseDisk(
       await podmanStoreAvailableBytes(execute),
       prebuiltTag ? STAGING_PREBUILT_DISK_GIB : STAGING_BUILD_DISK_GIB,
+      prebuiltTag ? undefined : STAGING_LOCAL_BUILD_HINT,
     );
   }
   const podman = (args: string[]) => execute("podman", ["--remote=false", ...args], { capture: true });
@@ -567,6 +572,14 @@ export function releaseUpdateServiceArguments(
   ];
 }
 
+const releaseUnitPattern = /^slk-release-update-[a-z0-9][a-z0-9_-]*-[a-f0-9]{8}$/;
+
+/** Fixed journal query for the last lines of a finished transient update unit. */
+export function releaseUnitJournalArguments(unit: string) {
+  if (!releaseUnitPattern.test(unit)) throw new Error("Invalid release update unit");
+  return ["--user", "--unit", unit, "--no-pager", "--output", "cat", "--lines", "20"];
+}
+
 export async function releaseUpdate(explicit: string | undefined, deployment: ReleaseTarget, prebuilt?: string) {
   if (prebuilt !== undefined && (deployment !== "staging" || !revisionPattern.test(prebuilt)))
     throw new Error("Prebuilt releases are limited to staging and need a full origin/main revision");
@@ -607,19 +620,27 @@ export async function releaseUpdate(explicit: string | undefined, deployment: Re
   const lock = join(process.env.XDG_RUNTIME_DIR, "slk-podman", `${rt.project}.update.lock`);
   const unit = `slk-release-update-${rt.project}-${randomUUID().slice(0, 8)}`;
   console.log(`Updating ${deployment} from origin/main. Follow progress: journalctl --user -u ${unit} -f`);
-  await run(
-    "systemd-run",
-    releaseUpdateServiceArguments(
-      unit,
-      rt.project,
-      lock,
-      config,
-      process.env,
-      existsSync("/etc/apparmor.d/slk-rootless"),
-      deployment,
-      prebuilt,
-    ),
-  );
+  try {
+    await run(
+      "systemd-run",
+      releaseUpdateServiceArguments(
+        unit,
+        rt.project,
+        lock,
+        config,
+        process.env,
+        existsSync("/etc/apparmor.d/slk-rootless"),
+        deployment,
+        prebuilt,
+      ),
+    );
+  } catch (error) {
+    if (!(error instanceof CommandError)) throw error;
+    // The unit logs only to the journal; show its final lines so remote callers see the cause.
+    const log = await run("journalctl", releaseUnitJournalArguments(unit), { capture: true }).catch(() => "");
+    if (log.trim()) console.error(log.trimEnd());
+    throw new Error(`Release update unit ${unit} failed; see journalctl --user -u ${unit}`);
+  }
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
