@@ -46,8 +46,7 @@ export type MailListChange = "create" | "update" | "unchanged" | "retire" | "con
 export type MailListResult = { id: string; key: string; change: MailListChange };
 export type StalwartAccess = { origin: string; token: string };
 
-const methods = ["x:Domain/get", "x:MailingList/get", "x:MailingList/set"] as const;
-type Method = (typeof methods)[number];
+type Method = "x:Domain/get" | "x:MailingList/get" | "x:MailingList/set";
 type InventoryRow = Record<string, unknown> & { id: string; name: string };
 type LocalAddress = { name: string; domainId: string };
 
@@ -64,7 +63,8 @@ async function stalwartRequest(url: URL, token: string, method: Method, args: Re
   });
   if (!response.ok) throw new Error(`Stalwart ${method} failed with HTTP ${response.status}`);
   const data: unknown = await response.json();
-  const result = isRecord(data) && Array.isArray(data.methodResponses) ? data.methodResponses[0] : undefined;
+  const responses: unknown = isRecord(data) ? data.methodResponses : undefined;
+  const result: unknown = Array.isArray(responses) ? (responses as unknown[])[0] : undefined;
   if (!Array.isArray(result) || result[0] !== method || !isRecord(result[1]) || result[2] !== "sync")
     throw new Error(`Stalwart rejected ${method} or returned an invalid response`);
   return result[1];
