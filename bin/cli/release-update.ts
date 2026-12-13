@@ -41,8 +41,36 @@ export function assertReleaseResources(meminfo: string, diskBytes: number) {
   const kib = (key: string) => Number(new RegExp(`^${key}:\\s+(\\d+) kB$`, "m").exec(meminfo)?.[1] ?? 0);
   if (kib("MemAvailable") < 512 * 1024 || kib("MemAvailable") + kib("SwapFree") < 4.5 * 1024 * 1024)
     throw new Error("Release builds need at least 512 MiB available RAM and 4.5 GiB available RAM plus swap");
-  if (diskBytes < 8 * 1024 ** 3) throw new Error("Free at least 8 GiB in the Podman image store before updating");
+  assertReleaseDisk(diskBytes, 8);
 }
+
+/** Staging builds on the host need less headroom than production; prebuilt releases only stage and activate. */
+export const STAGING_BUILD_DISK_GIB = 6;
+export const STAGING_PREBUILT_DISK_GIB = 1;
+
+export function assertReleaseDisk(diskBytes: number, minimumGiB: number, alternative?: string) {
+  if (!Number.isFinite(diskBytes) || diskBytes < minimumGiB * 1024 ** 3)
+    throw new Error(
+      `Free at least ${minimumGiB} GiB in the Podman image store before updating${alternative ? `, ${alternative}` : ""}`,
+    );
+}
+
+export const STAGING_LOCAL_BUILD_HINT = "or build on a workstation with ./bin/slk deploy staging --local-build";
+
+/** Available bytes in the rootless Podman image store, measured with the deployment's own command runner. */
+export async function podmanStoreAvailableBytes(execute: UpdateCommand) {
+  const store = (
+    await execute("podman", ["--remote=false", "info", "--format", "{{.Store.GraphRoot}}"], { capture: true })
+  ).trim();
+  if (!store.startsWith("/")) throw new Error("Cannot identify the Podman image store");
+  const output = await execute("df", ["--output=avail", "-B1", "--", store], { capture: true });
+  return Number(output.trim().split("\n").at(-1));
+}
+
+export const prebuiltTagPattern = /^prebuilt-[a-f0-9]{40}$/;
+export const prebuiltServices = ["directus", "frontend"] as const;
+export const prebuiltOutputVolume = (project: string, revision: string) =>
+  `${project}_frontend-output_prebuilt-${revision.slice(0, 12)}`;
 
 export function releaseUpdateConfig(home: string, explicit?: string): string {
   if (explicit) return resolve(explicit);
@@ -153,7 +181,18 @@ export async function restoreReleaseDatabase(directory: string, container: strin
   }
 }
 
-export async function prepareReleaseRuntimes(repository: string, execute: UpdateCommand) {
+export const releaseRuntimeImages = [
+  "slk-runtime-env:local",
+  "slk-podman-directus-runtime:local",
+  "slk-podman-frontend-runtime:local",
+  "slk-caddy",
+] as const;
+
+export async function prepareReleaseRuntimes(
+  repository: string,
+  execute: UpdateCommand,
+  only: readonly (typeof releaseRuntimeImages)[number][] = releaseRuntimeImages,
+) {
   const caddy = /^FROM localhost\/slk-caddy:([\d.]+)$/m.exec(
     readFileSync(join(repository, "podman/maintenance/Containerfile"), "utf8"),
   )?.[1];
@@ -164,6 +203,7 @@ export async function prepareReleaseRuntimes(repository: string, execute: Update
     ["slk-podman-frontend-runtime:local", "podman/frontend/RuntimeContainerfile", "podman/frontend"],
     [`slk-caddy:${caddy}`, "caddy/Containerfile", "caddy"],
   ]) {
+    if (!only.some((name) => image === name || image!.startsWith(`${name}:`))) continue;
     const paths = (await execute("git", ["ls-files", "--", context!], { capture: true })).split("\n").filter(Boolean);
     const hash = createHash("sha256");
     // Include the shared runtime source in dependant runtime hashes too.
@@ -227,12 +267,16 @@ export async function updateApplicationRelease(
     config: string;
     environment: NodeJS.ProcessEnv;
     deployment: ReleaseTarget;
+    /** Staging only: the origin/main revision whose images and frontend output were imported ahead of time. */
+    prebuilt?: string | undefined;
   },
   command: UpdateCommand = run,
 ) {
-  const { repository, home, config, deployment } = options;
+  const { repository, home, config, deployment, prebuilt } = options;
   const environment = { ...options.environment };
   assertReleaseTarget(environment, deployment);
+  if (prebuilt !== undefined && (deployment !== "staging" || !revisionPattern.test(prebuilt)))
+    throw new Error("Prebuilt releases are limited to staging and need a full origin/main revision");
   const deploymentName = deployment === "staging" ? "Staging" : "Production";
   const project = environment.SLK_PODMAN_PROJECT ?? "";
   const previous = environment.SLK_PODMAN_TAG ?? "";
@@ -270,6 +314,8 @@ export async function updateApplicationRelease(
   if (active !== cms || !revisionPattern.test(active) || !active.startsWith(previous.slice(8)))
     throw new Error("Running application images do not match the active release configuration");
   const target = await resolveReleaseMain(repository, active, execute);
+  if (prebuilt !== undefined && prebuilt !== target)
+    throw new Error("origin/main changed after the prebuilt transfer; build and transfer the current main again");
   const pinnedNode = (await execute("git", ["show", `${target}:.node-version`], { capture: true }))
     .replace(/^v/, "")
     .trim();
@@ -379,8 +425,73 @@ export async function updateApplicationRelease(
   }
   await selectMain();
   await execute("npm", ["ci", "--prefix", "bin", "--ignore-scripts", "--no-audit", "--no-fund"]);
-  await prepareReleaseRuntimes(repository, execute);
-  await release("stage");
+  const prebuiltTag = prebuilt === undefined ? undefined : `prebuilt-${prebuilt}`;
+  // The update lock is already held, so retention runs in its --locked mode.
+  const retainStagingImages = (active: string, keep: string[]) =>
+    execute(process.execPath, [
+      "bin/cli/image-retention.ts",
+      "--project",
+      project,
+      "--apply",
+      "--locked",
+      "--volumes",
+      "--active",
+      active,
+      ...keep.flatMap((value) => ["--keep", value]),
+    ]);
+  if (deployment === "staging") {
+    // Staging hosts are small: drop images and outputs of abandoned attempts before building.
+    await retainStagingImages(previous, prebuiltTag ? [prebuiltTag] : []);
+    assertReleaseDisk(
+      await podmanStoreAvailableBytes(execute),
+      prebuiltTag ? STAGING_PREBUILT_DISK_GIB : STAGING_BUILD_DISK_GIB,
+      prebuiltTag ? undefined : STAGING_LOCAL_BUILD_HINT,
+    );
+  }
+  const podman = (args: string[]) => execute("podman", ["--remote=false", ...args], { capture: true });
+  try {
+    if (prebuiltTag) {
+      await prepareReleaseRuntimes(repository, execute, ["slk-runtime-env:local", "slk-caddy"]);
+      for (const service of prebuiltServices) {
+        const image = `localhost/slk-podman-${service}`;
+        const revision = await podman([
+          "image",
+          "inspect",
+          `${image}:${prebuiltTag}`,
+          "--format",
+          '{{index .Config.Labels "org.opencontainers.image.revision"}}',
+        ]);
+        if (revision.trim() !== target) throw new Error("Prebuilt images do not identify origin/main");
+        await podman(["tag", `${image}:${prebuiltTag}`, `${image}:${tag}`]);
+      }
+      const source = prebuiltOutputVolume(project, target);
+      const staged = `${project}_frontend-output_${tag.slice(8)}`;
+      await podman(["volume", "inspect", "--format", "{{.Name}}", source]);
+      await podman(["volume", "create", staged]);
+      await execute("bash", [
+        "-c",
+        'set -euo pipefail; podman --remote=false volume export "$1" | podman --remote=false volume import "$2" -',
+        "slk-prebuilt-output",
+        source,
+        staged,
+      ]);
+      // run.sh refuses to fall back to an on-host frontend build when this is set.
+      environment.SLK_RELEASE_PREBUILT_OUTPUT = "1";
+      await release("stage-prebuilt");
+    } else {
+      await prepareReleaseRuntimes(repository, execute);
+      await release("stage");
+    }
+  } finally {
+    if (prebuiltTag) {
+      // Name the tag twice: a bare `untag IMAGE` would also strip the release tag just applied.
+      for (const service of prebuiltServices) {
+        const name = `localhost/slk-podman-${service}:${prebuiltTag}`;
+        await podman(["image", "untag", name, name]).catch(() => "");
+      }
+      await podman(["volume", "rm", prebuiltOutputVolume(project, target)]).catch(() => "");
+    }
+  }
   // stage completes while the old application continues serving requests.
   await release("activate");
   try {
@@ -404,6 +515,13 @@ export async function updateApplicationRelease(
     throw error;
   }
   writeFileSync(join(state, "update.ok"), target + "\n", { mode: 0o600 });
+  if (deployment === "staging") {
+    try {
+      await retainStagingImages(tag, [previous]);
+    } catch {
+      console.error("Post-update image retention failed; the updated release remains active.");
+    }
+  }
   console.log(
     `${deploymentName} updated to ${target}. YAML imported, application reads verified, datastores preserved.`,
   );
@@ -417,7 +535,10 @@ export function releaseUpdateServiceArguments(
   environment: NodeJS.ProcessEnv,
   apparmor: boolean,
   deployment: ReleaseTarget,
+  prebuilt?: string,
 ): string[] {
+  if (prebuilt !== undefined && (deployment !== "staging" || !revisionPattern.test(prebuilt)))
+    throw new Error("Prebuilt releases are limited to staging and need a full origin/main revision");
   return [
     "--user",
     "--wait",
@@ -447,10 +568,21 @@ export function releaseUpdateServiceArguments(
     "--locked",
     config,
     deployment,
+    ...(prebuilt === undefined ? [] : [prebuilt]),
   ];
 }
 
-export async function releaseUpdate(explicit: string | undefined, deployment: ReleaseTarget) {
+const releaseUnitPattern = /^slk-release-update-[a-z0-9][a-z0-9_-]*-[a-f0-9]{8}$/;
+
+/** Fixed journal query for the last lines of a finished transient update unit. */
+export function releaseUnitJournalArguments(unit: string) {
+  if (!releaseUnitPattern.test(unit)) throw new Error("Invalid release update unit");
+  return ["--user", "--unit", unit, "--no-pager", "--output", "cat", "--lines", "20"];
+}
+
+export async function releaseUpdate(explicit: string | undefined, deployment: ReleaseTarget, prebuilt?: string) {
+  if (prebuilt !== undefined && (deployment !== "staging" || !revisionPattern.test(prebuilt)))
+    throw new Error("Prebuilt releases are limited to staging and need a full origin/main revision");
   if (process.platform !== "linux" || !process.getuid?.())
     throw new Error("Run release update as the deployment user on Linux");
   const expected = readFileSync(join(root, ".node-version"), "utf8").trim().replace(/^v/, "");
@@ -488,28 +620,37 @@ export async function releaseUpdate(explicit: string | undefined, deployment: Re
   const lock = join(process.env.XDG_RUNTIME_DIR, "slk-podman", `${rt.project}.update.lock`);
   const unit = `slk-release-update-${rt.project}-${randomUUID().slice(0, 8)}`;
   console.log(`Updating ${deployment} from origin/main. Follow progress: journalctl --user -u ${unit} -f`);
-  await run(
-    "systemd-run",
-    releaseUpdateServiceArguments(
-      unit,
-      rt.project,
-      lock,
-      config,
-      process.env,
-      existsSync("/etc/apparmor.d/slk-rootless"),
-      deployment,
-    ),
-  );
+  try {
+    await run(
+      "systemd-run",
+      releaseUpdateServiceArguments(
+        unit,
+        rt.project,
+        lock,
+        config,
+        process.env,
+        existsSync("/etc/apparmor.d/slk-rootless"),
+        deployment,
+        prebuilt,
+      ),
+    );
+  } catch (error) {
+    if (!(error instanceof CommandError)) throw error;
+    // The unit logs only to the journal; show its final lines so remote callers see the cause.
+    const log = await run("journalctl", releaseUnitJournalArguments(unit), { capture: true }).catch(() => "");
+    if (log.trim()) console.error(log.trimEnd());
+    throw new Error(`Release update unit ${unit} failed; see journalctl --user -u ${unit}`);
+  }
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
-    const [mode, config, deployment] = process.argv.slice(2);
+    const [mode, config, deployment, prebuilt] = process.argv.slice(2);
     if (
       mode !== "--locked" ||
       !config ||
       (deployment !== "production" && deployment !== "staging") ||
-      process.argv.length !== 5 ||
+      process.argv.length !== (prebuilt === undefined ? 5 : 6) ||
       !process.getuid?.()
     )
       throw new Error("Use slk release update --env production");
@@ -519,6 +660,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       config,
       environment: hostEnvironment(config, false),
       deployment,
+      prebuilt,
     });
   } catch (error) {
     console.error(error instanceof Error ? error.message : "Application update failed");

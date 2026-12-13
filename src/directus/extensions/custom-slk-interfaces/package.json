@@ -27,6 +27,11 @@
         "source": "./src/data-page-catalog/endpoint.ts"
       },
       {
+        "type": "endpoint",
+        "name": "local-group-areas",
+        "source": "./src/local-group-area-picker/endpoint.ts"
+      },
+      {
         "type": "interface",
         "name": "auto-slug",
         "source": "./src/auto-slug/index.ts"
@@ -48,8 +53,18 @@
       },
       {
         "type": "interface",
+        "name": "local-group-area-picker",
+        "source": "./src/local-group-area-picker/index.ts"
+      },
+      {
+        "type": "interface",
         "name": "measure-preview",
         "source": "./src/measure-infos/index.ts"
+      },
+      {
+        "type": "interface",
+        "name": "municipality-local-groups",
+        "source": "./src/municipality-local-groups/index.ts"
       },
       {
         "type": "interface",
@@ -75,6 +90,11 @@
         "type": "hook",
         "name": "data-page-config-validation",
         "source": "./src/data-page-config-validation/index.ts"
+      },
+      {
+        "type": "hook",
+        "name": "local-group-validation",
+        "source": "./src/local-group-validation/index.ts"
       },
       {
         "type": "hook",

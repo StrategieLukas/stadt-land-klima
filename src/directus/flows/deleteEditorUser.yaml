@@ -1,8 +1,8 @@
 name: deleteEditorUser
 icon: restore_from_trash
 color: "#E01B24"
-description: deletes the coresponding user
-status: active
+description: Retired. Editor membership removal now uses the editor-manager hook.
+status: inactive
 trigger: event
 accountability: all
 options:
@@ -12,11 +12,11 @@ options:
   collections:
     - editors
 operations:
-  - name: delete Editor
+  - name: Retired
     key: delete_editor_b27l9
-    type: delete-editor
-    position_x: 20
+    type: exec
+    position_x: 1
     position_y: 1
     options:
-      keys: "{{$trigger.payload}}"
+      code: "module.exports = async function() { return null; };"
 operation_key: delete_editor_b27l9

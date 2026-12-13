@@ -1,0 +1,47 @@
+collection: local_groups
+field: source_snapshot
+type: json
+meta:
+  collection: local_groups
+  conditions: null
+  display: null
+  display_options: null
+  field: source_snapshot
+  group: null
+  hidden: false
+  interface: input-code
+  note: null
+  options:
+    language: json
+  readonly: true
+  required: false
+  searchable: true
+  sort: 8
+  special: null
+  translations:
+  - language: de-DE
+    translation: Letzter Importstand
+  - language: en-GB
+    translation: Latest source snapshot
+  - language: it-IT
+    translation: Ultima importazione
+  validation: null
+  validation_message: null
+  width: full
+schema:
+  name: source_snapshot
+  table: local_groups
+  data_type: json
+  default_value: null
+  max_length: null
+  numeric_precision: null
+  numeric_scale: null
+  is_nullable: true
+  is_unique: false
+  is_indexed: false
+  is_primary_key: false
+  is_generated: false
+  generation_expression: null
+  has_auto_increment: false
+  foreign_key_table: null
+  foreign_key_column: null

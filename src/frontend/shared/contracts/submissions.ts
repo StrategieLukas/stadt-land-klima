@@ -30,14 +30,20 @@ export const FeedbackRequestSchema = z.strictObject({
   mathChallenge,
 });
 export type FeedbackRequest = z.input<typeof FeedbackRequestSchema>;
+export const RegistrationArsSchema = z.string().regex(/^(0[1-9]|1[0-6])\d{10}$/);
 export const RegistrationRequestSchema = z.strictObject({
+  mode: z.enum(["create", "join"]),
   firstName: requiredText(200),
   lastName: requiredText(200),
-  email,
-  organisation: z.string().trim().max(200).optional(),
-  ars: z.string().regex(/^\d{2,12}$/),
-  municipalityName: requiredText(200),
-  population: z.number().int().nonnegative().nullable().optional(),
+  email: email.toLowerCase().pipe(z.email()),
+  phone: z
+    .string()
+    .trim()
+    .regex(/^\+[1-9][0-9]{6,14}$/)
+    .optional(),
+  ars: RegistrationArsSchema,
+  municipalityName: requiredText(200).regex(/^[^\r\n]+$/),
+  population: z.number().int().min(0).max(2147483647).nullable().optional(),
   state: z.string().trim().max(100).nullable().optional(),
   geolocation: z
     .object({
@@ -46,6 +52,7 @@ export const RegistrationRequestSchema = z.strictObject({
     })
     .nullable()
     .optional(),
+  notifyMembers: z.boolean().default(false),
   altcha: captcha,
   mathChallenge,
 });

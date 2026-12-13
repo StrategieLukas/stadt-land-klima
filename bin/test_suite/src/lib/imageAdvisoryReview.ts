@@ -51,6 +51,13 @@ export const IMAGE_ADVISORY_REVIEW = [
       "Windows-only development-server advisory; this audited image is Linux and exposes no esbuild development server.",
   },
   {
+    name: "braintrust",
+    version: "3.3.0",
+    id: "GHSA-h8xp-g5cq-35xw",
+    control:
+      "Only Claude Agent SDK instrumentation leaks keys; the image has no @anthropic-ai/claude-agent-sdk, and Directus loads only the @braintrust/otel span processor when AI_TELEMETRY_ENABLED selects braintrust, which maintained configuration never sets.",
+  },
+  {
     name: "pm2",
     version: "6.0.14",
     id: "GHSA-x5gf-qvw8-r2rm",

@@ -2,7 +2,11 @@ import { assert } from "./assert.js";
 import { waitFor } from "./wait.js";
 
 /** Optional SMTP capture for development runs; never fetches a production inbox. */
-export async function capturedMail(subject: string, recipient?: string): Promise<{ HTML: string; Text: string }> {
+export async function capturedMail(
+  subject: string,
+  recipient?: string,
+  containing?: string,
+): Promise<{ HTML: string; Text: string }> {
   const base = process.env.TEST_MAILPIT_URL?.replace(/\/+$/, "");
   assert(base, "TEST_MAILPIT_URL is required for SMTP capture checks");
   const message = await waitFor("matching message in the test SMTP capture", async () => {
@@ -12,11 +16,16 @@ export async function capturedMail(subject: string, recipient?: string): Promise
       messages: Array<{
         ID: string;
         Subject: string;
-        To: Array<{ Address: string }>;
+        To?: Array<{ Address: string }>;
+        Bcc?: Array<{ Address: string }>;
+        Snippet?: string;
       }>;
     };
     return data.messages.find(
-      (item) => item.Subject === subject && (!recipient || item.To.some((address) => address.Address === recipient)),
+      (item) =>
+        item.Subject === subject &&
+        (!containing || item.Snippet?.includes(containing)) &&
+        (!recipient || [...(item.To ?? []), ...(item.Bcc ?? [])].some((address) => address.Address === recipient)),
     );
   });
   const response = await fetch(`${base}/api/v1/message/${encodeURIComponent(message.ID)}`);

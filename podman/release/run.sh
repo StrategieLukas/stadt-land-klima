@@ -199,6 +199,8 @@ case "$action" in
     # source/runtime fingerprint. Never modify the active output while staging.
     if ! podman --remote=false volume exists "$staged"; then copy_output "$active" "$staged"; fi
     if ! compose -f "$state/stage.yaml" run --rm --no-deps -T frontend node scripts/productionOutput.mts verify; then
+      # Transferred output must verify as-is; never fall back to building it on a small staging host.
+      [[ "$action" != stage-prebuilt || -z "${SLK_RELEASE_PREBUILT_OUTPUT:-}" ]] || { echo 'Prebuilt frontend output does not match the staged image.' >&2; exit 1; }
       compose -f "$state/stage.yaml" --profile build run --rm --no-deps -T frontend-build
     fi
     compose -f "$state/stage.yaml" run --rm --no-deps -T frontend node scripts/productionOutput.mts verify

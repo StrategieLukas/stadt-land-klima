@@ -114,7 +114,7 @@
               <!-- Case: localteam active, rating in progress → support them -->
               <NuxtLink
                 v-else-if="area.ctaType === 'in-progress'"
-                :to="localteamJoinHref(area.name)"
+                :to="localteamRegistrationHref(area.ars, area.name)"
                 class="inline-flex items-center text-xs font-medium text-(--slk-olive-green) hover:underline sm:text-sm"
               >
                 <svg class="mr-1 h-3.5 w-3.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -152,7 +152,7 @@
 </template>
 
 <script setup lang="ts">
-import { localteamJoinHref } from "~/utils/localteamContact";
+import { localteamRegistrationHref } from "~/utils/localteamContact";
 import { clientDiagnostic, clientFailure } from "~/shared/securityLog";
 
 // vue-leaflet omits ready events from its types; local object listeners preserve them. Owner: app maintainers.

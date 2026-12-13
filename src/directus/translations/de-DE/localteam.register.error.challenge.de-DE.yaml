@@ -1,0 +1,3 @@
+language: de-DE
+key: localteam.register.error.challenge
+value: "Die Sicherheitsabfrage ist fehlgeschlagen. Versuche es bitte erneut."

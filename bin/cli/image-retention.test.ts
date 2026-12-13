@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { imageRetentionPlan, imageRetentionLocks } from "./image-retention.ts";
+import { imageRetentionPlan, imageRetentionLocks, stagedVolumesToRemove } from "./image-retention.ts";
 import { spawn, spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -33,6 +33,46 @@ test("image retention distinguishes build-cache rows from active, successful pre
   assert.equal(plan.preserve[1]!.Names.length, 2);
   assert.throws(() => imageRetentionPlan(rows, []));
   assert.throws(() => imageRetentionPlan([{ ...rows[0]!, Id: "--all" }], ["release-11111111"]));
+});
+
+test("staging retention protects the active tag and an explicit prebuilt release without activation records", () => {
+  const sha = "a".repeat(40);
+  const image = (n: number, Names: string[]) => ({ Id: n.toString(16).padStart(64, "0"), Names, Created: n });
+  const rows = [
+    image(1, ["localhost/slk-podman-directus:release-a9b4af16"]),
+    image(2, ["localhost/slk-podman-directus:release-d038f2ba3eaa"]), // Never activated.
+    image(3, [`localhost/slk-podman-frontend:prebuilt-${sha}`]),
+    image(4, [`localhost/slk-podman-frontend:prebuilt-${"b".repeat(40)}`]), // Abandoned transfer.
+    image(5, ["localhost/slk-podman-directus-runtime:local"]),
+  ];
+  const plan = imageRetentionPlan(rows, ["release-a9b4af16", `prebuilt-${sha}`]);
+  assert.deepEqual(
+    plan.preserve.map((i) => Number.parseInt(i.Id, 16)),
+    [1, 3, 5],
+  );
+  assert.throws(() => imageRetentionPlan(rows, ["prebuilt-1234"]), /release records/);
+  assert.throws(() => imageRetentionPlan(rows, ["latest"]), /release records/);
+});
+
+test("staged output cleanup removes only abandoned release attempts of the selected project", () => {
+  const sha = "c".repeat(40);
+  const volumes = [
+    "slk-podman-staging_frontend-output",
+    "slk-podman-staging_frontend-output_before_d038f2ba3eaa",
+    "slk-podman-staging_frontend-output_a9b4af16",
+    "slk-podman-staging_frontend-output_3753b711caea",
+    "slk-podman-staging_frontend-output_d038f2ba3eaa1",
+    `slk-podman-staging_frontend-output_prebuilt-${sha.slice(0, 12)}`,
+    `slk-podman-staging_frontend-output_prebuilt-${"d".repeat(12)}`,
+    "slk-podman-staging_uploads",
+    "other_frontend-output_3753b711caea",
+  ];
+  assert.deepEqual(stagedVolumesToRemove(volumes, "slk-podman-staging", ["release-a9b4af16", `prebuilt-${sha}`]), [
+    "slk-podman-staging_frontend-output_3753b711caea",
+    "slk-podman-staging_frontend-output_d038f2ba3eaa1",
+    `slk-podman-staging_frontend-output_prebuilt-${"d".repeat(12)}`,
+  ]);
+  assert.throws(() => stagedVolumesToRemove(volumes, "../x", []), /project/);
 });
 
 test(

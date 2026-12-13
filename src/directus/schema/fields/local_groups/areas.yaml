@@ -1,0 +1,34 @@
+collection: local_groups
+field: areas
+type: alias
+meta:
+  collection: local_groups
+  conditions: null
+  display: null
+  display_options: null
+  field: areas
+  group: null
+  hidden: false
+  interface: list-o2m
+  note: null
+  options:
+    enableCreate: true
+    enableSelect: false
+    template: '{{area_name}} ({{ars}})'
+  readonly: false
+  required: false
+  searchable: true
+  sort: 6
+  special:
+  - o2m
+  translations:
+  - language: de-DE
+    translation: Einsatzorte
+  - language: en-GB
+    translation: Areas
+  - language: it-IT
+    translation: Zone
+  validation: null
+  validation_message: null
+  width: full
+schema: null

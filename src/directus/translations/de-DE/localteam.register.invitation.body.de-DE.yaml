@@ -1,0 +1,3 @@
+language: de-DE
+key: localteam.register.invitation.body
+value: "Wir haben die Einladung an :email gesendet. Öffne den Link in der E-Mail, um dein Konto zu aktivieren und ein Passwort festzulegen."

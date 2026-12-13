@@ -1,0 +1,3 @@
+language: en-GB
+key: localteam.register.challenge_dev
+value: "Development mode: security check skipped"

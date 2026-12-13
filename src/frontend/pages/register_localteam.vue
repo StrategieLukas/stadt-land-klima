@@ -5,19 +5,10 @@
     </NuxtLink>
 
     <div class="mt-6">
-      <h1 class="mb-2 font-heading text-h1 font-bold text-green">{{ $t("localteam.create") }}</h1>
+      <h1 class="mb-2 font-heading text-h1 font-bold text-green">{{ $t("localteam.register.title") }}</h1>
       <p class="mb-6 text-gray-600">
         {{ $t("localteam.register.intro") }}
       </p>
-      <CanonicalButton
-        v-if="!selectedArea"
-        :href="localteamJoinHref()"
-        :label="$t('localteam.join')"
-        icon-slug="mdi:account-group-outline"
-        color="blue"
-        class="mb-6"
-      />
-
       <!-- Step indicator -->
       <div class="mb-6 flex items-center gap-2 select-none xs:gap-3">
         <!-- Step 1 -->
@@ -152,335 +143,223 @@
           </div>
         </div>
 
-        <!-- Already has a local team → contact prompt -->
-        <!-- Case 1: Current backend catalog rating is published and complete -->
-        <div v-if="ratingState === 'complete'" class="rounded-xs bg-white p-4 shadow-list sm:p-8">
-          <div class="mb-5 flex items-start gap-3 sm:gap-4">
-            <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-green-100">
-              <svg class="h-5 w-5 text-green" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  stroke-width="2"
-                  d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"
-                />
+        <div v-if="teamStatus === 'loading'" class="rounded-xs bg-white p-4 shadow-list sm:p-8" role="status">
+          {{ $t("generic.loading") }}
+        </div>
+        <div v-else-if="teamStatus === 'error'" class="rounded-xs bg-white p-4 shadow-list sm:p-8">
+          <p role="alert">{{ $t("localteam.register.error.lookup") }}</p>
+          <button type="button" class="mt-4 text-sm text-light-blue hover:underline" @click="refreshTeam">
+            {{ $t("generic.try_again") }}
+          </button>
+          <button type="button" class="mt-4 block text-sm text-light-blue hover:underline" @click="resetSelection">
+            {{ $t("localteam.register.select_other_municipality") }}
+          </button>
+        </div>
+
+        <RegisterMunicipalityForm
+          v-else-if="showForm"
+          :key="selectedArea.ars + registrationMode"
+          :mode="registrationMode"
+          :municipality-name="selectedArea.name"
+          :ars="selectedArea.ars"
+          :population="selectedArea.population"
+          :state="selectedArea.state"
+          :geolocation="areaGeoData?.geo_center"
+          can-change
+          @change-municipality="resetSelection"
+          @team-changed="refreshTeam"
+          @success="registrationSuccess = true"
+        />
+
+        <div v-else-if="teamInfo" class="rounded-xs bg-white p-4 shadow-list sm:p-8">
+          <div v-if="rating" class="mb-5 flex items-start gap-3 sm:gap-4">
+            <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full" :class="rating.colors">
+              <svg aria-hidden="true" class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" :d="rating.icon" />
               </svg>
             </div>
             <div>
-              <h2 class="mb-1 font-heading text-h2 font-bold text-gray-800">{{ $t("rating.completed") }}</h2>
+              <h2 class="mb-1 font-heading text-h2 font-bold text-gray-800">{{ $t(rating.title) }}</h2>
               <p class="text-sm text-gray-600">
-                <span
-                  v-html="sanitizeHtml($t('localteam.register.completed.body', { ':name': selectedArea.name }))"
-                ></span>
+                <span v-html="sanitizeHtml($t(rating.body, { ':name': selectedArea.name }))"></span>
               </p>
             </div>
           </div>
           <div class="flex flex-col gap-3 sm:flex-row">
             <CanonicalButton
-              v-if="existingSlug"
-              :href="`/municipalities/${existingSlug}`"
+              v-if="rating?.title === 'rating.completed' && teamInfo.slug"
+              :href="`/municipalities/${encodeURIComponent(teamInfo.slug)}`"
               :label="$t('rating.view')"
               icon-slug="icon_login_arrow"
               color="green"
               class="flex-1"
             />
             <CanonicalButton
-              :href="localteamJoinHref(selectedArea.name)"
-              :label="$t('localteam.join')"
-              icon-slug="icon_login_arrow"
-              color="blue"
+              type="button"
+              :label="$t(teamInfo.hasTeam ? 'localteam.join' : 'localteam.create')"
+              :icon-slug="teamInfo.hasTeam ? 'mdi:account-group-outline' : 'mdi:account-multiple-plus-outline'"
+              :color="teamInfo.hasTeam ? 'blue' : 'green'"
               class="flex-1"
+              @click="showForm = true"
             />
           </div>
-          <button
-            v-if="!hasQueryParams"
-            type="button"
-            class="mt-4 block text-sm text-light-blue hover:underline"
-            @click="resetSelection"
-          >
+          <button type="button" class="mt-4 block text-sm text-light-blue hover:underline" @click="resetSelection">
             {{ $t("localteam.register.select_other_municipality") }}
           </button>
         </div>
-
-        <!-- Case 2: Localteam exists and the current rating has been started -->
-        <div v-else-if="ratingState === 'in-progress'" class="rounded-xs bg-white p-4 shadow-list sm:p-8">
-          <div class="mb-5 flex items-start gap-3 sm:gap-4">
-            <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-yellow-100">
-              <svg class="h-5 w-5 text-yellow-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  stroke-width="2"
-                  d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"
-                />
-              </svg>
-            </div>
-            <div>
-              <h2 class="mb-1 font-heading text-h2 font-bold text-gray-800">
-                {{ $t("localteam.active_rating_in_progress") }}
-              </h2>
-              <p class="text-sm text-gray-600">
-                <span
-                  v-html="sanitizeHtml($t('localteam.register.in_progress.body', { ':name': selectedArea.name }))"
-                ></span>
-              </p>
-            </div>
-          </div>
-          <div class="flex flex-col gap-3 sm:flex-row">
-            <CanonicalButton
-              :href="localteamJoinHref(selectedArea.name)"
-              :label="$t('localteam.join')"
-              icon-slug="icon_login_arrow"
-              color="blue"
-              class="flex-1"
-            />
-          </div>
-          <button
-            v-if="!hasQueryParams"
-            type="button"
-            class="mt-4 block text-sm text-light-blue hover:underline"
-            @click="resetSelection"
-          >
-            {{ $t("localteam.register.select_other_municipality") }}
-          </button>
-        </div>
-
-        <!-- Case 3: Localteam exists, but the current rating has not been started -->
-        <div v-else-if="ratingState === 'not-started'" class="rounded-xs bg-white p-4 shadow-list sm:p-8">
-          <div class="mb-5 flex items-start gap-3 sm:gap-4">
-            <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-gray-100">
-              <svg class="h-5 w-5 text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  stroke-width="2"
-                  d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
-                />
-              </svg>
-            </div>
-            <div>
-              <h2 class="mb-1 font-heading text-h2 font-bold text-gray-800">
-                {{ $t("localteam.active_rating_not_started") }}
-              </h2>
-              <p class="text-sm text-gray-600">
-                <span
-                  v-html="sanitizeHtml($t('localteam.register.not_started.body', { ':name': selectedArea.name }))"
-                ></span>
-              </p>
-            </div>
-          </div>
-          <div class="flex flex-col gap-3 sm:flex-row">
-            <CanonicalButton
-              :href="localteamJoinHref(selectedArea.name)"
-              :label="$t('localteam.join')"
-              icon-slug="icon_login_arrow"
-              color="blue"
-              class="flex-1"
-            />
-          </div>
-          <button
-            v-if="!hasQueryParams"
-            type="button"
-            class="mt-4 block text-sm text-light-blue hover:underline"
-            @click="resetSelection"
-          >
-            {{ $t("localteam.register.select_other_municipality") }}
-          </button>
-        </div>
-
-        <!-- Registration form -->
-        <RegisterMunicipalityForm
-          v-else
-          :municipality-name="selectedArea.name"
-          :ars="selectedArea.ars"
-          :population="selectedArea.population ?? null"
-          :state="selectedArea.state ?? null"
-          :geolocation="areaGeoData?.geo_center ?? null"
-          :can-change="!hasQueryParams"
-          @change-municipality="resetSelection"
-          @success="registrationSuccess = true"
-        />
       </div>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
+import { z } from "zod";
 import { sanitizeHtml } from "~/utils/sanitizeHtml";
-import { ref, computed, onMounted, watch } from "vue";
-
 import { AreaSchema, type Area } from "~/shared/contracts/search";
 import { parseGeoData } from "~/shared/contracts/geometry";
+import { RegistrationArsSchema } from "~/shared/contracts/submissions";
 import type { AreaResult } from "~/types/components/navigation";
 import { singleRouteValue } from "~/shared/routeValues";
-import { localteamJoinHref } from "~/utils/localteamContact";
+
 const route = useRoute();
+const router = useRouter();
 const { $stadtlandzahlAPI, $t } = useNuxtApp();
 
-// --- Query-param pre-fill ---
-const hasQueryParams = computed(() => !!route.query.ars);
-
-// --- Selected area state ---
-interface AreaInfo {
-  name: string;
-  ars: string;
-  prefix?: string | undefined;
-  population?: number | null | undefined;
-  state?: string | null | undefined;
-}
+const TeamInfo = z.object({
+  hasTeam: z.boolean(),
+  slug: z.string().nullable(),
+  percentageRated: z.union([z.number(), z.string()]).nullable(),
+  published: z.boolean(),
+});
+type SelectedArea = Pick<Area, "name" | "ars" | "prefix" | "population" | "state">;
 
 const registrationSuccess = ref(false);
-const selectedArea = ref<AreaInfo | null>(null);
-const existingSlug = ref<string | null>(null);
-const existingPercentageRated = ref<number | null>(null);
-const existingScorePublished = ref(false);
-const hasExistingTeam = ref(false);
+const showForm = ref(false);
+const selectedArea = ref<SelectedArea | null>(null);
+const teamInfo = ref<z.infer<typeof TeamInfo> | null>(null);
+const teamStatus = ref<"loading" | "ready" | "error">("loading");
 const areaGeoData = ref<{
   geo_center: import("geojson").Point | null;
   geo_area: import("geojson").GeoJsonObject | null;
 } | null>(null);
 const geoLoading = ref(false);
+const searchBarRef = ref<{ focus: () => void } | null>(null);
+let selection = 0;
+let teamRequest = 0;
 
-const ratingState = computed<"none" | "not-started" | "in-progress" | "complete">(() => {
-  if (!hasExistingTeam.value) return "none";
-  if (existingScorePublished.value && Number(existingPercentageRated.value) >= 100) return "complete";
-  if (Number(existingPercentageRated.value ?? 0) > 0) return "in-progress";
-  return "not-started";
+const registrationMode = computed(() => (teamInfo.value?.hasTeam ? "join" : "create"));
+const rating = computed(() => {
+  const team = teamInfo.value;
+  if (!team?.hasTeam) return null;
+  if (team.published && Number(team.percentageRated) >= 100) {
+    return {
+      title: "rating.completed",
+      body: "localteam.register.completed.body",
+      colors: "bg-green-100 text-green",
+      icon: "M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z",
+    } as const;
+  }
+  if (Number(team.percentageRated ?? 0) > 0) {
+    return {
+      title: "localteam.active_rating_in_progress",
+      body: "localteam.register.in_progress.body",
+      colors: "bg-yellow-100 text-yellow-600",
+      icon: "M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z",
+    } as const;
+  }
+  return {
+    title: "localteam.active_rating_not_started",
+    body: "localteam.register.not_started.body",
+    colors: "bg-gray-100 text-gray-600",
+    icon: "M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z",
+  } as const;
 });
 
-const searchBarRef = ref<{ focus: () => void } | null>(null);
-
 function handleAreaSelect(area: AreaResult): null {
-  void selectArea(AreaSchema.parse(area));
+  const parsed = AreaSchema.safeParse(area);
+  if (parsed.success) void selectArea(parsed.data);
   return null;
 }
 
-async function selectArea(area: Area) {
-  selectedArea.value = {
-    name: area.name,
-    ars: area.ars,
-    prefix: area.prefix ?? undefined,
-    population: area.population ?? null,
-    state: area.state ?? null,
-  };
-  // Collect slugs from the stadtlandzahl search result — these are Directus municipality slugs
-  // associated to this ARS. We must still check whether each one has a localteam_id.
-  const existingSlugs: string[] = (area.stadtlandklimaDataAll ?? []).flatMap((d) => (d.slug ? [d.slug] : []));
-  const teamInfo = await checkExistingLocalteam(area.ars, existingSlugs);
-  applyTeamInfo(teamInfo);
-  await fetchGeoData(area.ars);
-}
-
-function resetSelection() {
+function clearSelection() {
+  selection++;
+  teamRequest++;
   selectedArea.value = null;
-  existingSlug.value = null;
-  existingPercentageRated.value = null;
-  existingScorePublished.value = false;
-  hasExistingTeam.value = false;
+  teamInfo.value = null;
+  teamStatus.value = "loading";
+  showForm.value = false;
+  registrationSuccess.value = false;
   areaGeoData.value = null;
-  void nextTick(() => searchBarRef.value?.focus());
+  geoLoading.value = false;
 }
 
-async function checkExistingLocalteam(
-  ars: string,
-  _slugs: string[] = [],
-): Promise<{ hasTeam: boolean; slug: string | null; percentageRated: number | null; published: boolean }> {
+async function resetSelection() {
+  clearSelection();
+  if (route.query.ars) await router.replace({ path: route.path });
+  await nextTick();
+  searchBarRef.value?.focus();
+}
+
+async function refreshTeam() {
+  const area = selectedArea.value;
+  if (!area) return;
+  const request = ++teamRequest;
+  teamStatus.value = "loading";
+  showForm.value = false;
   try {
-    // Use server route — $directus is only available during SSR, not on client
-    const result = await $fetch("/api/register-check", {
-      query: { ars },
-    });
-    return result as { hasTeam: boolean; slug: string | null; percentageRated: number | null; published: boolean };
+    const status = TeamInfo.parse(await $fetch("/api/register-check", { query: { ars: area.ars, name: area.name } }));
+    if (request !== teamRequest) return;
+    teamInfo.value = status;
+    teamStatus.value = "ready";
   } catch {
-    return { hasTeam: false, slug: null, percentageRated: null, published: false };
+    if (request === teamRequest) teamStatus.value = "error";
   }
 }
 
-function applyTeamInfo(teamInfo: {
-  hasTeam: boolean;
-  slug: string | null;
-  percentageRated: number | null;
-  published: boolean;
-}) {
-  existingSlug.value = teamInfo.slug;
-  existingPercentageRated.value = teamInfo.percentageRated;
-  existingScorePublished.value = teamInfo.published;
-  hasExistingTeam.value = teamInfo.hasTeam;
-}
-
-async function fetchGeoData(ars: string) {
-  if (!$stadtlandzahlAPI) return null;
+async function selectArea(area: SelectedArea, fromQuery = false) {
+  clearSelection();
+  selectedArea.value = area;
+  const current = selection;
   geoLoading.value = true;
+  if (!fromQuery) void refreshTeam();
   try {
-    const data = await $stadtlandzahlAPI.fetchStatsByARS(ars);
-    if (data?.geo_center || data?.geo_area) {
+    const details = await $stadtlandzahlAPI?.fetchStatsByARS(area.ars);
+    if (current !== selection || !details) return;
+    if (details.geo_center || details.geo_area) {
       areaGeoData.value = {
-        geo_center: data.geo_center ? { type: "Point", coordinates: [data.geo_center.lon, data.geo_center.lat] } : null,
-        geo_area: parseGeoData(data.geo_area),
+        geo_center: details.geo_center
+          ? { type: "Point", coordinates: [details.geo_center.lon, details.geo_center.lat] }
+          : null,
+        geo_area: parseGeoData(details.geo_area),
       };
     }
-    // Enrich selectedArea with state/population from the full API response.
-    // The search GraphQL query doesn't include these fields, so we fill them here.
-    if (selectedArea.value && data) {
-      if (!selectedArea.value.state && data.state) {
-        selectedArea.value = { ...selectedArea.value, state: data.state };
-      }
-      if (!selectedArea.value.population && data.data_products?.population_data?.population) {
-        selectedArea.value = { ...selectedArea.value, population: data.data_products.population_data.population };
-      }
-    }
-    return data;
-  } catch {
-    // geo data optional — form still works without it
-    return null;
-  } finally {
-    geoLoading.value = false;
-  }
-}
-
-// --- Initialise from ARS query param ---
-async function initFromQueryParams(ars: string, name?: string) {
-  // Reset state before loading new area
-  selectedArea.value = { name: name ?? ars, ars };
-  existingSlug.value = null;
-  existingPercentageRated.value = null;
-  existingScorePublished.value = false;
-  hasExistingTeam.value = false;
-  areaGeoData.value = null;
-
-  // Resolve the ARS through StadtLandZahl first. Its catalog data provides the
-  // authoritative municipality slug even for older Directus records without ARS.
-  // URL-provided slugs are deliberately ignored because they can be stale or forged.
-  const data = await fetchGeoData(ars);
-  if (data?.name && selectedArea.value) {
     selectedArea.value = {
-      ...selectedArea.value,
-      name: data.name,
-      ars: data.ars ?? ars,
-      prefix: data.prefix ?? undefined,
+      ...area,
+      name: details.name,
+      prefix: details.prefix,
+      population: details.data_products?.population_data?.population ?? area.population,
+      state: details.state ?? area.state,
     };
+  } finally {
+    if (current === selection) {
+      geoLoading.value = false;
+      if (fromQuery) await refreshTeam();
+    }
   }
-  const trustedSlugs = (data?.stadtlandklima_data ?? []).flatMap((item) => (item.slug ? [item.slug] : []));
-  const teamInfo = await checkExistingLocalteam(ars, trustedSlugs);
-  applyTeamInfo(teamInfo);
 }
 
-onMounted(() => {
-  const ars = singleRouteValue(route.query.ars);
-  if (ars) void initFromQueryParams(ars, singleRouteValue(route.query.name));
-});
+function applyQuery() {
+  const ars = RegistrationArsSchema.safeParse(singleRouteValue(route.query.ars));
+  if (!ars.success) {
+    clearSelection();
+    return;
+  }
+  const name = singleRouteValue(route.query.name)?.trim().slice(0, 200) || ars.data;
+  void selectArea({ name, ars: ars.data, prefix: "", population: null, state: null }, true);
+}
 
-watch(
-  () => route.query.ars,
-  (ars) => {
-    if (singleRouteValue(ars)) {
-      void initFromQueryParams(singleRouteValue(ars)!, singleRouteValue(route.query.name));
-    } else {
-      resetSelection();
-    }
-  },
-);
+onMounted(applyQuery);
+watch(() => [route.query.ars, route.query.name], applyQuery);
 
-// Meta
-usePageSeo({ title: $t("localteam.create") });
+usePageSeo({ title: $t("localteam.register.title") });
 </script>

@@ -83,14 +83,17 @@ async function fetchFromRest(params: Record<string, string>) {
 export default defineEventHandler(async (event) => {
   const query = getQuery(event);
   const term = queryText(query.term, 200) ?? "";
-  const mode = queryChoice(query.mode, ["normal", "reasonable", "all"], "reasonable");
+  const mode = queryChoice(query.mode, ["normal", "reasonable", "all", "local-group-picker"], "reasonable");
+  if (mode === "local-group-picker" && !(await rateLimit(event, "local-group-area-search"))) {
+    throw createError({ statusCode: 429, statusMessage: "Too many requests" });
+  }
 
   if (!term || !term.trim()) return [];
 
   const q = term.trim();
 
   try {
-    if (mode === "normal") {
+    if (mode === "normal" || mode === "local-group-picker") {
       // Two parallel requests: one for all areas (filtered to level ≤ 3 client-side)
       // and one for reasonable municipalities.
       const [allSettled, muniSettled] = await Promise.allSettled([

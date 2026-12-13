@@ -26,6 +26,22 @@ permissions:
       - date_updated
       - user_created
       - user_updated
+  - collection: directus_users
+    action: read
+    permissions:
+      _and:
+        - role:
+            name:
+              _eq: LokalteamMitglied
+        - localteams:
+            localteam_id:
+              _in:
+                - $CURRENT_USER.localteams.localteam_id
+    validation: null
+    presets: null
+    fields:
+      - id
+      - email
   - collection: editors
     action: read
     permissions:
@@ -40,7 +56,8 @@ permissions:
       - id
       - user_created
       - date_created
-      - email
+      - invite_email
+      - user_id
       - localteam_id
       - organisation
   - collection: localteams

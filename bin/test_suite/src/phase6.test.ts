@@ -34,7 +34,6 @@ import { resolveDataAttribution } from "../../../src/frontend/utils/dataAttribut
 import { kMeans, pairwiseDominance, statisticsDatum } from "../../../src/frontend/shared/statistics.js";
 import { formatProjectDate } from "../../../src/frontend/shared/projectDate.js";
 import { resolveMailRecipient } from "../../../src/frontend/server/utils/mailRouting.js";
-import { escapeMailHtml } from "../../../src/frontend/server/utils/sendDirectusMailFlow.js";
 const frontend = createRequire(new URL("../../../src/frontend/package.json", import.meta.url));
 type Row = Record<string, any>;
 const h3 = {
@@ -123,84 +122,122 @@ test("mail routes resolve explicit recipients and Authentik groups with communit
   );
 });
 
-test("local-team registration reports mail acceptance, not reset-link generation or a queued reset request", async () => {
-  for (const scenario of ["accepted", "welcome-failed", "welcome-missing", "reset-fallback", "admin-failed"]) {
+const registrationBody = {
+  mode: "create",
+  firstName: "Ada",
+  lastName: "Example",
+  email: "test@example.invalid",
+  ars: "123456789012",
+  municipalityName: "Test town",
+  altcha: "mocked-proof",
+  mathChallenge: { token: "mocked-token", answer: "4" },
+};
+
+function registrationRoute(
+  fetch: (url: string, options: Row) => Promise<unknown>,
+  options: { captcha?: boolean; rate?: boolean; welcomeFailure?: boolean } = {},
+) {
+  return load(
+    "server/api/register-municipality.post.ts",
+    {
+      "../utils/abuseProtection": { abuseProtection: () => ({ hmacKey: "test-key", devMode: false }) },
+      "../utils/verifyAltcha": { verifyAltcha: async () => options.captcha ?? true },
+      "../utils/verifyMathChallenge": { verifyMathChallenge: () => options.captcha ?? true },
+      "../utils/rateLimit": { rateLimit: async () => options.rate ?? true },
+      "../utils/registrationMunicipality": { registrationMunicipalities: async () => ({ legacyName: undefined }) },
+      "../utils/sendDirectusMailFlow": {
+        sendDirectusMailFlow: async (_flow: string, _origin: string, _token: string, mail: Row) => {
+          assert.equal(mail.to, "test@example.invalid");
+          if (options.welcomeFailure) throw new Error("transport unavailable");
+        },
+      },
+    },
+    {
+      useRuntimeConfig: () => ({
+        directusServerUrl: "http://cms.internal",
+        directusAdminToken: "private-token",
+        directusFlowWelcomeEmail: "welcome-flow",
+      }),
+      readRequestBody: async (event: Row) => event.body,
+      $fetch: fetch,
+    },
+  ).default;
+}
+
+test("local-team registration reports founding mail acceptance only with a reset link", async () => {
+  for (const scenario of ["accepted", "welcome-failed", "reset-fallback", "info-failed"]) {
     const calls: string[] = [];
-    const config = {
-      directusServerUrl: "http://cms.internal",
-      directusAdminToken: "private-token",
-      directusFlowNotifyAdmin: "admin-flow",
-      directusFlowWelcomeEmail: scenario === "welcome-missing" ? "" : "welcome-flow",
-    };
-    const handler = load(
-      "server/api/register-municipality.post.ts",
-      {
-        "../utils/mailRouting": { resolveMailRecipient },
-        "../utils/abuseProtection": { abuseProtection: () => ({ hmacKey: "test-key", devMode: false }) },
-        "../utils/verifyAltcha": { verifyAltcha: async () => true },
-        "../utils/verifyMathChallenge": { verifyMathChallenge: () => true },
-        "../utils/sendDirectusMailFlow": {
-          escapeMailHtml,
-          sendDirectusMailFlow: async (flow: string, _url: string, _token: string, mail: Row) => {
-            calls.push(flow);
-            if (flow === "admin-flow") {
-              assert.equal(mail.to, "community@stadt-land-klima.de");
-              assert.ok(!mail.body.includes("?preview="));
-              assert.ok(mail.body.includes("&lt;b&gt;"));
-            }
-            if (
-              (flow === "welcome-flow" && scenario === "welcome-failed") ||
-              (flow === "admin-flow" && scenario === "admin-failed")
-            )
-              throw new Error("transport unavailable");
-          },
-        },
+    const handler = registrationRoute(
+      async (url, options) => {
+        const path = new URL(url).pathname;
+        calls.push(path);
+        if (path === "/localteam-registration") {
+          assert.equal(options.headers.Authorization, "Bearer private-token");
+          assert.equal(options.body.altcha, undefined);
+          assert.equal(options.body.mathChallenge, undefined);
+          return { name: "Test town", notify: scenario !== "info-failed", membersNotified: false };
+        }
+        if (path === "/generate-reset-link") {
+          if (scenario === "reset-fallback") throw new Error("reset-link unavailable");
+          return { url: "https://cms.example/admin/reset-password?token=private-reset-token" };
+        }
+        if (path === "/auth/password/request") return {};
+        throw new Error("Unexpected registration request " + path);
       },
-      {
-        useRuntimeConfig: () => config,
-        readRequestBody: async (event: Row) => event.body,
-        getLokalteamAdminRoleId: async () => "localteam-role",
-        $fetch: async (url: string, options: Row = {}) => {
-          const path = new URL(url).pathname;
-          if (options.method === "PATCH") return {};
-          if (path === "/users") return { data: options.method === "POST" ? { id: "new-user" } : [] };
-          if (path === "/users/new-user") return { data: { role: "localteam-role" } };
-          if (path === "/items/localteams") return { data: { id: "new-team" } };
-          if (path === "/items/junction_directus_users_localteams") return { data: [{ id: "junction" }] };
-          if (path === "/items/municipalities")
-            return {
-              data: options.params["filter[localteam_id][_eq]"] ? [{ id: "municipality", slug: "test-town" }] : [],
-            };
-          if (path === "/generate-reset-link") {
-            if (scenario === "reset-fallback") throw new Error("reset-link unavailable");
-            return { url: "https://cms.example/admin/reset-password?token=private-reset-token" };
-          }
-          if (path === "/auth/password/request") {
-            calls.push("reset-request");
-            return {};
-          }
-          throw new Error("Unexpected registration request: " + path);
-        },
-      },
-    ).default;
-    const result = await handler({
-      body: {
-        firstName: "<b>Test</b>",
-        lastName: "User",
-        email: "test@example.invalid",
-        ars: "123456789012",
-        municipalityName: "Test town",
-        altcha: "mocked-proof",
-        mathChallenge: { token: "mocked-token", answer: "4" },
-      },
-    });
+      { welcomeFailure: scenario === "welcome-failed" },
+    );
+    const result = await handler({ body: registrationBody });
     assert.equal(result.success, true, scenario);
-    assert.equal(result.steps.user, true, scenario);
-    assert.equal(result.steps.team, true, scenario);
-    assert.equal(result.steps.notify, scenario !== "admin-failed", scenario);
-    assert.equal(result.steps.welcome, !["welcome-failed", "welcome-missing"].includes(scenario), scenario);
-    assert.equal(result.steps.email, ["accepted", "admin-failed"].includes(scenario), scenario);
-    assert.equal(calls.includes("reset-request"), scenario === "reset-fallback");
+    assert.deepEqual(plain(result.steps), {
+      user: true,
+      team: true,
+      notify: scenario !== "info-failed",
+      welcome: scenario !== "welcome-failed",
+      email: ["accepted", "info-failed"].includes(scenario),
+    });
+    assert.equal(calls.includes("/auth/password/request"), ["reset-fallback", "welcome-failed"].includes(scenario));
+    assert.ok(!JSON.stringify(result).includes("private-reset-token"));
+  }
+});
+
+test("registration validates CAPTCHA, rate limit, explicit consent and stale actions before exposing any result", async () => {
+  for (const notifyMembers of [true, false]) {
+    const handler = registrationRoute(async (url, options) => {
+      assert.equal(new URL(url).pathname, "/localteam-registration");
+      assert.equal(options.body.mode, "join");
+      assert.equal(options.body.notifyMembers, notifyMembers);
+      return { name: "Test town", notify: true, membersNotified: notifyMembers, userId: "private-id" };
+    });
+    const result = await handler({ body: { ...registrationBody, mode: "join", notifyMembers } });
+    assert.equal(result.membersNotified, notifyMembers);
+    assert.equal(result.steps.email, true);
+    assert.ok(!JSON.stringify(result).includes("private-id"));
+  }
+
+  for (const [options, extra, statusCode] of [
+    [{ captcha: false }, {}, 400],
+    [{ rate: false }, {}, 429],
+    [{}, { role: "admin" }, 400],
+  ] as const) {
+    let calls = 0;
+    const handler = registrationRoute(async () => {
+      calls++;
+    }, options);
+    await assert.rejects(handler({ body: { ...registrationBody, ...extra } }), { statusCode });
+    assert.equal(calls, 0);
+  }
+
+  for (const [code, key] of [
+    ["REGISTRATION_TEAM_CHANGED", "localteam.register.error.team_changed"],
+    ["REGISTRATION_EMAIL_EXISTS", "localteam.register.error.email_registered"],
+  ]) {
+    const handler = registrationRoute(async () => {
+      throw Object.assign(new Error("Conflict"), { status: 409, data: { code } });
+    });
+    await assert.rejects(
+      handler({ body: registrationBody }),
+      (error: Row) => error.statusCode === 409 && error.data.errorKey === key,
+    );
   }
 });
 
@@ -331,10 +368,11 @@ test("contact and registration reject malformed JSON, limits, invalid coordinate
   ])
     assert.equal(FeedbackRequestSchema.safeParse(body).success, false);
   const registration = {
+    mode: "create",
     firstName: "Ada",
     lastName: "Example",
     email: "person@example.org",
-    ars: "08",
+    ars: "080000000000",
     municipalityName: "City",
     altcha: "proof",
     mathChallenge: { token: "signed", answer: "20" },
@@ -343,7 +381,11 @@ test("contact and registration reject malformed JSON, limits, invalid coordinate
   for (const extra of [
     { ars: "../secret" },
     { population: Infinity },
-    { organisation: {} },
+    { organisation: "duplicate data" },
+    { mode: "admin" },
+    { phone: "0123" },
+    { notifyMembers: "yes" },
+    { localteam_id: "untrusted-team" },
     { firstName: "a".repeat(201) },
     { geolocation: { type: "Point", coordinates: [200, 95] } },
   ])

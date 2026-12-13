@@ -1,0 +1,3 @@
+language: en-GB
+key: localteam.register.phone_hint
+value: "Use international format, for example +4915112345678."

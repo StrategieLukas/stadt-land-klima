@@ -15,6 +15,8 @@ export const SECURITY_LOG_ROUTES = [
   "/api/public/event-series/:slug",
   "/api/public/events/:slug",
   "/api/public/jobs/:slug",
+  "/api/public/local-group-logos/:id",
+  "/api/public/local-groups/:area",
   "/api/public/measures/:slug",
   "/api/public/municipalities/:slug",
   "/api/public/news/:slug",

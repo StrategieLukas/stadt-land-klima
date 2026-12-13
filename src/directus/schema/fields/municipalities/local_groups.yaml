@@ -1,0 +1,32 @@
+collection: municipalities
+field: local_groups
+type: alias
+meta:
+  collection: municipalities
+  conditions: null
+  display: null
+  display_options: null
+  field: local_groups
+  group: null
+  hidden: false
+  interface: municipality-local-groups
+  note: null
+  options: null
+  readonly: false
+  required: false
+  searchable: true
+  sort: 21
+  special:
+  - alias
+  - no-data
+  translations:
+  - language: de-DE
+    translation: Lokale Klimagruppen
+  - language: en-GB
+    translation: Local climate groups
+  - language: it-IT
+    translation: Gruppi locali per il clima
+  validation: null
+  validation_message: null
+  width: full
+schema: null

@@ -472,9 +472,20 @@ const parser = yargs(hideBin(process.argv))
         .positional("previous", { type: "string" })
         .options(releaseRemoteOptions)
         .option("target", { choices: ["production", "staging"] as const, description: "Deployment for release update" })
+        .option("prebuilt", {
+          type: "string",
+          requiresArg: true,
+          description: "Staging only: origin/main revision whose images and frontend output were imported",
+        })
         .check((argv) => argv.env === "production" || "Release operations require explicit --env production")
         .check((argv) => argv.target === undefined || argv.action === "update" || "--target requires release update")
         .check((argv) => argv.target !== "staging" || Boolean(argv.config) || "Provide the private staging host config")
+        .check(
+          (argv) =>
+            argv.prebuilt === undefined ||
+            (argv.target === "staging" && /^[a-f0-9]{40}$/.test(argv.prebuilt)) ||
+            "--prebuilt needs release update --target staging and a full revision",
+        )
         .check((argv) =>
           argv.action === "update" || (argv.remote === undefined && argv.remoteDir === undefined)
             ? true
@@ -488,7 +499,7 @@ const parser = yargs(hideBin(process.argv))
     async (argv) => {
       if (argv.env !== "production") throw new Error("Release operations require explicit --env production");
       if (argv.action === "update") {
-        await runReleaseUpdate(argv.config, argv.remote, argv.remoteDir, argv.target);
+        await runReleaseUpdate(argv.config, argv.remote, argv.remoteDir, argv.target, argv.prebuilt);
         return;
       }
       await run("bash", [root + "podman/release/run.sh", argv.config!, argv.action!, argv.tag!, argv.previous!], {
@@ -522,22 +533,52 @@ const parser = yargs(hideBin(process.argv))
     },
   )
   .command(
+    "prebuilt <action> <config> <revision>",
+    "Import a staging release built on a workstation (run by deploy staging --local-build)",
+    (p) =>
+      p
+        .positional("action", { choices: ["import-images", "import-output"] as const })
+        .positional("config", { type: "string", description: "Private staging host config" })
+        .positional("revision", { type: "string", description: "Full origin/main revision of the transfer" })
+        .check((argv) => argv.env === "production" || "Prebuilt imports require explicit --env production"),
+    async (argv) => {
+      const { lockedPrebuiltImport } = await import("./release-prebuilt.ts");
+      lockedPrebuiltImport(argv.action!, argv.config!, argv.revision!);
+    },
+  )
+  .command(
     "deploy <action>",
     "Update a deployment or explicitly deploy the external staging checkout",
     (p) =>
       p
         .positional("action", { choices: ["update", "staging"] as const })
-        .option("config", { type: "string", description: "Private host config for production updates" })
+        .option("config", {
+          type: "string",
+          description: "Private host config (staging: path on the host, default ~/.config/slk/staging.env)",
+        })
         .options(releaseRemoteOptions)
+        .option("local-build", {
+          type: "boolean",
+          default: false,
+          description: "Staging: build images and frontend output locally from origin/main and stream them over SSH",
+        })
         .option("no-backup", { type: "boolean", default: false })
         .option("no-restart", { type: "boolean", default: false })
         .option("no-directus-build", { type: "boolean", default: false })
         .option("no-frontend-build", { type: "boolean", default: false })
         .check((argv) =>
+          argv.action === "staging" ||
           (argv.action === "update" && argv.env === "production") ||
           (argv.remote === undefined && argv.remoteDir === undefined)
             ? true
-            : "SSH options for deploy require update --env production",
+            : "SSH options for deploy update require --env production",
+        )
+        .check((argv) => argv.action === "staging" || !argv.localBuild || "--local-build is only available for staging")
+        .check(
+          (argv) =>
+            argv.action !== "staging" ||
+            !(argv.noBackup || argv.noRestart || argv.noDirectusBuild || argv.noFrontendBuild) ||
+            "Staging uses the guarded release workflow; skip flags are unavailable",
         ),
     async (argv) => {
       if (argv.action === "update" && argv.env === "production") {
@@ -547,7 +588,11 @@ const parser = yargs(hideBin(process.argv))
         return;
       }
       if (argv.action === "staging") {
-        await runStagingUpdate();
+        const remote = { host: argv.remote, directory: argv.remoteDir, config: argv.config };
+        if (argv.localBuild) {
+          const { deployPrebuiltStaging } = await import("./release-prebuilt.ts");
+          await deployPrebuiltStaging(remote);
+        } else await runStagingUpdate(remote);
         return;
       }
       const { update } = await import("./operations.ts");
@@ -562,6 +607,8 @@ const parser = yargs(hideBin(process.argv))
   .example("$0 stack build --env production", "Build application/data/maintenance images")
   .example("$0 release update --env production", "Fetch main, verify backups, stage and activate an application update")
   .example("$0 release update --env production --remote prod", "Run the guarded release updater over SSH as deploy")
+  .example("$0 deploy staging --remote slk-staging", "Update staging from origin/main over an SSH alias")
+  .example("$0 deploy staging --local-build", "Build staging locally from origin/main and stream it over SSH")
   .example("$0 stack start --env production --import", "Start and import YAML")
   .example("$0 stack restart frontend --env production", "Reload edited runtime settings")
   .example("$0 cache flush", "Flush development application caches and restart CMS/frontend")
