@@ -363,7 +363,8 @@ a temporary clean worktree, and streams them over SSH to the `deploy` account.
 The host then fetches the same `origin/main` revision, verifies the image labels
 and output fingerprint, and activates without building the application. It needs
 rootless Podman and `podman-compose` on the workstation, no private configuration,
-and about 3 GiB free on the host. The workstation's runtime base images
+and about 5 GiB free on the host, because `podman load` holds the archive and
+the extracted layers at the same time. The workstation's runtime base images
 (`slk-runtime-env`, `slk-podman-{directus,frontend}-runtime:local`) are rebuilt
 from `origin/main` when their inputs differ. A changed `origin/main` between
 transfer and update is refused; rerun the command. Production never accepts

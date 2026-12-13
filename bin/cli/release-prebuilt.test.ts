@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { frontendBuildArguments } from "./release-prebuilt.ts";
+import { frontendBuildArguments, PREBUILT_IMAGE_IMPORT_DISK_GIB } from "./release-prebuilt.ts";
+import { assertReleaseDisk } from "./release-update.ts";
 
 const builder = {
   image: `localhost/slk-podman-frontend:prebuilt-${"a".repeat(40)}`,
@@ -39,4 +40,10 @@ test("the local frontend build refuses unexpected mounts instead of exposing hos
   ])
     assert.throws(() => frontendBuildArguments({ ...builder, volumes }, "volume"), /mount|exactly one/);
   assert.throws(() => frontendBuildArguments({ ...builder, user: undefined }, "volume"), /Incomplete/);
+});
+
+test("the image import requires room for the buffered archive and the extracted layers", () => {
+  // Staging ran out of disk loading ~2 GiB of images with 3.3 GiB free: podman buffers the archive before extracting.
+  assert.throws(() => assertReleaseDisk(3.3 * 1024 ** 3, PREBUILT_IMAGE_IMPORT_DISK_GIB), /5 GiB/);
+  assert.doesNotThrow(() => assertReleaseDisk(5.5 * 1024 ** 3, PREBUILT_IMAGE_IMPORT_DISK_GIB));
 });
