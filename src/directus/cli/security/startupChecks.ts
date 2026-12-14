@@ -48,6 +48,7 @@ const envChecks: Array<{ name: string; required: boolean }> = [
   { name: "MEILI_MASTER_KEY", required: false },
   { name: "EMAIL_SMTP_PASSWORD", required: false },
   { name: "UNSPLASH_ACCESS_KEY", required: false },
+  { name: "SLK_STALWART_TOKEN", required: false },
   { name: "DIRECTUS_MAPBOX_KEY", required: false },
   { name: "DIRECTUS_AI_OPENAI_API_KEY", required: false },
   { name: "DIRECTUS_AI_ANTHROPIC_API_KEY", required: false },

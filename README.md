@@ -294,7 +294,8 @@ The sync command uses Stalwart's JMAP management API (Stalwart 0.16 or newer).
 Put the Authentik settings above and `SLK_STALWART_URL` and `SLK_STALWART_TOKEN`
 in a private dotenv on the host that runs the command. The Stalwart API key
 needs `sysDomainGet`, `sysMailingListGet` and, for apply, `sysMailingListCreate`
-and `sysMailingListUpdate`. Keep the Stalwart key on that host.
+and `sysMailingListUpdate`. Keep the Stalwart key on that host; the localteam
+forwarding sync below uses a key in the Directus environment.
 [Stalwart JMAP management API](https://stalw.art/docs/ref/object/mailing-list/)
 
 ```bash
@@ -314,6 +315,62 @@ Import the Directus YAML before starting the frontend revision that writes
 `feedback.notification_email`. Verify the primary and alias addresses with a
 test mailbox on the intended Stalwart instance before routing website mail to a
 new group.
+
+### Localteam forwarding addresses
+
+Each draft or published Directus localteam can receive email at
+`<slug>@stadt-land-klima.de`. Stalwart holds the address as a mailing list; there
+is no mailbox or login. Directus owns the data and pushes it to Stalwart:
+
+- The team's active admin always receives the mail. Members receive it once they
+  tick the team under **E-Mails an Lokalteam-Adressen** on their own profile in
+  Directus Studio. Inactive users never receive it.
+- Set the slug in Directus Studio. Lowercase letters, digits and hyphens are
+  allowed; without a slug the address is `localteam-<UUID>`. A renamed team keeps
+  its former slugs as aliases, and no other team can take them.
+- Archiving or deleting a team, or leaving it without any recipient, retires its
+  list.
+
+The `hook-localteam-mail-sync` extension reconciles every list tagged
+`SLK localteam <UUID>` on the configured domain after each relevant change to a
+team, membership or user, and once a day at 03:00 to repair missed changes (for
+example while Stalwart was unreachable). Lists without that tag are never
+changed. Add these values to the private Directus environment:
+
+```dotenv
+SLK_LOCALTEAM_MAIL_SYNC=plan
+SLK_STALWART_URL=https://mail.example.org
+SLK_STALWART_TOKEN=
+SLK_LOCALTEAM_MAIL_DOMAIN=stadt-land-klima.de
+```
+
+Staging runs the production profile on restored production data, so the hook
+only writes `stadt-land-klima.de` on the real production deployment
+(`SLK_ENV=production`, `SLK_DEPLOYMENT_TARGET=production` and `PUBLIC_URL`
+`https://stadt-land-klima.de`). Everywhere else `apply` for that domain falls
+back to read-only `plan` and logs `app.localteam-mail-sync.guarded.production-domain`.
+Staging and development may apply to a separate test domain only with
+`SLK_LOCALTEAM_MAIL_TEST_RECIPIENT`: the lists still mirror the teams, but every
+list forwards only to that inbox, never to restored member addresses. Without
+it, `apply` falls back to `plan` (`guarded.test-recipient-missing`). Production
+refuses a test inbox and leaves the sync disabled.
+
+To preview production changes without any write, run staging or the first
+production rollout with `plan` and a Stalwart key limited to `sysDomainGet` and
+`sysMailingListGet`; Stalwart then rejects writes even if the configuration is
+wrong. A staging plan reflects the restored snapshot, not live production data.
+
+The domain must be enabled in Stalwart. The API key needs only `sysDomainGet`,
+`sysMailingListGet`, `sysMailingListCreate`, `sysMailingListUpdate` and
+`sysMailingListDestroy`. Roll
+out in two steps: with `plan`, the CMS logs the changes it would make
+(`app.localteam-mail-sync.*` events with team IDs, never addresses) without
+writing. Review them, then switch to `apply` and restart Directus. Monitor
+`app.localteam-mail-sync.failed`, `conflict` and `unavailable` events. A conflict
+means the address is already used by another Stalwart list; that team keeps its
+current list until the clash is resolved.
+Verify inbound delivery with an approved test address on the intended Stalwart
+instance before publishing team addresses.
 
 ## Newsletter SMTP routing on staging
 

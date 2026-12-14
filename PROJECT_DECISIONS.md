@@ -152,7 +152,7 @@ null, lengths, batch size, duplicates and unexpected fields. Candidate/preview
 navigation suppresses analytics and uses private referrer handling.
 
 Credential policy is [credential-rotation.yaml](src/directus/cli/credential-rotation.yaml).
-It inventories 28 families without secret values; owners/dates are planning
+It inventories 29 families without secret values; owners/dates are planning
 metadata, not a background rotation scheduler. Keep unverified dates null.
 
 | Family / action                                     | Decision and consequences                                                                                                                                            |
@@ -189,6 +189,20 @@ rollback. Commands are in [the deployment runbook](DEPLOYMENT_CHECKLIST.md).
   require private administrator authentication and a fixed welcome template;
   configured aliases provide UUIDs only, requests use the private CMS URL and
   reject redirects. Newsletter lists are allowlisted with existing double opt-in.
+- Localteam forwarding uses one Stalwart list per draft or published team. The
+  active designated admin always receives the mail; members receive it after
+  opting in per membership on their profile. Directus is the single writer for
+  these lists: a CMS hook reads one database snapshot and reconciles all tagged
+  lists after team, membership and user changes, plus once a day as drift
+  repair. Archived or deleted teams and teams without a recipient are retired.
+  Former slugs stay aliases and cannot be reused by another team. The Stalwart
+  key therefore lives in the CMS environment; a CMS compromise could rewrite
+  localteam forwarding, so the key is limited to domain reads and mailing-list
+  management, and the hook is off unless `SLK_LOCALTEAM_MAIL_SYNC` enables it.
+  Because staging runs the production profile on restored data, only the real
+  production deployment (profile, host target and public origin) may write the
+  production domain; elsewhere `apply` needs a test domain and a test inbox that
+  replaces every recipient, and otherwise falls back to read-only `plan`.
 - Shared SSR/browser sanitization constrains HTML/SVG and URL protocols. Static
   checked-in SVG exceptions remain explicit. Nonce CSP excludes script
   `unsafe-inline`/`unsafe-eval`; style attributes remain supported for Vue/maps/

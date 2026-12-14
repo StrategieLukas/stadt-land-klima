@@ -1,0 +1,3 @@
+language: de-DE
+key: directus.interfaces.localteam_mail_preferences.save_user_first
+value: "Speichere die Person zuerst, um ihre Lokalteam-E-Mails einzustellen."

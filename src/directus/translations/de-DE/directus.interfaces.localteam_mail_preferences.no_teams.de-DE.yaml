@@ -1,0 +1,3 @@
+language: de-DE
+key: directus.interfaces.localteam_mail_preferences.no_teams
+value: "Du gehörst noch keinem aktiven Lokalteam an."

@@ -69,7 +69,13 @@ function importTasks(yargs: CliArguments) {
       command: "import:schema [src]",
       description: 'imports the schema from the folder specified by "src". By default it will import from "schema"',
       defaultSrc: "schema",
-      importer: importSchema,
+      importer: async (src: string, options: TaskOptions) => {
+        const pending = await importSchema(src, options);
+        if (pending.length)
+          console.warn(
+            `Field conditions name roles that do not exist yet: ${pending.join(", ")}. Import roles, then rerun.`,
+          );
+      },
       label: "schema",
     },
     {
@@ -162,7 +168,7 @@ function importTasks(yargs: CliArguments) {
 
         // Import schema
         console.info("Importing schema...");
-        await importSchema(path.join(src, "schema"), {
+        const pendingRoleReferences = await importSchema(path.join(src, "schema"), {
           verbose: argv.verbose,
         });
 
@@ -173,6 +179,12 @@ function importTasks(yargs: CliArguments) {
           remove: argv["remove-orphans"],
           overwrite: argv.force,
         });
+
+        // A fresh database gets roles after the schema: resolve role-based field conditions now.
+        if (pendingRoleReferences.length) {
+          console.info("Resolving role references in field conditions...");
+          await importSchema(path.join(src, "schema"), { verbose: argv.verbose, requireRoleReferences: true });
+        }
 
         // Import flows
         console.info("Importing flows...");
