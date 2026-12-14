@@ -150,8 +150,8 @@ DO NOT update Directus beyond 11.17.4
 10. Do not edit public-role permissions. Website read permissions belong to `src/directus/policies/Frontend-Server.yaml` and checked Nuxt DTOs.
 11. Extensions and the CLI script are to be written in Typescript only. Avoid nonsense interfaces for only a single primitive field.
 12. Elsewhere prefer typescript for all new implementations, unless it would be significant effort or would cause interop problems.
-13. Push only when authorized by the user, subject to the verification and dependency exception in Checks below. Give meaningful names to Commits. When asked to create a new branch, make sure it is a real new branch and DOES NOT point to origin/main
-14. However, if in a git worktree where the project root dir folder contains the word "agent", always commit and squash commits + push when done.
+13. Commit changes directly to the permanent `staging` branch unless the user explicitly requests a different branch. Fetch `origin/staging` first and fast-forward the local branch before starting work. Preserve unrelated work in other checkouts and use meaningful commit messages.
+14. Push only when authorized by the user, subject to the verification and dependency exception in Checks below. In worktrees whose root folder name contains `agent`, always squash your own unpublished commits and push when done. Never rewrite shared `staging` or `main` history. Pushing a branch and deploying it are separate operations.
 15. DO NOT write plain text into the frontend. Instead, create translation keys and corresponding translations for german, english and italian.
 16. In German user-facing text and translations, use proper German characters (`ä`, `ö`, `ü`, `ß`) instead of ASCII transliterations (`ae`, `oe`, `ue`, `ss`). Keep ASCII transliterations only for stable identifiers, enum values, slugs, emails, URLs, or other machine-facing keys.
 17. Use `CanonicalButton` for prominent action buttons and links in frontend pages. Keep native buttons or existing filter pills for form submission, tabs, filters, map controls, and other compact controls whose interaction needs a different shape. Do not create one-off decorative call-to-action button styles.
@@ -236,14 +236,11 @@ or access to an unavailable environment or credential.
 
 ## Deployment
 
-You may deploy to STAGING, but only if ASKED TO.
-Staging: `ssh root@staging`
-
-NEVER deploy to PRODUCTION or any other server. Ask user to confirm-verify if you ever think the user intends to deploy to PRODUCTION.
+- **Staging** runs the permanent `staging` branch. Deploy only when the user asks. Use `./bin/slk deploy staging --local-build` from the repository root to build Directus and the frontend locally from a clean copy of the latest `origin/staging` and stream them over SSH. This avoids application builds on the memory-constrained host. The `staging` SSH alias supports `ssh root@staging` and the CLI runs the release as `deploy`.
+- **Production** always runs `main`. A production promotion is a separate, explicitly authorized operation. Merge the reviewed `staging` branch into `main`, push `main` and redeploy from the latest `origin/main` using the [production updater](docs/PRODUCTION_UPDATE.md). Always obtain explicit user confirmation before a production deployment. Never infer production authorization from a staging request or deploy to another server.
 
 ### Rules for deployment
 
-- Every deployment must use a clean `main` branch in the target environment's designated checkout, at the latest fetched `origin/main` commit. Use the deployment CLI as the `deploy` user. Verify that the running application serves the exact commit used for the build.
-- Every build must be reproducible from that commit using the checked-in build instructions, dependency lockfiles, and pinned build inputs. Record the full commit SHA for the release.
-- Merge all deployment source changes into `origin/main` before deployment. Never use Git bundles, source archives, file copies, synced working trees, feature branches, or any other workaround to deploy different source.
+- Use the deployment CLI as `deploy`. The designated server checkout must be clean, on the branch for that environment and at its latest fetched remote commit. Record the full commit SHA and verify that both running application images serve that exact revision.
+- Every build must be reproducible from that commit using the checked-in build instructions, dependency lockfiles and pinned build inputs. Never deploy from a feature branch, Git bundle, source archive, file copy or synced working tree.
 - Never edit files or application state directly on a deployed environment. Make tracked changes in the repository and deploy them through the standard workflow. Change an environment's configuration directly only when the user explicitly requests that configuration change.

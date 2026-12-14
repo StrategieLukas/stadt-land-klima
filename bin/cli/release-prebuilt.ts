@@ -1,6 +1,6 @@
 /**
- * Staging-only releases built on a workstation from a clean origin/main worktree.
- * The host still checks out the same origin/main revision, verifies the image
+ * Staging-only releases built on a workstation from a clean origin/staging worktree.
+ * The host still checks out the same origin/staging revision, verifies the image
  * labels and output fingerprint, and activates through the guarded release workflow.
  */
 import { spawn, spawnSync } from "node:child_process";
@@ -26,6 +26,7 @@ import {
 } from "./release-remote.ts";
 import {
   assertReleaseDisk,
+  fetchReleaseRevision,
   prebuiltOutputVolume,
   prebuiltServices,
   prepareReleaseRuntimes,
@@ -96,7 +97,7 @@ export function frontendBuildArguments(builder: ComposeService, volume: string):
 
 /** Build the staging application images and frontend output from `worktree` without private configuration. */
 export async function buildPrebuiltRelease(worktree: string, revision: string, volume: string, command = run) {
-  if (!revisionPattern.test(revision)) throw new Error("A full origin/main revision is required");
+  if (!revisionPattern.test(revision)) throw new Error("A full origin/staging revision is required");
   const tag = `prebuilt-${revision}`;
   const environment: NodeJS.ProcessEnv = {
     ...process.env,
@@ -163,7 +164,7 @@ export async function buildPrebuiltRelease(worktree: string, revision: string, v
       ],
       { capture: true },
     );
-    if (label.trim() !== revision) throw new Error("Built image does not identify origin/main");
+    if (label.trim() !== revision) throw new Error("Built image does not identify origin/staging");
   }
   await execute("podman", ["--remote=false", "volume", "rm", "--force", volume], { quiet: true });
   await execute("podman", ["--remote=false", "volume", "create", volume], { quiet: true });
@@ -251,14 +252,12 @@ export async function checkoutBuildSource(repository: string, worktree: string, 
 export async function deployPrebuiltStaging(remote: RemoteOptions = {}) {
   const host = checkRemoteOptions({ ...remote, host: remote.host ?? DEFAULT_STAGING_ALIAS });
   const git = (args: string[]) => run("git", args, { cwd: root, capture: true });
-  await git(["fetch", "--no-tags", "origin", "+refs/heads/main:refs/remotes/origin/main"]);
-  const revision = (await git(["rev-parse", "--verify", "refs/remotes/origin/main^{commit}"])).trim();
-  if (!revisionPattern.test(revision)) throw new Error("origin/main did not identify a commit");
+  const revision = await fetchReleaseRevision(root, "staging");
   const tag = `prebuilt-${revision}`;
   const volume = `slk-prebuild_frontend-output_${revision.slice(0, 12)}`;
   const base = mkdtempSync(join(tmpdir(), "slk-prebuild-"));
   const worktree = join(base, "source");
-  console.log(`Building staging release ${revision.slice(0, 12)} from origin/main in a clean worktree.`);
+  console.log(`Building staging release ${revision.slice(0, 12)} from origin/staging in a clean worktree.`);
   try {
     await checkoutBuildSource(root, worktree, revision);
     await buildPrebuiltRelease(worktree, revision, volume);

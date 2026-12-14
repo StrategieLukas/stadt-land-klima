@@ -32,7 +32,7 @@ meta:
   readonly: false
   required: true
   searchable: true
-  sort: 16
+  sort: 18
   special: null
   translations:
     - language: de-DE

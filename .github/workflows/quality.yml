@@ -4,7 +4,7 @@ on:
     - cron: "37 8 * * 1"
   pull_request:
   push:
-    branches: [main, dev]
+    branches: [main, staging, dev]
   workflow_dispatch:
 permissions:
   contents: read

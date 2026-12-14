@@ -8,14 +8,14 @@ meta:
   collection: sectors
   color: null
   display_template: '{{title}}'
-  group: null
+  group: rating
   hidden: false
   icon: category
   item_duplication_fields: null
   note: null
   preview_url: null
   singleton: false
-  sort: null
+  sort: 5
   sort_field: null
   translations:
   - language: de-DE

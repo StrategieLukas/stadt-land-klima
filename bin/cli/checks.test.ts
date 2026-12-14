@@ -120,8 +120,13 @@ test("all workflow gates use the shared runner and quality steps cover its compl
   const covered = new Set<string>();
   for (const name of files) {
     const workflow = parse(readFileSync(join(root, ".github/workflows", name), "utf8")) as {
+      on: { push?: { branches: string[] } };
       jobs: Record<string, { steps: { run?: string; uses?: string; if?: string; with?: Record<string, unknown> }[] }>;
     };
+    if (name === "quality.yml") {
+      for (const branch of ["staging", "main"])
+        assert.ok(workflow.on.push?.branches.includes(branch), `Quality checks must run on pushes to ${branch}`);
+    }
     for (const job of Object.values(workflow.jobs)) {
       const artifacts = job.steps.filter((step) => step.uses?.startsWith("actions/upload-artifact@"));
       assert.equal(artifacts.length, 1, `${name} must retain its check results`);
