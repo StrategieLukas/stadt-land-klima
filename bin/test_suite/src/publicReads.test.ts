@@ -49,6 +49,12 @@ function load(path: string, dependencies: Record<string, unknown>, globals: Row 
           if (id === "~/shared/contracts/navigation") return frontend("./shared/contracts/navigation.ts");
           if (id === "zod") return frontend("zod");
           if (id === "~/shared/contracts/municipality") return municipalityContracts;
+          if (id === "~/shared/contracts/sectors") return frontend("./shared/contracts/sectors.ts");
+          if (id.endsWith("/measureSectors"))
+            return load("server/utils/measureSectors.ts", {
+              "@directus/sdk": dependencies["@directus/sdk"],
+              "./cmsValue": load("server/utils/cmsValue.ts", {}),
+            });
           if (id === "~/shared/contracts/search") return searchContracts;
           if (id === "~/shared/contentTranslation") return { CONTENT_LOCALE_QUERY };
           if (id === "~/server/utils/parseCms" || id === "./parseCms")

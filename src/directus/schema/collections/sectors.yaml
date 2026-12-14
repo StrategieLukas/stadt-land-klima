@@ -1,0 +1,36 @@
+collection: sectors
+meta:
+  accountability: all
+  archive_app_filter: false
+  archive_field: null
+  archive_value: null
+  collapse: open
+  collection: sectors
+  color: null
+  display_template: '{{title}}'
+  group: null
+  hidden: false
+  icon: category
+  item_duplication_fields: null
+  note: null
+  preview_url: null
+  singleton: false
+  sort: null
+  sort_field: null
+  translations:
+  - language: de-DE
+    singular: Sektor
+    plural: Sektoren
+    translation: Sektoren
+  - language: en-GB
+    singular: Sector
+    plural: Sectors
+    translation: Sectors
+  - language: it-IT
+    singular: Settore
+    plural: Settori
+    translation: Settori
+  unarchive_value: null
+  versioning: false
+schema:
+  name: sectors

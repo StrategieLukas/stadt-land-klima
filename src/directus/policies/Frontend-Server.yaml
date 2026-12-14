@@ -511,6 +511,7 @@ permissions:
       - id
       - name
       - sector
+      - sector_id
       - slug
       - image
       - impact
@@ -735,6 +736,7 @@ permissions:
       - election
       - status
       - sector
+      - sector_id
       - date_created
       - date_updated
   - collection: ratings_measures
@@ -878,3 +880,24 @@ permissions:
     presets: null
     fields:
       - wahlcheck_completion_count
+  - collection: sectors
+    action: read
+    permissions: {}
+    validation: {}
+    presets: null
+    fields:
+      - id
+      - slug
+      - title
+      - title_en
+      - title_it
+      - description
+      - description_en
+      - description_it
+      - icon
+      - icon_dark
+      - color
+      - sort
+      - catalog_sort
+      - report_sort
+      - report_title

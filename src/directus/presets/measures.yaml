@@ -8,7 +8,7 @@ layout_query:
   tabular:
     fields:
       - measure_id
-      - sector
+      - sector_id.title
       - name
       - weight
     sort:
@@ -17,7 +17,7 @@ layout_query:
 layout_options:
   tabular:
     widths:
-      sector: 320
+      sector_id.title: 320
       name: 500
 refresh_interval: null
 filter: null

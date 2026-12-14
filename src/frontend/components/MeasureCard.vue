@@ -16,15 +16,15 @@
         img-class="object-cover w-full h-full"
       />
       <div v-else class="flex h-full w-full items-center justify-center bg-gray/5">
-        <img v-if="sector" :src="sectorImages[sector]" class="h-12 w-12 opacity-20" alt="" />
+        <img v-if="sectorIcon(sector)" :src="sectorIcon(sector)" class="h-12 w-12 opacity-20" alt="" />
       </div>
       <!-- Sector badge top-left -->
       <div
         v-if="sector"
         class="slk-badge absolute top-2 left-2 flex items-center gap-1 rounded-sm px-2 py-0.5 text-xs font-bold backdrop-blur-xs"
       >
-        <img :src="sectorImages[sector]" class="h-4 w-4 opacity-60" alt="" />
-        {{ $t(`measure_sectors.${sector}.title`) }}
+        <img v-if="sectorIcon(sector)" :src="sectorIcon(sector)" class="h-4 w-4 opacity-60" alt="" />
+        {{ sectorLabel(sector) }}
       </div>
       <!-- Image credits overlay on hover -->
       <div
@@ -47,17 +47,15 @@
 
 <script setup lang="ts">
 import type { PropType } from "vue";
-import type { Sector } from "~/shared/domain";
+import type { MeasureSector } from "~/shared/contracts/sectors";
 
-import sectorImages from "~/shared/sectorImages";
-
-const { $t } = useNuxtApp();
+const { sectorLabel, sectorIcon } = useSectorPresentation();
 
 const _props = defineProps({
   to: { type: String, required: true },
   measure_id: { type: String as PropType<string | undefined>, default: "" },
   name: { type: String as PropType<string | undefined>, default: "" },
-  sector: { type: String as PropType<Sector | null | undefined>, default: null },
+  sector: { type: Object as PropType<MeasureSector | null | undefined>, default: null },
   description: { type: String as PropType<string | null | undefined>, default: null },
   image_id: { type: String as PropType<string | null | undefined>, default: null },
   image_credits: { type: String as PropType<string | null | undefined>, default: null },

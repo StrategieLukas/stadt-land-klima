@@ -6,6 +6,8 @@ import { createDirectusServerClient } from "../../../utils/directusServerClient"
 import { readPublicItems } from "../../../utils/publicItems";
 import { readMunicipalityCatalogs, publicMeasureFields } from "../../../utils/municipalityPageData";
 
+import { projectMeasureSector } from "../../../utils/measureSectors";
+
 type Row = Record<string, unknown>;
 
 function pick(row: Row, fields: string[]): Row {
@@ -36,6 +38,7 @@ const scoreFields = [
   "score_max",
   "score_points",
   "rank",
+  "sector_scores",
   "score_buildings",
   "score_energy",
   "score_transport",
@@ -112,7 +115,7 @@ export default defineEventHandler(async (event) => {
       catalog_version: selectedCatalog,
       municipality: s.municipality ? pick(cmsRecord(s.municipality), municipalityFields) : null,
     })),
-    measures: measures.map((m) => pick(m, measureFields)),
+    measures: measures.map(projectMeasureSector),
     ratings: ratings.map((r) => pick(r, ratingFields)),
   });
 });

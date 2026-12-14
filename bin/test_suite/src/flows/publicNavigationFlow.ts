@@ -64,6 +64,13 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
   const hidden = `PRIVATE-CONTENT-${config.runId}`;
   const context = await newContext(browser);
   try {
+    const [energySector] = await admin.readItems<{ icon: string | null }>("sectors", {
+      filter: { slug: { _eq: "energy" } },
+      fields: ["icon"],
+      limit: 1,
+    });
+    assert(energySector?.icon, "The seeded energy sector must have its CMS icon");
+    const energyIconSelector = `img[src$="/assets/${energySector.icon}"]`;
     await admin.updateUser(fixture.localteamAdmin.id, { verified: true });
     const climateRegion = "Mittelgebirgsvorland";
     await admin.updateItem("municipalities", fixture.municipality.id, { climate_region_type: climateRegion });
@@ -99,11 +106,17 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
       status: "published",
       catalog_version: catalog.id,
     });
+    const newSector = await create("sectors", {
+      slug: `${slug}-adaptation`,
+      title: "Test climate adaptation",
+      description: "**Test climate adaptation**",
+      sort: 70,
+    });
     await create("measures", {
       slug,
       name: `Second version ${config.runId}`,
       measure_id: "EN-PUBLIC",
-      sector: "energy",
+      sector_id: newSector.id,
       status: "published",
       catalog_version: secondCatalog.id,
       social_impact: 5,
@@ -493,6 +506,21 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
         "Public catalogue must distinguish zero social impact from an unset score",
       );
       assertNotIncludes(JSON.stringify(list), hidden, "Draft measures must remain private");
+      const originalMeasure = list.measures.find((row: { id: string }) => row.id === measure.id);
+      assert(originalMeasure?.sectorDetails?.slug === "energy", "Original catalogue must retain its migrated sector");
+      const next = await json(`/api/public/measures?v=${slug}-second&sector=${slug}-adaptation`);
+      assert(
+        next.measures.length === 1 &&
+          next.measures[0].measure_id === "EN-PUBLIC" &&
+          next.measures[0].sectorDetails?.id === newSector.id &&
+          next.measures[0].sector === `${slug}-adaptation`,
+        "The same measure must resolve its own catalogue's sector ID and public slug",
+      );
+      assert(
+        (await json(`/api/public/measures?v=${slug}&sector=${slug}-adaptation`)).measures.length === 0,
+        "A sector from another version must not match this catalogue",
+      );
+
       const detail = await json(`/api/public/measures/${slug}?v=${slug}`);
       assert(
         detail.measure.description_about === "Public regression measure description",
@@ -798,7 +826,7 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
         await page.getByText(secondTitle, { exact: true }).first().waitFor();
         await page
           .locator("button")
-          .filter({ has: page.locator('img[src="/icons/icon_category_energy.svg"]') })
+          .filter({ has: page.locator(energyIconSelector) })
           .click();
         await page
           .waitForURL((url) => url.searchParams.get("sector") === "energy")
@@ -919,7 +947,7 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
           await toggle.getByRole("radio").last().click();
           await page
             .locator("button:visible")
-            .filter({ has: page.locator('img[src="/icons/icon_category_energy.svg"]') })
+            .filter({ has: page.locator(energyIconSelector) })
             .last()
             .click();
           await page.getByText(firstTitle, { exact: false }).filter({ visible: true }).first().click();

@@ -146,6 +146,16 @@ wrapper padding and dashboard panel alignment. Existing component regressions
 cover explicit authored zero padding; mixed full-width backgrounds and live
 editor geometry also require visual review.
 
+## Catalogue sectors
+
+Municipality polar charts and their rings display the sectors assigned to published
+measures in the selected catalogue. Sector area retains square-root scaling, the
+existing score colours and neutral radial dividers. Ring labels and click targets
+follow the same sector order. Sector cards retain the original SVG artwork where
+configured and use the transparent themed mask for dark variants. Incomplete
+assessments retain visible measures without a sector in a separately labeled
+accordion. See [the sector migration inventory](MEASURE_SECTOR_MIGRATION.md).
+
 ## Measure indicators
 
 The measure detail and the expanded municipality measure use one shared

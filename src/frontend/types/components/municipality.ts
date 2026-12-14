@@ -1,5 +1,6 @@
 import type { NumericValue, Sector } from "~/shared/domain";
 import type { Catalog } from "~/shared/contracts/search";
+import type { MeasureSector } from "~/shared/contracts/sectors";
 import type { Point } from "geojson";
 export interface Municipality {
   id: string;
@@ -31,6 +32,7 @@ export type MunicipalityScore = {
   preview_enabled?: boolean | undefined;
   percentage_rated?: NumericValue | undefined;
   score_total: NumericValue;
+  sector_scores?: SubScores | undefined;
   score_max?: NumericValue | undefined;
   score_points?: NumericValue | undefined;
   rank: number | null;
@@ -43,7 +45,8 @@ export type Measure = {
   measure_id: string;
   name: string;
   slug: string;
-  sector: Sector;
+  sector: Sector | null;
+  sectorDetails?: MeasureSector | null | undefined;
   weight?: NumericValue | undefined;
   image?: string | null | undefined;
   image_credits?: string | null | undefined;
@@ -71,7 +74,7 @@ export interface MeasureRating {
   date_updated?: string | null | undefined;
 }
 export type RatingsBySector = Partial<Record<Sector, MeasureRating[]>>;
-export type SubScores = Partial<Record<`score_${Sector}`, NumericValue>>;
+export type SubScores = Partial<Record<string, NumericValue>>;
 export interface ComparisonRating {
   rating: NumericValue;
   applicable?: boolean | null | undefined;

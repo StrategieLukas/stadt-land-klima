@@ -1,3 +1,4 @@
+import type { MeasureSector } from "~/shared/contracts/sectors";
 import type { AnswerValue, NumericValue, Sector } from "~/shared/domain";
 export interface Election {
   id?: string | undefined;
@@ -23,6 +24,7 @@ export interface ElectionQuestion {
   thesis?: string | null | undefined;
   background_information?: string | null | undefined;
   sector?: Sector | null | undefined;
+  sectorDetails?: MeasureSector | null | undefined;
 }
 export interface CandidateAnswer {
   candidate: string | { id: string };

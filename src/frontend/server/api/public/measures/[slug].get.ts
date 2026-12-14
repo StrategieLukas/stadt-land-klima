@@ -8,6 +8,8 @@ import { defineEventHandler, getRouterParam, getQuery, createError, setResponseH
 import { createDirectusServerClient } from "../../../utils/directusServerClient";
 import { readMunicipalityCatalogs, catalogForRequest, publicMeasureFields } from "../../../utils/municipalityPageData";
 
+import { projectMeasureSector } from "../../../utils/measureSectors";
+
 const measureDetailFields = publicMeasureFields;
 
 export default defineEventHandler(async (event) => {
@@ -56,7 +58,7 @@ export default defineEventHandler(async (event) => {
     .then(cmsRows);
   if (versions.length > 100) throw createError({ statusCode: 502, statusMessage: "Measure version limit exceeded" });
   return {
-    measure: parseCms(MeasureSchema, measures[0]),
+    measure: parseCms(MeasureSchema, projectMeasureSector(measures[0])),
     catalogVersion: selectedCatalog,
     versions: parseCms(
       z.array(

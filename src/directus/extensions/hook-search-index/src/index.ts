@@ -660,13 +660,18 @@ export default (
     }
   });
 
-  action("items.update", async ({ collection, keys = [] }: ActionPayload, { database }: ActionContext) => {
-    if (collection !== "measures" && collection !== "measure_catalog") return;
+  action("items.update", async ({ collection, keys = [], payload }: ActionPayload, { database }: ActionContext) => {
+    if (collection !== "measures" && collection !== "measure_catalog" && collection !== "sectors") return;
+    if (collection === "sectors" && !Object.hasOwn(payload ?? {}, "slug")) return;
     try {
       const measureKeys =
         collection === "measures"
           ? keys
-          : (await database("measures").whereIn("catalog_version", keys).select("id")).map((row) => row.id);
+          : (
+              await database("measures")
+                .whereIn(collection === "sectors" ? "sector_id" : "catalog_version", keys)
+                .select("id")
+            ).map((row) => row.id);
       for (const key of measureKeys) await syncMeasure(key, database);
     } catch (error) {
       extensionError(logger, "app.hook-search-index.index.failed", error);

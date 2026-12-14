@@ -2,6 +2,7 @@ import { z } from "zod";
 const item = z.object({
   sector: z.string(),
   sectorName: z.string(),
+  sectorColor: z.string().nullish(),
   measure_id: z.string(),
   measure_name: z.string(),
   value: z.number(),

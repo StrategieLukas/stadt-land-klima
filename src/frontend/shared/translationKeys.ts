@@ -766,6 +766,7 @@ export const translationKeys = [
   "measure_sectors.management.title",
   "measure_sectors.transport.description",
   "measure_sectors.transport.title",
+  "measure_sectors.unassigned",
   "measure_unpublished",
   "measures.back_label",
   "measures.count",

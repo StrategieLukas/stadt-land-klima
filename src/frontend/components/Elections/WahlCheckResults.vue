@@ -347,13 +347,16 @@
 
                   <!-- Sector -->
                   <div v-if="hasQuestionSectors" class="flex justify-center">
-                    <div v-if="question.sector" class="flex items-center gap-1">
+                    <div v-if="getSectorIcon(questionSectorKey(question))" class="flex items-center gap-1">
                       <img
-                        :src="getSectorIcon(question.sector)"
+                        :src="getSectorIcon(questionSectorKey(question))"
                         class="h-6 w-6 opacity-60 sm:h-8 sm:w-8"
-                        :alt="sectorLabel(question.sector)"
+                        :alt="sectorLabel(questionSectorKey(question))"
                       />
                     </div>
+                    <span v-else-if="questionSectorKey(question)" class="text-center text-[10px] sm:text-xs">{{
+                      sectorLabel(questionSectorKey(question))
+                    }}</span>
                     <div v-else class="w-6 sm:w-8"></div>
                   </div>
 
@@ -613,14 +616,15 @@ import { ref, computed, onMounted, onBeforeUnmount } from "vue";
 import ProgressBar from "~/components/ProgressBar.vue";
 import CandidatePartyLabel from "~/components/CandidatePartyLabel.vue";
 import { getCandidateDisplayName } from "~/shared/candidateParties";
-import sectorImages from "~/shared/sectorImages";
+import { calculateWahlcheckSectorScores, questionSectorKey } from "~/shared/wahlcheckSectorScores";
 import {
   calculateWahlcheckQuestionScore,
   getWahlcheckAnswerLabel,
   getWahlcheckRatingColor,
 } from "~/shared/wahlcheckAnswerOptions";
 
-const { $t, $translateDynamic } = useNuxtApp();
+const { $t } = useNuxtApp();
+const { sectorLabel: labelForSector, sectorIcon } = useSectorPresentation();
 const { isLocalzero } = useWahlcheckTheme();
 
 const props = defineProps({
@@ -823,19 +827,18 @@ function openReasoning(candidateId: string, question: ElectionQuestion) {
   reasoningDialog.value?.showModal();
 }
 
-function normalizeSector(sector: string | null | undefined) {
-  const normalized = String(sector ?? "")
-    .toLowerCase()
-    .trim();
-  return normalized || null;
-}
+const questionSectorDetails = computed(
+  () =>
+    new Map(
+      props.questions.flatMap((question) => {
+        const key = questionSectorKey(question);
+        return key ? ([[key, question]] as const) : [];
+      }),
+    ),
+);
 
-const questionSectors = computed(() => {
-  return new Set(props.questions.map((question) => normalizeSector(question.sector)).filter(Boolean));
-});
-
-const hasQuestionSectors = computed(() => questionSectors.value.size > 0);
-const hasMultipleQuestionSectors = computed(() => questionSectors.value.size > 1);
+const hasQuestionSectors = computed(() => questionSectorDetails.value.size > 0);
+const hasMultipleQuestionSectors = computed(() => questionSectorDetails.value.size > 1);
 
 // Calculate similarity scores
 const results = computed(() => {
@@ -899,110 +902,28 @@ const results = computed(() => {
   return results;
 });
 
-function sectorLabel(sector: string | null | undefined) {
-  const key = normalizeSector(sector);
-  if (!key) return "";
-  const translated = $translateDynamic(`measure_sectors.${key}.title`);
-  return translated === `measure_sectors.${key}.title` ? key : translated;
+function sectorLabel(key: string | null | undefined) {
+  const question = key ? questionSectorDetails.value.get(key) : undefined;
+  return question?.sectorDetails ? labelForSector(question.sectorDetails) : (question?.sector ?? "");
 }
 
-// Get sector icon from imported images
-function getSectorIcon(sectorKey: string | null | undefined) {
-  const key = normalizeSector(sectorKey);
-  return key ? sectorImages[key as keyof typeof sectorImages] || undefined : undefined;
+function getSectorIcon(key: string | null | undefined) {
+  return sectorIcon(key ? questionSectorDetails.value.get(key)?.sectorDetails : null);
 }
 
-// Calculate sector agreement scores for each candidate
-const sectorAgreements = computed(() => {
-  const sectorScores: Record<
-    string,
-    Record<string, { score: number; maxScore: number; percentage: number; sector: string }>
-  > = {};
-
-  // Group candidate answers by candidate
-  const candidateAnswersByCandidate: Record<
-    string,
-    Record<string, Pick<CandidateAnswer, "response" | "explanation">>
-  > = {};
-  props.candidateAnswers.forEach((ans) => {
-    const candidateId = typeof ans.candidate === "object" ? ans.candidate.id : ans.candidate;
-    if (!candidateAnswersByCandidate[candidateId]) {
-      candidateAnswersByCandidate[candidateId] = {};
-    }
-    const questionId = typeof ans.question === "object" ? ans.question.id : ans.question;
-    candidateAnswersByCandidate[candidateId]![questionId] = {
-      response: ans.response,
-      explanation: ans.explanation,
-    };
-  });
-
-  // Group questions by sector
-  const questionsBySector: Record<string, ElectionQuestion[]> = {};
-  props.questions.forEach((q) => {
-    const sector = normalizeSector(q.sector);
-    if (!sector) return;
-    if (!questionsBySector[sector]) {
-      questionsBySector[sector] = [];
-    }
-    questionsBySector[sector]!.push(q);
-  });
-
-  // Calculate sector scores for each candidate
-  Object.keys(candidateAnswersByCandidate).forEach((candidateId) => {
-    sectorScores[candidateId] = {};
-
-    Object.keys(questionsBySector).forEach((sector) => {
-      let sectorScore = 0;
-      let sectorMaxScore = 0;
-
-      questionsBySector[sector]!.forEach((q) => {
-        const questionId = q.id;
-        const userResponse = props.userAnswers[questionId];
-
-        // Skip if user didn't answer
-        if (userResponse === undefined || userResponse === null) return;
-
-        const isDoubleWeighted = props.doubleWeightedQuestions.has(questionId);
-        const weight = isDoubleWeighted ? 2 : 1;
-
-        const candidateAnswer = candidateAnswersByCandidate[candidateId]![questionId];
-
-        if (candidateAnswer && candidateAnswer.response !== null && candidateAnswer.response !== undefined) {
-          const score = calculateWahlcheckQuestionScore(userResponse, candidateAnswer.response, weight);
-          if (!score) return;
-
-          sectorScore += score.points;
-          sectorMaxScore += score.maxPoints;
-        }
-      });
-
-      const percentage = sectorMaxScore > 0 ? Math.round((sectorScore / sectorMaxScore) * 100) : 0;
-      sectorScores[candidateId]![sector] = {
-        score: sectorScore,
-        maxScore: sectorMaxScore,
-        percentage,
-        sector: sector, // Store the normalized sector key
-      };
-    });
-  });
-
-  return sectorScores;
-});
+const sectorAgreements = computed(() =>
+  calculateWahlcheckSectorScores(
+    props.questions,
+    props.candidateAnswers,
+    props.userAnswers,
+    props.doubleWeightedQuestions,
+  ),
+);
 
 // Get sector with highest or lowest agreement for a candidate
 function getSectorAgreement(candidateId: string, type: "highest" | "lowest" = "highest") {
-  const candidateSectors = sectorAgreements.value[candidateId];
-
-  if (!candidateSectors || Object.keys(candidateSectors).length === 0) {
-    return null;
-  }
-
-  // Filter out sectors with 0 maxScore (no questions answered)
-  const validSectors = Object.values(candidateSectors).filter((s) => s.maxScore > 0);
-
-  if (validSectors.length === 0) {
-    return null;
-  }
+  const validSectors = [...(sectorAgreements.value.get(candidateId) ?? [])];
+  if (!validSectors.length) return null;
 
   // Sort by percentage
   validSectors.sort((a, b) => {
@@ -1014,8 +935,7 @@ function getSectorAgreement(candidateId: string, type: "highest" | "lowest" = "h
   });
 
   const selected = validSectors[0]!;
-  const sectorKey = normalizeSector(selected.sector);
-  if (!sectorKey) return null;
+  const sectorKey = selected.sectorKey;
   const label = sectorLabel(sectorKey);
   return {
     percentage: selected.percentage,

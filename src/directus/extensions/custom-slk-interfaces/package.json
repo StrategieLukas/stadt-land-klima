@@ -108,6 +108,11 @@
       },
       {
         "type": "hook",
+        "name": "sector-validation",
+        "source": "./src/sector-validation/index.ts"
+      },
+      {
+        "type": "hook",
         "name": "security-audit",
         "source": "./src/security-audit/index.ts"
       }

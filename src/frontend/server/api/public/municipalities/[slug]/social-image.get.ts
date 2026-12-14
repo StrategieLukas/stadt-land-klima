@@ -1,3 +1,4 @@
+import { sectorTitle } from "~/shared/contracts/sectors";
 import { Resvg } from "@resvg/resvg-js";
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -42,14 +43,10 @@ export default defineEventHandler(async (event) => {
     score.municipality.name,
     page.selectedCatalogVersion.name,
     score.score_total,
-    [
-      { label: labels["seo.preview.energy"], score: score.score_energy },
-      { label: labels["seo.preview.transport"], score: score.score_transport },
-      { label: labels["seo.preview.agriculture"], score: score.score_agriculture },
-      { label: labels["seo.preview.industry"], score: score.score_industry },
-      { label: labels["seo.preview.buildings"], score: score.score_buildings },
-      { label: labels["seo.preview.management"], score: score.score_management },
-    ],
+    (page.directusData.sectors ?? []).map((sector) => ({
+      label: sectorTitle(sector, locale),
+      score: score.sector_scores[sector.id] ?? null,
+    })),
     labels["seo.preview.assessment"],
   );
   const png = new Resvg(svg, {

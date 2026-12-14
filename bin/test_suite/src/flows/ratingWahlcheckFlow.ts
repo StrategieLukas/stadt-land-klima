@@ -1289,11 +1289,17 @@ export async function runRatingWahlcheckFlow(
   });
 
   await runner.step("Wahlcheck: add an extra thesis and verify question visibility", async () => {
+    const [sector] = await fixture.admin.readItems<{ id: string }>("sectors", {
+      filter: { slug: { _eq: "energy" } },
+      fields: ["id"],
+      limit: 1,
+    });
+    assert(sector, "Seeded energy sector must be available");
     extraQuestion = await fixture.localteamMember.client.createItem<Question>("questions", {
       election: election.id,
       title: `Automated Extra Thesis ${fixture.config.runId}`,
       thesis: `Automated extra thesis body ${fixture.config.runId}`,
-      sector: "energy",
+      sector_id: sector.id,
       status: "published",
     });
     generatedQuestions = await readQuestions(fixture, election.id);
