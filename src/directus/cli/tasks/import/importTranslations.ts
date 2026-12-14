@@ -5,7 +5,6 @@ import {
   updateTranslation,
   updateTranslationsBatch,
 } from "@directus/sdk";
-import find from "lodash/find.js";
 import fse from "node:fs";
 import path from "path";
 import createDirectusClient from "../shared/createDirectusClient.ts";
@@ -68,7 +67,7 @@ function readTranslationFiles(dir: string) {
   return translations.sort((a, b) => a.language.localeCompare(b.language) || a.key.localeCompare(b.key));
 }
 
-function getTranslationKey(translation: Translation) {
+function getTranslationKey(translation: Pick<Translation, "language" | "key">) {
   return `${translation.language}\0${translation.key}`;
 }
 
@@ -210,15 +209,14 @@ async function importTranslations(src: string, options: TaskOptions = {}) {
     const existingTranslations = await client.request(readTranslations({ limit: -1 }));
     const translations = readTranslationFiles(path.join(src));
     assertUniqueTranslations(translations);
+    // Repeated full scans here can block the event loop past the CMS idle timeout.
+    const existingByKey = new Map(existingTranslations.map((row) => [getTranslationKey(row), row]));
 
     const translationsToCreate: Translation[] = [];
     const translationsToUpdate: Translation[] = [];
 
     translations.forEach((translation) => {
-      const existingTranslation = find(existingTranslations, {
-        key: translation.key,
-        language: translation.language,
-      });
+      const existingTranslation = existingByKey.get(getTranslationKey(translation));
 
       if (existingTranslation) {
         translation.id = existingTranslation.id;
@@ -248,12 +246,8 @@ async function importTranslations(src: string, options: TaskOptions = {}) {
 
     // Remove
     if (options.remove) {
-      const translationsToDelete = existingTranslations.filter((translation) => {
-        return !find(translations, {
-          key: translation.key,
-          language: translation.language,
-        });
-      });
+      const desired = new Set(translations.map(getTranslationKey));
+      const translationsToDelete = existingTranslations.filter((row) => !desired.has(getTranslationKey(row)));
 
       if (translationsToDelete.length) {
         if (options.verbose) {
