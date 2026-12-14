@@ -236,8 +236,12 @@ or access to an unavailable environment or credential.
 
 ## Deployment
 
-- **Staging** runs the permanent `staging` branch. Deploy only when the user asks. Use `./bin/slk deploy staging --local-build` from the repository root to build Directus and the frontend locally from a clean copy of the latest `origin/staging` and stream them over SSH. This avoids application builds on the memory-constrained host. The `staging` SSH alias supports `ssh root@staging` and the CLI runs the release as `deploy`.
-- **Production** always runs `main`. A production promotion is a separate, explicitly authorized operation. Merge the reviewed `staging` branch into `main`, push `main` and redeploy from the latest `origin/main` using the [production updater](docs/PRODUCTION_UPDATE.md). Always obtain explicit user confirmation before a production deployment. Never infer production authorization from a staging request or deploy to another server.
+Fetch both remote branches with `git fetch origin main staging` before each deployment. Apply these rules to the requested environment only.
+
+- **“Deploy to staging”** means deploy the permanent `staging` branch to staging. Ensure it is rebased on the latest `origin/main`. If `git merge-base --is-ancestor origin/main staging` succeeds, the base is already current. Otherwise, rebase unpublished work on the latest main, preserving shared history. If bringing staging up to date would require rewriting published commits, resolve that conflict with the user before proceeding. Never force-push a shared branch.
+- After verification and an authorized push, confirm `git merge-base --is-ancestor origin/main origin/staging` succeeds and the verified revision matches `origin/staging`. Run `./bin/slk deploy staging --local-build` from the repository root. The CLI builds Directus and the frontend locally from a clean checkout of that revision and streams them over SSH. The staging host supports `ssh root@staging` and the CLI runs the release as `deploy`. Leave `main` and production untouched.
+- **“Deploy to prod” or “deploy to production”** means deploy the latest `origin/main` to production using the [production updater](docs/PRODUCTION_UPDATE.md). First run `git rev-list --count origin/main..origin/staging`. If the count is nonzero, warn the user before deploying that main is missing staging commits and a merge may be required to include all desired functionality. Summarize the missing changes. Merge staging into main and push main only when explicitly authorized, then verify the resulting revision.
+- Require explicit user authorization for each deployment. A staging request never authorizes a production deployment or a change to any other server.
 
 ### Rules for deployment
 
