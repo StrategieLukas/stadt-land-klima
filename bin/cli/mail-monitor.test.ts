@@ -24,13 +24,18 @@ test("the digest check uses UTC, honours the grace period and requires each curr
 });
 
 test("probe output and metrics expose fixed labels only and fail closed", () => {
-  const now = new Date("2026-12-14T05:00:00Z");
-  assert.equal(probeOutcome("ok\n", 0), "ok");
-  assert.equal(probeOutcome("ok", null), "unavailable");
-  assert.equal(probeOutcome("ok", 1), "unavailable");
-  const failed = probeMetrics("smtp", "production", probeOutcome("authentication\n", 0), now);
+  const now = new Date("2026-12-14T05:00:45Z");
+  const started = Date.parse("2026-12-14T05:00:00Z");
+  const ok = started + " ok\n";
+  assert.equal(probeOutcome(ok, 0, now), "ok");
+  assert.equal(probeOutcome(ok, null, now), "unavailable");
+  assert.equal(probeOutcome(ok, 1, now), "unavailable");
+  assert.equal(probeOutcome(ok, 0, new Date(started + 300_000)), "unavailable");
+  assert.equal(probeOutcome(ok, 0, new Date(started - 1)), "unavailable");
+  assert.equal(probeOutcome("ok", 0, now), "unavailable");
+  const failed = probeMetrics("smtp", "production", probeOutcome(started + " authentication\n", 0, now), now);
   assert.match(failed, /authentication_failed\{host="slk-prod",environment="production",check="smtp"\} 1/);
-  const rejected = probeMetrics("delivery", "staging", probeOutcome("ok\nsecret 1", 0), now);
+  const rejected = probeMetrics("smtp", "staging", probeOutcome(ok + "secret 1", 0, now), now);
   assert.doesNotMatch(rejected, /secret/);
   assert.match(rejected, /unavailable\{.*\} 1/);
   assert.match(rejected, /success\{.*\} 0/);
@@ -53,9 +58,14 @@ test("mail rules reference the emitted metrics, scrape jobs and timer instances"
   assert.match(byName.get("MailMonitoringMissing")!, /absent_over_time/);
   const job = parse(config("scrape.yaml")).scrape_configs[0].job_name;
   assert.ok(byName.get("DiscordNotificationFailures")!.includes(job));
-  for (const mode of ["delivery", "smtp", "digest"]) {
-    assert.match(config(`slk-mail-monitor@${mode}.timer`), /OnCalendar=.* UTC/);
-    assert.ok(rules.some(({ expr }) => expr.includes(`check="${mode}"`)));
+  assert.match(config("slk-mail-monitor@smtp.timer"), /^OnCalendar=\*-\*-\* \*:00\/5:45 UTC$/m);
+  assert.match(config("slk-mail-monitor@digest.timer"), /^OnCalendar=\*-\*-\* \*:02\/10:00 UTC$/m);
+  assert.equal(byName.has("MailDeliveryFailed"), false);
+  for (const { expr } of rules) {
+    assert.doesNotMatch(expr, /check="delivery"/);
+    for (const [, minutes] of expr.matchAll(/check="smtp"\}\[(\d+)m\]/g)) {
+      assert.ok(Number(minutes) > 10, "keep two SMTP intervals plus scheduling tolerance");
+    }
   }
-  assert.match(config("slk-mail-monitor@delivery.service.d/recipient.conf"), /LoadCredential=probe-recipient:/);
+  assert.match(byName.get("MailMonitoringMissing")!, /check="digest"\}\[25m\]/);
 });

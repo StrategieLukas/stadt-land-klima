@@ -1,8 +1,8 @@
 [Unit]
-Description=Verify the Directus SMTP connection and authentication
+Description=Read the Directus SMTP verification result
 
 [Timer]
-OnCalendar=*-*-* *:*:15 UTC
+OnCalendar=*-*-* *:00/5:45 UTC
 AccuracySec=5s
 
 [Install]

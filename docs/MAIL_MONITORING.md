@@ -1,29 +1,51 @@
 # Mail monitoring independent of SMTP
 
-The [application probe](../src/directus/cli/scripts/mailProbe.ts) checks Directus's actual SMTP settings.
-The [host timer entrypoint](../bin/cli/mail-monitor.ts) sends fixed numeric samples to the loopback
-[vmagent Prometheus import endpoint](https://docs.victoriametrics.com/victoriametrics/vmagent/).
-Central vmalert sends alerts to the existing Alertmanager Discord receiver. Its recovery notifications
-and the separate staging watchdog remain in place. The daily email digest can fail without blocking Discord.
+The [Directus dependency check](../src/directus/extensions/custom-slk-interfaces/src/security-audit/index.ts)
+runs every five minutes. It calls Directus's internal health service once, including Nodemailer's
+SMTP verification. An internal system context gives the scheduled check access to the individual
+dependency results. No HTTP client receives that context. The hook saves only the current timestamp
+and a fixed SMTP outcome in a private, mode 0600 file on the container's temporary filesystem.
+The [host timer](../podman/logging/monitoring/mail/slk-mail-monitor@smtp.timer) reads this result
+45 seconds after each five-minute boundary. It ignores results from earlier intervals. The
+[host runner](../bin/cli/mail-monitor.ts) sends numeric samples to the loopback
+[vmagent import endpoint](https://docs.victoriametrics.com/victoriametrics/vmagent/).
 
-The files here are release inputs. Committing them does not install timers, change an existing server,
-send email or register a third-party account.
+Central vmalert sends alerts and recoveries through the existing Alertmanager Discord receiver.
+A mail outage does not block Discord. Installing the timers and rules is a separate release step.
+The monitors have no email recipient and send no test messages.
+
+## Daily log reports
+
+The analyser runs once a day at 05:00 UTC for the preceding 24 hours. The normal run submits
+the rule-based digest and, when enabled, a separate Mistral report. The 30-minute grace period
+matches the analyser's execution budget.
+
+The [digest monitor](../podman/logging/monitoring/mail/slk-mail-monitor@digest.timer) runs at
+minutes 02, 12, 22, 32, 42 and 52 of each hour. It reads the local service journal and looks
+for one `mail.sent` event per expected report with the right `window_end`. It counts duplicates
+once and never starts the analyser, invokes the model or resends a report. Through 05:22 UTC
+it still checks the previous day's window. At 05:32 UTC it checks today's run for the first
+time. Later checks detect late submissions and recovery. The regular measurements also reveal
+a stopped monitor. Missing samples for 25 minutes trigger the monitoring warning after its hold time.
+
+A submission record establishes that the analyser reported sending the email. Inbox arrival
+remains unverified. Partial log coverage can coexist with both submission records.
 
 ## Signals and limitations
 
-| Check             | What it establishes                                                                                                                                                                                                                                  | When to investigate                                                                                                                                                                                                                                                 |
-| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| SMTP              | Once a minute, [Nodemailer verification](https://nodemailer.com/smtp) checks connection, TLS and authentication inside the running Directus container without sending a message. The port comes from that instance, including 2465 where configured. | Repeated auth failures, sustained connection failure, a configuration error or missing samples. A short outage between checks can still be missed.                                                                                                                  |
-| Delivery          | The optional quarter-hourly test sends one fixed message per enabled environment. The local success metric confirms SMTP acceptance. An independent external service checks receipt.                                                                 | A submission failure, or a late or missing receipt reported by the external service.                                                                                                                                                                                |
-| Daily log reports | Every ten minutes the data2 timer checks the analyser service journal for both `mail.sent` events for the 05:00 UTC window after a 30-minute grace period. Duplicate records count once. Partial log coverage alone does not fail this check.        | Missing receipt, rotated journal or stopped analyser. Check the outbox before resending.                                                                                                                                                                            |
-| Stalwart          | The existing probes cover readiness, web, LDAP, SMTP 25/587 and IMAPS 993. The mail rules check prolonged readiness failures and missing samples.                                                                                                    | Verify the relay and application path separately. Keep SMTP outside CMS liveness.                                                                                                                                                                                   |
-| Queue             | Growth requires the [Stalwart queue depth gauge](https://stalw.art/docs/ref/metrics/) to exceed 20 messages and grow by more than ten over 15 minutes for ten minutes.                                                                               | The inspected exporter lacked `stalwart_queue_messages`. Until it is exposed, only the stall rule can run. It flags more than five authenticated messages queued over 30 minutes with no recorded deliveries. Enqueue counters alone cannot establish queue length. |
-| Notifications     | Scrape Alertmanager's aggregate notification failures and detect a missing scrape target.                                                                                                                                                            | A broken Discord integration cannot reliably report its own outage. Use an independent notification channel for the external check.                                                                                                                                 |
+| Check             | What it establishes                                                                                                                                                                                                                               | When to investigate                                                                                                                                                                                                                                                 |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| SMTP              | Every five minutes, [Nodemailer verification](https://nodemailer.com/smtp) exercises the configured relay, including implicit TLS and login when the relay advertises AUTH. The existing Directus check is the only scheduled login per instance. | Inspect connection failures and two authentication failures within 12 minutes when the latest also failed. Shorter outages between checks can be missed. The check cannot prove sender acceptance or inbox delivery.                                                |
+| Monitor freshness | The host reads only a sample from the current interval. The 12-minute SMTP window accommodates two scheduled checks plus delay.                                                                                                                   | Check missing samples, configuration, the Directus container, timer and vmagent.                                                                                                                                                                                    |
+| Daily log reports | Check the journal for both expected submissions every ten minutes.                                                                                                                                                                                | Inspect a missing record, rotated journal or stopped analyser. Check the outbox before resending.                                                                                                                                                                   |
+| Stalwart          | The existing probes cover readiness, web, LDAP, SMTP 25/587 and IMAPS 993. The mail rules check prolonged readiness failures and missing samples.                                                                                                 | Verify the relay and application path separately. Keep SMTP outside CMS liveness.                                                                                                                                                                                   |
+| Queue             | Growth requires the [Stalwart queue depth gauge](https://stalw.art/docs/ref/metrics/) to exceed 20 messages and grow by more than ten over 15 minutes for ten minutes.                                                                            | The inspected exporter lacked `stalwart_queue_messages`. Until it is exposed, only the stall rule can run. It flags more than five authenticated messages queued over 30 minutes with no recorded deliveries. Enqueue counters alone cannot establish queue length. |
+| Notifications     | Scrape Alertmanager's aggregate notification failures and detect a missing scrape target.                                                                                                                                                         | Discord is the only notification channel for these alerts. Check Alertmanager directly if Discord is unavailable.                                                                                                                                                   |
 
 ## Application hosts
 
 Use the deployment account with access to the intended rootless Directus container. Install only
-after the normal release includes `/directus/cli/scripts/mailProbe.ts`. Use a supported Node 24+
+after the normal release includes the updated Directus dependency check. Use a supported Node 24+
 runtime on each timer host. The service searches `~/.local/lib/slk`, `/usr/local/lib/slk` and the
 standard binary directories. The current staging and data2 noninteractive shells require a Node runtime
 to be provisioned. The runner has no npm dependencies.
@@ -48,8 +70,10 @@ SLK_MAIL_ENVIRONMENT=staging
 
 Use the actual production Compose prefix and `SLK_MAIL_ENVIRONMENT=production` on production.
 The runner derives the container name by appending `_directus_1`. Never duplicate SMTP credentials
-in this file. The probe loads them with `slk-env` inside the container. It requires SMTP authentication
-and validated TLS. Development's sendmail sink is deliberately ineligible.
+in this file. Directus uses the existing private mail settings. The monitor requires SMTP credentials
+and implicit TLS with certificate verification. Development's sendmail sink is deliberately ineligible.
+Wait for a scheduled check to finish before starting the timer. Confirm that the relay advertises
+AUTH when provisioning it. The host runner never connects to SMTP.
 
 ```bash
 systemctl --user daemon-reload
@@ -78,37 +102,8 @@ on `slk-data2`. Merge the [rule group](../podman/logging/monitoring/mail/rules.y
 Preserve existing groups, secrets, receiver settings and routing. Installing the rules ahead of the
 timers intentionally reports missing monitors.
 
-## Optional independent delivery check
-
-Create a separate [email check](https://healthchecks.io/docs/email/) for each enabled environment.
-Choose a 15-minute period and, initially, a ten-minute grace period. Configure an independent
-non-email notification integration there. Use a single private check address per environment so
-one healthy sender cannot mask another. Treat the address like a secret. The provider will receive
-the configured sender, routing metadata and a constant synthetic subject and body. No application
-data, log excerpts or real recipients are needed.
-
-On the sending application host provision that address alone in
-`~/.config/slk/mail-monitor-recipient` with mode 0600 through the private configuration process.
-The [credential drop-in](../podman/logging/monitoring/mail/slk-mail-monitor@delivery.service.d/recipient.conf)
-passes it through systemd credentials and stdin. Only enable the timer when this external delivery
-has been approved. A manual start sends a real test message.
-
-```bash
-units=podman/logging/monitoring/mail
-install -d -m 0700 ~/.config/systemd/user/slk-mail-monitor@delivery.service.d
-install -m 0644 "$units/slk-mail-monitor@delivery.service.d/recipient.conf" ~/.config/systemd/user/slk-mail-monitor@delivery.service.d/
-install -m 0644 "$units/slk-mail-monitor@delivery.timer" ~/.config/systemd/user/
-systemctl --user daemon-reload
-systemctl --user start slk-mail-monitor@delivery.service
-```
-
-Confirm receipt in the external system before enabling `slk-mail-monitor@delivery.timer`. Check
-that an intentionally missed synthetic interval raises an alert there, and that restoration
-clears it. An independent missing-receipt alert covers a stopped scheduler and a simultaneous
-data2 outage. Avoid stopping the relay for testing.
-
 ## Rollback
 
-Remove only the added rule group and scrape job, validate and reload. Pause the external check
-and disable the relevant user timers with `systemctl --user disable --now`. Remove the delivery
-credential if retiring the check. Keep existing mail readiness probes, Discord and the watchdog.
+Remove only the added rule group and scrape job, validate and reload. Disable the relevant user
+timers with `systemctl --user disable --now`. Keep existing mail readiness probes, Discord and
+the staging watchdog.

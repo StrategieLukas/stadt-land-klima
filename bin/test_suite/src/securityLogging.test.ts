@@ -165,7 +165,7 @@ test("Nuxt route labels never contain credentials, editor targets, slugs or quer
   assert.equal(safeRequestRoute(`/api/unknown/${secret}`), "/api/unmatched");
   assert.equal(safeRequestRoute(`/elections/thesen/${secret}`), "/page");
 });
-function loadHook(upstreamFetch: typeof fetch = fetch) {
+function loadHook(writeFile?: (path: string, value: string, options: { mode: number }) => Promise<void>) {
   const file = new URL(
     "../../../src/directus/extensions/custom-slk-interfaces/src/security-audit/index.ts",
     import.meta.url,
@@ -178,10 +178,10 @@ function loadHook(upstreamFetch: typeof fetch = fetch) {
     {
       module,
       exports: module.exports,
-      require: createRequire(file),
+      require: (id: string) => (id === "node:fs/promises" ? { writeFile } : createRequire(file)(id)),
       performance,
-      AbortSignal,
-      fetch: upstreamFetch,
+      setTimeout,
+      clearTimeout,
     },
   );
   return module.exports.default!;
@@ -314,32 +314,71 @@ test("Public CMS diagnostics retain only the collection, status and server-gener
   assert.equal(consoleError.mock.callCount(), 2);
 });
 
-test("Directus separately probes dependencies and emits only a safe failure summary", async () => {
-  const f = sink();
-  let probe: (() => Promise<void>) | undefined;
-  loadHook(async (input, init) => {
-    assert.equal(input, "http://127.0.0.1:8055/server/health");
-    assert.ok(init?.signal);
-    return new Response(secret, { status: 503, headers: { "x-request-id": userB } });
-  })(
-    {
-      action() {},
-      filter() {},
-      init() {},
-      schedule: (cron: string, callback: () => Promise<void>) => {
-        assert.equal(cron, "*/5 * * * *");
-        probe = callback;
+test("the five-minute dependency check records one private SMTP result without a second login or mail", async () => {
+  const valid = {
+    EMAIL_TRANSPORT: "smtp",
+    EMAIL_SMTP_HOST: "smtp.invalid",
+    EMAIL_SMTP_PORT: 2465,
+    EMAIL_SMTP_SECURE: true,
+    EMAIL_SMTP_USER: "fixture",
+    EMAIL_SMTP_PASSWORD: secret,
+  };
+  const failed = { status: "error", output: { code: "EAUTH", message: secret } };
+  const healthy = { status: "ok" };
+  for (const [email, settings, expected] of [
+    [healthy, {}, "ok"],
+    [failed, {}, "authentication"],
+    [{ status: "error", output: { responseCode: 535 } }, {}, "authentication"],
+    [{ status: "error", output: { code: "ECONNREFUSED" } }, {}, "connection"],
+    [healthy, { EMAIL_TRANSPORT: "sendmail" }, "configuration"],
+    [healthy, { EMAIL_SMTP_SECURE: false }, "configuration"],
+    [healthy, { EMAIL_SMTP_TLS_REJECT_UNAUTHORIZED: false }, "configuration"],
+    [healthy, { EMAIL_SMTP_PASSWORD: "" }, "configuration"],
+    [undefined, {}, "configuration"],
+  ] as const) {
+    const f = sink();
+    let probe: (() => Promise<void>) | undefined;
+    let calls = 0;
+    const samples: string[] = [];
+    loadHook(async (path, value, options) => {
+      assert.equal(path, "/directus/.tmp/slk-smtp-check");
+      assert.equal(options.mode, 0o600);
+      samples.push(value);
+    })(
+      {
+        action() {},
+        filter() {},
+        init() {},
+        schedule: (cron: string, callback: () => Promise<void>) => {
+          assert.equal(cron, "*/5 * * * *");
+          probe = callback;
+        },
       },
-    },
-    { logger: f.logger },
-  );
-  assert.ok(probe);
-  await probe();
-  const record = f.rows[0]?.record;
-  assert.equal(record?.event, "directus.dependencies.degraded");
-  assert.equal(record?.status, 503);
-  assert.equal(record?.upstreamRequestId, userB);
-  assert.doesNotMatch(JSON.stringify(f.rows), new RegExp(secret));
+      {
+        logger: f.logger,
+        getSchema: async () => ({}),
+        env: { ...valid, ...settings },
+        services: {
+          ServerService: class {
+            async health() {
+              calls++;
+              // Another dependency can fail while SMTP is healthy.
+              return { status: "error", serviceId: secret, checks: { "email:connection": [email] } };
+            }
+          },
+        },
+      },
+    );
+    assert.ok(probe);
+    await probe();
+    assert.equal(calls, 1);
+    assert.equal(samples.length, 1);
+    assert.match(samples[0]!, /^\d{13} (ok|authentication|configuration|connection)\n$/);
+    assert.equal(samples[0]!.trim().split(" ")[1], expected);
+    assert.equal(f.rows[0]?.record.event, "directus.dependencies.degraded");
+    assert.equal(f.rows[0]?.record.status, 503);
+    assert.doesNotMatch(JSON.stringify([f.rows, samples]), new RegExp(secret));
+  }
 });
 
 test("pinned native error patches remove exception serialization while retaining user identity", () => {

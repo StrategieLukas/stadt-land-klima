@@ -1,9 +1,0 @@
-[Unit]
-Description=Send a synthetic SMTP delivery check to the configured monitor
-
-[Timer]
-OnCalendar=*-*-* *:00/15:35 UTC
-AccuracySec=10s
-
-[Install]
-WantedBy=timers.target

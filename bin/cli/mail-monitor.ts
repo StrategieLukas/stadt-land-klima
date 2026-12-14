@@ -1,57 +1,35 @@
 /** Standalone Node 24 timer entrypoint for the application hosts and data2. */
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 type Outcome = "ok" | "configuration" | "authentication" | "connection" | "submission" | "unavailable";
 type Application = "staging" | "production";
-type Mode = "smtp" | "delivery" | "digest";
+type Mode = "smtp" | "digest";
 const destinations = { staging: "slk-staging", production: "slk-prod", monitoring: "slk-data2" } as const;
 
-export function probeOutcome(output: string, exitCode: number | null): Outcome {
+/** Consume only this five-minute interval's result from the Directus dependency check. */
+export function probeOutcome(output: string, exitCode: number | null, now: Date): Outcome {
   if (exitCode !== 0) return "unavailable";
-  switch (output.trim()) {
-    case "ok":
-      return "ok";
-    case "configuration":
-      return "configuration";
-    case "authentication":
-      return "authentication";
-    case "connection":
-      return "connection";
-    case "submission":
-      return "submission";
-    default:
-      return "unavailable";
+  const match = /^(\d{13}) (ok|configuration|authentication|connection)$/.exec(output.trim());
+  if (!match) return "unavailable";
+  const started = Number(match[1]);
+  const interval = 5 * 60_000;
+  if (started > now.getTime() || Math.floor(started / interval) !== Math.floor(now.getTime() / interval)) {
+    return "unavailable";
   }
+  return match[2] as Outcome;
 }
 
-function applicationProbe(mode: "smtp" | "delivery"): Outcome {
+function applicationProbe(): Outcome {
   const project = process.env.SLK_PODMAN_PROJECT;
   if (!project || !/^[a-z0-9][a-z0-9_-]{0,80}$/.test(project)) return "configuration";
-  const credentials = process.env.CREDENTIALS_DIRECTORY;
-  let input = "";
-  if (mode === "delivery") {
-    if (!credentials) return "configuration";
-    input = readFileSync(join(credentials, "probe-recipient"), "utf8");
-  }
-  // No shell interpolation, credentials on argv, or forwarding the container's logs.
+  // Reading the private sample never initiates a second SMTP session.
   const result = spawnSync(
     "/usr/bin/podman",
-    [
-      "--remote=false",
-      "exec",
-      "-i",
-      project + "_directus_1",
-      "/usr/local/bin/slk-env",
-      "node",
-      "/directus/cli/scripts/mailProbe.ts",
-      mode,
-    ],
-    { input, encoding: "utf8", timeout: 35000, maxBuffer: 4096 },
+    ["--remote=false", "exec", project + "_directus_1", "cat", "/directus/.tmp/slk-smtp-check"],
+    { encoding: "utf8", timeout: 10000, maxBuffer: 4096 },
   );
-  return probeOutcome(result.stdout ?? "", result.status);
+  return probeOutcome(result.stdout ?? "", result.status, new Date());
 }
 
 /** Allow the analyser's 30 minute execution budget after the 05:00 UTC window closes. */
@@ -116,13 +94,13 @@ export function probeMetrics(mode: Mode, environment: Application | "monitoring"
 }
 
 async function run(mode: string | undefined) {
-  if (mode !== "smtp" && mode !== "delivery" && mode !== "digest") throw new Error("Invalid check");
+  if (mode !== "smtp" && mode !== "digest") throw new Error("Invalid check");
   const target = process.env.SLK_MAIL_ENVIRONMENT;
   if (mode !== "digest" && target !== "production" && target !== "staging") throw new Error("Invalid environment");
   const environment = mode === "digest" ? "monitoring" : target === "staging" ? "staging" : "production";
   let outcome: Outcome;
   try {
-    outcome = mode === "digest" ? checkDigest() : applicationProbe(mode);
+    outcome = mode === "digest" ? checkDigest() : applicationProbe();
   } catch {
     outcome = "unavailable";
   }

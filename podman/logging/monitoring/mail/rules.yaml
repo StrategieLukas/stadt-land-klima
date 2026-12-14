@@ -16,10 +16,10 @@ groups:
           description: Check the relay and its exporter. Use Discord for updates during a mail outage.
       - alert: MailMonitoringMissing
         expr: |
-          absent_over_time(slk_mail_check_timestamp_seconds{host="slk-prod",check="smtp"}[5m])
-          or absent_over_time(slk_mail_check_timestamp_seconds{host="slk-staging",check="smtp"}[5m])
+          absent_over_time(slk_mail_check_timestamp_seconds{host="slk-prod",check="smtp"}[12m])
+          or absent_over_time(slk_mail_check_timestamp_seconds{host="slk-staging",check="smtp"}[12m])
           or absent_over_time(slk_mail_check_timestamp_seconds{host="slk-data2",check="digest"}[25m])
-          or last_over_time(slk_mail_check_unavailable{check="smtp"}[2m]) == 1
+          or last_over_time(slk_mail_check_unavailable{check="smtp"}[12m]) == 1
         for: 1m
         labels:
           severity: warning
@@ -29,9 +29,9 @@ groups:
           description: Check the user timer, SMTP settings, Directus container and local vmagent.
       - alert: MailSubmissionUnavailable
         expr: |
-          max_over_time(slk_mail_check_success{check="smtp"}[2m]) == 0
-          and on(host,check) last_over_time(slk_mail_check_authentication_failed{check="smtp"}[2m]) == 0
-          and on(host,check) last_over_time(slk_mail_check_unavailable{check="smtp"}[2m]) == 0
+          last_over_time(slk_mail_check_success{check="smtp"}[12m]) == 0
+          and on(host,check) last_over_time(slk_mail_check_authentication_failed{check="smtp"}[12m]) == 0
+          and on(host,check) last_over_time(slk_mail_check_unavailable{check="smtp"}[12m]) == 0
         for: 1m
         labels:
           severity: critical
@@ -41,29 +41,21 @@ groups:
           description: Check DNS, TLS and the actual application submission port, including 2465 where configured.
       - alert: MailAuthenticationFailed
         expr: |
-          sum_over_time(slk_mail_check_authentication_failed{check="smtp"}[5m]) >= 2
-          and on(host,check) last_over_time(slk_mail_check_authentication_failed{check="smtp"}[2m]) == 1
+          sum_over_time(slk_mail_check_authentication_failed{check="smtp"}[12m]) >= 2
+          and on(host,check) last_over_time(slk_mail_check_authentication_failed{check="smtp"}[12m]) == 1
         labels:
           severity: critical
           service: mail
         annotations:
           summary: "Repeated SMTP authentication failures on {{ $labels.host }}"
           description: Check the mail identity and authentication directory. Keep credentials out of notifications.
-      - alert: MailDeliveryFailed
-        expr: last_over_time(slk_mail_check_success{check="delivery"}[25m]) == 0
-        labels:
-          severity: critical
-          service: mail
-        annotations:
-          summary: "Synthetic SMTP submission failed on {{ $labels.host }}"
-          description: Verify the sender, recipient credential, relay and independent receipt monitor.
       - alert: DailyLogDigestFailed
         expr: last_over_time(slk_mail_check_success{host="slk-data2",check="digest"}[25m]) == 0
         labels:
           severity: warning
           service: mail
         annotations:
-          summary: Daily analyser mail receipts are missing
+          summary: Daily analyser mail submission records are missing
           description: Check the digest service, user journal and outbox status before retrying. Partial log coverage alone does not mean delivery failed.
       - alert: MailQueueGrowing
         expr: |
@@ -94,7 +86,7 @@ groups:
           service: monitoring
         annotations:
           summary: Alertmanager recorded Discord notification failures
-          description: Inspect notification rate limits and integration health. Use the independent receipt monitor if Discord is unavailable.
+          description: Inspect notification rate limits and integration health. Check Alertmanager directly if Discord is unavailable.
       - alert: DiscordMonitoringMissing
         expr: absent_over_time(up{job="slk-alert-delivery"}[5m]) or max_over_time(up{job="slk-alert-delivery"}[3m]) == 0
         labels:

@@ -1,5 +1,5 @@
 [Unit]
-Description=Check the latest daily analyser mail receipts
+Description=Check the latest daily analyser mail submission records
 
 [Timer]
 OnCalendar=*-*-* *:02/10:00 UTC
