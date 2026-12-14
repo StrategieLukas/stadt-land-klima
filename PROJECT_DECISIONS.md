@@ -417,8 +417,11 @@ Its stack, CMS, database, extension, deployment and test groups share the provid
 port. Do not reintroduce another engine/proxy path. Existing private data/backups
 from the old deployment are preserved; source cleanup never deletes them.
 
-Automatic staging deployments fetch `origin/main` through the same tagged
-application release workflow as production. The fixed RAM, swap and disk
+The permanent development and staging branch is `staging`. Changes are
+committed there directly by default. The staging updater follows
+`origin/staging`. Production follows `origin/main` and receives changes
+through a reviewed merge from `staging` followed by a separate deployment.
+Both targets use the tagged application release workflow. The fixed RAM, swap and disk
 preflight and verified recovery checkpoint apply to production. Staging keeps
 revision verification, the staged build, Directus YAML import and application
 rollback. Skipping the backup record during activation requires an explicit
@@ -429,9 +432,9 @@ before building (6 GiB on-host, 1 GiB for prebuilt releases).
 
 Only staging may receive application images and frontend output built on a
 workstation (`deploy staging --local-build`). They come from a temporary clean
-worktree at the fetched `origin/main` revision, using the checked-in Compose
+worktree at the fetched `origin/staging` revision, using the checked-in Compose
 build definitions without private configuration. The host still checks out that
-exact `origin/main`, refuses a different revision, verifies OCI revision labels
+exact `origin/staging`, refuses a different revision, verifies OCI revision labels
 and the frontend output fingerprint, and activates through the guarded workflow.
 Production keeps on-host builds behind verified backups.
 

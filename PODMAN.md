@@ -407,8 +407,12 @@ with the administrator; there is no unconfined/rootful fallback.
 
 ## Application release coordination
 
-For routine production updates use `./bin/slk release update --env production` as
-deploy after the one-time [host setup](docs/PRODUCTION_UPDATE.md). It selects
+Commit changes to `staging` by default. Both staging build modes fetch
+`origin/staging` and use the server's tracking branch `staging`. Prefer
+`./bin/slk deploy staging --local-build` to conserve memory on staging.
+
+For production, merge the reviewed `staging` branch into `main`, push `main` and
+use `./bin/slk release update --env production` as deploy after the one-time [host setup](docs/PRODUCTION_UPDATE.md). It selects
 origin/main, verifies local/cloud recovery evidence and restores a temporary DB,
 then coordinates the existing backup/stage/activate actions. It supports detached
 checkouts and squashed merges while retaining the deployed source checkpoint. The production

@@ -399,35 +399,48 @@ see [the recovery guide](bin/PORTABLE_BACKUP.md). Production application release
 coordination and private CMS-origin checkpoints are described in
 [PODMAN.md](PODMAN.md#application-release-coordination).
 
-Run `./bin/slk deploy staging` from the repository root to update staging.
-The command uses the `staging` SSH alias by default; pass `--remote <alias>` for
-another alias, such as `slk-staging`. The alias may log in as `root` or `deploy`;
-the command always continues in the `deploy` login environment. It uses
-`~/stadt-land-klima` and the private `~/.config/slk/staging.env` configuration;
-`--remote-dir` and `--config` select other absolute paths on the host. The tagged
-release fetches `origin/main`, imports the Directus YAML, and verifies the updated
-application. Staging retains application rollback and skips the production RAM
-preflight and verified release checkpoint. Before building, it removes images and
-staged outputs of abandoned release attempts and requires 6 GiB free in the
-Podman image store; when less is available, the error suggests `--local-build`.
-A failed update prints the last lines of its remote systemd unit journal. Before
-the first run, fast-forward the host checkout to the current `origin/main` and
-install the locked CLI dependencies.
+## Staging releases
 
-Add `--local-build` to build on the workstation instead. The command fetches
-`origin/main`, builds the Directus and frontend images and the frontend output in
-a temporary clean worktree, and streams them over SSH to the `deploy` account.
-The host then fetches the same `origin/main` revision, verifies the image labels
-and output fingerprint, and activates without building the application. It needs
-rootless Podman and `podman-compose` on the workstation, no private configuration,
-and about 5 GiB free on the host, because `podman load` holds the archive and
-the extracted layers at the same time. The workstation's runtime base images
+Commit changes directly to the permanent `staging` branch unless another branch
+is explicitly requested. Push the verified changes to `origin/staging` before
+deploying. To keep the application builds off the staging host, run this from
+the repository root on the workstation.
+
+```bash
+./bin/slk deploy staging --local-build
+```
+
+The command fetches `origin/staging` and builds the Directus and frontend images
+and frontend output in a temporary clean worktree. It streams them over SSH to
+the `deploy` account. The host checks out `staging`, verifies the same revision,
+image labels and output fingerprint, then imports Directus YAML and verifies the
+running application. If the branch advances during the transfer, rerun the command.
+
+The workstation needs rootless Podman and `podman-compose`. Builds use the
+checked-in inputs without private configuration. The runtime base images
 (`slk-runtime-env`, `slk-podman-{directus,frontend}-runtime:local`) are rebuilt
-from `origin/main` when their inputs differ. A changed `origin/main` between
-transfer and update is refused; rerun the command. Production never accepts
-workstation-built images. The host imports through its own checkout, so that
-checkout must already contain `slk prebuilt`: fast-forward it to `origin/main`
-once, as for the first run, before the first `--local-build`.
+when their inputs differ. Allow 5 GiB free on the host for the buffered archive
+and extracted layers. Omitting `--local-build` builds on the server and requires
+6 GiB free. Both paths prune abandoned releases, retain application rollback and
+skip the production RAM preflight and verified release checkpoint. A failed
+update prints the last lines of its remote systemd unit journal.
+
+The command uses the `staging` SSH alias by default. Use `--remote <alias>` to
+select another alias. Root and deploy logins both use the `deploy` login
+environment. The default checkout is `~/stadt-land-klima` and the private
+configuration is `~/.config/slk/staging.env`. Use `--remote-dir` and `--config`
+for other absolute host paths.
+
+Before the first release, the clean server checkout must contain the updater
+that uses `origin/staging`. As `deploy`, add `staging` to the remote's tracked
+branches if the clone has a restricted fetch list, fetch it, switch to the
+tracking branch and install the locked CLI dependencies. Verify the checkout
+against the reviewed revision before running the updater.
+
+## Production releases
+
+Promote a reviewed release by merging `staging` into `main` and pushing `main`.
+Production builds on the server from `origin/main` and refuses prebuilt imports.
 
 After the one-time [production updater installation](docs/PRODUCTION_UPDATE.md),
 run as deploy from the repository root:

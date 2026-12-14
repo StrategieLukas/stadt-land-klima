@@ -29,7 +29,8 @@ import { applicationCountsSql, releaseSqlCommand } from "./release-backup.ts";
 import { databaseShell } from "./database-shell.ts";
 
 export type UpdateCommand = (program: string, args: string[], options?: RunOptions) => Promise<string>;
-export type ReleaseTarget = "production" | "staging";
+const releaseBranches = { production: "main", staging: "staging" } as const;
+export type ReleaseTarget = keyof typeof releaseBranches;
 const revisionPattern = /^[a-f0-9]{40}$/;
 
 function assertReleaseTarget(environment: NodeJS.ProcessEnv, target: ReleaseTarget) {
@@ -109,16 +110,34 @@ export function checkReleaseRead(path: string, text: string): void {
   }
 }
 
-export async function resolveReleaseMain(repository: string, active: string, execute: UpdateCommand) {
+/** The workstation and the release host must resolve the same fixed branch for each environment. */
+export async function fetchReleaseRevision(
+  repository: string,
+  deployment: ReleaseTarget,
+  execute: UpdateCommand = run,
+) {
+  const branch = releaseBranches[deployment];
+  const ref = `refs/remotes/origin/${branch}`;
+  await execute("git", ["fetch", "--no-tags", "origin", `+refs/heads/${branch}:${ref}`], { cwd: repository });
+  const target = (
+    await execute("git", ["rev-parse", "--verify", `${ref}^{commit}`], { cwd: repository, capture: true })
+  ).trim();
+  if (!revisionPattern.test(target)) throw new Error(`origin/${branch} did not identify a commit`);
+  return target;
+}
+
+export async function resolveReleaseRevision(
+  repository: string,
+  deployment: ReleaseTarget,
+  active: string,
+  execute: UpdateCommand,
+) {
   const git = (args: string[], capture = true) => execute("git", args, { cwd: repository, capture });
   if (!revisionPattern.test(active)) throw new Error("Cannot identify the active application revision");
   if (await git(["status", "--porcelain", "--untracked-files=normal"]))
     throw new Error("Commit or preserve working-tree changes before updating");
-  await git(["fetch", "--no-tags", "origin", "+refs/heads/main:refs/remotes/origin/main"], false);
-  const target = (await git(["rev-parse", "--verify", "refs/remotes/origin/main^{commit}"])).trim();
-  if (!revisionPattern.test(target)) throw new Error("origin/main did not identify a commit");
-  // Main is the approved source of truth, including squash/rebase histories.
-  // Reject an actually older ancestor; never silently merge live-only source into main.
+  const target = await fetchReleaseRevision(repository, deployment, execute);
+  // Accept squash/rebase histories, but never silently downgrade to an older ancestor.
   let older = false;
   try {
     await git(["cat-file", "-e", `${active}^{commit}`]);
@@ -133,7 +152,7 @@ export async function resolveReleaseMain(repository: string, active: string, exe
       if (!(error instanceof CommandError) || error.code !== 1) throw error;
     }
   }
-  if (older) throw new Error("main is behind the deployed revision; merge the production changes into main first");
+  if (older) throw new Error(`origin/${releaseBranches[deployment]} is behind the deployed revision`);
   return target;
 }
 
@@ -267,7 +286,7 @@ export async function updateApplicationRelease(
     config: string;
     environment: NodeJS.ProcessEnv;
     deployment: ReleaseTarget;
-    /** Staging only: the origin/main revision whose images and frontend output were imported ahead of time. */
+    /** Staging only: the origin/staging revision whose images and frontend output were imported ahead of time. */
     prebuilt?: string | undefined;
   },
   command: UpdateCommand = run,
@@ -276,7 +295,7 @@ export async function updateApplicationRelease(
   const environment = { ...options.environment };
   assertReleaseTarget(environment, deployment);
   if (prebuilt !== undefined && (deployment !== "staging" || !revisionPattern.test(prebuilt)))
-    throw new Error("Prebuilt releases are limited to staging and need a full origin/main revision");
+    throw new Error("Prebuilt releases are limited to staging and need a full origin/staging revision");
   const deploymentName = deployment === "staging" ? "Staging" : "Production";
   const project = environment.SLK_PODMAN_PROJECT ?? "";
   const previous = environment.SLK_PODMAN_TAG ?? "";
@@ -313,9 +332,12 @@ export async function updateApplicationRelease(
   );
   if (active !== cms || !revisionPattern.test(active) || !active.startsWith(previous.slice(8)))
     throw new Error("Running application images do not match the active release configuration");
-  const target = await resolveReleaseMain(repository, active, execute);
+  const branch = releaseBranches[deployment];
+  const target = await resolveReleaseRevision(repository, deployment, active, execute);
   if (prebuilt !== undefined && prebuilt !== target)
-    throw new Error("origin/main changed after the prebuilt transfer; build and transfer the current main again");
+    throw new Error(
+      "origin/staging changed after the prebuilt transfer. Build and transfer the latest staging revision again.",
+    );
   const pinnedNode = (await execute("git", ["show", `${target}:.node-version`], { capture: true }))
     .replace(/^v/, "")
     .trim();
@@ -326,38 +348,38 @@ export async function updateApplicationRelease(
     .filter(([key]) => /^SLK_PODMAN_.*_ENV_FILE$/.test(key))
     .map(([, path]) => relative(repository, path || ""));
   if (tree.some((path) => /(?:^|\/)\.env(?:$|\.(?!example$))/.test(path) || privatePaths.includes(path)))
-    throw new Error("main must not track private environment files");
-  let localMain = "";
+    throw new Error(`${branch} must not track private environment files`);
+  let localTip = "";
   try {
-    localMain = await execute("git", ["rev-parse", "--verify", "refs/heads/main"], { capture: true });
+    localTip = await execute("git", ["rev-parse", "--verify", `refs/heads/${branch}`], { capture: true });
   } catch {
-    /* A detached release need not have local main. */
+    /* The first deployment may need to create the local branch. */
   }
-  if (localMain) {
+  if (localTip) {
     try {
-      await execute("git", ["merge-base", "--is-ancestor", localMain, target], { capture: true });
+      await execute("git", ["merge-base", "--is-ancestor", localTip, target], { capture: true });
     } catch {
-      throw new Error("Local main has diverged; preserve its commits before updating");
+      throw new Error(`Local ${branch} has diverged. Preserve its commits before updating.`);
     }
   }
-  const selectMain = async () => {
+  const selectBranch = async () => {
     await execute(
       "git",
-      localMain
-        ? ["switch", "--no-overwrite-ignore", "main"]
-        : ["switch", "--no-overwrite-ignore", "--create", "main", target],
+      localTip
+        ? ["switch", "--no-overwrite-ignore", branch]
+        : ["switch", "--no-overwrite-ignore", "--create", branch, target],
     );
     await execute("git", ["merge", "--ff-only", target]);
     if ((await execute("git", ["rev-parse", "HEAD"], { capture: true })) !== target)
-      throw new Error("main changed during the update; retry with its reviewed revision");
-    await execute("git", ["branch", "--set-upstream-to=origin/main", "main"]);
+      throw new Error(`${branch} changed during the update. Retry with its reviewed revision.`);
+    await execute("git", ["branch", `--set-upstream-to=origin/${branch}`, branch]);
     await execute("git", ["submodule", "sync", "--recursive"]);
     await execute("git", ["submodule", "update", "--init", "--recursive"]);
   };
   if (target === active) {
-    await selectMain();
+    await selectBranch();
     await verifyPublicReads(publicOrigin, port, execute);
-    console.log(`${deploymentName} already serves ${target}; checked out main.`);
+    console.log(`${deploymentName} already serves ${target}; checked out ${branch}.`);
     return;
   }
   let tag = "";
@@ -421,9 +443,9 @@ export async function updateApplicationRelease(
       flag: "wx",
     });
   } else {
-    console.log(`Preparing ${tag} from origin/main for staging.`);
+    console.log(`Preparing ${tag} from origin/staging.`);
   }
-  await selectMain();
+  await selectBranch();
   await execute("npm", ["ci", "--prefix", "bin", "--ignore-scripts", "--no-audit", "--no-fund"]);
   const prebuiltTag = prebuilt === undefined ? undefined : `prebuilt-${prebuilt}`;
   // The update lock is already held, so retention runs in its --locked mode.
@@ -461,7 +483,7 @@ export async function updateApplicationRelease(
           "--format",
           '{{index .Config.Labels "org.opencontainers.image.revision"}}',
         ]);
-        if (revision.trim() !== target) throw new Error("Prebuilt images do not identify origin/main");
+        if (revision.trim() !== target) throw new Error("Prebuilt images do not identify origin/staging");
         await podman(["tag", `${image}:${prebuiltTag}`, `${image}:${tag}`]);
       }
       const source = prebuiltOutputVolume(project, target);
@@ -508,7 +530,7 @@ export async function updateApplicationRelease(
         ],
         { capture: true },
       );
-      if (revision !== target) throw new Error("Application revision differs from origin/main");
+      if (revision !== target) throw new Error(`Application revision differs from origin/${branch}`);
     }
   } catch (error) {
     await release("rollback");
@@ -538,7 +560,7 @@ export function releaseUpdateServiceArguments(
   prebuilt?: string,
 ): string[] {
   if (prebuilt !== undefined && (deployment !== "staging" || !revisionPattern.test(prebuilt)))
-    throw new Error("Prebuilt releases are limited to staging and need a full origin/main revision");
+    throw new Error("Prebuilt releases are limited to staging and need a full origin/staging revision");
   return [
     "--user",
     "--wait",
@@ -582,7 +604,7 @@ export function releaseUnitJournalArguments(unit: string) {
 
 export async function releaseUpdate(explicit: string | undefined, deployment: ReleaseTarget, prebuilt?: string) {
   if (prebuilt !== undefined && (deployment !== "staging" || !revisionPattern.test(prebuilt)))
-    throw new Error("Prebuilt releases are limited to staging and need a full origin/main revision");
+    throw new Error("Prebuilt releases are limited to staging and need a full origin/staging revision");
   if (process.platform !== "linux" || !process.getuid?.())
     throw new Error("Run release update as the deployment user on Linux");
   const expected = readFileSync(join(root, ".node-version"), "utf8").trim().replace(/^v/, "");
@@ -619,7 +641,9 @@ export async function releaseUpdate(explicit: string | undefined, deployment: Re
   }
   const lock = join(process.env.XDG_RUNTIME_DIR, "slk-podman", `${rt.project}.update.lock`);
   const unit = `slk-release-update-${rt.project}-${randomUUID().slice(0, 8)}`;
-  console.log(`Updating ${deployment} from origin/main. Follow progress: journalctl --user -u ${unit} -f`);
+  console.log(
+    `Updating ${deployment} from origin/${releaseBranches[deployment]}. Follow progress: journalctl --user -u ${unit} -f`,
+  );
   try {
     await run(
       "systemd-run",

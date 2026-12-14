@@ -26,7 +26,7 @@ import {
   prepareReleaseRuntimes,
   releasePublicOrigin,
   checkReleaseRead,
-  resolveReleaseMain,
+  resolveReleaseRevision,
   restoreReleaseDatabase,
   updateApplicationRelease,
   type UpdateCommand,
@@ -241,29 +241,43 @@ function repository(t: TestContext, preserve = true) {
   execFileSync("git", ["init", "--bare", "--quiet", remote]);
   git("remote", "add", "origin", remote);
   git("push", "--quiet", "origin", "main");
+  git("switch", "--quiet", "--detach", target);
+  writeFileSync(join(repo, "staging-only.txt"), "pending promotion");
+  const staging = commit("Latest staging");
+  git("push", "--quiet", "origin", "HEAD:refs/heads/staging");
   git("switch", "--quiet", "--detach", active);
-  return { base, repo, remote, git, commit, initial, active, target };
+  return { base, repo, remote, git, commit, initial, active, target, staging };
 }
 
 test("main resolution accepts squashed updates, rejects stale main and refuses dirty worktrees", async (t) => {
   const f = repository(t);
   const execute: UpdateCommand = (tool, args, options) => run(tool, args, { ...options, cwd: f.repo, capture: true });
-  assert.equal(await resolveReleaseMain(f.repo, f.active, execute), f.target);
+  assert.equal(await resolveReleaseRevision(f.repo, "production", f.active, execute), f.target);
   assert.equal(
     f.git("rev-parse", "HEAD"),
     f.active,
     "Fetch/preflight must not switch the live source before its checkpoint",
   );
   writeFileSync(join(f.repo, "uncommitted.txt"), "preserve this");
-  await assert.rejects(resolveReleaseMain(f.repo, f.active, execute), /working-tree/);
+  await assert.rejects(resolveReleaseRevision(f.repo, "production", f.active, execute), /working-tree/);
   const missing = repository(t, false);
   missing.git("push", "--force", "origin", `${missing.initial}:main`);
   await assert.rejects(
-    resolveReleaseMain(missing.repo, missing.active, (tool, args, options) =>
+    resolveReleaseRevision(missing.repo, "production", missing.active, (tool, args, options) =>
       run(tool, args, { ...options, cwd: missing.repo, capture: true }),
     ),
     /behind the deployed/,
   );
+});
+
+test("staging resolves its own branch and refuses a missing remote even when a cached ref and main exist", async (t) => {
+  const f = repository(t);
+  const execute: UpdateCommand = (tool, args, options) => run(tool, args, { ...options, cwd: f.repo, capture: true });
+  assert.equal(await resolveReleaseRevision(f.repo, "staging", f.active, execute), f.staging);
+  execFileSync("git", ["--git-dir", f.remote, "update-ref", "-d", "refs/heads/staging"]);
+  assert.equal(f.git("rev-parse", "origin/staging"), f.staging);
+  await assert.rejects(resolveReleaseRevision(f.repo, "staging", f.active, execute), /git failed/);
+  assert.equal(f.git("rev-parse", "HEAD"), f.active);
 });
 
 test("unchanged runtime inputs skip rebuilding; shared runtime changes invalidate their dependants", async (t) => {
@@ -308,8 +322,10 @@ test(
       writeFileSync(join(home, "frontend.env"), "PUBLIC_URL=https://website.test\nPRIVATE_SECRET=private-canary\n", {
         mode: 0o600,
       });
+      const branch = deployment === "staging" ? "staging" : "main";
+      const target = deployment === "staging" ? f.staging : f.target;
       const previous = `release-${f.active.slice(0, 8)}`,
-        tag = `release-${f.target.slice(0, 12)}`,
+        tag = `release-${target.slice(0, 12)}`,
         state = join(home, ".local/state/slk-releases", tag);
       const calls: { tool: string; args: string[] }[] = [];
       let activated = false;
@@ -343,7 +359,7 @@ test(
         if (tool === "df") return `Avail\n${20 * 1024 ** 3}`;
         if (tool === "podman") {
           if (args[1] === "info") return "/store";
-          if (args[1] === "inspect") return activated ? f.target : f.active;
+          if (args[1] === "inspect") return activated ? target : f.active;
           if (args[1] === "ps") return "c".repeat(64);
           if (args.includes("slk-query")) return JSON.stringify(counts);
         }
@@ -402,8 +418,10 @@ test(
         assert.ok(calls.every(({ tool, args }) => tool !== "systemctl" && tool !== "sudo" && !args.includes("-i")));
       assert.equal(existsSync(join(state, "update.ok")), !failure);
       if (failure !== "cloud") {
-        assert.equal(f.git("branch", "--show-current"), "main");
-        assert.equal(f.git("rev-parse", "HEAD"), f.target);
+        assert.equal(f.git("branch", "--show-current"), branch);
+        assert.equal(f.git("rev-parse", "--abbrev-ref", "@{upstream}"), `origin/${branch}`);
+        assert.equal(f.git("rev-parse", "main"), f.target);
+        assert.equal(f.git("rev-parse", "HEAD"), target);
         const cloud = calls.findIndex((c) => c.tool === "sudo" && c.args[1] !== "-l");
         const switched = calls.findIndex((c) => c.tool === "git" && c.args[0] === "switch");
         assert(switched >= 0);
@@ -426,15 +444,15 @@ test(
   "prebuilt staging releases stage transferred images and output without building them on the host",
   { skip: process.platform === "win32" },
   async (t) => {
-    for (const scenario of ["success", "moved-main", "unlabelled", "low-disk", "production"] as const) {
+    for (const scenario of ["success", "moved-staging", "unlabelled", "low-disk", "production"] as const) {
       const f = repository(t),
         home = join(f.base, "home");
       mkdirSync(home);
       writeFileSync(join(home, "frontend.env"), "PUBLIC_URL=https://website.test\n", { mode: 0o600 });
       const deployment = scenario === "production" ? "production" : "staging";
       const previous = `release-${f.active.slice(0, 8)}`,
-        tag = `release-${f.target.slice(0, 12)}`,
-        prebuilt = scenario === "moved-main" ? f.initial : f.target;
+        tag = `release-${f.staging.slice(0, 12)}`,
+        prebuilt = scenario === "moved-staging" ? f.target : f.staging;
       const calls: { tool: string; args: string[]; env?: NodeJS.ProcessEnv | undefined }[] = [];
       let activated = false;
       const execute: UpdateCommand = async (tool, args, options) => {
@@ -448,9 +466,9 @@ test(
         if (tool === "df") return `Avail\n${(scenario === "low-disk" ? 0.5 : 2) * 1024 ** 3}`;
         if (tool === "podman") {
           if (args[1] === "info") return "/store";
-          if (args[1] === "inspect") return activated ? f.target : f.active;
+          if (args[1] === "inspect") return activated ? f.staging : f.active;
           if (args[1] === "image" && args[2] === "inspect")
-            return args[3]!.endsWith(`:prebuilt-${f.target}`) && scenario !== "unlabelled" ? f.target : "";
+            return args[3]!.endsWith(`:prebuilt-${f.staging}`) && scenario !== "unlabelled" ? f.staging : "";
         }
         if (tool === "curl") return args.at(-1)?.endsWith("/site-layout") ? JSON.stringify({ pages: [{}] }) : "[{}]";
         return "";
@@ -477,8 +495,8 @@ test(
         assert.equal(calls.length, 0);
         continue;
       }
-      if (scenario === "moved-main") {
-        await assert.rejects(promise, /origin\/main changed/);
+      if (scenario === "moved-staging") {
+        await assert.rejects(promise, /origin\/staging changed/);
         assert.equal(f.git("rev-parse", "HEAD"), f.active, "A stale transfer never switches the live checkout");
         continue;
       }
@@ -488,7 +506,7 @@ test(
         continue;
       }
       if (scenario === "unlabelled") {
-        await assert.rejects(promise, /do not identify origin\/main/);
+        await assert.rejects(promise, /do not identify origin\/staging/);
         assert.equal(activated, false);
       } else await promise;
       const actions = calls.filter((c) => c.tool === process.execPath && c.args[0] === "bin/slk").map((c) => c.args[2]);
@@ -497,26 +515,28 @@ test(
       for (const build of builds())
         assert.match(build.args.join(" "), /slk-runtime-env:local|slk-caddy:/, "Application runtimes are not rebuilt");
       const retention = calls.find((c) => c.args[0] === "bin/cli/image-retention.ts")!;
-      assert.deepEqual(retention.args.slice(-4), ["--active", previous, "--keep", `prebuilt-${f.target}`]);
+      assert.deepEqual(retention.args.slice(-4), ["--active", previous, "--keep", `prebuilt-${f.staging}`]);
       const cleaned = calls.filter((c) => c.tool === "podman").map((c) => c.args.slice(1).join(" "));
-      const prebuiltName = `localhost/slk-podman-frontend:prebuilt-${f.target}`;
+      const prebuiltName = `localhost/slk-podman-frontend:prebuilt-${f.staging}`;
       assert.ok(cleaned.includes(`image untag ${prebuiltName} ${prebuiltName}`), "Only the prebuilt name is removed");
-      assert.ok(cleaned.includes(`volume rm fixture_frontend-output_prebuilt-${f.target.slice(0, 12)}`));
+      assert.ok(cleaned.includes(`volume rm fixture_frontend-output_prebuilt-${f.staging.slice(0, 12)}`));
       if (scenario === "success") {
         for (const service of ["directus", "frontend"])
           assert.ok(
             cleaned.includes(
-              `tag localhost/slk-podman-${service}:prebuilt-${f.target} localhost/slk-podman-${service}:${tag}`,
+              `tag localhost/slk-podman-${service}:prebuilt-${f.staging} localhost/slk-podman-${service}:${tag}`,
             ),
           );
         const copy = calls.find((c) => c.tool === "bash")!;
         assert.deepEqual(copy.args.slice(-2), [
-          `fixture_frontend-output_prebuilt-${f.target.slice(0, 12)}`,
+          `fixture_frontend-output_prebuilt-${f.staging.slice(0, 12)}`,
           `fixture_frontend-output_${tag.slice(8)}`,
         ]);
         const stage = calls.find((c) => c.args[2] === "stage-prebuilt")!;
         assert.equal(stage.env?.SLK_RELEASE_PREBUILT_OUTPUT, "1");
-        assert.equal(f.git("rev-parse", "HEAD"), f.target);
+        assert.equal(f.git("branch", "--show-current"), "staging");
+        assert.equal(f.git("rev-parse", "--abbrev-ref", "@{upstream}"), "origin/staging");
+        assert.equal(f.git("rev-parse", "HEAD"), f.staging);
       }
     }
   },
