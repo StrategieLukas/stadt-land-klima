@@ -335,7 +335,7 @@ async function loadData() {
     const base = `${props.baseUrl}/api/collections/${collectionId}`;
 
     const [summaryResult, pipelineResult] = await Promise.allSettled([
-      $fetch(`${base}/summary/`, { params: { area: props.ars } }),
+      $fetch(`${base}/summary/`, { params: { area: props.ars }, timeout: 10000, retry: 0 }),
       $fetch(`${base}/pipeline/`),
     ]);
 

@@ -286,6 +286,28 @@ one digest with environment-specific source coverage and findings. An absent
 staging deployment appears as a missing source. Use the actual Compose names
 when onboarding it and confirm the three fresh canonical streams.
 
+#### Staging collection alarms
+
+The staging vmagent job `staging-vector` scrapes Vector on loopback port 9598.
+Keep the scrape local and apply the staging host label. The central vmalert
+group `slk-staging-log-delivery` checks the collector every 30 seconds.
+
+- `StagingLogCollectorUnavailable` fires after three minutes without a successful
+  scrape, including a missing target. Check `slk-vector.service` and vmagent.
+- `StagingLogDeliveryStalled` checks for positive five-minute increases of
+  `vector_component_sent_events_total` on both `journal` and `monitoring`.
+  Five minutes of failed checks with a reachable collector triggers the alert.
+  A genuinely quiet source can also trigger it. Compare local journal activity
+  and the newest Nuxt and Directus timestamps in VictoriaLogs. These aggregate
+  counters cannot detect every individual stream failure.
+
+If the service stopped unexpectedly, preserve the disk buffer and journal
+checkpoints. Start the enabled collector, confirm both streams catch up and
+compare retained timestamps before considering an archive import. Healthy
+website probes alone cannot establish log delivery. The December 2026 recovery
+used `migration="slk-app-20261214"` with `source_service` on the separate
+archive stream. Keep this range out of subsequent imports.
+
 ## 7. Confirm delivery in Grafana and test recovery
 
 Emit a non-sensitive canary on the application host:

@@ -73,6 +73,7 @@ export const SECURITY_LOG_ROUTES = [
   "/api/carto-basemap",
   "/api/content-search",
   "/api/election-pdf",
+  "/api/liveness",
   "/api/math-challenge",
   "/api/newsletter-lists",
   "/api/newsletter-subscribe",

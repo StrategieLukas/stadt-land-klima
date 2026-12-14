@@ -113,6 +113,30 @@ const securityAudit: HookConfig = ({ action, init, filter, schedule }, { logger 
     });
   });
   // Native JWT metadata supplies a verified account for refresh requests without reading tokens.
+  // Directus checks pressure before middlewares.before, so a rejection never
+  // reaches our request logger. Inspect only the pinned API's fixed error tuple.
+  filter("request.error", (errors: unknown) => {
+    if (
+      Array.isArray(errors) &&
+      errors.some((error: unknown) => {
+        if (!error || typeof error !== "object" || !("extensions" in error)) return false;
+        const fields = error.extensions;
+        return (
+          fields &&
+          typeof fields === "object" &&
+          "code" in fields &&
+          fields.code === "SERVICE_UNAVAILABLE" &&
+          "service" in fields &&
+          fields.service === "api" &&
+          "reason" in fields &&
+          fields.reason === "Under pressure"
+        );
+      })
+    ) {
+      extensionLog(logger, "warn", "directus.pressure.rejected", { status: 503 });
+    }
+    return errors;
+  });
   filter("auth.jwt", (payload, meta) => {
     setExtensionLogActor(meta.user);
     return payload;

@@ -422,6 +422,25 @@ try {
   assert.match(fallback.body, /"method":"GET"/);
   assert.doesNotMatch(fallback.body, /private-auth-canary|private-cookie-canary/);
   assert.equal((await fetch("/backend/unavailable")).status, 200);
+  const checkApiFailures = async () => {
+    for (const code of [502, 503, 504]) {
+      const result = await fetch(`/api/stadtlandzahl/unavailable/${code}`);
+      assert.equal(result.status, code);
+      assert.equal(result.headers["content-type"], "application/json");
+      assert.deepEqual(JSON.parse(result.body), { reason: "verified_distribution_missing" });
+    }
+    const disconnected = await fetch("/api/disconnected");
+    assert.equal(disconnected.status, 502);
+    assert.equal(disconnected.headers["cache-control"], "no-store");
+    assert.deepEqual(JSON.parse(disconnected.body), { error: "upstream_unavailable" });
+  };
+  await checkApiFailures();
+  assert.equal((await fetch("/_test/maintenance-down")).status, 200);
+  try {
+    await checkApiFailures();
+  } finally {
+    assert.equal((await fetch("/_test/maintenance-up")).status, 200);
+  }
   assert.equal((await fetch("/ai/unavailable")).status, 503, "AI errors retain upstream behavior");
   assert.equal((await fetch("/_nuxt/unavailable.js")).status, 503, "Static errors do not trigger maintenance");
   assert.equal((await fetch("/elections/thesen/unavailable")).status, 503);

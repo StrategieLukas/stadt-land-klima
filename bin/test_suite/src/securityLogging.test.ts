@@ -19,6 +19,8 @@ import {
   extensionError,
   setExtensionLogActor,
 } from "../../../src/directus/extensions/shared/securityLogger.ts";
+import liveness from "../../../src/frontend/server/api/liveness.get.ts";
+import { stadtlandzahlRouteFamily } from "../../../src/frontend/server/utils/stadtlandzahlAvailability.ts";
 import { observeCmsFetch } from "../../../src/frontend/server/utils/publicCmsObservation.ts";
 import { safeRequestRoute } from "../../../src/frontend/server/utils/securityLogging.ts";
 import { loggingPatches } from "../../../podman/directus/security-patches/logging-patches.ts";
@@ -26,6 +28,25 @@ const userA = "11111111-1111-4111-8111-111111111111";
 const userB = "22222222-2222-4222-8222-222222222222";
 const secret = "PRIVATE-CREDENTIAL-DO-NOT-LOG";
 const ua = `Mozilla/5.0 (Linux) Chrome/140.0 HeadlessChrome/140.0 email=private@example.org ip=203.0.113.42 token=${secret}\r\nforged`;
+
+test("frontend liveness needs no render, CMS or request context", async () => {
+  assert.equal(await liveness.default({} as Parameters<typeof liveness.default>[0]), "ok");
+  const compose = readFileSync(new URL("../../../podman-compose.yaml", import.meta.url), "utf8");
+  assert.ok(compose.includes("http://127.0.0.1:3000/api/liveness"));
+});
+
+test("SLZ errors distinguish reviewed chart operations without logging arbitrary product labels or areas", () => {
+  assert.equal(
+    stadtlandzahlRouteFamily("/api/collections/town-greenness/timeseries/?area=123"),
+    "town-greenness.timeseries",
+  );
+  assert.equal(
+    stadtlandzahlRouteFamily("/api/collections/traffic-calmed-downtown/summary/"),
+    "traffic-calmed-downtown.summary",
+  );
+  assert.equal(stadtlandzahlRouteFamily(`/api/collections/${secret}/summary/`), "collections");
+  assert.equal(stadtlandzahlRouteFamily(`/api/collections/town-greenness/summary/${secret}`), "collections");
+});
 
 test("the Directus application image copies shared audit and extension modules", () => {
   const containerfile = readFileSync(new URL("../../../podman/directus/Containerfile", import.meta.url), "utf8");
@@ -165,6 +186,31 @@ function loadHook(upstreamFetch: typeof fetch = fetch) {
   );
   return module.exports.default!;
 }
+test("Directus pressure rejections before audit middleware log only a fixed signal", () => {
+  const f = sink();
+  let observe: ((errors: unknown) => unknown) | undefined;
+  loadHook()(
+    {
+      action() {},
+      init() {},
+      schedule() {},
+      filter(name: string, handler: (errors: unknown) => unknown) {
+        if (name === "request.error") observe = handler;
+      },
+    },
+    { logger: f.logger },
+  );
+  const errors = [
+    { message: secret, extensions: { code: "SERVICE_UNAVAILABLE", service: "api", reason: "Under pressure" } },
+  ];
+  observe!([{ extensions: { ...errors[0]!.extensions, service: "smtp" } }]);
+  assert.equal(f.rows.length, 0);
+  assert.equal(observe!(errors), errors);
+  assert.equal(f.rows[0]?.record.event, "directus.pressure.rejected");
+  assert.equal(f.rows[0]?.record.status, 503);
+  assert.ok(!JSON.stringify(f.rows).includes(secret));
+});
+
 test("Directus mutation/login/logout hooks exclude payloads and preserve HTTP actor identity", () => {
   const f = sink();
   const actions = new Map<string, (...args: any[]) => void>();
@@ -245,6 +291,27 @@ test("Public CMS diagnostics retain only the collection, status and server-gener
   assert.ok(!output.includes(secret));
   await cmsFetch(`https://cms.example.org/items/${secret}`);
   assert.equal(consoleError.mock.callCount(), 1);
+  const malformed = await observeCmsFetch(
+    event,
+    async () =>
+      new Response(`{"private":"${secret}"`, {
+        headers: { "content-type": "application/json", "x-request-id": userB },
+      }),
+  )("https://cms.example.org/items/measure_catalog");
+  await assert.rejects(malformed.json(), SyntaxError);
+  const diagnostic = String(consoleError.mock.calls[1]?.arguments[0]);
+  assert.ok(!diagnostic.includes(secret));
+  const decoded = JSON.parse(diagnostic);
+  assert.equal(decoded.event, "nuxt.cms.decode_failed");
+  assert.equal(decoded.failureKind, "validation");
+  assert.equal(decoded.resource, "measure_catalog");
+  assert.equal(decoded.requestId, userA);
+  assert.equal(decoded.upstreamRequestId, userB);
+  const valid = await observeCmsFetch(event, async () => Response.json({ data: [] }))(
+    "https://cms.example.org/items/measure_catalog",
+  );
+  assert.deepEqual(await valid.json(), { data: [] });
+  assert.equal(consoleError.mock.callCount(), 2);
 });
 
 test("Directus separately probes dependencies and emits only a safe failure summary", async () => {

@@ -98,17 +98,14 @@ const ratingFields = [
 ];
 
 export async function readMunicipalityCatalogs(client: Client, event?: H3Event): Promise<Catalog[]> {
-  const rows = await client
-    .request(
-      readItems("measure_catalog", {
-        fields: catalogFields,
-        filter: { hidden: { _eq: false } },
-        limit: 101,
-      }),
-    )
-    .then(cmsRows);
-  if (rows.length > 100) throw createError({ statusCode: 502, statusMessage: "Catalog limit exceeded" });
-  return parseCms(z.array(CatalogSchema), rows, event, "measure_catalog");
+  const rows = await client.request(
+    readItems("measure_catalog", {
+      fields: catalogFields,
+      filter: { hidden: { _eq: false } },
+      limit: 101,
+    }),
+  );
+  return parseCms(z.array(CatalogSchema).max(100), rows, event, "measure_catalog");
 }
 
 export function catalogForRequest(catalogs: Catalog[], name: unknown, preview: boolean): Catalog {
