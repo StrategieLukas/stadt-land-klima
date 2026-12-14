@@ -182,11 +182,12 @@ files use the same fallback/cache behavior. Metadata is a read-only runtime moun
 generated from allowlisted public settings when maintenance starts/restarts;
 private application keys never enter that script or image.
 
-The frontend `/api/*` handler passes through upstream status and payload, including
-502, 503 and 504. When Caddy itself cannot reach the upstream, it returns a small
-non-cacheable JSON error for those statuses. The website maintenance fallback
-remains available to page requests. The release script can stop the maintenance
-container without changing API error responses.
+The frontend `/api/*` handler keeps the HTTP status while replacing 5xx bodies with
+non-cacheable generic JSON. Only the Nuxt request ID is copied from that response.
+Connection failures also get generic JSON. Nuxt sanitizes SLZ and editor CMS
+errors before they reach Caddy, including 4xx responses. The private candidate
+handler retains its stricter transport and upload limits. The website maintenance
+fallback remains available to page requests.
 
 The `test:security:caddy` fixture validates all five entrypoints with trusted temporary
 TLS and isolated Node upstreams. It covers redirects, query/path/upgrade guards,

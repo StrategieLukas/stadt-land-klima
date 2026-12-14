@@ -1,4 +1,5 @@
 import type { H3Event } from "h3";
+import { readUpstreamReason, upstreamFailure } from "../../utils/upstreamFailure";
 import { requestLog } from "../../utils/securityLogging";
 import { isStadtlandzahlAvailabilityStatus, stadtlandzahlRouteFamily } from "../../utils/stadtlandzahlAvailability";
 import { rateLimit } from "../../utils/rateLimit";
@@ -26,21 +27,17 @@ const REQUEST_HEADERS_TO_REMOVE = [
   "upgrade",
 ];
 
-const RESPONSE_HEADERS_TO_REMOVE = new Set([
-  "authorization",
-  "connection",
-  "content-encoding",
-  "content-length",
-  "keep-alive",
-  "proxy-authenticate",
-  "proxy-authorization",
-  "set-cookie",
-  "te",
-  "trailer",
-  "transfer-encoding",
-  "upgrade",
-  "www-authenticate",
-]);
+const RESPONSE_HEADERS = [
+  "cache-control",
+  "content-type",
+  "content-language",
+  "etag",
+  "last-modified",
+  "vary",
+  "accept-ranges",
+  "content-range",
+  "expires",
+];
 
 function isJson(contentType: string | null): boolean {
   return Boolean(contentType && (contentType.includes("application/json") || contentType.includes("+json")));
@@ -184,19 +181,20 @@ export default defineEventHandler(async (event) => {
       });
       if (cached && response.status === 304) response = revalidatedStadtlandzahlResponse(response, cached);
 
-      if (isStadtlandzahlAvailabilityStatus(response.status)) {
-        attemptedStatus = response.status;
-        requestLog(event, "warn", "nuxt.stadtlandzahl.upstream_failed", {
+      if (response.status >= 400) {
+        const reason = await readUpstreamReason(response);
+        requestLog(event, response.status >= 500 ? "warn" : "info", "nuxt.stadtlandzahl.upstream_failed", {
           resource,
           status: response.status,
+          reason,
           durationMs: performance.now() - started,
           failureKind: "upstream",
         });
+      }
+      if (isStadtlandzahlAvailabilityStatus(response.status)) {
+        attemptedStatus = response.status;
         if (retryable) stale ??= staleStadtlandzahlResponse(cached);
-        if (index < origins.length - 1) {
-          void response.body?.cancel().catch(() => {});
-          continue;
-        }
+        if (index < origins.length - 1) continue;
       } else if (response.status !== 200) {
         forgetStadtlandzahlResponse(key);
       }
@@ -205,12 +203,8 @@ export default defineEventHandler(async (event) => {
         stale = undefined;
         for (const origin of origins) forgetStadtlandzahlResponse(origin.key);
       }
-      if (method !== "HEAD" && isJson(response.headers.get("content-type")) && response.body) {
-        upstreamText = await response.text().catch((error: unknown) => {
-          // A failed error body cannot turn an authoritative rejection into a retry.
-          if (response.ok || isStadtlandzahlAvailabilityStatus(response.status)) throw error;
-          return "";
-        });
+      if (response.ok && method !== "HEAD" && isJson(response.headers.get("content-type")) && response.body) {
+        upstreamText = await response.text();
       }
       upstreamResponse = response;
       responseCacheKey = key;
@@ -238,20 +232,49 @@ export default defineEventHandler(async (event) => {
     requestLog(event, "warn", "nuxt.stadtlandzahl.stale_response", { resource, status: attemptedStatus });
     return stale;
   }
-  if (!upstreamResponse) {
-    throw createError({
-      statusCode: attemptedStatus ?? (upstreamTimedOut ? 504 : 502),
-      statusMessage: "Stadtlandzahl upstream request failed",
-    });
+  if (!upstreamResponse) return upstreamFailure(event, attemptedStatus ?? (upstreamTimedOut ? 504 : 502));
+  if (upstreamResponse.status >= 400) {
+    // SLZ uses server credentials. A failed upstream login cannot be resolved by a browser challenge.
+    return upstreamFailure(event, upstreamResponse.status === 401 ? 502 : upstreamResponse.status);
   }
 
-  const responseHeaders = new Headers();
-  for (const [name, value] of upstreamResponse.headers) {
-    if (!RESPONSE_HEADERS_TO_REMOVE.has(name.toLowerCase())) responseHeaders.append(name, value);
+  const responseHeaders = new Headers({
+    "X-Content-Type-Options": "nosniff",
+    "Content-Security-Policy": "sandbox; default-src 'none'; frame-ancestors 'none'",
+  });
+  for (const name of RESPONSE_HEADERS) {
+    const value = upstreamResponse.headers.get(name);
+    if (value !== null) responseHeaders.set(name, value);
   }
 
   const location = upstreamResponse.headers.get("location");
-  if (location) responseHeaders.set("location", rewriteStadtlandzahlUrl(location));
+  if (location) {
+    const rewritten = rewriteStadtlandzahlUrl(location);
+    if (rewritten.startsWith(proxyPrefix + "/")) responseHeaders.set("location", rewritten);
+    else if (location.startsWith("/api/") && isUpstreamAllowed(location.split("?")[0]!)) {
+      responseHeaders.set("location", proxyPrefix + location);
+    }
+  }
+  if (!upstreamResponse.ok && upstreamResponse.status !== 304) {
+    void upstreamResponse.body?.cancel().catch(() => {});
+    const redirect = responseHeaders.get("location");
+    if ([301, 302, 303, 307, 308].includes(upstreamResponse.status) && redirect) {
+      const resolved = new URL(redirect, requestUrl);
+      if (
+        resolved.origin === requestUrl.origin &&
+        resolved.pathname.startsWith(proxyPrefix + "/") &&
+        isUpstreamAllowed(resolved.pathname.slice(proxyPrefix.length))
+      ) {
+        return new Response(null, { status: upstreamResponse.status, headers: responseHeaders });
+      }
+    }
+    requestLog(event, "warn", "nuxt.stadtlandzahl.redirect_rejected", {
+      resource,
+      status: upstreamResponse.status,
+      failureKind: "validation",
+    });
+    return upstreamFailure(event, 502);
+  }
 
   let responseBody: BodyInit | null = upstreamResponse.body;
   if (upstreamText !== undefined) {
@@ -260,7 +283,9 @@ export default defineEventHandler(async (event) => {
       try {
         responseBody = JSON.stringify(rewriteStadtlandzahlPayload(JSON.parse(text)));
       } catch {
-        responseBody = text;
+        requestLog(event, "warn", "nuxt.stadtlandzahl.decode_failed", { resource, failureKind: "validation" });
+        forgetStadtlandzahlResponse(responseCacheKey);
+        return upstreamFailure(event, 502);
       }
     } else {
       responseBody = null;
@@ -269,10 +294,8 @@ export default defineEventHandler(async (event) => {
 
   const response = new Response(responseBody, {
     status: upstreamResponse.status,
-    statusText: upstreamResponse.statusText,
     headers: responseHeaders,
   });
-  if (isStadtlandzahlAvailabilityStatus(upstreamResponse.status)) return response;
   if (typeof responseBody === "string" && !upstreamResponse.headers.has("set-cookie")) {
     storeStadtlandzahlResponse(responseCacheKey, upstreamPath, response, responseBody);
   } else {

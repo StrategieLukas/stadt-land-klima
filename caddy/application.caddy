@@ -221,7 +221,7 @@
 				import slk_short_transport
 			}
 		}
-		# API callers need the original status and payload, even during maintenance.
+		# Preserve the status and local request ID. Never substitute maintenance HTML or forward a 5xx body.
 		handle /api/* {
 			request_body {
 				max_size 536870912
@@ -229,6 +229,15 @@
 			reverse_proxy {$SLK_CADDY_FRONTEND_UPSTREAM:127.0.0.1:9000} {
 				import slk_proxy_headers
 				import slk_long_transport
+				@api_failure status 5xx
+				handle_response @api_failure {
+					copy_response_headers {
+						include X-Request-ID
+					}
+					header Content-Type application/json
+					header Cache-Control no-store
+					respond `{"error":"SERVICE_UNAVAILABLE"}` {rp.status_code}
+				}
 			}
 		}
 		handle /_nuxt/* {
@@ -261,7 +270,7 @@
 		handle @api_unavailable {
 			header Content-Type application/json
 			header Cache-Control no-store
-			respond `{"error":"upstream_unavailable"}` {err.status_code}
+			respond `{"error":"SERVICE_UNAVAILABLE"}` {err.status_code}
 		}
 		@fallback expression `{http.vars.slk_maintenance} == true && {err.status_code} in [502, 503, 504]`
 		handle @fallback {

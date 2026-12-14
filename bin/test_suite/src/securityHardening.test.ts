@@ -938,6 +938,7 @@ test("editor CMS proxy preserves the personal ACL, strips credentials and header
     assert.equal(allowedEditorPath(path, "GET"), false, path);
   const event = (method: string, route = "items/pages", body = "") => ({
     method,
+    context: { securityLogRequestId: "21cd9239-4051-49ad-9c89-87aa88642930" },
     route,
     path: `/api/editor/cms/${route}`,
     headers: {},
@@ -972,6 +973,19 @@ test("editor CMS proxy preserves the personal ACL, strips credentials and header
   response = new Response("<svg/>", { headers: { "content-type": "image/svg+xml" } });
   const image = await handler(event("GET", "assets/12345678-1234-4234-8234-123456789abc"));
   assert.match(image.headers.get("content-security-policy"), /sandbox/);
+  for (const status of [403, 502]) {
+    response = new Response("private CMS diagnostic", {
+      status,
+      headers: { "content-type": "text/html", etag: "private-tag", "x-request-id": "forged" },
+    });
+    const failure = await handler(event("GET"));
+    assert.equal(failure.status, status);
+    assert.equal(failure.headers.has("etag"), false);
+    assert.deepEqual(await failure.json(), {
+      error: status === 403 ? "REQUEST_REJECTED" : "SERVICE_UNAVAILABLE",
+      requestId: "21cd9239-4051-49ad-9c89-87aa88642930",
+    });
+  }
 });
 
 test("pinned analytics retains normal delivery and drops candidate/preview events across SPA transitions", async () => {

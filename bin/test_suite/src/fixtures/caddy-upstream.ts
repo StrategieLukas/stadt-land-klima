@@ -24,7 +24,12 @@ const frontend = createServer((request, response) => {
     return;
   }
   if (request.url?.startsWith("/api/stadtlandzahl/unavailable/")) {
-    response.writeHead(Number(request.url.split("/").at(-1)), { "Content-Type": "application/json" });
+    response.writeHead(Number(request.url.split("/").at(-1)), {
+      "Content-Type": "application/json",
+      "X-Request-ID": "21cd9239-4051-49ad-9c89-87aa88642930",
+      "X-Debug": "private-host",
+      "Set-Cookie": "token=private",
+    });
     response.end(JSON.stringify({ reason: "verified_distribution_missing" }));
     return;
   }

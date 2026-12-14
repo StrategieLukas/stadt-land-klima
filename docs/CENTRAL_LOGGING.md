@@ -409,6 +409,11 @@ acceptance checks. [Component comparison](LOGGING_ALTERNATIVES.md).
 
 ## Dependency health and native severity
 
+[Mail monitoring](MAIL_MONITORING.md) covers the application SMTP path, the daily
+analyser receipts, Discord delivery metrics and optional external mail checks.
+The SLZ proxy logs only reviewed upstream reason codes and a local correlation ID.
+Vector promotes only matching SLZ codes into the structured reason field.
+
 Directus container liveness checks `/server/ping`. Stack and release readiness
 check `/server/info`, which exercises the database-backed API without SMTP.
 A Directus hook checks `/server/health` on loopback every five minutes and logs a

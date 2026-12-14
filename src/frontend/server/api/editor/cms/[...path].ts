@@ -2,6 +2,8 @@ import { createError, defineEventHandler, getRouterParam, getHeader, setResponse
 import { validateEditorAssetQuery } from "../../../utils/editorAssets";
 import { publicEditorJson, validateEditorQuery } from "../../../utils/editorTransport";
 import { editorAccess } from "../../../utils/editorUpstream";
+import { requestLog } from "../../../utils/securityLogging";
+import { upstreamFailure } from "../../../utils/upstreamFailure";
 import { rateLimit } from "../../../utils/rateLimit";
 
 export function allowedEditorPath(path: string, method: string) {
@@ -60,6 +62,16 @@ export default defineEventHandler(async (event) => {
     });
   } catch {
     throw createError({ statusCode: 502, statusMessage: "CMS unavailable" });
+  }
+  if (!upstream.ok && upstream.status !== 304) {
+    requestLog(event, upstream.status >= 500 ? "error" : "info", "nuxt.editor.cms_failed", {
+      resource: "editor",
+      status: upstream.status,
+      failureKind: "upstream",
+      upstreamRequestId: upstream.headers.get("x-request-id"),
+    });
+    void upstream.body?.cancel().catch(() => {});
+    return upstreamFailure(event, upstream.status);
   }
   setResponseHeader(event, "Cache-Control", "private, no-store");
   const outputHeaders = new Headers({ "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" });

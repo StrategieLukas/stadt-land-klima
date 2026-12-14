@@ -1,0 +1,9 @@
+[Unit]
+Description=Check the latest daily analyser mail receipts
+
+[Timer]
+OnCalendar=*-*-* *:02/10:00 UTC
+AccuracySec=10s
+
+[Install]
+WantedBy=timers.target
