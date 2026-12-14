@@ -284,10 +284,7 @@ Reference: [thesis listing](../src/frontend/pages/abschlussarbeiten/index.vue).
   links, readable task lists and separate adjacent leadership/member rows.
   Leadership is not repeated among regular avatars. Preserve the diagram's
   layout stability while switching teams, and the matching `RobotoCondensed`
-  diagram font. Member-card names use the heading face at 20px/24px; the compact
-  avatar labels follow the rules below.
-- Finance uses a full-sized working-group bubble above the diagram divider.
-  The Treasurer remains a separate role below the divider.
+  diagram font. The compact avatar labels follow the rules below.
 
 References: [jobs landing page](../src/frontend/pages/jobs/index.vue),
 [job listings](../src/frontend/components/Jobs/ListingPage.vue),
@@ -297,6 +294,57 @@ References: [jobs landing page](../src/frontend/pages/jobs/index.vue),
 [action box](../src/frontend/components/MunicipalityActionBox.vue),
 [organisation logo](../src/frontend/components/OrganisationLogo.vue),
 [organisation page](../src/frontend/pages/organisation/index.vue).
+
+## Organisation Teams flower
+
+The `/organisation` main visual is a generated, data-driven flower in SVG, not
+hand-placed artwork. Do not reintroduce fixed bubble coordinates.
+
+- Geometry comes from `shared/organisationFlowerLayout.ts`. The centre is a glass
+  disc with the square SLK logo, using the light and dark theme artwork without
+  inversion. The inner ring has one petal per category, in the order Koordination
+  (centred at the top), Thementeams, Projektteams and Lokalteams. The outer ring
+  has one rounded petal per Team, with a soft tip. A category petal spans exactly
+  its Teams, and every category keeps at least 46°, so the rings stay aligned for
+  any number of project Teams.
+- Glass treatment: a blurred colour glow beneath translucent fills (22%/28% Team,
+  40%/46% category in light/dark), a white sheen gradient, hairline white edges
+  and a soft drop shadow. Do not replace it with opaque fills or CSS
+  `backdrop-filter` inside the SVG. Category hues are the brand tokens in
+  `ORGANISATION_CATEGORY_COLORS`; Team petals use their CMS colour.
+- Completed project Teams are neutral grey (`#9d9d9c`) with muted labels; active
+  ones keep their colour. The Lokalteams petal shows the Germany outline instead
+  of text, and its panel links to `/map` with a canonical action.
+- Team labels run radially (never upside down). They share one size, prefer whole
+  words, then authored soft hyphens or German compound boundaries, and only then
+  hard breaks. Category labels follow their arc. Below 640px the Team labels are
+  hidden, and a wrapping filter-pill index below the diagram offers the same
+  selection.
+- One dot per public member (leaders first) sits on arcs outside each Team petal.
+  Dots wrap into further rows, and an overflow ends in a `+n` marker. Clicking a
+  dot highlights that member card; dots are not tab stops, because the panel
+  avatars give keyboard access.
+- Petals are keyboard buttons (`aria-pressed`, Enter/Space). Hover and focus nudge
+  a petal 6px outward over 150ms. The active petal keeps the dashed
+  `--slk-text-strong` ring; keyboard focus uses a solid 4px ring. Reduced motion
+  removes the transitions.
+- The detail panel shows category and project-status badges, description,
+  contacts, tasks, leadership, members and the Team's published jobs (with an
+  empty state linking to `/jobs`). Teams that do not accept jobs, such as
+  Planungsteam and Vereinsvorstand, omit the jobs section entirely. A category
+  petal shows its description and its Teams.
+- Member cards are 4:5 photo cards. The photo keeps the blurred fill and
+  uncropped `object-contain` image, or the initials gradient. A bottom frosted
+  overlay (`backdrop-filter` blur on 64% white, or 64% `--slk-surface` in dark
+  mode, more opaque where blur is unsupported) holds the name (heading face,
+  28px/32px, so it reads as the card title) and the opt-in public email. Team chips and the rich-text bio follow
+  below; bio lists render as compact bullets. Cards of the selected Team come
+  first, with its colour as the border.
+
+References: [flower diagram](../src/frontend/components/Organisation/FlowerDiagram.vue),
+[layout](../src/frontend/shared/organisationFlowerLayout.ts),
+[detail panel](../src/frontend/components/Organisation/TeamDetailPanel.vue),
+[member card](../src/frontend/components/Organisation/MemberCard.vue).
 
 ## Data explorer and visualization details
 
@@ -423,7 +471,7 @@ coverage references, not a claim that they have passed in the current session:
 | Canonical buttons                                                         | `bin/test_suite/src/lib/canonicalButtons.ts`, invoked by `cssMigration.ts` and `flows/tourSeriesFlow.ts`; divider assertions in the tour flow | Partial automated coverage of filled styles, wrapping and theme dividers; outline transitions still require visual review.                       |
 | Tour postcard replacement                                                 | `bin/test_suite/src/flows/tourSeriesFlow.ts`                                                                                                  | Targeted delayed-decode/station-switch regressions; artwork and dialog centering still need visual review.                                       |
 | Data explorer and regional navigation                                     | `bin/test_suite/src/municipalityDashboard.browser.ts`; `regionNavigation.browser.ts`                                                          | Partial targeted coverage; newer chart SSR, theme continuity, axes and fullscreen details have manual-only acceptance recorded in `FEATURES.md`. |
-| Election styling, logos, badges and organisation details                  | `bin/test_suite/src/wahlcheckTheme.ts`; `flows/jobsFlow.ts`; `uiFixes.test.ts`                                                                | Partial coverage; many exact visual choices remain manual-only. Consult the individual feature rows rather than assuming complete coverage.      |
+| Election styling, logos, badges and organisation details                  | `bin/test_suite/src/wahlcheckTheme.ts`; `flows/jobsFlow.ts`; `uiFixes.test.ts`; `organisationFlower.test.ts`; `flows/publicNavigationFlow.ts` | Partial coverage; many exact visual choices remain manual-only. Consult the individual feature rows rather than assuming complete coverage.      |
 
 `FEATURES.md` remains the canonical feature/coverage inventory; keep its exact
 flow references and manual-only gaps current when these designs change.

@@ -180,8 +180,10 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
       article_text: "Public regression project content",
     });
     await create("organisation_teams", {
-      team_key: slug,
+      team_key: slug.replace(/-/g, "_"),
       label: `Public team ${config.runId}`,
+      category: "project",
+      status: "active",
       email: "public@example.org",
       tasks: [],
       color: "#505050",
@@ -945,26 +947,38 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
         if (/\/items\//.test(request.url())) browserCmsReads.push(request.url());
       });
       const teams = await json("/api/public/organisation-teams");
+      const fixtureTeam = teams.find((team: { team_key: string }) => team.team_key === slug.replace(/-/g, "_"));
+      assert(fixtureTeam, "Organisation teams endpoint must return CMS teams");
       assert(
-        teams.some((team: { team_key: string }) => team.team_key === slug),
-        "Organisation teams endpoint must return CMS teams",
+        fixtureTeam.category === "project" && fixtureTeam.status === "active",
+        "Organisation teams must expose their category and status",
       );
-      // Exercise mounted CMS team labels/tasks without overwriting a shared real team.
+      assert(
+        Array.isArray(fixtureTeam.member_ids) && Array.isArray(fixtureTeam.jobs),
+        "Organisation teams must expose checked member and job references",
+      );
+      // Exercise mounted CMS team labels/tasks/jobs without overwriting a shared real team.
+      const regressionTeam = `public_regression_${config.runId}`.replace(/[^a-z0-9_]/gi, "_").toLowerCase();
       await page.route(
         (url) => url.pathname === "/api/public/organisation-teams",
         (route) =>
           route.fulfill({
             json: [
-              ...teams.filter((team: { team_key: string }) => team.team_key !== "lokalteams"),
+              ...teams,
               {
-                team_key: "lokalteams",
+                team_key: regressionTeam,
                 label: `Public team ${config.runId}`,
+                category: "project",
+                status: "active",
+                description: "Public team regression description",
                 email: "public@example.org",
                 tasks: ["Public team regression task"],
                 color: "#505050",
                 head: { id: "public-leader", first_name: "Public", last_name: "Leader", avatar: null },
                 deputy: { id: "public-deputy", first_name: "Public", last_name: "Deputy", avatar: null },
                 contacts: [{ type: "phone", value: "+49 (30) 123-456", label: "Office" }],
+                member_ids: [],
+                jobs: [{ slug: "public-regression-job", role_title: "Public regression job", type: "volunteer" }],
               },
             ],
           }),
@@ -975,10 +989,27 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
         (window as unknown as Record<string, unknown>).publicNavigationMarker = true;
       });
       await clientNavigate(page, "/organisation");
-      await page.locator(".org-svg-wrapper svg circle").first().waitFor();
-      await page.locator('.org-svg-wrapper circle[style*="pointer-events: all"]').first().click();
+      const petal = page.locator(
+        `[data-testid="organisation-flower"] svg [role="button"][aria-label="Public team ${config.runId}"]`,
+      );
+      await petal.waitFor();
+      assert(
+        (await page.locator('[data-testid="organisation-flower"] svg [role="button"]').count()) >= 5,
+        "The organisation flower must render category and team petals",
+      );
+      await petal.focus();
+      await page.keyboard.press("Enter");
+      assert((await petal.getAttribute("aria-pressed")) === "true", "Keyboard selection must mark the petal");
       await page.locator("#team-detail-panel").getByText(`Public team ${config.runId}`, { exact: true }).waitFor();
       await page.locator("#team-detail-panel").getByText("Public team regression task", { exact: true }).waitFor();
+      await page
+        .locator("#team-detail-panel")
+        .getByText("Public team regression description", { exact: true })
+        .waitFor();
+      await page
+        .locator('[data-testid="organisation-team-jobs"] a[href="/jobs/public-regression-job"]')
+        .getByText("Public regression job")
+        .waitFor();
       const leadership = page.locator("#team-detail-panel .org-leadership-row");
       await leadership.getByRole("button", { name: "Public Leader" }).waitFor();
       await leadership.getByRole("button", { name: "Public Deputy" }).waitFor();

@@ -165,6 +165,20 @@ SET
 FROM temp_user_email_replacements r
 WHERE u.id = r.user_id;
 
+-- Public team-page addresses exist only after the Teams schema import.
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = current_schema() AND table_name = 'directus_users' AND column_name = 'public_email'
+  ) THEN
+    UPDATE directus_users u
+    SET public_email = NULL
+    FROM temp_user_email_replacements r
+    WHERE u.id = r.user_id AND NOT r.is_protected;
+  END IF;
+END $$;
+
 -- Keep anonymizing legacy restores until they have run the editor-user migration.
 CREATE TEMP TABLE temp_editor_name_count (total integer NOT NULL);
 DO $$

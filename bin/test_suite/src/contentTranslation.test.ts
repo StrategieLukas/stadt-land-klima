@@ -304,7 +304,9 @@ test("all registered public response families select their actual DTO shape", as
       directusData: { ratingsBySector: { energy: [{ current_progress: "Text", measure: { name: "Text" } }] } },
     },
     "/api/public/ratings": { ratings: [{ measure_id: { name: "Text" }, measure: { name: "Text" } }] },
-    "/api/public/organisation-teams": [{ label: "Text", tasks: ["Text"] }],
+    "/api/public/organisation-teams": [
+      { label: "Text", description: "Text", tasks: ["Text"], jobs: [{ role_title: "Text" }] },
+    ],
     "/api/org-members": [{ bio: "Text" }],
     "/api/public/data-page-config": { config: { under_construction_explanation: "Text" } },
     "/api/public/tours": { tours: [{ title: "Text" }] },

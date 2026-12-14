@@ -1,0 +1,48 @@
+collection: organisation_teams
+field: accepts_jobs
+type: boolean
+meta:
+  collection: organisation_teams
+  conditions: null
+  display: boolean
+  display_options: null
+  field: accepts_jobs
+  group: null
+  hidden: false
+  interface: boolean
+  note: Ausschalten für Teams ohne offene Stellen, etwa Planungsteam oder Vereinsvorstand. Die Organisationsseite zeigt dann keinen Stellenbereich, und Stellen können dem Team nicht zugeordnet werden.
+  options:
+    label: Kann offene Stellen haben
+  readonly: false
+  required: false
+  searchable: true
+  sort: 15
+  special:
+    - cast-boolean
+  translations:
+    - language: de-DE
+      translation: Offene Stellen
+    - language: en-GB
+      translation: Open jobs
+    - language: it-IT
+      translation: Offerte di lavoro aperte
+  validation: null
+  validation_message: null
+  width: half
+schema:
+  name: accepts_jobs
+  table: organisation_teams
+  data_type: boolean
+  default_value: true
+  max_length: null
+  numeric_precision: null
+  numeric_scale: null
+  is_nullable: false
+  is_unique: false
+  is_indexed: false
+  is_primary_key: false
+  is_generated: false
+  generation_expression: null
+  has_auto_increment: false
+  foreign_key_table: null
+  foreign_key_column: null

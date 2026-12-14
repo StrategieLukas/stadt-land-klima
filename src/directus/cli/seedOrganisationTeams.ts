@@ -4,6 +4,7 @@ import { z } from "zod";
 import clearDirectusCache from "./tasks/shared/clearDirectusCache.ts";
 import createDirectusClient from "./tasks/shared/createDirectusClient.ts";
 import readYamlFile from "./tasks/shared/readYamlFile.ts";
+import { ORGANISATION_TEAM_CATEGORIES } from "./shared/organisationTeamMigration.ts";
 
 const TeamSeedSchema = z.object({
   team_key: z
@@ -13,6 +14,9 @@ const TeamSeedSchema = z.object({
   label: z.string().trim().min(1).max(255),
   sort: z.number().int(),
   color: z.string().regex(/^#[0-9a-f]{6}$/i),
+  category: z.enum(ORGANISATION_TEAM_CATEGORIES),
+  status: z.enum(["active", "completed"]),
+  accepts_jobs: z.boolean().default(true),
 });
 
 type TeamSeed = z.infer<typeof TeamSeedSchema>;

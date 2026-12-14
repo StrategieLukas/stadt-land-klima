@@ -1,5 +1,11 @@
 import { z } from "zod";
-import { OrganisationLeaderSchema, OrganisationTeamSchema } from "~/shared/contracts/content";
+import {
+  OrganisationLeaderSchema,
+  OrganisationTeamJobSchema,
+  OrganisationTeamSchema,
+  type OrganisationTeam,
+} from "~/shared/contracts/content";
+import { ORGANISATION_TEAM_CATEGORIES, legacyTeamKeys } from "~/shared/organisationTeams";
 import { parseCms } from "~/server/utils/parseCms";
 import { readItems } from "@directus/sdk";
 import { defineEventHandler, setResponseHeader } from "h3";
@@ -12,33 +18,82 @@ import { requestLog } from "../../utils/securityLogging";
 const CmsLeaderSchema = OrganisationLeaderSchema.extend({ show_on_team_page: z.boolean().nullish() })
   .nullish()
   .transform((leader) => (leader?.show_on_team_page === true ? OrganisationLeaderSchema.parse(leader) : null));
-const CmsTeamSchema = OrganisationTeamSchema.extend({ head: CmsLeaderSchema, deputy: CmsLeaderSchema });
+const CmsMembershipSchema = z
+  .object({
+    directus_users_id: z.object({ id: z.string(), show_on_team_page: z.boolean().nullish() }).nullish(),
+  })
+  .nullish();
+const CmsJobLinkSchema = z
+  .object({ job_offers_id: OrganisationTeamJobSchema.extend({ status: z.string().nullish() }).nullish().catch(null) })
+  .nullish();
+const CmsTeamSchema = OrganisationTeamSchema.omit({ member_ids: true, jobs: true }).extend({
+  head: CmsLeaderSchema,
+  deputy: CmsLeaderSchema,
+  members: z
+    .array(CmsMembershipSchema)
+    .nullish()
+    .transform((rows) => [
+      ...new Set(
+        (rows ?? []).flatMap((row) =>
+          row?.directus_users_id?.show_on_team_page === true ? [row.directus_users_id.id] : [],
+        ),
+      ),
+    ]),
+  jobs: z
+    .array(CmsJobLinkSchema)
+    .nullish()
+    .transform((rows) =>
+      (rows ?? []).flatMap((row) => {
+        const job = row?.job_offers_id;
+        return job?.status === "published" ? [OrganisationTeamJobSchema.parse(job)] : [];
+      }),
+    ),
+});
+
+const leaderFields = (role: string) =>
+  ["id", "first_name", "last_name", "avatar", "show_on_team_page"].map((field) => `${role}.${field}`);
 
 export default defineEventHandler(async (event) => {
-  const teams = await createDirectusServerClient().request(
+  const rows = await createDirectusServerClient().request(
     readItems("organisation_teams", {
       fields: [
         "team_key",
         "label",
+        "category",
+        "status",
+        "description",
+        "accepts_jobs",
         "email",
         "color",
         "tasks",
         "contacts",
-        ...["head", "deputy"].flatMap((role) =>
-          ["id", "first_name", "last_name", "avatar", "show_on_team_page"].map((field) => `${role}.${field}`),
-        ),
+        ...leaderFields("head"),
+        ...leaderFields("deputy"),
+        "members.directus_users_id.id",
+        "members.directus_users_id.show_on_team_page",
+        "jobs.job_offers_id.slug",
+        "jobs.job_offers_id.role_title",
+        "jobs.job_offers_id.type",
+        "jobs.job_offers_id.status",
       ],
       sort: ["sort"],
-      limit: 100,
+      limit: 200,
     }),
   );
-  const publishedTeams = parseCms(z.array(CmsTeamSchema), teams);
+  const teams: OrganisationTeam[] = parseCms(z.array(CmsTeamSchema), rows)
+    .map(({ members, ...team }) => ({ ...team, member_ids: members, jobs: team.accepts_jobs ? team.jobs : [] }))
+    .sort(
+      (a, b) =>
+        ORGANISATION_TEAM_CATEGORIES.indexOf(a.category) - ORGANISATION_TEAM_CATEGORIES.indexOf(b.category) ||
+        Number(a.status === "completed") - Number(b.status === "completed"),
+    );
   const config = useRuntimeConfig();
   const groups = parseAuthentikMailGroups(config.authentikMailGroups ?? "");
   setResponseHeader(event, "Cache-Control", "public, max-age=60");
   return Promise.all(
-    publishedTeams.map(async (team) => {
-      const groupId = groups.get(team.team_key);
+    teams.map(async (team) => {
+      // Accept settings written for the former diagram keys until every environment is updated.
+      const groupId = [team.team_key, ...legacyTeamKeys(team.team_key)].map((key) => groups.get(key)).find(Boolean);
       if (!groupId) return team;
       try {
         const group = await readMailGroup(config, groupId);

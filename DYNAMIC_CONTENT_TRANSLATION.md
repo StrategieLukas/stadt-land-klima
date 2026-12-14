@@ -65,7 +65,7 @@ new deployment, use the following sequence from the repository root. Directus st
 2. Import the maintained YAML and outbox definition:
 
    ```bash
-   ./bin/slk stack compose --env development -- exec directus /directus/cli/import-all.sh
+   ./bin/slk cms import --env development
    ```
 
 3. Restart Directus to load the compiled endpoint:

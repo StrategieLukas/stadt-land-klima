@@ -32,64 +32,15 @@
   </svg>
 </template>
 
-<script lang="ts">
-import { BoundaryGeometrySchema } from "~/shared/contracts/geometry";
-import stateBordersData from "~/assets/germany-state-borders.json";
-</script>
-
 <script setup lang="ts">
 import type { PropType } from "vue";
 
 import { computed } from "vue";
-
-const LON_MIN = 5.87,
-  LON_MAX = 15.04;
-const LAT_MAX = 55.06,
-  LAT_MIN = 47.27;
-// Aspect-corrected viewBox: Germany is ~9.17° lon × 7.79° lat.
-// Applying cos(51.2°) ≈ 0.628 lon-scale: effective width = 9.17 × 0.628 ÷ 7.79 × 100 ≈ 74
-const SVG_W = 74;
-const SVG_H = 100;
-
-function project(lon: number, lat: number): [number, number] {
-  return [((lon - LON_MIN) / (LON_MAX - LON_MIN)) * SVG_W, ((LAT_MAX - lat) / (LAT_MAX - LAT_MIN)) * SVG_H];
-}
-
-function ringToPath(ring: number[][]) {
-  if (!ring || ring.length < 3) return "";
-  const MIN_DIST = 0.4; // skip sub-pixel points for a tiny map
-  let d = "";
-  let px: number | null = null,
-    py: number | null = null;
-  for (const coord of ring) {
-    const [x, y] = project(coord[0]!, coord[1]!);
-    if (px === null || py === null) {
-      d += `M${x.toFixed(1)},${y.toFixed(1)}`;
-      px = x;
-      py = y;
-    } else if (Math.hypot(x - px, y - py) >= MIN_DIST) {
-      d += `L${x.toFixed(1)},${y.toFixed(1)}`;
-      px = x;
-      py = y;
-    }
-  }
-  return d ? d + "Z" : "";
-}
-
-// Computed once at module level (static GeoJSON data)
-const statePaths = stateBordersData.features
-  .map((f) => {
-    const geom = BoundaryGeometrySchema.parse(f.geometry);
-    if (!geom) return "";
-    if (geom.type === "Polygon") return geom.coordinates.map(ringToPath).filter(Boolean).join("");
-    if (geom.type === "MultiPolygon")
-      return geom.coordinates
-        .flatMap((p) => p.map(ringToPath))
-        .filter(Boolean)
-        .join("");
-    return "";
-  })
-  .filter(Boolean);
+import {
+  GERMANY_MAP_HEIGHT as SVG_H,
+  GERMANY_MAP_WIDTH as SVG_W,
+  germanyStatePaths as statePaths,
+} from "~/utils/germanyStatePaths";
 
 const props = defineProps({
   /** WGS84 latitude */

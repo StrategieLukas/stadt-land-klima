@@ -61,7 +61,7 @@ search configuration from `docker/` to `podman/`):
 ```
 
 For an older development Podman, append
-`--unsafe-skip-podman-version-check` to each `stack` command. This explicit,
+`--unsafe-skip-podman-version-check` to each `stack`, `cms` or `cache` command. This explicit,
 development-only option skips the engine version check and prints a warning;
 all other preflights remain required. See [the override instructions](PODMAN.md#unsafe-development-version-override).
 
@@ -71,7 +71,7 @@ before running custom migrations and reports this requirement on an empty databa
 Import the code-first configuration using:
 
 ```bash
-./bin/slk stack compose --env development -- exec -T directus /directus/cli/import-all.sh
+./bin/slk cms import --env development
 ```
 
 Configure the private CLI administrator token in the host Directus dotenv file.
@@ -266,12 +266,15 @@ onboarding and new-team routes go to `community@stadt-land-klima.de`.
 
 For example, configure the local-team department once in Authentik and route all
 three requests to its primary address. Use the department or project group's
-UUID as the value and the existing Directus `team_key` as the key when linking a
-public team card.
+UUID as the value and the Directus Team's `team_key` as the key when linking a
+public Team on `/organisation`. Keys written for the former organisation chart
+(`lokalteams`, `technik`, `kommunikation`, `massnahmen`, `finance`, `steuerkreis`,
+`vorstand`, `kassenwart`) are still accepted for the renamed Teams, so existing
+settings keep working until they are updated.
 
 ```dotenv
-NUXT_MAIL_RECIPIENTS='{"localteam_join":"lokalteams","onboarding":"lokalteams","localteam_registration":"lokalteams","press":"presse@example.org"}'
-NUXT_AUTHENTIK_MAIL_GROUPS='{"lokalteams":"6a4135c0-a7f2-428a-bca3-408e26ca3709"}'
+NUXT_MAIL_RECIPIENTS='{"localteam_join":"localteams","onboarding":"localteams","localteam_registration":"localteams","press":"presse@example.org"}'
+NUXT_AUTHENTIK_MAIL_GROUPS='{"localteams":"6a4135c0-a7f2-428a-bca3-408e26ca3709"}'
 NUXT_AUTHENTIK_URL=https://identity.example.org
 NUXT_AUTHENTIK_TOKEN=
 ```

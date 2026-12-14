@@ -346,8 +346,9 @@ permissions:
       - last_name
       - avatar
       - bio
-      - slk_team
+      - public_email
       - show_on_team_page
+      - teams
   - collection: elections
     action: read
     permissions: null
@@ -469,6 +470,32 @@ permissions:
       - application_url
       - contact_notes
       - date_created
+  - collection: job_offers_organisation_teams
+    action: read
+    permissions:
+      _and:
+        - job_offers_id:
+            status:
+              _eq: published
+    validation: null
+    presets: null
+    fields:
+      - id
+      - job_offers_id
+      - organisation_teams_id
+  - collection: junction_directus_users_organisation_teams
+    action: read
+    permissions:
+      _and:
+        - directus_users_id:
+            show_on_team_page:
+              _eq: true
+    validation: null
+    presets: null
+    fields:
+      - id
+      - directus_users_id
+      - organisation_teams_id
   - collection: localteams
     action: read
     permissions: null
@@ -678,13 +705,19 @@ permissions:
     fields:
       - team_key
       - label
+      - category
+      - status
+      - description
       - email
       - color
       - tasks
       - sort
       - head
       - deputy
+      - accepts_jobs
       - contacts
+      - members
+      - jobs
   - collection: organisations
     action: read
     permissions: null

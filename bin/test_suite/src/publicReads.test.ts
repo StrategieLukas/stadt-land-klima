@@ -15,6 +15,7 @@ import { CONTENT_LOCALE_QUERY } from "../../../src/frontend/shared/contentTransl
 import { MapResponseSchema } from "../../../src/frontend/shared/contracts/map.js";
 import { municipalityType } from "../../../src/frontend/shared/municipalityClassification.js";
 import * as contentContracts from "../../../src/frontend/shared/contracts/content.js";
+import * as organisationTeams from "../../../src/frontend/shared/organisationTeams.js";
 import { parseAuthentikMailGroups } from "../../../src/frontend/server/utils/authentikMail.js";
 
 const frontend = createRequire(new URL("../../../src/frontend/package.json", import.meta.url));
@@ -101,14 +102,45 @@ test("organisation teams expose opted-in leaders and checked contacts without pr
   };
   const transport = cms(() => [
     {
-      team_key: "technik",
+      team_key: "tour_ost_2026",
+      label: "Tour",
+      category: "project",
+      status: "completed",
+      accepts_jobs: false,
+      email: null,
+      color: "#9d9d9c",
+      tasks: [],
+      head: null,
+      deputy: null,
+      contacts: [],
+      members: [],
+      // A Team that does not accept jobs never lists one, even when an editor linked it earlier.
+      jobs: [{ job_offers_id: { slug: "stale", role_title: "Stale", type: "volunteer", status: "published" } }],
+    },
+    {
+      team_key: "software_development",
       label: "Technology",
+      category: "topic",
+      status: "active",
+      description: "Builds the website.",
       email: "team@example.org",
       color: "#AFCA0B",
       tasks: [],
       head: leader,
       deputy: { ...leader, id: "hidden-user", show_on_team_page: false },
       contacts: [{ type: "phone", value: "+49 (30) 123-456", label: "Office", private_note: "hidden" }],
+      members: [
+        { directus_users_id: { id: "visible-member", show_on_team_page: true } },
+        { directus_users_id: { id: "visible-member", show_on_team_page: true } },
+        { directus_users_id: { id: "hidden-member", show_on_team_page: false } },
+        { directus_users_id: null },
+      ],
+      jobs: [
+        { job_offers_id: { slug: "developer", role_title: "Developer", type: "volunteer", status: "published" } },
+        { job_offers_id: { slug: "draft", role_title: "Draft", type: "volunteer", status: "draft" } },
+        { job_offers_id: { slug: "broken", role_title: "Broken", type: "unknown", status: "published" } },
+        { job_offers_id: null },
+      ],
       private_notes: "hidden",
     },
   ]);
@@ -118,6 +150,7 @@ test("organisation teams expose opted-in leaders and checked contacts without pr
     {
       ...transport.dependencies,
       "~/shared/contracts/content": contentContracts,
+      "~/shared/organisationTeams": organisationTeams,
       "../../utils/authentikMail": { parseAuthentikMailGroups },
       "../../utils/mailRouting": {
         readMailGroup: (_config: unknown, id: string) => {
@@ -126,9 +159,25 @@ test("organisation teams expose opted-in leaders and checked contacts without pr
         },
       },
     },
+    // Environments may still map the former key until their configuration is updated.
     { useRuntimeConfig: () => ({ authentikMailGroups: JSON.stringify({ technik: group }) }) },
   ).default;
-  const [team] = plain(await route({}));
+  const teams = plain(await route({}));
+  // Topic Teams precede project Teams, whatever the CMS sort order.
+  assert.deepEqual(
+    teams.map((entry: Row) => entry.team_key),
+    ["software_development", "tour_ost_2026"],
+  );
+  const [team] = teams;
+  assert.equal(teams[1].status, "completed");
+  assert.equal(teams[1].accepts_jobs, false);
+  assert.deepEqual(teams[1].jobs, []);
+  // Records written before the flag existed keep their jobs section.
+  assert.equal(teams[0].accepts_jobs, true);
+  assert.equal(team.category, "topic");
+  assert.equal(team.description, "Builds the website.");
+  assert.deepEqual(team.member_ids, ["visible-member"]);
+  assert.deepEqual(team.jobs, [{ slug: "developer", role_title: "Developer", type: "volunteer" }]);
   assert.deepEqual(team.head, { id: "visible-user", first_name: "Visible", last_name: "Leader", avatar: null });
   assert.equal(team.deputy, null);
   assert.equal(team.label, "Technology group");
@@ -138,7 +187,62 @@ test("organisation teams expose opted-in leaders and checked contacts without pr
   const fields = transport.commands[0]!.query.fields as string[];
   assert.ok(fields.includes("head.show_on_team_page"));
   assert.ok(fields.includes("deputy.avatar"));
+  assert.ok(fields.includes("members.directus_users_id.show_on_team_page"));
+  assert.ok(fields.includes("jobs.job_offers_id.status"));
+  assert.ok(fields.includes("accepts_jobs"));
   assert.ok(!fields.some((field) => field === "*" || field.endsWith(".email") || field.endsWith(".token")));
+});
+
+test("organisation members expose only the public contract and opt-in email", async () => {
+  const commands: Row[] = [];
+  const route = load(
+    "server/api/org-members.get.ts",
+    {
+      "@directus/sdk": { readUsers: (query: Row) => ({ collection: "directus_users", query }) },
+      "~/shared/contracts/content": contentContracts,
+      "../utils/directusServerClient": {
+        createDirectusServerClient: () => ({
+          request: async (command: Row) => {
+            commands.push(plain(command));
+            return [
+              {
+                id: "member",
+                first_name: "Ada",
+                last_name: "Example",
+                avatar: null,
+                bio: "<ul><li>Maps</li></ul>",
+                email: "login@example.org",
+                password: "hidden",
+                public_email: "ada@example.org",
+                teams: [
+                  { organisation_teams_id: { team_key: "board" } },
+                  { organisation_teams_id: { team_key: "board" } },
+                  { organisation_teams_id: null },
+                ],
+              },
+              { id: "invalid-email", avatar: null, public_email: "not an address" },
+            ];
+          },
+        }),
+      },
+    },
+    { defineEventHandler: (handler: unknown) => handler },
+  ).default;
+  const [member, invalid] = plain(await route({}));
+  assert.deepEqual(member, {
+    id: "member",
+    first_name: "Ada",
+    last_name: "Example",
+    avatar: null,
+    bio: "<ul><li>Maps</li></ul>",
+    public_email: "ada@example.org",
+    teams: ["board"],
+  });
+  assert.equal(invalid.public_email, null);
+  const query = commands[0]!.query;
+  assert.deepEqual(query.filter, { show_on_team_page: { _eq: true } });
+  assert.ok(!query.fields.includes("email"));
+  assert.ok(!query.fields.some((field: string) => field === "*" || field.includes("password")));
 });
 
 test("organisation contacts preserve legacy email and reject injected links, headers and invalid phone numbers", () => {
@@ -160,6 +264,10 @@ test("organisation contacts preserve legacy email and reject injected links, hea
   ])
     assert.equal(contentContracts.OrganisationContactSchema.safeParse(contact).success, false);
   const legacy = contentContracts.OrganisationTeamSchema.parse({ team_key: "technik" });
+  assert.equal(legacy.category, "topic");
+  assert.equal(legacy.status, "active");
+  assert.deepEqual(legacy.member_ids, []);
+  assert.deepEqual(legacy.jobs, []);
   assert.equal(legacy.head, null);
   assert.equal(legacy.deputy, null);
   assert.deepEqual(legacy.contacts, []);

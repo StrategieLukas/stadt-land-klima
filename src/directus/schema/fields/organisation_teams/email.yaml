@@ -12,12 +12,12 @@ meta:
   interface: input
   note: null
   options:
-    placeholder: ressort@stadt-land-klima.de
+    placeholder: team@stadt-land-klima.de
     trim: true
   readonly: false
   required: false
   searchable: true
-  sort: 5
+  sort: 8
   special: null
   translations:
     - language: de-DE

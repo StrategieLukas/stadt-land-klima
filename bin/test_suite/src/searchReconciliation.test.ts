@@ -1,5 +1,4 @@
 import * as searchDocumentContent from "../../../src/frontend/shared/searchDocumentContent.js";
-import { ORGANISATION_TEAM_LABELS, isOrganisationTeamKey } from "../../../src/frontend/shared/organisationTeams.js";
 import { PUBLIC_NUXT_ROUTES } from "../../../src/frontend/shared/publicRoutes.js";
 import { staticSearchMessages } from "../../../src/frontend/shared/staticSearchMessages.js";
 import { loggingModule } from "./lib/loggingModules.js";
@@ -48,7 +47,6 @@ const sources = load("server/utils/searchSources.ts", {
   "@directus/sdk": sdk,
   "./parseCms": parseCms,
   "./extractContent": extract,
-  "../../shared/organisationTeams.ts": { ORGANISATION_TEAM_LABELS, isOrganisationTeamKey },
   "../../shared/staticSearchMessages.ts": { staticSearchMessages },
 });
 const wahlcheck = load("server/utils/wahlcheckRoute.ts", {

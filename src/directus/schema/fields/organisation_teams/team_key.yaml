@@ -10,9 +10,9 @@ meta:
   group: null
   hidden: false
   interface: input
-  note: Interner Bezeichner (z.B. „technik"). Nicht ändern – wird im Code verwendet.
+  note: Stabiler interner Bezeichner (z. B. „software_development“). Wird für Links, Suche und die E-Mail-Gruppen-Zuordnung verwendet. Nach dem Anlegen nicht ändern.
   options:
-    placeholder: z.B. technik
+    placeholder: z. B. software_development
     trim: true
   readonly: true
   required: true

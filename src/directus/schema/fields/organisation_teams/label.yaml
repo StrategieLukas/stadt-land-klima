@@ -12,7 +12,7 @@ meta:
   interface: input
   note: null
   options:
-    placeholder: z.B. Technik & IT
+    placeholder: z. B. Softwareentwicklung
     trim: true
   readonly: false
   required: true

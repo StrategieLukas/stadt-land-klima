@@ -10,12 +10,12 @@ meta:
   group: null
   hidden: false
   interface: select-color
-  note: Farbe der Blase im Organigramm (Hex-Wert)
+  note: Farbe des Blütenblatts im Organigramm (Hex-Wert)
   options: null
   readonly: false
   required: true
   searchable: true
-  sort: 6
+  sort: 9
   special: null
   translations:
     - language: de-DE

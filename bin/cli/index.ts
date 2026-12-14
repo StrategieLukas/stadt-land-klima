@@ -229,11 +229,24 @@ const parser = yargs(hideBin(process.argv))
   .command(
     "cms <action>",
     "Import/export YAML, open a shell or apply registered migrations",
-    (p) => p.positional("action", { choices: ["import", "export", "shell", "migrate", "cli"] as const }),
+    (p) =>
+      p
+        .positional("action", { choices: ["import", "export", "shell", "migrate", "cli"] as const })
+        .option("unsafe-skip-podman-version-check", {
+          type: "boolean",
+          default: false,
+          description: "Development only: skip the Podman version check; retain all other checks",
+        })
+        .check(
+          (argv) =>
+            !argv.unsafeSkipPodmanVersionCheck ||
+            argv.env === "development" ||
+            "--unsafe-skip-podman-version-check is only allowed with --env development",
+        ),
     async (argv) => {
       const { runtime } = await import("./stack.ts");
       const { migrate } = await import("./operations.ts");
-      const rt = await runtime(argv.env),
+      const rt = await runtime(argv.env, "runtime", argv.unsafeSkipPodmanVersionCheck),
         args = passthrough(argv["--"]);
       if (argv.action === "migrate") await migrate(rt);
       else
