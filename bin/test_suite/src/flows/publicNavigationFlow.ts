@@ -986,18 +986,15 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
         "Organisation teams must expose checked member and job references",
       );
       // Exercise mounted CMS team labels/tasks/jobs without overwriting a shared real team.
-      const regressionTeam = `public_regression_${config.runId}`.replace(/[^a-z0-9_]/gi, "_").toLowerCase();
       await page.route(
         (url) => url.pathname === "/api/public/organisation-teams",
         (route) =>
           route.fulfill({
             json: [
-              ...teams,
+              ...teams.filter((team: { team_key: string }) => team.team_key !== fixtureTeam.team_key),
               {
-                team_key: regressionTeam,
-                label: `Public team ${config.runId}`,
-                category: "project",
-                status: "active",
+                ...fixtureTeam,
+                accepts_jobs: true,
                 description: "Public team regression description",
                 email: "public@example.org",
                 tasks: ["Public team regression task"],
