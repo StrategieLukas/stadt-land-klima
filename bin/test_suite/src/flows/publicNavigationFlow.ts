@@ -50,7 +50,7 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
       if (!router) throw new Error("Hydrated Nuxt router is required for client navigation");
       await router.push(target);
     }, path);
-    await page.waitForURL((url) => url.pathname + url.search === path);
+    await page.waitForURL((url) => url.pathname + url.search + url.hash === path);
     assert(
       await page.evaluate(() => Boolean((window as unknown as Record<string, unknown>).publicNavigationMarker)),
       "Navigation must preserve the browser document",
@@ -486,6 +486,13 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
           "Every visible catalog, including dotted version names, must work",
         );
       }
+      const localSearch = await json(
+        `/api/public/municipalities?search=${encodeURIComponent(fixture.localteamName)}&v=${slug}`,
+      );
+      assert(
+        localSearch.municipalities[0]?.localteam_id === fixture.localteam.id,
+        "Published local team names must lead to their municipality",
+      );
       const search = await json(
         `/api/public/municipalities?search=${encodeURIComponent(fixture.municipalityName)}&v=${slug}`,
       );
@@ -967,6 +974,47 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
       },
     );
 
+    await runner.step("Organisation: retry loads a large team index and follows the requested team link", async () => {
+      const page = await context.newPage();
+      try {
+        const [team] = await json("/api/public/organisation-teams");
+        assert(team, "At least one CMS team is required");
+        let unavailable = true;
+        await page.route(
+          (url) => url.pathname === "/api/public/organisation-teams",
+          (route) =>
+            unavailable
+              ? route.fulfill({ status: 503, json: { statusCode: 503 } })
+              : route.fulfill({
+                  json: Array.from({ length: 205 }, (_, i) => ({
+                    ...team,
+                    category: "local",
+                    team_key: `custom_${i}`,
+                    label: `Group ${i}`,
+                  })),
+                }),
+        );
+        await page.goto(`${config.frontendUrl}/tools`, { waitUntil: "domcontentloaded" });
+        await waitForHydration(page);
+        await page.evaluate(() => {
+          (window as unknown as Record<string, unknown>).publicNavigationMarker = true;
+        });
+        await clientNavigate(page, "/organisation#team-custom_204");
+        const retry = page.locator('[role="alert"] button');
+        await retry.waitFor();
+        unavailable = false;
+        await retry.click();
+        await page.locator("#team-detail-panel h2").filter({ hasText: "Group 204" }).waitFor();
+        assert(
+          (await page.locator(".org-diagram-column nav li button:visible").count()) === 205,
+          "All teams must remain reachable through the list",
+        );
+        assert((await retry.count()) === 0, "Retry must clear the error");
+      } finally {
+        await page.close();
+      }
+    });
+
     await runner.step("Public navigation: map, statistics, organisation, news and CMS blocks", async () => {
       const page = await context.newPage();
       const errors = collectPublicPageErrors(page);
@@ -991,14 +1039,13 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
         (route) =>
           route.fulfill({
             json: [
-              ...teams.filter((team: { team_key: string }) => team.team_key !== fixtureTeam.team_key),
+              ...teams.filter((team: { team_key: string }) => team.team_key !== fixtureTeam.team_key).slice(0, 23),
               {
                 ...fixtureTeam,
                 accepts_jobs: true,
                 description: "Public team regression description",
                 email: "public@example.org",
                 tasks: ["Public team regression task"],
-                color: "#505050",
                 head: { id: "public-leader", first_name: "Public", last_name: "Leader", avatar: null },
                 deputy: { id: "public-deputy", first_name: "Public", last_name: "Deputy", avatar: null },
                 contacts: [{ type: "phone", value: "+49 (30) 123-456", label: "Office" }],
@@ -1065,6 +1112,18 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
       await page.locator("#member-public-leader.member-highlight").waitFor();
       // Lokalteams have no Team panel; their category offers founding, joining, the map and search.
       await page.locator('[data-testid="organisation-flower"] svg [role="button"][aria-label="Lokalteams"]').click();
+      const viewport = page.viewportSize();
+      if (viewport) {
+        await page.setViewportSize({ width: 390, height: 844 });
+        const localButton = page
+          .locator(".org-diagram-column nav")
+          .getByRole("button", { name: "Lokalteams", exact: true });
+        assert(
+          (await localButton.count()) === 1 && (await localButton.getAttribute("aria-pressed")) === "true",
+          "The mobile index must have one selected local team control",
+        );
+        await page.setViewportSize(viewport);
+      }
       const localteamActions = page.locator('[data-testid="organisation-localteam-actions"]');
       await localteamActions.locator('a[href="/register_localteam"]').waitFor();
       await localteamActions.locator('a[href="/contact?type=localteam_join"]').waitFor();

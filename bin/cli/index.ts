@@ -11,6 +11,19 @@ import { gatewayTargets } from "./gateway.ts";
 
 process.umask(0o077);
 const passthrough = (args: unknown): string[] => (Array.isArray(args) ? args.map(String) : []);
+const podmanOverride = {
+  type: "boolean",
+  default: false,
+  description: "Development only: skip the Podman version check; retain all other checks",
+} as const;
+function checkPodmanOverride(argv: { "unsafe-skip-podman-version-check": boolean; env: string }) {
+  return (
+    !argv["unsafe-skip-podman-version-check"] ||
+    argv.env === "development" ||
+    "--unsafe-skip-podman-version-check is only allowed with --env development"
+  );
+}
+
 let failureHelpShown = false;
 const parser = yargs(hideBin(process.argv))
   .scriptName("slk")
@@ -128,17 +141,8 @@ const parser = yargs(hideBin(process.argv))
         .option("prepare-only", { type: "boolean", default: false })
         .option("no-directus-build", { type: "boolean", default: false })
         .option("no-frontend-build", { type: "boolean", default: false })
-        .option("unsafe-skip-podman-version-check", {
-          type: "boolean",
-          default: false,
-          description: "Development only: skip the Podman version check; retain all other checks",
-        })
-        .check(
-          (argv) =>
-            !argv.unsafeSkipPodmanVersionCheck ||
-            argv.env === "development" ||
-            "--unsafe-skip-podman-version-check is only allowed with --env development",
-        ),
+        .option("unsafe-skip-podman-version-check", podmanOverride)
+        .check(checkPodmanOverride),
     async (argv) => {
       const { performStack } = await import("./stack.ts");
       const args = [...(argv.services ?? []), ...passthrough(argv["--"])];
@@ -158,17 +162,8 @@ const parser = yargs(hideBin(process.argv))
       p
         .positional("action", { choices: ["flush"] as const })
         .option("dry-run", { type: "boolean", default: false, description: "Show the plan without changing services" })
-        .option("unsafe-skip-podman-version-check", {
-          type: "boolean",
-          default: false,
-          description: "Development only: skip the Podman version check; retain all other checks",
-        })
-        .check(
-          (argv) =>
-            !argv.unsafeSkipPodmanVersionCheck ||
-            argv.env === "development" ||
-            "--unsafe-skip-podman-version-check is only allowed with --env development",
-        )
+        .option("unsafe-skip-podman-version-check", podmanOverride)
+        .check(checkPodmanOverride)
         .check((argv) => !passthrough(argv["--"]).length || "Cache flush does not accept forwarded arguments"),
     async (argv) => {
       if (argv.dryRun) {
@@ -232,17 +227,8 @@ const parser = yargs(hideBin(process.argv))
     (p) =>
       p
         .positional("action", { choices: ["import", "export", "shell", "migrate", "cli"] as const })
-        .option("unsafe-skip-podman-version-check", {
-          type: "boolean",
-          default: false,
-          description: "Development only: skip the Podman version check; retain all other checks",
-        })
-        .check(
-          (argv) =>
-            !argv.unsafeSkipPodmanVersionCheck ||
-            argv.env === "development" ||
-            "--unsafe-skip-podman-version-check is only allowed with --env development",
-        ),
+        .option("unsafe-skip-podman-version-check", podmanOverride)
+        .check(checkPodmanOverride),
     async (argv) => {
       const { runtime } = await import("./stack.ts");
       const { migrate } = await import("./operations.ts");

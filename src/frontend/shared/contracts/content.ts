@@ -86,7 +86,6 @@ export const OrganisationTeamSchema = z.object({
     .nullish()
     .transform((value) => value ?? true),
   email: NullableTextSchema,
-  color: NullableTextSchema,
   head: OrganisationLeaderSchema.nullish().transform((value) => value ?? null),
   deputy: OrganisationLeaderSchema.nullish().transform((value) => value ?? null),
   contacts: z
@@ -126,11 +125,6 @@ export const TeamMemberSchema = z.object({
     .nullish()
     .catch(null)
     .transform((value) => value ?? null),
-  /** Keys of the Teams this person belongs to. */
-  teams: z
-    .array(z.string())
-    .nullish()
-    .transform((value) => value ?? []),
 });
 export type TeamMember = z.infer<typeof TeamMemberSchema>;
 

@@ -1,3 +1,4 @@
+import { ORGANISATION_TEAM_KEY } from "../../../src/frontend/shared/organisationTeamKeys.js";
 import * as searchDocumentContent from "../../../src/frontend/shared/searchDocumentContent.js";
 import { PUBLIC_NUXT_ROUTES } from "../../../src/frontend/shared/publicRoutes.js";
 import { staticSearchMessages } from "../../../src/frontend/shared/staticSearchMessages.js";
@@ -315,7 +316,6 @@ test("content contracts project private fields and reject unsafe links and malfo
     bio: null,
     avatar: null,
     public_email: null,
-    teams: [],
   });
 });
 
@@ -616,6 +616,7 @@ test("search rejects filter injection before transport and strips HTML except hi
     "../../shared/staticSearchMessages.ts": { staticSearchMessages },
   });
   const sources = load("server/utils/searchSources.ts", {
+    "../../shared/organisationTeamKeys.ts": { ORGANISATION_TEAM_KEY },
     "@directus/sdk": searchSdk,
     "./extractContent": extract,
     "../../shared/staticSearchMessages.ts": { staticSearchMessages },

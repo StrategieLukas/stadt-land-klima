@@ -91,19 +91,13 @@
           <h6 class="footer-title mb-2 flex min-h-12 items-start font-bold text-white opacity-100">
             {{ navTitle(col) }}
           </h6>
-          <template v-for="link in col.links" :key="link.id">
-            <NuxtLink v-if="link.link_type === 'page'" :to="'/' + link.page_slug" class="link text-base link-hover">{{
-              navLabel(link)
-            }}</NuxtLink>
-            <a
-              v-else
-              :href="link.external_url ?? undefined"
-              :target="link.open_new_tab ? '_blank' : undefined"
-              rel="noopener noreferrer"
-              class="link text-base link-hover"
-              >{{ navLabel(link) }}</a
-            >
-          </template>
+          <NavigationDestination
+            v-for="link in col.links"
+            :key="link.id"
+            :item="link"
+            class="link text-base link-hover"
+            >{{ navLabel(link) }}</NavigationDestination
+          >
         </nav>
       </div>
     </div>

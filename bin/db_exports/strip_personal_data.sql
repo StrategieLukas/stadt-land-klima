@@ -76,14 +76,18 @@ INSERT INTO temp_anon_last_names (last_name) VALUES
   ('Mayer'),
   ('Keller');
 
-CREATE TEMP TABLE temp_protected_user_emails AS
-SELECT lower(email) AS email
-FROM directus_users
-WHERE email IS NOT NULL
-  AND (
-    coalesce(first_name, '') ~* '(FRONTEND|CLI|DIRECTUS)'
-    OR coalesce(last_name, '') ~* '(FRONTEND|CLI|DIRECTUS)'
-  );
+-- Only provisioned service identities qualify. Display names can belong to real
+-- people (for example Clifford), and a matching address alone is insufficient.
+CREATE TEMP TABLE temp_service_users ON COMMIT DROP AS
+SELECT u.id, lower(u.email) AS email
+FROM directus_users u
+JOIN directus_roles r ON r.id = u.role
+JOIN (VALUES
+  ('Frontend-Server', 'frontend-server@stadt-land-klima.de'),
+  ('Frontend-Public', 'frontend-public@stadt-land-klima.de'),
+  ('Frontend-Preview', 'frontend-preview@stadt-land-klima.de')
+) AS service(role_name, email) ON service.role_name = r.name AND service.email = lower(u.email)
+WHERE u.status = 'active';
 
 CREATE TEMP TABLE temp_anon_name_pool AS
 SELECT
@@ -94,7 +98,7 @@ SELECT
 FROM temp_anon_first_names f
 CROSS JOIN temp_anon_last_names l
 WHERE lower(f.first_name || '.' || l.last_name || '@stadt-land-klima.de') NOT IN (
-  SELECT email FROM temp_protected_user_emails
+  SELECT email FROM temp_service_users
 );
 
 CREATE TEMP TABLE temp_users_to_replace AS
@@ -102,10 +106,7 @@ SELECT
   u.id,
   row_number() OVER (ORDER BY u.id) AS replacement_index
 FROM directus_users u
-WHERE NOT (
-  coalesce(u.first_name, '') ~* '(FRONTEND|CLI|DIRECTUS)'
-  OR coalesce(u.last_name, '') ~* '(FRONTEND|CLI|DIRECTUS)'
-);
+WHERE NOT EXISTS (SELECT 1 FROM temp_service_users service WHERE service.id = u.id);
 
 DO $$
 DECLARE
@@ -142,26 +143,25 @@ SELECT
   u.last_name AS new_last_name,
   u.email AS new_email
 FROM directus_users u
-WHERE (
-  coalesce(u.first_name, '') ~* '(FRONTEND|CLI|DIRECTUS)'
-  OR coalesce(u.last_name, '') ~* '(FRONTEND|CLI|DIRECTUS)'
-);
+JOIN temp_service_users service ON service.id = u.id;
 
 UPDATE directus_users u
 SET
   first_name = r.new_first_name,
   last_name = r.new_last_name,
   email = r.new_email,
-  location = CASE WHEN r.is_protected THEN u.location ELSE NULL END,
-  title = CASE WHEN r.is_protected THEN u.title ELSE NULL END,
-  description = CASE WHEN r.is_protected THEN u.description ELSE NULL END,
-  tags = CASE WHEN r.is_protected THEN u.tags ELSE NULL END,
-  bio = CASE WHEN r.is_protected THEN u.bio ELSE NULL END,
-  phone = CASE WHEN r.is_protected THEN u.phone ELSE NULL END,
-  auth_data = CASE WHEN r.is_protected THEN u.auth_data ELSE NULL END,
-  external_identifier = CASE WHEN r.is_protected THEN u.external_identifier ELSE NULL END,
-  tfa_secret = CASE WHEN r.is_protected THEN u.tfa_secret ELSE NULL END,
-  token = CASE WHEN r.is_protected THEN u.token ELSE NULL END
+  location = NULL,
+  title = NULL,
+  description = NULL,
+  tags = NULL,
+  bio = NULL,
+  phone = NULL,
+  auth_data = NULL,
+  external_identifier = NULL,
+  tfa_secret = NULL,
+  password = NULL,
+  -- Keep service accounts usable by the development provisioner without copying live credentials.
+  token = CASE WHEN r.is_protected THEN replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', '') ELSE NULL END
 FROM temp_user_email_replacements r
 WHERE u.id = r.user_id;
 
@@ -172,10 +172,7 @@ BEGIN
     SELECT 1 FROM information_schema.columns
     WHERE table_schema = current_schema() AND table_name = 'directus_users' AND column_name = 'public_email'
   ) THEN
-    UPDATE directus_users u
-    SET public_email = NULL
-    FROM temp_user_email_replacements r
-    WHERE u.id = r.user_id AND NOT r.is_protected;
+    UPDATE directus_users SET public_email = NULL WHERE public_email IS NOT NULL;
   END IF;
 END $$;
 

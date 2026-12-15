@@ -1,3 +1,4 @@
+import { CONTENT_TRANSLATION_SOURCE_FIELDS } from "../../../src/directus/cli/shared/contentTranslationSources.js";
 import { requestErrorStatus } from "../../../src/frontend/shared/requestError.js";
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -280,6 +281,17 @@ test("navigation respects translation keys and recursively translates fallback l
   assert.equal(result.data.navigationConfig.header_items[0]?.children?.[0]?.label, "en-GB:Kontakt");
   assert.equal(result.data.navigationConfig.header_items[0]?.children?.[0]?.page_slug, "kontakt");
   assert.equal(result.data.navigationConfig.header_items[1]?.label, "Unchanged");
+});
+
+test("team contact changes trigger translation of the label alone", async () => {
+  assert.ok(CONTENT_TRANSLATION_SOURCE_FIELDS.organisation_teams?.includes("contacts"));
+  const contact = { label: "Büro", value: "office@example.org", type: "email" };
+  const result = await preparedTranslator()(
+    [{ contacts: [contact] }],
+    "it-IT",
+    policy("/api/public/organisation-teams"),
+  );
+  assert.deepEqual(result.data, [{ contacts: [{ ...contact, label: "it-IT:Büro" }] }]);
 });
 
 test("all registered public response families select their actual DTO shape", async () => {

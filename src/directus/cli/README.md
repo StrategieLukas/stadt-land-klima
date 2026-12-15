@@ -90,6 +90,29 @@ gate. Tests cover commands, failure propagation and negative compiler/build prob
 CMS/database environments. Run writable fixture profiles serially. Container
 startup/import orchestration refuses compiler failures before administrative work.
 
+## Organisation teams
+
+The configuration importer runs `migrateOrganisationTeams.ts` after the YAML
+schema and translation triggers. It renames legacy teams, consolidates duplicate
+records and creates missing teams from `contents/organisation_teams.yaml`
+before moving memberships. It verifies all target links before clearing each
+legacy assignment. It retains existing jobs even when the target hides jobs.
+New links require an eligible team. Re-imports respect edited memberships.
+
+Back up before import. Pause edits during the upgrade. A conflicting team email
+or description, malformed membership list or missing target rolls back the team
+transaction. Reconcile the reported records with the original content and
+rerun the importer. Earlier schema steps are separate. If an earlier importer
+already discarded assignments, recover those values from a pre-upgrade backup.
+
+For database regressions, set `SLK_TEAM_TEST_DATABASE_URL` to a disposable
+PostgreSQL database with schema creation privileges. Run from `src/directus/cli`
+in a checkout that includes the export SQL. Each test uses a unique schema.
+
+```bash
+node_modules/.bin/tsx --test --test-concurrency=1 integration/organisationTeams.test.ts integration/teamExport.test.ts
+```
+
 ## Migrating rating catalogues
 
 `node index.mjs migrate <old> <new>` prompts before copying ratings between

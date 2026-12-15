@@ -348,7 +348,6 @@ permissions:
       - bio
       - public_email
       - show_on_team_page
-      - teams
   - collection: elections
     action: read
     permissions: null
@@ -710,7 +709,6 @@ permissions:
       - status
       - description
       - email
-      - color
       - tasks
       - sort
       - head

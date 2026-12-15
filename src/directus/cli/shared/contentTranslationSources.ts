@@ -63,7 +63,7 @@ export const CONTENT_TRANSLATION_SOURCE_FIELDS: Readonly<Record<string, readonly
   ],
   success_project_tour_media: ["alt", "caption", "stop"],
   navigation_config: ["header_items", "footer_columns"],
-  organisation_teams: ["label", "description", "tasks"],
+  organisation_teams: ["label", "description", "tasks", "contacts"],
   data_page_config: ["under_construction_explanation", "under_construction"],
   elections: ["descriptor", "is_public", "localteam"],
   questions: ["title", "thesis", "background_information", "status", "election"],

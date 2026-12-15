@@ -1,3 +1,4 @@
+import { ORGANISATION_TEAM_KEY } from "../../../src/frontend/shared/organisationTeamKeys.js";
 import * as searchDocumentContent from "../../../src/frontend/shared/searchDocumentContent.js";
 import { PUBLIC_NUXT_ROUTES } from "../../../src/frontend/shared/publicRoutes.js";
 import { staticSearchMessages } from "../../../src/frontend/shared/staticSearchMessages.js";
@@ -44,6 +45,7 @@ const extract = load("server/utils/extractContent.ts", {
 const parseCms = load("server/utils/parseCms.ts");
 const cms = load("server/utils/cmsValue.ts", { "./parseCms": parseCms });
 const sources = load("server/utils/searchSources.ts", {
+  "../../shared/organisationTeamKeys.ts": { ORGANISATION_TEAM_KEY },
   "@directus/sdk": sdk,
   "./parseCms": parseCms,
   "./extractContent": extract,
@@ -68,6 +70,15 @@ const visibility = load("server/utils/searchVisibility.ts", {
   "./extractContent": extract,
   "./searchSources": sources,
   "./wahlcheckRoute": wahlcheck,
+});
+
+test("team search includes translated seed names only while the original label is unchanged", () => {
+  const team = { team_key: "finances", label: "Finanzen" };
+  const doc = sources.buildSourceDoc("team", team);
+  assert.equal(doc.url, "/organisation#team-finances");
+  assert.equal(doc.text, "Finanzen Finances Finanze");
+  assert.equal(sources.buildSourceDoc("team", { ...team, label: "Fundraising" }).text, "Fundraising");
+  assert.equal(sources.buildSourceDoc("team", { ...team, team_key: "bad key" }), null);
 });
 
 test("search reconciliation paginates all types without skipping rows while deleting, then waits for every task", async () => {

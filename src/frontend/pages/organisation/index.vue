@@ -12,20 +12,36 @@
     <h2 class="mb-3 font-heading text-3xl font-bold text-gray">
       {{ $t("organisation.teams.title") }}
     </h2>
-    <p class="mb-8 text-sm text-gray italic">{{ $t("organisation.teams.diagram_hint") }}</p>
+    <p v-if="showDiagram" class="mb-8 text-sm text-gray italic">{{ $t("organisation.teams.diagram_hint") }}</p>
 
-    <div class="flex flex-col items-start gap-8 lg:flex-row">
+    <div v-if="teamError" role="alert" class="mb-4 space-y-3">
+      <p>{{ $t("organisation.teams.load_error") }}</p>
+      <CanonicalButton
+        type="button"
+        :label="$t('organisation.teams.retry')"
+        icon-slug="mdi:refresh"
+        color="dark"
+        :on-click="retryTeams"
+      />
+    </div>
+    <p v-else-if="!teams.length && teamStatus === 'success'">{{ $t("organisation.teams.empty") }}</p>
+    <div v-if="teams.length" class="flex flex-col items-start gap-8 lg:flex-row">
       <div ref="diagramRef" class="org-diagram-column shrink-0" data-testid="organisation-flower">
         <OrganisationFlowerDiagram
+          v-if="showDiagram"
           :categories="diagramCategories"
           :active="active"
           :localteam-locations="localteamLocations ?? []"
           @select="select"
         />
 
-        <!-- Phones hide the small section labels; this index offers the same selection with readable targets. -->
-        <nav class="mt-6 flex flex-col gap-4 sm:hidden" :aria-label="$t('organisation.team_index')">
-          <div v-for="category in diagramCategories" :key="category.key">
+        <!-- Keep the index available on large screens too when individual diagram labels would overlap. -->
+        <nav
+          class="mt-6 flex flex-col gap-4"
+          :class="{ 'sm:hidden': showDiagram }"
+          :aria-label="$t('organisation.team_index')"
+        >
+          <div v-for="category in indexCategories" :key="category.key">
             <button
               type="button"
               class="mb-2 rounded-sm font-heading text-base font-bold text-(--slk-text-strong) focus-visible:outline-2 focus-visible:outline-offset-2"
@@ -34,7 +50,7 @@
             >
               {{ category.label }}
             </button>
-            <ul class="flex flex-wrap gap-2">
+            <ul v-if="category.teams.length" class="flex flex-wrap gap-2">
               <li v-for="team in category.teams" :key="team.key">
                 <button
                   type="button"
@@ -112,10 +128,12 @@
 </template>
 
 <script setup lang="ts">
+import { staticSearchMessages } from "~/shared/staticSearchMessages";
 import type { TeamMember } from "~/shared/contracts/content";
 import type { FlowerCategory } from "~/shared/organisationFlowerLayout";
 import { organisationTeamIcon } from "~/shared/organisationTeamIcons";
 import {
+  COMPLETED_TEAM_COLOR,
   ORGANISATION_CATEGORY_COLORS,
   ORGANISATION_CATEGORY_DESCRIPTIONS,
   ORGANISATION_CATEGORY_LABELS,
@@ -127,19 +145,39 @@ import {
 } from "~/shared/organisationTeams";
 
 const fetchContent = useContentFetch();
-const { $t } = useNuxtApp();
+const { $t, $translateDynamic } = useNuxtApp();
 
 usePageSeo({ title: $t("organisation") });
 
-const COMPLETED_COLOR = "#9d9d9c";
 const FALLBACK_COLOR = "#16bae7";
 
 // ── Data ──────────────────────────────────────────────────────────────────────
 const { data: members } = await useAsyncData("org-members", () => fetchContent("/api/org-members"));
-const { data: cmsTeams } = await useAsyncData("org-teams", () => fetchContent("/api/public/organisation-teams"));
+const {
+  data: cmsTeams,
+  error: teamError,
+  status: teamStatus,
+  refresh: refreshTeams,
+} = await useAsyncData("org-teams", () => fetchContent("/api/public/organisation-teams"));
 const { data: localteamLocations } = await useAsyncData("org-localteam-locations", () =>
   fetchContent("/api/public/localteam-locations"),
 );
+
+function retryTeams() {
+  void refreshTeams().then(() => {
+    if (!teamError.value) handleHash(route.hash);
+  });
+}
+
+// Only localise unchanged seed labels. Authored names, mail groups and translated content take priority.
+const germanLabels: Readonly<Record<string, string>> = staticSearchMessages["de-DE"];
+function teamLabel(key: string, label: string | null | undefined) {
+  const name = label?.trim() || key;
+  const message = `organisation.seed.${key}`;
+  if (germanLabels[message] !== name) return name;
+  const translated = $translateDynamic(message);
+  return translated === message ? name : translated;
+}
 
 const teams = computed<OrganisationViewTeam[]>(() =>
   (cmsTeams.value ?? []).map((team) => {
@@ -149,12 +187,12 @@ const teams = computed<OrganisationViewTeam[]>(() =>
     const color = ORGANISATION_CATEGORY_COLORS[team.category];
     return {
       key: team.team_key,
-      label: team.label?.trim() || team.team_key,
-      color: completed ? COMPLETED_COLOR : color,
+      label: teamLabel(team.team_key, team.label),
+      color: completed ? COMPLETED_TEAM_COLOR : color,
       category: team.category,
       completed,
       icon: organisationTeamIcon(team.team_key, team.category),
-      map: team.category === "local",
+      map: team.category === "local" && team.team_key === "localteams",
       description: team.description,
       tasks: team.tasks,
       email: team.email ?? "",
@@ -176,21 +214,17 @@ const allMembers = computed(() => {
   const result = new Map((members.value ?? []).map((member) => [member.id, member]));
   for (const team of teams.value) {
     for (const leader of [team.head, team.deputy]) {
-      if (leader && !result.has(leader.id))
-        result.set(leader.id, { ...leader, bio: null, public_email: null, teams: [] });
+      if (leader && !result.has(leader.id)) result.set(leader.id, { ...leader, bio: null, public_email: null });
     }
   }
   return [...result.values()].sort(byLastName);
 });
-const memberById = computed(() => new Map(allMembers.value.map((member) => [member.id, member])));
 
-/** Ordinary members of a Team, from either side of the membership relation. */
+/** The team response is the canonical membership projection. */
 function membersOf(team: OrganisationViewTeam) {
   const leaders = new Set([team.head?.id, team.deputy?.id]);
   const ids = new Set(team.memberIds);
-  return allMembers.value.filter(
-    (member) => !leaders.has(member.id) && (ids.has(member.id) || member.teams.includes(team.key)),
-  );
+  return allMembers.value.filter((member) => !leaders.has(member.id) && ids.has(member.id));
 }
 
 const diagramCategories = computed<(FlowerCategory & { key: (typeof ORGANISATION_TEAM_CATEGORIES)[number] })[]>(() =>
@@ -208,6 +242,14 @@ const diagramCategories = computed<(FlowerCategory & { key: (typeof ORGANISATION
         map: team.map,
         icon: team.icon,
       })),
+  })),
+);
+
+const showDiagram = computed(() => teams.value.length > 0 && teams.value.length <= 24);
+const indexCategories = computed(() =>
+  diagramCategories.value.map((category) => ({
+    ...category,
+    teams: category.teams.filter((team) => !team.map),
   })),
 );
 
@@ -255,15 +297,8 @@ const otherMembers = computed(() => {
 
 /** Teams shown as chips on a member card, including the ones the person leads. */
 function memberTeams(id: string) {
-  const member = memberById.value.get(id);
   return teams.value
-    .filter(
-      (team) =>
-        team.head?.id === id ||
-        team.deputy?.id === id ||
-        team.memberIds.includes(id) ||
-        Boolean(member?.teams.includes(team.key)),
-    )
+    .filter((team) => team.head?.id === id || team.deputy?.id === id || team.memberIds.includes(id))
     .map(({ key, label, color }) => ({ key, label, color }));
 }
 
@@ -277,9 +312,16 @@ const route = useRoute();
 function handleHash(hash: string) {
   if (!hash) return;
   if (hash.startsWith("#team-")) {
-    active.value = selection("team", resolveTeamKey(decodeURIComponent(hash.slice("#team-".length))));
+    let key: string;
+    try {
+      key = resolveTeamKey(decodeURIComponent(hash.slice("#team-".length)));
+    } catch {
+      return;
+    }
+    if (!teamByKey.value.has(key)) return;
+    active.value = selection("team", key);
     void nextTick(() =>
-      document.getElementById("team-detail-panel")?.scrollIntoView({ behavior: "smooth", block: "start" }),
+      document.getElementById("team-detail-panel")?.scrollIntoView({ behavior: scrollBehavior(), block: "start" }),
     );
   } else if (hash.startsWith("#category-")) {
     active.value = `category:${hash.slice("#category-".length)}`;
@@ -307,13 +349,16 @@ onMounted(() => {
   mediaQuery = window.matchMedia("(min-width: 1024px)");
   isLg.value = mediaQuery.matches;
   mediaQuery.addEventListener("change", onMediaChange);
-  if (diagramRef.value) {
-    resizeObserver = new ResizeObserver(([entry]) => {
-      diagramHeight.value = entry?.contentRect.height ?? 0;
-    });
-    resizeObserver.observe(diagramRef.value);
-  }
+  resizeObserver = new ResizeObserver(([entry]) => {
+    diagramHeight.value = entry?.contentRect.height ?? 0;
+  });
+  if (diagramRef.value) resizeObserver.observe(diagramRef.value);
   if (route.hash) handleHash(route.hash);
+});
+
+watch(diagramRef, (current, previous) => {
+  if (previous) resizeObserver?.unobserve(previous);
+  if (current) resizeObserver?.observe(current);
 });
 
 onUnmounted(() => {
@@ -322,8 +367,14 @@ onUnmounted(() => {
 });
 
 const placeholderStyle = computed(() =>
-  isLg.value && diagramHeight.value > 0 ? { minHeight: `${diagramHeight.value}px` } : { minHeight: "220px" },
+  showDiagram.value && isLg.value && diagramHeight.value > 0
+    ? { minHeight: `${diagramHeight.value}px` }
+    : { minHeight: "220px" },
 );
+
+function scrollBehavior(): ScrollBehavior {
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth";
+}
 
 function scrollToMember(id: string, color: string) {
   const el = document.getElementById(`member-${id}`);
@@ -331,7 +382,7 @@ function scrollToMember(id: string, color: string) {
   el.style.setProperty("--highlight-color-strong", `color-mix(in srgb, ${color} 70%, var(--slk-surface))`);
   el.style.setProperty("--highlight-color-soft", `color-mix(in srgb, ${color} 35%, var(--slk-surface))`);
   el.scrollIntoView({
-    behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+    behavior: scrollBehavior(),
     block: "center",
   });
   el.classList.remove("member-highlight");

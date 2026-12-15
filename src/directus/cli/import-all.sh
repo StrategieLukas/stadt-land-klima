@@ -27,9 +27,7 @@ npm --prefix "$SCRIPT_DIR" run typecheck
 # Seed content after the schema import so fresh and existing databases both work.
 "$SCRIPT_DIR/node_modules/.bin/tsx" "$SCRIPT_DIR/seedTourOst2026.ts"
 "$SCRIPT_DIR/node_modules/.bin/tsx" "$SCRIPT_DIR/seedHomepage.ts"
-# Rename legacy organisation Teams and move memberships before seeding missing Teams by key.
+# Rename, seed and verify team assignments in one transaction.
 "$SCRIPT_DIR/node_modules/.bin/tsx" "$SCRIPT_DIR/migrateOrganisationTeams.ts"
-"$SCRIPT_DIR/node_modules/.bin/tsx" "$SCRIPT_DIR/seedOrganisationTeams.ts"
-
 
 echo "All imports completed"

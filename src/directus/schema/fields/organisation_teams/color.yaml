@@ -8,12 +8,12 @@ meta:
   display_options: null
   field: color
   group: null
-  hidden: false
+  hidden: true
   interface: select-color
-  note: Farbe des Blütenblatts im Organigramm (Hex-Wert)
+  note: Veraltete Teamfarbe. Das Organigramm verwendet die Farbe der Kategorie.
   options: null
-  readonly: false
-  required: true
+  readonly: true
+  required: false
   searchable: true
   sort: 9
   special: null
@@ -31,7 +31,7 @@ schema:
   max_length: 20
   numeric_precision: null
   numeric_scale: null
-  is_nullable: false
+  is_nullable: true
   is_unique: false
   is_indexed: false
   is_primary_key: false

@@ -109,6 +109,7 @@
 </template>
 
 <script setup lang="ts">
+import { COMPLETED_TEAM_COLOR } from "~/shared/organisationTeams";
 import logoLight from "~/assets/images/Stadt-Land-Kima-Logo_quad.png";
 import logoDark from "~/assets/images/Stadt-Land-Kima-Logo_quad-dark.png";
 import {
@@ -134,7 +135,6 @@ const LOGO_SIZE = 150;
 const MAP_STROKE = 0.6;
 const LOCALTEAM_DOT_RADIUS = 1.1;
 const MAP_ROUTE = "/municipalities?view=map";
-const COMPLETED_COLOR = "#9d9d9c";
 
 const categoryByKey = computed(() => new Map(props.categories.map((category) => [category.key, category])));
 const teamByKey = computed(
@@ -200,14 +200,14 @@ const localteamDots = computed(() =>
 );
 
 function categoryColor(key: string) {
-  return categoryByKey.value.get(key)?.color ?? COMPLETED_COLOR;
+  return categoryByKey.value.get(key)?.color ?? COMPLETED_TEAM_COLOR;
 }
 
 /** Team sections are theme-aware tints of their category colour, so the saturated inner ring and
  *  the centre stay the visual anchor. */
 function teamTint(key: string) {
   const team = teamByKey.value.get(key);
-  const color = team?.completed ? COMPLETED_COLOR : (team?.color ?? COMPLETED_COLOR);
+  const color = team?.color ?? COMPLETED_TEAM_COLOR;
   return `color-mix(in srgb, ${color} var(--org-team-tint), var(--slk-surface))`;
 }
 </script>

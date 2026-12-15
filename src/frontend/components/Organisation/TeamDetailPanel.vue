@@ -74,7 +74,6 @@
         </div>
         <h2 class="flex items-center gap-3 font-heading text-3xl leading-tight font-bold text-(--slk-text-strong)">
           <svg
-            v-if="!team.map"
             class="h-8 w-8 shrink-0"
             :viewBox="`0 0 ${ORGANISATION_ICON_VIEWBOX} ${ORGANISATION_ICON_VIEWBOX}`"
             aria-hidden="true"
@@ -115,14 +114,6 @@
             </a>
           </li>
         </ul>
-        <CanonicalButton
-          v-if="team.map"
-          href="/municipalities?view=map"
-          :label="$t('organisation.map_link')"
-          icon-slug="icon_map_view"
-          color="dark-green"
-          class="mt-4"
-        />
       </div>
 
       <div v-if="team.tasks.length" class="border-t border-(--slk-border) px-5 py-5">

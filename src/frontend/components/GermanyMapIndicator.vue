@@ -19,15 +19,15 @@
     />
 
     <!-- Marker: only shown when lat/lon are valid and within Germany -->
-    <template v-if="markerX !== null && markerY !== null">
+    <template v-if="marker">
       <!-- Outer glow ring -->
-      <circle :cx="markerX" :cy="markerY" r="4" fill="var(--germany-map-marker)" fill-opacity="0.2" />
+      <circle :cx="marker[0]" :cy="marker[1]" r="4" fill="var(--germany-map-marker)" fill-opacity="0.2" />
       <!-- Outer filled ring -->
-      <circle :cx="markerX" :cy="markerY" r="2.8" fill="var(--germany-map-marker)" />
+      <circle :cx="marker[0]" :cy="marker[1]" r="2.8" fill="var(--germany-map-marker)" />
       <!-- Contrasting inner -->
-      <circle :cx="markerX" :cy="markerY" r="1.4" fill="var(--germany-map-marker-inner)" />
+      <circle :cx="marker[0]" :cy="marker[1]" r="1.4" fill="var(--germany-map-marker-inner)" />
       <!-- Center dot -->
-      <circle :cx="markerX" :cy="markerY" r="0.6" fill="var(--germany-map-marker)" />
+      <circle :cx="marker[0]" :cy="marker[1]" r="0.6" fill="var(--germany-map-marker)" />
     </template>
   </svg>
 </template>
@@ -40,6 +40,7 @@ import {
   GERMANY_MAP_HEIGHT as SVG_H,
   GERMANY_MAP_WIDTH as SVG_W,
   germanyStatePaths as statePaths,
+  projectGermany,
 } from "~/utils/germanyStatePaths";
 
 const props = defineProps({
@@ -74,16 +75,11 @@ const indicatorStyle = computed(() => ({
   "--germany-map-marker-dark": props.darkMarkerColor,
 }));
 
-const markerX = computed(() => {
-  if (props.lon == null) return null;
-  const x = ((props.lon - 5.87) / (15.04 - 5.87)) * 74;
-  return x >= 0 && x <= 74 ? x : null;
-});
-
-const markerY = computed(() => {
-  if (props.lat == null) return null;
-  const y = ((55.06 - props.lat) / (55.06 - 47.27)) * 100;
-  return y >= 0 && y <= 100 ? y : null;
+const marker = computed(() => {
+  if (props.lon == null || props.lat == null) return null;
+  const point = projectGermany(props.lon, props.lat);
+  const [x, y] = point;
+  return x >= 0 && x <= SVG_W && y >= 0 && y <= SVG_H ? point : null;
 });
 </script>
 

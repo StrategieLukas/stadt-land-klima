@@ -19,7 +19,6 @@ import {
   resolveTeamKey,
 } from "../../../src/frontend/shared/organisationTeams.js";
 import { organisationTeamIcon } from "../../../src/frontend/shared/organisationTeamIcons.js";
-import { LEGACY_ORGANISATION_TEAMS } from "../../../src/directus/cli/shared/organisationTeamMigration.js";
 
 const categories = (projectTeams: number) => [
   {
@@ -199,9 +198,8 @@ test("legacy Team keys resolve for old links, mail settings and the import migra
   assert.equal(resolveTeamKey("nachhaltiges_nrw_2027"), "nachhaltiges_nrw_2027");
   assert.equal(resolveTeamKey("__proto__"), "__proto__");
   assert.deepEqual(legacyTeamKeys("board").sort(), ["kassenwart", "vorstand"]);
-  // The CLI migration and the frontend aliases must describe the same renames.
-  assert.deepEqual(
-    Object.fromEntries(LEGACY_ORGANISATION_TEAMS.map(({ legacy, key }) => [legacy, key])),
-    LEGACY_TEAM_KEY_ALIASES,
-  );
+  for (const [legacy, key] of Object.entries(LEGACY_TEAM_KEY_ALIASES)) {
+    assert.equal(resolveTeamKey(legacy), key);
+    assert.ok(legacyTeamKeys(key).includes(legacy));
+  }
 });

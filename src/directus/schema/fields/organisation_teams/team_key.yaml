@@ -3,7 +3,12 @@ field: team_key
 type: string
 meta:
   collection: organisation_teams
-  conditions: null
+  conditions:
+    - name: ImmutableTeamKey
+      readonly: true
+      rule:
+        id:
+          _nnull: true
   display: raw
   display_options: null
   field: team_key
@@ -14,7 +19,7 @@ meta:
   options:
     placeholder: z. B. software_development
     trim: true
-  readonly: true
+  readonly: false
   required: true
   searchable: true
   sort: 3
@@ -22,8 +27,21 @@ meta:
   translations:
     - language: de-DE
       translation: Schlüssel (intern)
-  validation: null
-  validation_message: null
+  validation:
+    _and:
+      - team_key:
+          _regex: ^[a-z][a-z0-9_-]{0,49}$
+      - team_key:
+          _nin:
+            - lokalteams
+            - kommunikation
+            - technik
+            - massnahmen
+            - finance
+            - steuerkreis
+            - vorstand
+            - kassenwart
+  validation_message: Bitte einen neuen Schlüssel mit höchstens 50 Kleinbuchstaben, Zahlen, Unterstrichen oder Bindestrichen eingeben. Beginne mit einem Buchstaben.
   width: half
 schema:
   name: team_key

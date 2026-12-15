@@ -33,6 +33,44 @@ permissions:
     presets: null
     fields:
       - "*"
+  - collection: job_offers_organisation_teams
+    action: create
+    permissions: null
+    validation:
+      _and:
+        - job_offers_id:
+            _nnull: true
+        - organisation_teams_id:
+            _nnull: true
+    presets: null
+    fields:
+      - job_offers_id
+      - organisation_teams_id
+  - collection: job_offers_organisation_teams
+    action: delete
+    permissions: {}
+    validation: null
+    presets: null
+    fields:
+      - id
+  - collection: job_offers_organisation_teams
+    action: read
+    permissions: {}
+    validation: null
+    presets: null
+    fields:
+      - id
+      - job_offers_id
+      - organisation_teams_id
+  - collection: organisation_teams
+    action: read
+    permissions: {}
+    validation: null
+    presets: null
+    fields:
+      - id
+      - label
+      - accepts_jobs
   - collection: organisations
     action: create
     permissions: null

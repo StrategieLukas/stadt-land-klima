@@ -371,13 +371,16 @@ html[data-theme="staedteChallengeDark"] {
   color-scheme: dark;
 }
 
-[data-header-color="green"] .slk-header-surface {
+[data-header-color="green"] .slk-header-surface,
+[data-header-color="green"].slk-navigation-surface {
   --slk-header-bg: var(--slk-green-tint);
 }
-[data-header-color="blue"] .slk-header-surface {
+[data-header-color="blue"] .slk-header-surface,
+[data-header-color="blue"].slk-navigation-surface {
   --slk-header-bg: var(--slk-blue-tint);
 }
-[data-header-color="orange"] .slk-header-surface {
+[data-header-color="orange"] .slk-header-surface,
+[data-header-color="orange"].slk-navigation-surface {
   --slk-header-bg: var(--slk-orange-tint);
 }
 .slk-header-surface,

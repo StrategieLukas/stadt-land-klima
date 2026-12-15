@@ -7,9 +7,8 @@ import {
 } from "~/shared/contracts/content";
 import { ORGANISATION_TEAM_CATEGORIES, legacyTeamKeys } from "~/shared/organisationTeams";
 import { parseCms } from "~/server/utils/parseCms";
-import { readItems } from "@directus/sdk";
+import { readPublicItems } from "../../utils/publicItems";
 import { defineEventHandler, setResponseHeader } from "h3";
-import { createDirectusServerClient } from "../../utils/directusServerClient";
 import { parseAuthentikMailGroups } from "../../utils/authentikMail";
 import { readMailGroup } from "../../utils/mailRouting";
 import { requestLog } from "../../utils/securityLogging";
@@ -42,20 +41,23 @@ const CmsTeamSchema = OrganisationTeamSchema.omit({ member_ids: true, jobs: true
   jobs: z
     .array(CmsJobLinkSchema)
     .nullish()
-    .transform((rows) =>
-      (rows ?? []).flatMap((row) => {
+    .transform((rows) => {
+      const bySlug = new Map<string, z.output<typeof OrganisationTeamJobSchema>>();
+      for (const row of rows ?? []) {
         const job = row?.job_offers_id;
-        return job?.status === "published" ? [OrganisationTeamJobSchema.parse(job)] : [];
-      }),
-    ),
+        if (job?.status === "published") bySlug.set(job.slug, OrganisationTeamJobSchema.parse(job));
+      }
+      return [...bySlug.values()];
+    }),
 });
 
 const leaderFields = (role: string) =>
   ["id", "first_name", "last_name", "avatar", "show_on_team_page"].map((field) => `${role}.${field}`);
 
 export default defineEventHandler(async (event) => {
-  const rows = await createDirectusServerClient().request(
-    readItems("organisation_teams", {
+  const rows = await readPublicItems(
+    "organisation_teams",
+    {
       fields: [
         "team_key",
         "label",
@@ -64,7 +66,6 @@ export default defineEventHandler(async (event) => {
         "description",
         "accepts_jobs",
         "email",
-        "color",
         "tasks",
         "contacts",
         ...leaderFields("head"),
@@ -76,9 +77,9 @@ export default defineEventHandler(async (event) => {
         "jobs.job_offers_id.type",
         "jobs.job_offers_id.status",
       ],
-      sort: ["sort"],
-      limit: 200,
-    }),
+      sort: ["sort", "team_key"],
+    },
+    5000,
   );
   const teams: OrganisationTeam[] = parseCms(z.array(CmsTeamSchema), rows)
     .map(({ members, ...team }) => ({ ...team, member_ids: members, jobs: team.accepts_jobs ? team.jobs : [] }))

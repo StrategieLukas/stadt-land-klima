@@ -143,6 +143,7 @@ test("organisation teams expose opted-in leaders and checked contacts without pr
       ],
       jobs: [
         { job_offers_id: { slug: "developer", role_title: "Developer", type: "volunteer", status: "published" } },
+        { job_offers_id: { slug: "developer", role_title: "Developer", type: "volunteer", status: "published" } },
         { job_offers_id: { slug: "draft", role_title: "Draft", type: "volunteer", status: "draft" } },
         { job_offers_id: { slug: "broken", role_title: "Broken", type: "unknown", status: "published" } },
         { job_offers_id: null },
@@ -157,6 +158,7 @@ test("organisation teams expose opted-in leaders and checked contacts without pr
       ...transport.dependencies,
       "~/shared/contracts/content": contentContracts,
       "~/shared/organisationTeams": organisationTeams,
+      "../../utils/publicItems": load("server/utils/publicItems.ts", transport.dependencies),
       "../../utils/authentikMail": { parseAuthentikMailGroups },
       "../../utils/mailRouting": {
         readMailGroup: (_config: unknown, id: string) => {
@@ -202,22 +204,40 @@ test("organisation teams expose opted-in leaders and checked contacts without pr
 test("Lokalteam locations expose one rounded point per team and nothing else", async () => {
   const reads: Row[] = [];
   const transport = cms(() => []);
-  const route = load("server/api/public/localteam-locations.get.ts", {
-    ...transport.dependencies,
-    "~/shared/contracts/content": contentContracts,
-    "../../utils/publicItems": {
-      readPublicItems: async (collection: string, query: Row) => {
-        reads.push({ collection, query: plain(query) });
-        return [
-          { localteam_id: "team-a", geolocation: { type: "Point", coordinates: [13.404954, 52.520008] } },
-          // A second municipality of the same Lokalteam does not add a second dot.
-          { localteam_id: "team-a", geolocation: { type: "Point", coordinates: [11.5, 48.1] } },
-          { localteam_id: 7, geolocation: { type: "Point", coordinates: [9.993682, 53.551086] }, name: "private" },
-          { localteam_id: "team-c", geolocation: null },
-        ];
+  let allowed = true;
+  const route = load(
+    "server/api/public/localteam-locations.get.ts",
+    {
+      "~/server/utils/rateLimit": {
+        rateLimit: (_event: unknown, key: string) => {
+          assert.equal(key, "localteam-locations");
+          return allowed;
+        },
+      },
+      ...transport.dependencies,
+      "~/shared/contracts/content": contentContracts,
+      "../../utils/publicItems": {
+        readPublicItems: async (collection: string, query: Row, maximum: number) => {
+          assert.equal(maximum, 15000);
+          reads.push({ collection, query: plain(query) });
+          return [
+            { localteam_id: "team-a", geolocation: { type: "Point", coordinates: [13.404954, 52.520008] } },
+            // A second municipality of the same Lokalteam does not add a second dot.
+            { localteam_id: "team-a", geolocation: { type: "Point", coordinates: [11.5, 48.1] } },
+            { localteam_id: 7, geolocation: { type: "Point", coordinates: [9.993682, 53.551086] }, name: "private" },
+            { localteam_id: "team-c", geolocation: null },
+          ];
+        },
       },
     },
-  }).default;
+    {
+      defineCachedFunction: (read: unknown, options: Row) => {
+        assert.equal(options.swr, false);
+        assert.equal(options.maxAge, 60);
+        return read;
+      },
+    },
+  ).default;
   const headers: Record<string, string> = {};
   const locations = plain(
     await route({ node: { res: { setHeader: (key: string, value: string) => (headers[key] = value) } } }),
@@ -226,13 +246,15 @@ test("Lokalteam locations expose one rounded point per team and nothing else", a
     [13.4, 52.52],
     [9.99, 53.55],
   ]);
+  allowed = false;
+  await assert.rejects(route({}), { statusCode: 429 });
   assert.equal(reads.length, 1);
   assert.equal(reads[0]!.collection, "municipalities");
   const query = reads[0]!.query as Row;
   assert.deepEqual(query.fields, ["localteam_id", "geolocation"]);
   assert.deepEqual(query.filter, {
-    status: { _in: ["published", "draft"] },
-    localteam_id: { _nnull: true, status: { _neq: "archived" } },
+    status: { _eq: "published" },
+    localteam_id: { _nnull: true, status: { _eq: "published" } },
     geolocation: { _nnull: true },
   });
 });
@@ -280,12 +302,12 @@ test("organisation members expose only the public contract and opt-in email", as
     avatar: null,
     bio: "<ul><li>Maps</li></ul>",
     public_email: "ada@example.org",
-    teams: ["board"],
   });
   assert.equal(invalid.public_email, null);
   const query = commands[0]!.query;
   assert.deepEqual(query.filter, { show_on_team_page: { _eq: true } });
   assert.ok(!query.fields.includes("email"));
+  assert.ok(!query.fields.some((field: string) => field.startsWith("teams.")));
   assert.ok(!query.fields.some((field: string) => field === "*" || field.includes("password")));
 });
 

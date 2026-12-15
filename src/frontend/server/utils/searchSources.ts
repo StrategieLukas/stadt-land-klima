@@ -1,3 +1,5 @@
+import { ORGANISATION_TEAM_KEY } from "../../shared/organisationTeamKeys.ts";
+import { staticSearchMessages } from "../../shared/staticSearchMessages.ts";
 import { readItems } from "@directus/sdk";
 import { z } from "zod";
 import type { createDirectusServerClient } from "./directusServerClient";
@@ -75,12 +77,18 @@ export function buildSourceDoc(type: SearchSourceType, input: unknown): SiteCont
       input,
     );
     const title = clean(row.label);
-    if (!title || !/^[a-z][a-z0-9_-]*$/.test(row.team_key)) return null;
+    if (!title || !ORGANISATION_TEAM_KEY.test(row.team_key)) return null;
+    const key = `organisation.seed.${row.team_key}`;
+    const messages: Record<keyof typeof staticSearchMessages, Readonly<Record<string, string>>> = staticSearchMessages;
+    const translations =
+      messages["de-DE"][key] === title
+        ? [messages["en-GB"][key], messages["it-IT"][key]].filter((value) => value !== title)
+        : [];
     return {
       id: `team_${row.team_key}`,
       type,
       title,
-      text: clean(title, row.description, ...(row.tasks ?? [])),
+      text: clean(title, ...translations, row.description, ...(row.tasks ?? [])),
       url: `/organisation#team-${row.team_key}`,
       meta: null,
     };

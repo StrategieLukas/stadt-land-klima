@@ -51,7 +51,8 @@ References: [theme tokens and rules](../src/frontend/assets/css/main.css),
 
 - The Website settings singleton can tint both header rows with the existing
   green, blue or orange theme tokens. Neutral and an empty selection both use
-  the untinted theme surface. Keep the 82% surface opacity and 16px
+  the untinted theme surface. Carry the selected tint into the teleported
+  desktop navigation panel. Keep the 82% surface opacity and 16px
   backdrop blur. The main footer defaults to olive with optional blue and gray
   backgrounds. The social section keeps its own surface.
 - Header and footer share the website logo. Fit uploaded artwork inside the
@@ -373,18 +374,21 @@ shapes, glass effects or member dots.
   the minimum size becomes a straight label aligned with the ring, at the same
   size; labels never bend or read upside down.
   Below 640px the Team labels are hidden, and a wrapping filter-pill index below
-  the diagram offers the same selection.
+  the diagram offers the same selection. Above 24 teams, show the grouped
+  index at every width in place of the diagram. A failed request offers a
+  translated retry action. Only a successful empty response shows the empty state.
 - The Lokalteams section shows the Germany map with one small neutral
-  `mid-gray` (`#707070`) dot per Lokalteam, never black or a brand colour, from
+  `mid-gray` (`#707070`) dot per published Lokalteam with a published municipality, from
   `/api/public/localteam-locations`, instead of text. It is a link straight to
-  `/municipalities?view=map`. The Lokalteams Team never opens a Team panel:
-  selecting it anywhere (index pill, `#team-localteams` link) opens the
-  Lokalteams category instead, and that category lists no Team pills. Its panel
+  `/municipalities?view=map`. The map entry `localteams` shares its category
+  control in the index. Its fragment opens the category, including from old
+  links. Other teams in this category have their own details. The category
   offers CanonicalButtons to the map, to found a Lokalteam
   (`/register_localteam`), to join one (`/contact?type=localteam_join`) and to
   search. The search button behaves like a click on the header search bar
   (and Ctrl+K): it focuses that bar, and opens the standalone palette only
-  where no header bar exists, such as on phones.
+  where no header bar exists, such as on phones. Searching by published local
+  team name leads to the associated municipality.
 - Sections are keyboard buttons (`aria-pressed`, Enter/Space). The diagram is a
   single tab stop with roving focus (the last focused section, else the
   selection, else the first category). Left/Right move around the current ring
@@ -393,7 +397,7 @@ shapes, glass effects or member dots.
   hint under the heading mentions the arrow keys. Hover and the
   active state darken the fill slightly; nothing moves. The active section keeps
   the dashed `--slk-text-strong` ring; keyboard focus uses a solid 4px ring.
-  Reduced motion removes the transition.
+  Reduced motion removes the transition and makes fragment and member jumps instant.
 - Every Team label carries an icon above its text, in the label colour, and the
   detail panel repeats it before the Team name. Icons are Material Design Icons
   path data embedded in `shared/organisationTeamIcons.ts`, so they render during

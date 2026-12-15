@@ -75,6 +75,7 @@
           v-if="openItem"
           :id="panelId"
           ref="panelRef"
+          :data-header-color="websiteSettings?.header_color"
           class="navigation-panel slk-navigation-surface fixed z-10001 overflow-hidden rounded-xl border border-(--slk-border) p-2 text-(--slk-text) shadow-xl"
           :style="panelStyle"
           :aria-label="navLabel(openItem)"
@@ -193,6 +194,7 @@ const { $t, $translateDynamic } = useNuxtApp();
 const config = useRuntimeConfig();
 const route = useRoute();
 const { navigationDropdownOpen } = useSearchPalette();
+const websiteSettings = useWebsiteSettings();
 const navRef = ref<HTMLElement | null>(null);
 const panelRef = ref<HTMLElement | null>(null);
 const contentRef = ref<HTMLElement | null>(null);

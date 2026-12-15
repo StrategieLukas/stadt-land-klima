@@ -1,11 +1,17 @@
 import type { OrganisationContact, OrganisationTeam, OrganisationTeamJob } from "./contracts/content";
 import type { TranslationKey } from "./translationKeys";
 
-/** Petal order in the organisation diagram, clockwise from the top. */
-export const ORGANISATION_TEAM_CATEGORIES = ["coordination", "topic", "project", "local"] as const;
-export type OrganisationTeamCategory = (typeof ORGANISATION_TEAM_CATEGORIES)[number];
-export const ORGANISATION_TEAM_STATUSES = ["active", "completed"] as const;
-export type OrganisationTeamStatus = (typeof ORGANISATION_TEAM_STATUSES)[number];
+import { ORGANISATION_TEAM_CATEGORIES, type OrganisationTeamCategory } from "./organisationTeamKeys";
+export { ORGANISATION_TEAM_CATEGORIES, type OrganisationTeamCategory };
+export {
+  LEGACY_TEAM_KEY_ALIASES,
+  ORGANISATION_TEAM_STATUSES,
+  legacyTeamKeys,
+  resolveTeamKey,
+  type OrganisationTeamStatus,
+} from "./organisationTeamKeys";
+
+export const COMPLETED_TEAM_COLOR = "#9d9d9c";
 
 export const ORGANISATION_CATEGORY_LABELS = {
   local: "organisation.category.local",
@@ -29,32 +35,6 @@ export const ORGANISATION_CATEGORY_COLORS = {
   coordination: "#ffd400", // rating-2 (brand yellow)
 } as const satisfies Record<OrganisationTeamCategory, string>;
 
-/**
- * Former diagram keys. Old search results, bookmarks and Authentik mail-group settings may still
- * use them; the Directus import (`migrateOrganisationTeams.ts`) renames the records themselves.
- */
-export const LEGACY_TEAM_KEY_ALIASES: Readonly<Record<string, string>> = {
-  lokalteams: "localteams",
-  kommunikation: "public_relations",
-  technik: "software_development",
-  massnahmen: "measure_development",
-  finance: "finances",
-  steuerkreis: "planning_team",
-  vorstand: "board",
-  kassenwart: "board",
-};
-
-export function resolveTeamKey(key: string): string {
-  return Object.hasOwn(LEGACY_TEAM_KEY_ALIASES, key) ? LEGACY_TEAM_KEY_ALIASES[key]! : key;
-}
-
-/** Legacy keys that still identify a current Team, for configuration lookups during the transition. */
-export function legacyTeamKeys(key: string): string[] {
-  return Object.entries(LEGACY_TEAM_KEY_ALIASES)
-    .filter(([, current]) => current === key)
-    .map(([legacy]) => legacy);
-}
-
 export function isOrganisationTeamCategory(value: string): value is OrganisationTeamCategory {
   return (ORGANISATION_TEAM_CATEGORIES as readonly string[]).includes(value);
 }
@@ -63,7 +43,7 @@ export function isOrganisationTeamCategory(value: string): value is Organisation
 export type OrganisationViewTeam = {
   key: string;
   label: string;
-  /** CMS colour, or neutral grey for completed project Teams. */
+  /** Category colour, or neutral grey for completed project Teams. */
   color: string;
   category: OrganisationTeamCategory;
   completed: boolean;
