@@ -1,0 +1,48 @@
+collection: website_settings
+field: logo_dark
+type: uuid
+meta:
+  collection: website_settings
+  conditions: null
+  display: image
+  display_options: null
+  field: logo_dark
+  group: null
+  hidden: false
+  interface: file
+  note: Optionales Logo aus dem Ordner „public“. Ohne dunkle Variante erscheint das eigene Standardlogo auf weißem Hintergrund.
+  options:
+    folder: 93b050e4-c731-44f9-8b5e-8b7d8e3faea6
+  readonly: false
+  required: false
+  searchable: true
+  sort: 10
+  special:
+    - file
+  translations:
+    - language: de-DE
+      translation: Logo (dunkles Design)
+    - language: en-GB
+      translation: Logo (dark theme)
+    - language: it-IT
+      translation: Logo (tema scuro)
+  validation: null
+  validation_message: null
+  width: half
+schema:
+  name: logo_dark
+  table: website_settings
+  data_type: uuid
+  default_value: null
+  max_length: null
+  numeric_precision: null
+  numeric_scale: null
+  is_nullable: true
+  is_unique: false
+  is_indexed: false
+  is_primary_key: false
+  is_generated: false
+  generation_expression: null
+  has_auto_increment: false
+  foreign_key_table: directus_files
+  foreign_key_column: id

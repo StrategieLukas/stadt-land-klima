@@ -1,5 +1,5 @@
+import { ORGANISATION_TEAM_KEY } from "../../../src/frontend/shared/organisationTeamKeys.js";
 import * as searchDocumentContent from "../../../src/frontend/shared/searchDocumentContent.js";
-import { ORGANISATION_TEAM_LABELS, isOrganisationTeamKey } from "../../../src/frontend/shared/organisationTeams.js";
 import { PUBLIC_NUXT_ROUTES } from "../../../src/frontend/shared/publicRoutes.js";
 import { staticSearchMessages } from "../../../src/frontend/shared/staticSearchMessages.js";
 import { loggingModule } from "./lib/loggingModules.js";
@@ -315,7 +315,7 @@ test("content contracts project private fields and reject unsafe links and malfo
     last_name: null,
     bio: null,
     avatar: null,
-    slk_team: [],
+    public_email: null,
   });
 });
 
@@ -616,9 +616,9 @@ test("search rejects filter injection before transport and strips HTML except hi
     "../../shared/staticSearchMessages.ts": { staticSearchMessages },
   });
   const sources = load("server/utils/searchSources.ts", {
+    "../../shared/organisationTeamKeys.ts": { ORGANISATION_TEAM_KEY },
     "@directus/sdk": searchSdk,
     "./extractContent": extract,
-    "../../shared/organisationTeams.ts": { ORGANISATION_TEAM_LABELS, isOrganisationTeamKey },
     "../../shared/staticSearchMessages.ts": { staticSearchMessages },
   });
   const wahlcheck = load("server/utils/wahlcheckRoute.ts", { "@directus/sdk": searchSdk });

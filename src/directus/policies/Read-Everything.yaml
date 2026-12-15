@@ -195,7 +195,21 @@ permissions:
   presets: null
   fields:
   - '*'
+- collection: job_offers_organisation_teams
+  action: read
+  permissions: {}
+  validation: {}
+  presets: null
+  fields:
+  - '*'
 - collection: junction_directus_users_localteams
+  action: read
+  permissions: {}
+  validation: {}
+  presets: null
+  fields:
+  - '*'
+- collection: junction_directus_users_organisation_teams
   action: read
   permissions: {}
   validation: {}

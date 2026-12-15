@@ -1,0 +1,61 @@
+collection: website_settings
+field: footer_color
+type: string
+meta:
+  collection: website_settings
+  conditions: null
+  display: null
+  display_options: null
+  field: footer_color
+  group: null
+  hidden: false
+  interface: select-dropdown
+  note: Ohne Auswahl bleibt die Fußzeile olivgrün.
+  options:
+    choices:
+      - text: Olivgrün / Olive green / Verde oliva
+        value: olive
+      - text: Blau / Blue / Blu
+        value: blue
+      - text: Grau / Gray / Grigio
+        value: gray
+  readonly: false
+  required: false
+  searchable: true
+  sort: 12
+  special: null
+  translations:
+    - language: de-DE
+      translation: Farbe der Fußzeile
+    - language: en-GB
+      translation: Footer background
+    - language: it-IT
+      translation: Sfondo del piè di pagina
+  validation:
+    _or:
+      - footer_color:
+          _null: true
+      - footer_color:
+          _in:
+            - olive
+            - blue
+            - gray
+  validation_message: Bitte wähle eine Farbe aus der Liste.
+  width: half
+schema:
+  name: footer_color
+  table: website_settings
+  data_type: character varying
+  default_value: null
+  max_length: 20
+  numeric_precision: null
+  numeric_scale: null
+  is_nullable: true
+  is_unique: false
+  is_indexed: false
+  is_primary_key: false
+  is_generated: false
+  generation_expression: null
+  has_auto_increment: false
+  foreign_key_table: null
+  foreign_key_column: null

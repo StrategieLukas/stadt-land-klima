@@ -1,0 +1,37 @@
+collection: job_offers
+field: teams
+type: alias
+meta:
+  collection: job_offers
+  conditions: null
+  display: related-values
+  display_options:
+    template: "{{organisation_teams_id.label}}"
+  field: teams
+  group: null
+  hidden: false
+  interface: list-m2m
+  note: Teams, denen diese Stelle auf der Organisationsseite zugeordnet wird. Zur Auswahl stehen nur Teams, die offene Stellen haben können.
+  options:
+    enableCreate: false
+    filter:
+      _and:
+        - accepts_jobs:
+            _eq: true
+    template: "{{organisation_teams_id.label}}"
+  readonly: false
+  required: false
+  searchable: true
+  sort: 9
+  special:
+    - m2m
+  translations:
+    - language: de-DE
+      translation: Teams
+    - language: en-GB
+      translation: Teams
+    - language: it-IT
+      translation: Team
+  validation: null
+  validation_message: null
+  width: full

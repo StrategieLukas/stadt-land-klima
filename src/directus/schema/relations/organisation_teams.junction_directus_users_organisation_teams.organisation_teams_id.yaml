@@ -1,0 +1,21 @@
+collection: junction_directus_users_organisation_teams
+field: organisation_teams_id
+related_collection: organisation_teams
+meta:
+  junction_field: directus_users_id
+  many_collection: junction_directus_users_organisation_teams
+  many_field: organisation_teams_id
+  one_allowed_collections: null
+  one_collection: organisation_teams
+  one_collection_field: null
+  one_deselect_action: delete
+  one_field: members
+  sort_field: null
+schema:
+  table: junction_directus_users_organisation_teams
+  column: organisation_teams_id
+  foreign_key_table: organisation_teams
+  foreign_key_column: id
+  constraint_name: junction_directus_users_organisation_teams_organisation_teams_id_foreign
+  on_update: NO ACTION
+  on_delete: CASCADE

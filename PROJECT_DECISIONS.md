@@ -373,6 +373,20 @@ artifact/host review. No remote installation is implied by these checked files.
   municipality point, then a unique normalized published name/state match.
   Ambiguous/invalid locations are not guessed; unlocated projects remain listed.
   Coordinates/place names are public facts, not automatic translation input.
+- Directus owns team categories, project status, assignments and job eligibility.
+  The importer runs team renames, consolidation, missing seeds and verified
+  membership transfer in one PostgreSQL transaction. Conflicting text or
+  unmapped assignments abort it. Only verified `directus_users.slk_team`
+  assignments are cleared, so later imports respect removals. The target
+  keeps its label and offices. Former officers stay linked as members.
+  Composite indexes and database triggers enforce unique links, stable keys
+  and eligibility for new job links. Disabling jobs hides existing links.
+  Recruiters can manage the links and read limited team metadata.
+- Team keys and aliases are shared by the importer and frontend. Legacy
+  `#team-…` links and `NUXT_AUTHENTIK_MAIL_GROUPS` settings remain valid.
+  Only the opt-in `public_email` is exposed on profiles. Sanitized copies
+  clear this field and discard account credentials. Only the exact active
+  website role and address pairs keep their addresses and get new tokens.
 - German UI uses proper umlauts and `:` for gendered terms. Use informal `du`;
   candidate/party correspondence uses formal `Sie`. New UI copy requires DE/EN/IT
   keys. Use shared brand tokens and preserve CanonicalButton styling.

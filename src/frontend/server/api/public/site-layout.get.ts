@@ -1,4 +1,5 @@
-import { SiteLayoutSchema } from "~/shared/contracts/navigation";
+import { z } from "zod";
+import { SiteLayoutSchema, WebsiteSettingsSchema } from "~/shared/contracts/navigation";
 import { parseCms } from "~/server/utils/parseCms";
 import { cmsRows, cmsRecord } from "~/server/utils/cmsValue";
 import { readItems, readSingleton } from "@directus/sdk";
@@ -13,11 +14,28 @@ function pick(row: Row, fields: string[]): Row {
 
 const pageFields = ["id", "slug", "name", "sort_order", "menus", "icon_svg"];
 
+// The server identity can see more files than anonymous visitors can load.
+const publicLogo = z
+  .object({
+    id: z.uuid(),
+    type: z.enum(["image/jpeg", "image/png", "image/webp", "image/svg+xml"]),
+    folder: z.object({ name: z.literal("public") }),
+  })
+  .transform((file) => file.id)
+  .nullable()
+  .catch(null);
+const cmsSettings = WebsiteSettingsSchema.extend({ logo: publicLogo, logo_dark: publicLogo });
+const settingsFields = cmsSettings
+  .keyof()
+  .options.flatMap((field) =>
+    field === "logo" || field === "logo_dark" ? [`${field}.id`, `${field}.type`, `${field}.folder.name`] : [field],
+  );
+
 export default defineEventHandler(async (event) => {
   setResponseHeader(event, "Cache-Control", "public, max-age=300");
   const client = createDirectusServerClient(event);
 
-  const [pages, navigationConfig] = await Promise.all([
+  const [pages, navigationConfig, websiteSettings] = await Promise.all([
     // Pages: published only (enforced by policy), sorted
     client
       .request(
@@ -36,12 +54,18 @@ export default defineEventHandler(async (event) => {
         }),
       )
       .then(cmsRecord),
+    // Keep navigation and the sitemap available before import or on a failed settings read.
+    client
+      .request(readSingleton("website_settings", { fields: settingsFields }))
+      .then((value) => cmsSettings.nullable().catch(null).parse(value))
+      .catch(() => null),
   ]);
 
   return parseCms(
     SiteLayoutSchema,
     {
       pages: pages.map((p) => pick(p, pageFields)),
+      websiteSettings,
       navigationConfig: pick(navigationConfig, ["header_items", "footer_columns"]),
     },
     event,

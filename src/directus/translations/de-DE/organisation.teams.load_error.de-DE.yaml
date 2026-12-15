@@ -1,0 +1,3 @@
+language: de-DE
+key: organisation.teams.load_error
+value: Die Teams konnten nicht geladen werden.

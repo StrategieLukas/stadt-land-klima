@@ -8,6 +8,7 @@
         <div class="item-row" :class="{ 'is-editing': editingPath === String(idx) }">
           <div class="item-info">
             <span class="item-index">{{ idx + 1 }}.</span>
+            <v-icon v-if="item.icon" :name="item.icon" small />
             <strong class="item-label">{{ item.label || "(kein Label)" }}</strong>
             <span class="item-meta">
               <template v-if="item.link_type === 'external'">
@@ -62,6 +63,7 @@
             <div class="item-row child-row" :class="{ 'is-editing': editingPath === `${idx}.${childIdx}` }">
               <div class="item-info">
                 <span class="connector">└─</span>
+                <v-icon v-if="child.icon" :name="child.icon" small />
                 <strong class="item-label">{{ child.label || "(kein Label)" }}</strong>
                 <span class="item-meta">
                   <template v-if="child.link_type === 'external'">
@@ -151,30 +153,7 @@ import { ref, watch, inject, type Ref } from "vue";
 import type { Page } from "../types";
 import { usePageSearch } from "../usePageSearch";
 import NavItemForm from "./NavItemForm.vue";
-
-interface NavItem {
-  id: string;
-  label: string;
-  link_type: "page" | "external" | "none";
-  page_slug: string | null;
-  external_url: string | null;
-  open_new_tab: boolean;
-  image_id: string | null;
-  description: string;
-  dropdown_layout?: "preview" | "cards" | "list" | undefined;
-  children: NavItem[];
-}
-
-interface EditBuffer {
-  label: string;
-  link_type: "page" | "external" | "none";
-  page_slug: string;
-  external_url: string;
-  open_new_tab: boolean;
-  image_id: string | null;
-  description: string;
-  dropdown_layout: "" | "preview" | "cards" | "list";
-}
+import type { EditBuffer, NavItem } from "./types";
 
 const props = defineProps<{
   value?: string | NavItem[] | null;
@@ -236,6 +215,9 @@ function newEditBufferDefaults(): EditBuffer {
     page_slug: "",
     external_url: "",
     open_new_tab: false,
+    icon: null,
+    text_color: null,
+    text_color_dark: null,
     image_id: null,
     description: "",
     dropdown_layout: "",
@@ -249,6 +231,9 @@ function toStoredLinkFields(buffer: EditBuffer): Omit<NavItem, "id" | "children"
     page_slug: buffer.link_type === "page" ? buffer.page_slug : null,
     external_url: buffer.link_type === "external" ? buffer.external_url : null,
     open_new_tab: buffer.open_new_tab,
+    icon: buffer.icon,
+    text_color: buffer.text_color,
+    text_color_dark: buffer.text_color_dark,
     image_id: buffer.image_id,
     description: buffer.description,
     dropdown_layout: buffer.dropdown_layout || undefined,
@@ -372,6 +357,9 @@ function toggleEdit(path: string, item: NavItem): void {
         page_slug: item.page_slug || "",
         external_url: item.external_url || "",
         open_new_tab: item.open_new_tab,
+        icon: item.icon ?? null,
+        text_color: item.text_color ?? null,
+        text_color_dark: item.text_color_dark ?? null,
         image_id: item.image_id,
         description: item.description,
         dropdown_layout: item.dropdown_layout ?? "",

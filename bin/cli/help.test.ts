@@ -67,6 +67,7 @@ test("incomplete commands show contextual help once and exit unsuccessfully befo
     ["database", "role", "--", "apply"],
     ["check", "release"],
     ["stack", "build", "--env", "production", "--unsafe-skip-podman-version-check"],
+    ["cms", "import", "--env", "production", "--unsafe-skip-podman-version-check"],
     ["check", "--only"],
     ["check", "--output"],
     ["check", "--tail"],

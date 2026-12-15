@@ -6,12 +6,7 @@
     <div class="mx-auto flex w-full max-w-(--breakpoint-xl) items-center gap-3 px-3 py-2">
       <!-- Left: Logo -->
       <NuxtLink to="/" class="shrink-0">
-        <img src="~/assets/images/Stadt-Land-Klima-Logo.svg" class="h-12 w-auto dark:hidden" :alt="$t('logo.alt')" />
-        <img
-          src="~/assets/images/Stadt-Land-Klima-Logo-dark.svg"
-          class="hidden h-12 w-auto dark:block"
-          :alt="$t('logo.alt')"
-        />
+        <WebsiteLogo class="h-12" />
       </NuxtLink>
 
       <!-- Search bar fills remaining space -->
@@ -43,6 +38,7 @@
 </template>
 
 <script setup lang="ts">
+import WebsiteLogo from "~/components/WebsiteLogo.vue";
 import { ref, watch, onMounted, onUnmounted } from "vue";
 import { useSearchPalette } from "~/composables/useSearchPalette";
 import { useMobileHeaderHidden } from "~/composables/useMobileHeaderHidden";

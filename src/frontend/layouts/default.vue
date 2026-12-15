@@ -1,7 +1,11 @@
 <template>
   <!-- Root is a plain block div — nothing here has overflow/transform/will-change
        so the header's sticky top-0 resolves against the viewport scroll container. -->
-  <div class="flex min-h-screen flex-col font-sans text-neutral">
+  <div
+    class="flex min-h-screen flex-col font-sans text-neutral"
+    :data-header-color="websiteSettings?.header_color"
+    :data-footer-color="websiteSettings?.footer_color"
+  >
     <!-- ── Header: lives ABOVE the DaisyUI drawer so sticky always works ── -->
     <!-- Desktop header: rendered immediately in SSR (isDesktop defaults to true via useState).
          This eliminates the post-hydration lag where main content appeared before the nav bar.
@@ -94,6 +98,7 @@ import { SiteLayoutSchema } from "~/shared/contracts/navigation";
 import type { NuxtApp } from "#app";
 import { ref, onMounted, onUnmounted, nextTick } from "vue";
 import { useHeaderSpacerHeight } from "~/composables/useHeaderHeight";
+import { websiteSettingsKey } from "~/composables/useWebsiteSettings";
 const fetchContent = useContentFetch();
 
 const { $locale } = useNuxtApp();
@@ -204,11 +209,13 @@ const cachedPayload = (key: string, nuxtApp: NuxtApp) => {
 
 const { data: layoutData } = await useAsyncData("site-layout", fetchLayout, {
   getCachedData: cachedPayload,
-  default: () => ({ pages: [], navigationConfig: null }),
+  default: () => ({ pages: [], navigationConfig: null, websiteSettings: null }),
 });
 
 const pages = computed(() => layoutData.value?.pages || []);
 const navigationConfig = computed(() => layoutData.value?.navigationConfig);
+const websiteSettings = computed(() => layoutData.value?.websiteSettings ?? null);
+provide(websiteSettingsKey, websiteSettings);
 
 useHead({
   htmlAttrs: {

@@ -12,16 +12,24 @@ meta:
   hidden: false
   icon: groups
   item_duplication_fields: null
-  note: Ressorts/Aufgabenbereiche der Organisation (Farbe, E-Mail, Aufgaben)
+  note: Teams der Organisation (Kategorie, Farbe, Kontakt, Aufgaben, Mitglieder und Stellen)
   preview_url: null
   singleton: false
   sort: 5
   sort_field: sort
   translations:
     - language: de-DE
-      plural: Ressorts
-      singular: Ressort
-      translation: Ressorts
+      plural: Teams
+      singular: Team
+      translation: Teams
+    - language: en-GB
+      plural: Teams
+      singular: Team
+      translation: Teams
+    - language: it-IT
+      plural: Team
+      singular: Team
+      translation: Team
   unarchive_value: null
   versioning: false
 schema:

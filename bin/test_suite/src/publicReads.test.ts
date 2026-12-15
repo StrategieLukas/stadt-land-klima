@@ -15,6 +15,7 @@ import { CONTENT_LOCALE_QUERY } from "../../../src/frontend/shared/contentTransl
 import { MapResponseSchema } from "../../../src/frontend/shared/contracts/map.js";
 import { municipalityType } from "../../../src/frontend/shared/municipalityClassification.js";
 import * as contentContracts from "../../../src/frontend/shared/contracts/content.js";
+import * as organisationTeams from "../../../src/frontend/shared/organisationTeams.js";
 import { parseAuthentikMailGroups } from "../../../src/frontend/server/utils/authentikMail.js";
 
 const frontend = createRequire(new URL("../../../src/frontend/package.json", import.meta.url));
@@ -107,14 +108,46 @@ test("organisation teams expose opted-in leaders and checked contacts without pr
   };
   const transport = cms(() => [
     {
-      team_key: "technik",
+      team_key: "tour_ost_2026",
+      label: "Tour",
+      category: "project",
+      status: "completed",
+      accepts_jobs: false,
+      email: null,
+      color: "#9d9d9c",
+      tasks: [],
+      head: null,
+      deputy: null,
+      contacts: [],
+      members: [],
+      // A Team that does not accept jobs never lists one, even when an editor linked it earlier.
+      jobs: [{ job_offers_id: { slug: "stale", role_title: "Stale", type: "volunteer", status: "published" } }],
+    },
+    {
+      team_key: "software_development",
       label: "Technology",
+      category: "topic",
+      status: "active",
+      description: "Builds the website.",
       email: "team@example.org",
       color: "#AFCA0B",
       tasks: [],
       head: leader,
       deputy: { ...leader, id: "hidden-user", show_on_team_page: false },
       contacts: [{ type: "phone", value: "+49 (30) 123-456", label: "Office", private_note: "hidden" }],
+      members: [
+        { directus_users_id: { id: "visible-member", show_on_team_page: true } },
+        { directus_users_id: { id: "visible-member", show_on_team_page: true } },
+        { directus_users_id: { id: "hidden-member", show_on_team_page: false } },
+        { directus_users_id: null },
+      ],
+      jobs: [
+        { job_offers_id: { slug: "developer", role_title: "Developer", type: "volunteer", status: "published" } },
+        { job_offers_id: { slug: "developer", role_title: "Developer", type: "volunteer", status: "published" } },
+        { job_offers_id: { slug: "draft", role_title: "Draft", type: "volunteer", status: "draft" } },
+        { job_offers_id: { slug: "broken", role_title: "Broken", type: "unknown", status: "published" } },
+        { job_offers_id: null },
+      ],
       private_notes: "hidden",
     },
   ]);
@@ -124,6 +157,8 @@ test("organisation teams expose opted-in leaders and checked contacts without pr
     {
       ...transport.dependencies,
       "~/shared/contracts/content": contentContracts,
+      "~/shared/organisationTeams": organisationTeams,
+      "../../utils/publicItems": load("server/utils/publicItems.ts", transport.dependencies),
       "../../utils/authentikMail": { parseAuthentikMailGroups },
       "../../utils/mailRouting": {
         readMailGroup: (_config: unknown, id: string) => {
@@ -132,9 +167,25 @@ test("organisation teams expose opted-in leaders and checked contacts without pr
         },
       },
     },
+    // Environments may still map the former key until their configuration is updated.
     { useRuntimeConfig: () => ({ authentikMailGroups: JSON.stringify({ technik: group }) }) },
   ).default;
-  const [team] = plain(await route({}));
+  const teams = plain(await route({}));
+  // Topic Teams precede project Teams, whatever the CMS sort order.
+  assert.deepEqual(
+    teams.map((entry: Row) => entry.team_key),
+    ["software_development", "tour_ost_2026"],
+  );
+  const [team] = teams;
+  assert.equal(teams[1].status, "completed");
+  assert.equal(teams[1].accepts_jobs, false);
+  assert.deepEqual(teams[1].jobs, []);
+  // Records written before the flag existed keep their jobs section.
+  assert.equal(teams[0].accepts_jobs, true);
+  assert.equal(team.category, "topic");
+  assert.equal(team.description, "Builds the website.");
+  assert.deepEqual(team.member_ids, ["visible-member"]);
+  assert.deepEqual(team.jobs, [{ slug: "developer", role_title: "Developer", type: "volunteer" }]);
   assert.deepEqual(team.head, { id: "visible-user", first_name: "Visible", last_name: "Leader", avatar: null });
   assert.equal(team.deputy, null);
   assert.equal(team.label, "Technology group");
@@ -144,7 +195,120 @@ test("organisation teams expose opted-in leaders and checked contacts without pr
   const fields = transport.commands[0]!.query.fields as string[];
   assert.ok(fields.includes("head.show_on_team_page"));
   assert.ok(fields.includes("deputy.avatar"));
+  assert.ok(fields.includes("members.directus_users_id.show_on_team_page"));
+  assert.ok(fields.includes("jobs.job_offers_id.status"));
+  assert.ok(fields.includes("accepts_jobs"));
   assert.ok(!fields.some((field) => field === "*" || field.endsWith(".email") || field.endsWith(".token")));
+});
+
+test("Lokalteam locations expose one rounded point per team and nothing else", async () => {
+  const reads: Row[] = [];
+  const transport = cms(() => []);
+  let allowed = true;
+  const route = load(
+    "server/api/public/localteam-locations.get.ts",
+    {
+      "~/server/utils/rateLimit": {
+        rateLimit: (_event: unknown, key: string) => {
+          assert.equal(key, "localteam-locations");
+          return allowed;
+        },
+      },
+      ...transport.dependencies,
+      "~/shared/contracts/content": contentContracts,
+      "../../utils/publicItems": {
+        readPublicItems: async (collection: string, query: Row, maximum: number) => {
+          assert.equal(maximum, 15000);
+          reads.push({ collection, query: plain(query) });
+          return [
+            { localteam_id: "team-a", geolocation: { type: "Point", coordinates: [13.404954, 52.520008] } },
+            // A second municipality of the same Lokalteam does not add a second dot.
+            { localteam_id: "team-a", geolocation: { type: "Point", coordinates: [11.5, 48.1] } },
+            { localteam_id: 7, geolocation: { type: "Point", coordinates: [9.993682, 53.551086] }, name: "private" },
+            { localteam_id: "team-c", geolocation: null },
+          ];
+        },
+      },
+    },
+    {
+      defineCachedFunction: (read: unknown, options: Row) => {
+        assert.equal(options.swr, false);
+        assert.equal(options.maxAge, 60);
+        return read;
+      },
+    },
+  ).default;
+  const headers: Record<string, string> = {};
+  const locations = plain(
+    await route({ node: { res: { setHeader: (key: string, value: string) => (headers[key] = value) } } }),
+  );
+  assert.deepEqual(locations, [
+    [13.4, 52.52],
+    [9.99, 53.55],
+  ]);
+  allowed = false;
+  await assert.rejects(route({}), { statusCode: 429 });
+  assert.equal(reads.length, 1);
+  assert.equal(reads[0]!.collection, "municipalities");
+  const query = reads[0]!.query as Row;
+  assert.deepEqual(query.fields, ["localteam_id", "geolocation"]);
+  assert.deepEqual(query.filter, {
+    status: { _eq: "published" },
+    localteam_id: { _nnull: true, status: { _eq: "published" } },
+    geolocation: { _nnull: true },
+  });
+});
+
+test("organisation members expose only the public contract and opt-in email", async () => {
+  const commands: Row[] = [];
+  const route = load(
+    "server/api/org-members.get.ts",
+    {
+      "@directus/sdk": { readUsers: (query: Row) => ({ collection: "directus_users", query }) },
+      "~/shared/contracts/content": contentContracts,
+      "../utils/directusServerClient": {
+        createDirectusServerClient: () => ({
+          request: async (command: Row) => {
+            commands.push(plain(command));
+            return [
+              {
+                id: "member",
+                first_name: "Ada",
+                last_name: "Example",
+                avatar: null,
+                bio: "<ul><li>Maps</li></ul>",
+                email: "login@example.org",
+                password: "hidden",
+                public_email: "ada@example.org",
+                teams: [
+                  { organisation_teams_id: { team_key: "board" } },
+                  { organisation_teams_id: { team_key: "board" } },
+                  { organisation_teams_id: null },
+                ],
+              },
+              { id: "invalid-email", avatar: null, public_email: "not an address" },
+            ];
+          },
+        }),
+      },
+    },
+    { defineEventHandler: (handler: unknown) => handler },
+  ).default;
+  const [member, invalid] = plain(await route({}));
+  assert.deepEqual(member, {
+    id: "member",
+    first_name: "Ada",
+    last_name: "Example",
+    avatar: null,
+    bio: "<ul><li>Maps</li></ul>",
+    public_email: "ada@example.org",
+  });
+  assert.equal(invalid.public_email, null);
+  const query = commands[0]!.query;
+  assert.deepEqual(query.filter, { show_on_team_page: { _eq: true } });
+  assert.ok(!query.fields.includes("email"));
+  assert.ok(!query.fields.some((field: string) => field.startsWith("teams.")));
+  assert.ok(!query.fields.some((field: string) => field === "*" || field.includes("password")));
 });
 
 test("organisation contacts preserve legacy email and reject injected links, headers and invalid phone numbers", () => {
@@ -166,6 +330,10 @@ test("organisation contacts preserve legacy email and reject injected links, hea
   ])
     assert.equal(contentContracts.OrganisationContactSchema.safeParse(contact).success, false);
   const legacy = contentContracts.OrganisationTeamSchema.parse({ team_key: "technik" });
+  assert.equal(legacy.category, "topic");
+  assert.equal(legacy.status, "active");
+  assert.deepEqual(legacy.member_ids, []);
+  assert.deepEqual(legacy.jobs, []);
   assert.equal(legacy.head, null);
   assert.equal(legacy.deputy, null);
   assert.deepEqual(legacy.contacts, []);
@@ -623,6 +791,7 @@ test("area search distinguishes outdated, in-progress and unavailable external d
 
 test("site layout reads the navigation singleton, retains nested links and strips private fields", async () => {
   const transport = cms((command) => {
+    if (command.collection === "website_settings") throw new Error("Singleton unavailable before import");
     if (command.collection === "navigation_config") {
       assert.equal((command as Row).singleton, true);
       return {
@@ -632,7 +801,13 @@ test("site layout reads the navigation singleton, retains nested links and strip
             label: "Start",
             link_type: "page",
             page_slug: "start",
-            children: [{ id: "child", label: "Child", private: "secret" }],
+            icon: "location_city",
+            text_color: "#006e94",
+            text_color_dark: "#B7ECFA",
+            children: [
+              { id: "child", label: "Child", icon: "mdi:leaf", text_color: "#337733", private: "secret" },
+              { id: "bad", icon: "<svg>", text_color: "red;display:none", text_color_dark: "url(secret)" },
+            ],
           },
         ],
         footer_columns: [],
@@ -657,12 +832,64 @@ test("site layout reads the navigation singleton, retains nested links and strip
   });
   const route = load("server/api/public/site-layout.get.ts", transport.dependencies).default;
   const result = plain(await route({}));
-  assert.equal(result.navigationConfig.header_items[0].children[0].label, "Child");
+  const item = result.navigationConfig.header_items[0];
+  assert.equal(item.icon, "material-symbols:location-city");
+  assert.equal(item.text_color, "#006e94");
+  assert.equal(item.text_color_dark, "#B7ECFA");
+  assert.equal(item.children[0].label, "Child");
+  assert.equal(item.children[0].icon, "mdi:leaf");
+  assert.equal(item.children[0].text_color, "#337733");
+  assert.equal(item.children[1].icon, null);
+  assert.equal(item.children[1].text_color, null);
+  assert.equal(item.children[1].text_color_dark, null);
+  assert.equal(result.websiteSettings, null);
   assert.equal(result.municipalities, undefined);
   assert.equal(result.pages[0].contents, undefined);
   assert.deepEqual(result.pages[0].menus, ["main", "dock"]);
   assert.match(result.pages[0].icon_svg, /viewBox/);
   assert.doesNotMatch(JSON.stringify(result), /secret|private|preview_token/);
+});
+
+test("site layout projects website settings and rejects private logos and unsafe overrides", async () => {
+  let headerColor = "blue";
+  const logo = { id: "dd9b09b2-2183-4f34-814f-a709b8c17a3b", type: "image/svg+xml" };
+  const transport = cms((command) => {
+    if (command.collection === "pages") return [];
+    if (command.collection === "navigation_config") return {};
+    return {
+      footer_address: "  Club\nStreet  ",
+      footer_board_en: "Chair",
+      footer_bank_details: "   ",
+      footer_copyright: "© Club",
+      footer_copyright_url: "javascript:alert(1)",
+      header_color: headerColor,
+      footer_color: "url(https://example.org)",
+      logo: { ...logo, folder: { name: "public" } },
+      logo_dark: { ...logo, folder: { name: "private" } },
+      internal: "secret",
+    };
+  });
+  const route = load("server/api/public/site-layout.get.ts", transport.dependencies).default;
+  const { websiteSettings } = plain(await route({}));
+  const read = transport.commands.find(({ collection }) => collection === "website_settings");
+  assert.equal((read as Row).singleton, true);
+  assert.ok(read?.query.fields.includes("logo.folder.name"));
+  assert.ok(!read?.query.fields.includes("*"));
+  assert.deepEqual(websiteSettings, {
+    footer_address: "Club\nStreet",
+    footer_bank_details: null,
+    footer_board: null,
+    footer_board_en: "Chair",
+    footer_board_it: null,
+    footer_copyright: "© Club",
+    footer_copyright_url: null,
+    logo: logo.id,
+    logo_dark: null,
+    header_color: "blue",
+    footer_color: null,
+  });
+  headerColor = "neutral";
+  assert.equal((await route({})).websiteSettings.header_color, "neutral");
 });
 
 test("municipality social image returns 429 before reading or rendering", async () => {

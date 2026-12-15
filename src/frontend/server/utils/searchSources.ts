@@ -1,7 +1,7 @@
+import { ORGANISATION_TEAM_KEY } from "../../shared/organisationTeamKeys.ts";
+import { staticSearchMessages } from "../../shared/staticSearchMessages.ts";
 import { readItems } from "@directus/sdk";
 import { z } from "zod";
-import { isOrganisationTeamKey, ORGANISATION_TEAM_LABELS } from "../../shared/organisationTeams.ts";
-import { staticSearchMessages } from "../../shared/staticSearchMessages.ts";
 import type { createDirectusServerClient } from "./directusServerClient";
 import { parseCms } from "./parseCms";
 import { stripHtml, stripMd, type SiteContentDoc } from "./extractContent";
@@ -45,7 +45,12 @@ export const SEARCH_SOURCES = {
     ],
     filter: { status: { _eq: "published" }, tour: { status: { _eq: "published" } } },
   },
-  team: { collection: "organisation_teams", idField: "team_key", fields: ["team_key", "label", "tasks"], filter: {} },
+  team: {
+    collection: "organisation_teams",
+    idField: "team_key",
+    fields: ["team_key", "label", "description", "tasks"],
+    filter: {},
+  },
 } as const;
 export type SearchSourceType = keyof typeof SEARCH_SOURCES;
 export function isSearchSourceType(type: string): type is SearchSourceType {
@@ -67,15 +72,23 @@ const clean = (...values: unknown[]) =>
 
 export function buildSourceDoc(type: SearchSourceType, input: unknown): SiteContentDoc | null {
   if (type === "team") {
-    const row = parseCms(z.object({ team_key: z.string(), label: text, tasks: z.array(z.string()).nullish() }), input);
-    if (!isOrganisationTeamKey(row.team_key)) return null;
-    const keys = ORGANISATION_TEAM_LABELS[row.team_key];
-    const title = row.label.trim() || keys.map((key) => staticSearchMessages["de-DE"][key]).join(" ");
+    const row = parseCms(
+      z.object({ team_key: z.string(), label: text, description: text, tasks: z.array(z.string()).nullish() }),
+      input,
+    );
+    const title = clean(row.label);
+    if (!title || !ORGANISATION_TEAM_KEY.test(row.team_key)) return null;
+    const key = `organisation.seed.${row.team_key}`;
+    const messages: Record<keyof typeof staticSearchMessages, Readonly<Record<string, string>>> = staticSearchMessages;
+    const translations =
+      messages["de-DE"][key] === title
+        ? [messages["en-GB"][key], messages["it-IT"][key]].filter((value) => value !== title)
+        : [];
     return {
       id: `team_${row.team_key}`,
       type,
-      title: clean(title),
-      text: clean(title, ...(row.tasks ?? [])),
+      title,
+      text: clean(title, ...translations, row.description, ...(row.tasks ?? [])),
       url: `/organisation#team-${row.team_key}`,
       meta: null,
     };

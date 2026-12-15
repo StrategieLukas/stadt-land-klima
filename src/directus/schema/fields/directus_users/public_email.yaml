@@ -1,0 +1,55 @@
+collection: directus_users
+field: public_email
+type: string
+meta:
+  collection: directus_users
+  conditions: null
+  display: null
+  display_options: null
+  field: public_email
+  group: null
+  hidden: false
+  interface: input
+  note: Optional. Wird auf der öffentlichen Teamseite angezeigt. Die Login-E-Mail-Adresse wird nie veröffentlicht.
+  options:
+    placeholder: vorname@stadt-land-klima.de
+    trim: true
+  readonly: false
+  required: false
+  searchable: true
+  sort: 996
+  special: null
+  translations:
+    - language: de-DE
+      translation: Öffentliche E-Mail-Adresse
+    - language: en-GB
+      translation: Public email address
+    - language: it-IT
+      translation: Indirizzo email pubblico
+  validation:
+    _or:
+      - public_email:
+          _null: true
+      - public_email:
+          _eq: ""
+      - public_email:
+          _regex: ^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$
+  validation_message: Bitte eine gültige E-Mail-Adresse eingeben.
+  width: half
+schema:
+  name: public_email
+  table: directus_users
+  data_type: character varying
+  default_value: null
+  max_length: 255
+  numeric_precision: null
+  numeric_scale: null
+  is_nullable: true
+  is_unique: false
+  is_indexed: false
+  is_primary_key: false
+  is_generated: false
+  generation_expression: null
+  has_auto_increment: false
+  foreign_key_table: null
+  foreign_key_column: null

@@ -10,7 +10,7 @@ meta:
   group: null
   hidden: false
   interface: list
-  note: Öffentliche Kontaktmöglichkeiten des Ressorts. Die bestehende E-Mail-Adresse wird weiterhin angezeigt.
+  note: Öffentliche Kontaktmöglichkeiten des Teams. Die bestehende E-Mail-Adresse wird weiterhin angezeigt.
   options:
     template: "{{label}} {{value}}"
     limit: 20
@@ -45,7 +45,7 @@ meta:
   readonly: false
   required: false
   searchable: true
-  sort: 10
+  sort: 13
   special:
     - cast-json
   translations:

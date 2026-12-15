@@ -1,0 +1,40 @@
+collection: organisation_teams
+field: jobs
+type: alias
+meta:
+  collection: organisation_teams
+  conditions:
+    - name: OnlyWhenTeamAcceptsJobs
+      hidden: true
+      readonly: true
+      rule:
+        _and:
+          - accepts_jobs:
+              _eq: false
+  display: related-values
+  display_options:
+    template: "{{job_offers_id.role_title}}"
+  field: jobs
+  group: null
+  hidden: false
+  interface: list-m2m
+  note: Nur veröffentlichte Stellen erscheinen öffentlich.
+  options:
+    enableCreate: false
+    template: "{{job_offers_id.role_title}}"
+  readonly: false
+  required: false
+  searchable: true
+  sort: 16
+  special:
+    - m2m
+  translations:
+    - language: de-DE
+      translation: Stellen
+    - language: en-GB
+      translation: Jobs
+    - language: it-IT
+      translation: Offerte di lavoro
+  validation: null
+  validation_message: null
+  width: full

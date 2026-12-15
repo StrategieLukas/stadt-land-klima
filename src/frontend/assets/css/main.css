@@ -371,10 +371,30 @@ html[data-theme="staedteChallengeDark"] {
   color-scheme: dark;
 }
 
-.slk-header-surface {
-  background-color: color-mix(in srgb, var(--slk-surface) 82%, transparent);
+[data-header-color="green"] .slk-header-surface,
+[data-header-color="green"].slk-navigation-surface {
+  --slk-header-bg: var(--slk-green-tint);
+}
+[data-header-color="blue"] .slk-header-surface,
+[data-header-color="blue"].slk-navigation-surface {
+  --slk-header-bg: var(--slk-blue-tint);
+}
+[data-header-color="orange"] .slk-header-surface,
+[data-header-color="orange"].slk-navigation-surface {
+  --slk-header-bg: var(--slk-orange-tint);
+}
+.slk-header-surface,
+.slk-navigation-surface {
+  background-color: color-mix(in srgb, var(--slk-header-bg, var(--slk-surface)) 82%, transparent);
   -webkit-backdrop-filter: blur(16px);
   backdrop-filter: blur(16px);
+}
+
+[data-footer-color="blue"] .slk-site-footer {
+  @apply bg-stats-dark;
+}
+[data-footer-color="gray"] .slk-site-footer {
+  @apply bg-gray;
 }
 
 .slk-cms-step-row {
@@ -425,14 +445,9 @@ html[data-theme="staedteChallengeDark"] .slk-home-step-icon {
   box-shadow: 0 6px 12px -6px color-mix(in srgb, var(--slk-shadow-color) 85%, transparent);
 }
 .slk-timeline-links {
-  width: calc(100% - 2rem);
-  max-width: calc(var(--breakpoint-xl) - 2rem);
+  width: calc(100% - 2 * var(--slk-page-gutter));
+  max-width: var(--breakpoint-xl);
   margin-inline: auto;
-}
-@media (min-width: 640px) {
-  .slk-timeline-links {
-    width: calc(100% - 3rem);
-  }
 }
 .slk-timeline-pill,
 .slk-news-filter {
@@ -1541,20 +1556,16 @@ html[data-theme="staedteChallengeDark"] .border-yellow-200 {
   border-color: var(--slk-border-strong) !important;
 }
 
-html[data-theme="staedteChallengeDark"] .border-gray\/10 {
-  border-color: var(--color-solid-gray-10) !important;
-}
-
+/* Translucent grey borders use the dark border tokens. The light-theme solid greys (#eee–#969696)
+   read as near-white outlines on dark surfaces. */
+html[data-theme="staedteChallengeDark"] .border-gray\/10,
 html[data-theme="staedteChallengeDark"] .border-gray\/20 {
-  border-color: var(--color-solid-gray-20) !important;
+  border-color: var(--slk-border) !important;
 }
 
-html[data-theme="staedteChallengeDark"] .border-gray\/30 {
-  border-color: var(--color-solid-gray-30) !important;
-}
-
+html[data-theme="staedteChallengeDark"] .border-gray\/30,
 html[data-theme="staedteChallengeDark"] .border-gray\/60 {
-  border-color: var(--color-solid-gray-60) !important;
+  border-color: var(--slk-border-strong) !important;
 }
 
 html[data-theme="staedteChallengeDark"] .border-\[\#16BAE7\]\/20 {

@@ -1,3 +1,4 @@
+import { CONTENT_TRANSLATION_SOURCE_FIELDS } from "../../../src/directus/cli/shared/contentTranslationSources.js";
 import { requestErrorStatus } from "../../../src/frontend/shared/requestError.js";
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -282,6 +283,17 @@ test("navigation respects translation keys and recursively translates fallback l
   assert.equal(result.data.navigationConfig.header_items[1]?.label, "Unchanged");
 });
 
+test("team contact changes trigger translation of the label alone", async () => {
+  assert.ok(CONTENT_TRANSLATION_SOURCE_FIELDS.organisation_teams?.includes("contacts"));
+  const contact = { label: "Büro", value: "office@example.org", type: "email" };
+  const result = await preparedTranslator()(
+    [{ contacts: [contact] }],
+    "it-IT",
+    policy("/api/public/organisation-teams"),
+  );
+  assert.deepEqual(result.data, [{ contacts: [{ ...contact, label: "it-IT:Büro" }] }]);
+});
+
 test("all registered public response families select their actual DTO shape", async () => {
   const fixtures: Record<string, unknown> = {
     "/api/public/pages/slug": { page: { name: "Text", contents: "Text" } },
@@ -304,7 +316,9 @@ test("all registered public response families select their actual DTO shape", as
       directusData: { ratingsBySector: { energy: [{ current_progress: "Text", measure: { name: "Text" } }] } },
     },
     "/api/public/ratings": { ratings: [{ measure_id: { name: "Text" }, measure: { name: "Text" } }] },
-    "/api/public/organisation-teams": [{ label: "Text", tasks: ["Text"] }],
+    "/api/public/organisation-teams": [
+      { label: "Text", description: "Text", tasks: ["Text"], jobs: [{ role_title: "Text" }] },
+    ],
     "/api/org-members": [{ bio: "Text" }],
     "/api/public/data-page-config": { config: { under_construction_explanation: "Text" } },
     "/api/public/tours": { tours: [{ title: "Text" }] },

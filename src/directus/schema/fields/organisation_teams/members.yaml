@@ -1,0 +1,33 @@
+collection: organisation_teams
+field: members
+type: alias
+meta:
+  collection: organisation_teams
+  conditions: null
+  display: related-values
+  display_options:
+    template: "{{directus_users_id.first_name}} {{directus_users_id.last_name}}"
+  field: members
+  group: null
+  hidden: false
+  interface: list-m2m
+  note: Nur Personen mit „Auf Teamseite anzeigen“ erscheinen öffentlich.
+  options:
+    enableCreate: false
+    template: "{{directus_users_id.first_name}} {{directus_users_id.last_name}}"
+  readonly: false
+  required: false
+  searchable: true
+  sort: 14
+  special:
+    - m2m
+  translations:
+    - language: de-DE
+      translation: Mitglieder
+    - language: en-GB
+      translation: Members
+    - language: it-IT
+      translation: Membri
+  validation: null
+  validation_message: null
+  width: full

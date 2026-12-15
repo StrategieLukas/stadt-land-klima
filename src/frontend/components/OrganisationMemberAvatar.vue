@@ -2,7 +2,7 @@
   <button
     type="button"
     class="group flex min-w-0 shrink-0 cursor-pointer flex-col items-center gap-1 rounded-lg p-1 text-center focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-(--slk-text-strong)"
-    :class="role ? 'w-28' : 'w-16'"
+    :class="role ? 'w-28' : 'w-20'"
     :title="fullName"
     @click="$emit('select', member.id)"
   >
@@ -20,9 +20,11 @@
       />
       <span v-else class="text-sm font-bold text-(--slk-text-strong)">{{ initials }}</span>
     </span>
-    <span class="line-clamp-2 w-full text-xs leading-tight font-semibold break-words text-(--slk-text-strong)">{{
-      fullName
-    }}</span>
+    <!-- First and last name on their own lines; long names truncate instead of breaking mid-word. -->
+    <span class="w-full text-xs leading-tight font-semibold text-(--slk-text-strong)">
+      <span class="block truncate">{{ member.first_name }}</span>
+      <span class="block truncate">{{ member.last_name }}</span>
+    </span>
     <span v-if="role" class="w-full text-xs leading-tight font-medium text-(--slk-text-muted)">{{ role }}</span>
   </button>
 </template>

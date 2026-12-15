@@ -23,15 +23,15 @@ Preserve already displayed content while its replacement loads. For tour station
 
 ## Directus schema & permissions workflow
 
-All Directus configuration is **code-first**: the source of truth lives in YAML files under `src/directus/`. Changes are applied by running `import-all.sh` inside the Directus container. **Never make manual DB edits to replace what a YAML + import can do.**
+All Directus configuration is **code-first**: the source of truth lives in YAML files under `src/directus/`. Changes are applied with `./bin/slk cms import`, which runs `src/directus/cli/import-all.sh` inside the Directus container. **Never make manual DB edits to replace what a YAML + import can do.**
 
 ### Applying changes
 
 ```bash
-./bin/slk stack compose --env development -- exec directus /directus/cli/import-all.sh
+./bin/slk cms import --env development
 ```
 
-> From the repo root (not from `bin/` — that script uses a relative path that breaks outside its directory).
+> Run it from the repository root. On a development host with Podman older than 5.4, add `--unsafe-skip-podman-version-check` (see [the override instructions](PODMAN.md#unsafe-development-version-override)).
 
 ### Adding a new collection field
 
@@ -49,7 +49,7 @@ alter table "<table>" alter column "id" drop not null — column "id" is in a pr
 
 The frontend reads public website data through Nuxt `/api/public/*` routes. Server-side CMS requests use the **private Frontend-Server identity** (`src/directus/policies/Frontend-Server.yaml`); never serialize that credential into public runtime configuration or use it in browser SDK code. `Frontend-Public` is the minimal asset identity, and `Frontend-Preview` is an isolated server-only preview verifier. Editor requests use personal authorization behind opaque HttpOnly website sessions.
 
-**Never change `src/directus/roles/public.yaml` or public-role permissions.** For a new website collection, add the minimum fields and publication/ownership filters to the private service policy, expose an explicit checked DTO in a Nuxt route, then run `import-all.sh`. Inspect existing routes before adding access; do not blindly grant `*` fields. The legacy Frontend identity exists for coordinated retirement, not new browser integration.
+**Never change `src/directus/roles/public.yaml` or public-role permissions.** For a new website collection, add the minimum fields and publication/ownership filters to the private service policy, expose an explicit checked DTO in a Nuxt route, then run `./bin/slk cms import`. Inspect existing routes before adding access; do not blindly grant `*` fields. The legacy Frontend identity exists for coordinated retirement, not new browser integration.
 
 ### Custom interface extensions
 

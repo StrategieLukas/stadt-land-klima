@@ -11,6 +11,7 @@ const publicCollections = new Set([
   "pages",
   "success_project_tour_stops",
   "success_project_tours",
+  "website_settings",
 ]);
 
 /** Use only the known public read target. Ignore IDs and every query parameter. */

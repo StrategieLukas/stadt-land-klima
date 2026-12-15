@@ -16,6 +16,8 @@ export interface NavigationItem {
   open_new_tab?: boolean | undefined;
   image_id?: string | null | undefined;
   icon?: string | null | undefined;
+  text_color?: string | null | undefined;
+  text_color_dark?: string | null | undefined;
   links?: NavigationItem[] | undefined;
   children?: NavigationItem[] | null | undefined;
 }

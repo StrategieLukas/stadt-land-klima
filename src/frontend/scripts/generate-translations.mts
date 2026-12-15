@@ -1,6 +1,5 @@
 import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { parse } from "yaml";
-import { ORGANISATION_TEAM_LABELS } from "../shared/organisationTeams.ts";
 import { PUBLIC_NUXT_ROUTES } from "../shared/publicRoutes.ts";
 const root = new URL("../../directus/translations/", import.meta.url);
 if (readdirSync(root).some((name) => name.endsWith(".yaml")))
@@ -8,10 +7,7 @@ if (readdirSync(root).some((name) => name.endsWith(".yaml")))
 const languages = ["de-DE", "en-GB", "it-IT"];
 const seoMessages: Record<string, Record<string, string>> = {};
 const jobShareMessages: Record<string, Record<string, string>> = {};
-const staticSearchKeys = new Set<string>([
-  ...PUBLIC_NUXT_ROUTES.flatMap((route) => [route.titleKey, ...route.textKeys]),
-  ...Object.values(ORGANISATION_TEAM_LABELS).flat(),
-]);
+const staticSearchKeys = new Set<string>(PUBLIC_NUXT_ROUTES.flatMap((route) => [route.titleKey, ...route.textKeys]));
 const staticSearchMessages: Record<string, Record<string, string>> = {};
 const sets = languages.map((language) => {
   const seo: Record<string, string> = {};
@@ -42,7 +38,7 @@ const sets = languages.map((language) => {
     keys.add(entry.key);
     if (entry.key.startsWith("seo.")) seo[entry.key] = entry.value;
     if (entry.key.startsWith("jobs.")) jobs[entry.key] = entry.value;
-    if (staticSearchKeys.has(entry.key)) search[entry.key] = entry.value;
+    if (staticSearchKeys.has(entry.key) || entry.key.startsWith("organisation.seed.")) search[entry.key] = entry.value;
   }
   return keys;
 });

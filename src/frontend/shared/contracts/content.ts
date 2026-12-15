@@ -1,5 +1,7 @@
 import { z } from "zod";
 import { ProjectPointSchema, ProjectMunicipalitySchema, ProjectMapLocationSchema } from "../projectMap";
+import { ORGANISATION_TEAM_CATEGORIES, ORGANISATION_TEAM_STATUSES } from "../organisationTeams";
+import { JobTypeSchema } from "./jobs";
 
 export const EntityIdSchema = z.union([z.string().min(1), z.number().int()]);
 export const NullableTextSchema = z
@@ -60,11 +62,30 @@ export const OrganisationContactSchema = z.discriminatedUnion("type", [
   }),
 ]);
 export type OrganisationContact = z.infer<typeof OrganisationContactSchema>;
+export const OrganisationTeamJobSchema = z.object({
+  slug: z.string().min(1),
+  role_title: z.string(),
+  type: JobTypeSchema,
+});
+export type OrganisationTeamJob = z.infer<typeof OrganisationTeamJobSchema>;
 export const OrganisationTeamSchema = z.object({
   team_key: z.string(),
   label: NullableTextSchema,
+  category: z
+    .enum(ORGANISATION_TEAM_CATEGORIES)
+    .nullish()
+    .transform((value) => value ?? "topic"),
+  status: z
+    .enum(ORGANISATION_TEAM_STATUSES)
+    .nullish()
+    .transform((value) => value ?? "active"),
+  description: NullableTextSchema,
+  /** Teams that never post jobs omit the jobs section on the organisation page. */
+  accepts_jobs: z
+    .boolean()
+    .nullish()
+    .transform((value) => value ?? true),
   email: NullableTextSchema,
-  color: NullableTextSchema,
   head: OrganisationLeaderSchema.nullish().transform((value) => value ?? null),
   deputy: OrganisationLeaderSchema.nullish().transform((value) => value ?? null),
   contacts: z
@@ -76,17 +97,34 @@ export const OrganisationTeamSchema = z.object({
     .array(z.string())
     .nullish()
     .transform((value) => value ?? []),
+  /** IDs of public team-page profiles assigned to this Team. */
+  member_ids: z
+    .array(z.string())
+    .nullish()
+    .transform((value) => value ?? []),
+  jobs: z
+    .array(OrganisationTeamJobSchema)
+    .nullish()
+    .transform((value) => value ?? []),
 });
+export type OrganisationTeam = z.infer<typeof OrganisationTeamSchema>;
+/** Rounded `[longitude, latitude]` per Lokalteam for the organisation map thumbnail. */
+export const LocalteamLocationsSchema = z
+  .array(z.tuple([z.number().min(-180).max(180), z.number().min(-90).max(90)]))
+  .max(5000);
 export const TeamMemberSchema = z.object({
   id: z.string(),
   first_name: NullableTextSchema,
   last_name: NullableTextSchema,
   avatar: z.string().nullable(),
   bio: NullableTextSchema,
-  slk_team: z
-    .array(z.string())
+  /** Opt-in team-page address; the Directus login email is never part of this contract. */
+  public_email: z
+    .email()
+    .max(255)
     .nullish()
-    .transform((value) => value ?? []),
+    .catch(null)
+    .transform((value) => value ?? null),
 });
 export type TeamMember = z.infer<typeof TeamMemberSchema>;
 

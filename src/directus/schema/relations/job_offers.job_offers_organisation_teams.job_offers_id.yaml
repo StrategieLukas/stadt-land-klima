@@ -1,0 +1,21 @@
+collection: job_offers_organisation_teams
+field: job_offers_id
+related_collection: job_offers
+meta:
+  junction_field: organisation_teams_id
+  many_collection: job_offers_organisation_teams
+  many_field: job_offers_id
+  one_allowed_collections: null
+  one_collection: job_offers
+  one_collection_field: null
+  one_deselect_action: delete
+  one_field: teams
+  sort_field: null
+schema:
+  table: job_offers_organisation_teams
+  column: job_offers_id
+  foreign_key_table: job_offers
+  foreign_key_column: id
+  constraint_name: job_offers_organisation_teams_job_offers_id_foreign
+  on_update: NO ACTION
+  on_delete: CASCADE
