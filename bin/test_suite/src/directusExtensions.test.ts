@@ -548,6 +548,15 @@ test("REST Insights panels preserve query permissions, variables, refresh and ex
   assert.equal(requests.at(-1)?.signal.aborted, true);
 });
 
+test("Wahlcheck completion counter has no input maximum", () => {
+  const field = new URL("../schema/fields/elections/wahlcheck_completion_count.yaml", extensions);
+  const { meta } = frontend("yaml").parse(readFileSync(field, "utf8"));
+  assert.equal(meta.readonly, true);
+  assert.equal(meta.options.min, 0);
+  // Directus treats an explicit null maximum as zero when comparing positive counts.
+  assert.equal(Object.hasOwn(meta.options, "max"), false);
+});
+
 test("Wahlcheck categories constrain reads, mutations and profile escalation in checked YAML", () => {
   const yaml = frontend("yaml");
   const read = (path: string) => yaml.parse(readFileSync(new URL(`../${path}`, extensions), "utf8"));

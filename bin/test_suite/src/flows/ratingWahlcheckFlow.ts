@@ -606,13 +606,13 @@ async function completePublicWahlcheck(
     for (const question of displayedQuestions) {
       const radio = page.locator(`input[name="question-${question.id}"]`).first();
       await radio.waitFor({ state: "visible", timeout: 30_000 });
-      await radio.click({ force: true });
+      await radio.click();
     }
 
     const weightCheckbox = page.locator('input[type="checkbox"].checkbox-primary').first();
     await weightCheckbox.waitFor({ state: "visible", timeout: 30_000 });
     await assertWahlcheckLogoLayout(page, "Summary step", customLogoId);
-    await weightCheckbox.check({ force: true });
+    await weightCheckbox.check();
     await page.getByTestId("wahlcheck-summary-next").click();
 
     for (const name of candidateNames) {
@@ -932,7 +932,7 @@ async function completeWahlcheckForCounterRegression(
   for (const question of questions) {
     const radio = page.locator(`input[name="question-${question.id}"]`).first();
     await radio.waitFor({ state: "visible", timeout: 30_000 });
-    await radio.click({ force: true });
+    await radio.click();
   }
 
   await page.locator('input[type="checkbox"].checkbox-primary').first().waitFor({ state: "visible", timeout: 30_000 });
