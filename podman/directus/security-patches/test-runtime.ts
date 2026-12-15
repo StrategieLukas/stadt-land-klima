@@ -460,6 +460,32 @@ await check("mail rendering rejects traversal/symlinks and preserves layouts and
   }
 });
 
+await check("Mistral thinking chunks stay separate from the streamed chat answer", async () => {
+  const { createOpenAICompatible } = api("@ai-sdk/openai-compatible");
+  const { streamText } = api("ai");
+  const model = "mistral-large-latest";
+  const chunks = [[{ type: "thinking", thinking: [{ type: "text", text: "Der" }] }], "Hallo", null].map((content) => ({
+    object: "chat.completion.chunk",
+    model,
+    choices: [{ index: 0, delta: { content }, finish_reason: content === null ? "stop" : null }],
+  }));
+  const stream = chunks.map((chunk) => `data: ${JSON.stringify(chunk)}\n\n`).join("") + "data: [DONE]\n\n";
+  const mistral = createOpenAICompatible({
+    name: "Mistral",
+    baseURL: "https://mistral.invalid/v1",
+    apiKey: "fixture",
+    fetch: async () => new Response(stream, { headers: { "Content-Type": "text/event-stream" } }),
+  });
+  const result = streamText({ model: mistral(model), prompt: "Hallo", maxRetries: 0 });
+  // A rejected thinking chunk can still be followed by a successful text delta and finish.
+  for await (const event of result.fullStream) {
+    if (event.type === "error") throw event.error;
+  }
+  assert.equal(await result.reasoningText, "Der");
+  assert.equal(await result.text, "Hallo");
+  assert.equal(await result.finishReason, "stop");
+});
+
 await check("AI downloads use validated HTTP agents, bounded transfers and no environment proxy", async () => {
   let options: any;
   const calls: any[] = [];
