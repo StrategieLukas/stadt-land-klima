@@ -1,0 +1,3 @@
+language: de-DE
+key: directus.interfaces.election_actions.no_eligible_measures
+value: Es wurden keine Thesen erstellt. Prüfe, ob es im ausgewählten Katalog bewertete Maßnahmen mit passender Thesenvorlage gibt.

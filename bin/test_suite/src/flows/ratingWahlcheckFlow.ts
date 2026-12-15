@@ -1262,6 +1262,22 @@ export async function runRatingWahlcheckFlow(
       assertIncludes(text, "Review der Thesen anfragen", "Election action interface must expose review request");
       assertNotIncludes(text, "E-Mails versenden", "Candidate email action must be hidden before approval");
 
+      // No eligible measures is an HTTP 200 response. Only intercept the first attempt so the retry is live.
+      await page.route(
+        "**/election-actions/generate",
+        (route) => route.fulfill({ json: { success: false, count: 0, message: "No valid measures found." } }),
+        { times: 1 },
+      );
+      await clickDirectusAction(page, "Thesen generieren");
+      await page.getByText("Es wurden keine Thesen erstellt.", { exact: false }).waitFor({ state: "visible" });
+      const reviewButton = page.locator("button").filter({ hasText: "Review der Thesen anfragen" });
+      assert(await reviewButton.isDisabled(), "An empty generation result must not unlock review");
+      assertNotIncludes(
+        await visibleText(page),
+        "Thesen generiert",
+        "Empty generation must not mark the election as ready",
+      );
+
       await clickDirectusAction(page, "Thesen generieren");
       await page.getByText("Thesen wurden erfolgreich generiert.").waitFor({ state: "visible", timeout: 60_000 });
       await waitFor(

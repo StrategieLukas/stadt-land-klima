@@ -41,7 +41,7 @@
 2. Create a Klimawahlcheck named `AutomatedElectionTest <runId>`.
 3. Open the created Directus election item and verify the custom action UI shows `Thesen generieren` and `Review der Thesen anfragen`.
 4. Verify `E-Mails versenden` is not shown before approval.
-5. Click `Thesen generieren`.
+5. Simulate an empty result from `Thesen generieren`. Verify that the editor explains why no theses were created and keeps review disabled. Retry against the live generator.
 6. Verify exactly 10 published questions are generated, each with title, thesis, and sector.
 7. Create an additional published question with a sample thesis and sector.
 8. Verify the user sees 11 total questions in Directus.

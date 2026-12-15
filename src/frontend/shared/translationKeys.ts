@@ -172,6 +172,7 @@ export const translationKeys = [
   "data.route_loading",
   "date",
   "directus.fields.view_measure_on_frontend",
+  "directus.interfaces.election_actions.no_eligible_measures",
   "directus.interfaces.localteam_mail_preferences.admin_hint",
   "directus.interfaces.localteam_mail_preferences.error_loading",
   "directus.interfaces.localteam_mail_preferences.error_saving",
