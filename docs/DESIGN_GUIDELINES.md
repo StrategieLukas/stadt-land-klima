@@ -151,7 +151,16 @@ editor geometry also require visual review.
 Municipality polar charts and their rings display the sectors assigned to published
 measures in the selected catalogue. Sector area retains square-root scaling, the
 existing score colours and neutral radial dividers. Ring labels and click targets
-follow the same sector order. Sector cards retain the original SVG artwork where
+follow the same sector order. For six sectors, preserve the staggered layout of the
+original ring with large outline icons, inward-facing label alignment and Roboto
+Condensed at 12 units on a 320-unit canvas. Wrap the actual translated titles to
+the available width along the curve. Use the transparent CMS artwork tinted with
+the strong text colour in both themes, falling back to the regular icon when it
+is the only one available. Other counts and longer labels use the slice midpoint.
+Keep the ring opening aligned with the 58% chart diameter. See the [polar ring](../src/frontend/components/RingPolar.client.vue)
+and its [layout](../src/frontend/utils/polarRing.ts).
+
+Sector cards retain the original SVG artwork where
 configured and use the transparent themed mask for dark variants. Incomplete
 assessments retain visible measures without a sector in a separately labeled
 accordion. See [the sector migration inventory](MEASURE_SECTOR_MIGRATION.md).

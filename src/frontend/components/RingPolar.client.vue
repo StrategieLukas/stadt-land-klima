@@ -1,29 +1,34 @@
 <template>
   <div class="slk-polar-ring h-full w-full">
     <svg class="h-full w-full" viewBox="0 0 320 320" aria-hidden="true">
-      <circle cx="160" cy="160" r="125" fill="none" stroke-width="69" class="slk-polar-ring__surface" />
-      <g v-for="entry in entries" :key="entry.sector.id" :transform="`translate(${entry.x} ${entry.y})`">
-        <image
-          v-if="entry.icon"
-          :href="entry.icon"
-          :class="{ 'slk-theme-icon--light': entry.darkIcon }"
-          x="-11"
-          y="-20"
-          width="22"
-          height="22"
-        />
-        <foreignObject v-if="entry.darkIcon" x="-11" y="-20" width="22" height="22" class="slk-theme-icon--dark">
-          <div
-            class="slk-sector-icon--themed h-full w-full"
-            :style="{ '--sector-icon': `url(${entry.darkIcon})` }"
-          ></div>
+      <circle cx="160" cy="160" r="126.4" fill="none" stroke-width="67.2" class="slk-polar-ring__surface" />
+      <g v-for="entry in entries" :key="entry.id">
+        <title>{{ entry.label }}</title>
+        <foreignObject
+          v-if="entry.mask"
+          :x="entry.icon.x"
+          :y="entry.icon.y"
+          :width="entry.icon.size"
+          :height="entry.icon.size"
+        >
+          <div class="slk-sector-icon--themed h-full w-full" :style="{ '--sector-icon': `url(${entry.mask})` }"></div>
         </foreignObject>
+        <image
+          v-else-if="entry.image"
+          :href="entry.image"
+          :x="entry.icon.x"
+          :y="entry.icon.y"
+          :width="entry.icon.size"
+          :height="entry.icon.size"
+        />
         <text
           v-for="(line, index) in entry.lines"
           :key="index"
-          :y="(entry.icon || entry.darkIcon ? 12 : 0) + index * 10"
-          text-anchor="middle"
-          class="fill-current font-heading text-[9px]"
+          :x="entry.x + index * (entry.stepX ?? 0)"
+          :y="entry.y + index * 15 * entry.scale"
+          :text-anchor="entry.anchor"
+          :font-size="12 * entry.scale"
+          class="fill-current font-heading"
         >
           {{ line }}
         </text>
@@ -34,29 +39,35 @@
 
 <script setup lang="ts">
 import type { MeasureSector } from "~/shared/contracts/sectors";
+import { polarRingLayout } from "~/utils/polarRing";
 
 const props = defineProps<{ sectors: MeasureSector[] }>();
 const { sectorIcon, sectorLabel } = useSectorPresentation();
 
-const entries = computed(() =>
-  props.sectors.map((sector, index, list) => {
-    const angle = ((index + 0.5) / list.length) * 2 * Math.PI - Math.PI / 2;
-    const lines: string[] = [];
-    for (const word of sectorLabel(sector).split(/\s+/)) {
-      const previous = lines.at(-1);
-      if (previous && previous.length + word.length < 21) lines[lines.length - 1] = `${previous} ${word}`;
-      else lines.push(word);
-    }
-    return {
-      sector,
-      icon: sectorIcon(sector),
-      darkIcon: sector.icon_dark ? sectorIcon(sector, true) : undefined,
-      lines: lines.slice(0, 3),
-      x: 160 + 123 * Math.cos(angle),
-      y: 160 + 123 * Math.sin(angle),
-    };
-  }),
-);
+// Measure in the heading font at 10× to avoid rounding each glyph to a whole pixel.
+const context = document.createElement("canvas").getContext("2d");
+if (context) context.font = "120px RobotoCondensed, sans-serif";
+const fontReady = ref(document.fonts.check("12px RobotoCondensed"));
+onMounted(async () => {
+  if (!fontReady.value) {
+    await document.fonts.ready;
+    fontReady.value = true;
+  }
+});
+
+const entries = computed(() => {
+  const sectors = props.sectors.map((sector) => ({
+    id: sector.id,
+    label: sectorLabel(sector),
+    // The transparent variant provides the outline in both palettes.
+    mask: sector.icon_dark ? sectorIcon(sector, true) : undefined,
+    image: sectorIcon(sector),
+  }));
+  const slots = polarRingLayout(sectors, (text) =>
+    fontReady.value && context ? context.measureText(text).width / 10 : text.length * 6,
+  );
+  return sectors.map((sector, i) => ({ ...sector, ...slots[i]! }));
+});
 </script>
 
 <style>
