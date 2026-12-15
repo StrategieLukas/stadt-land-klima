@@ -16,7 +16,7 @@ const sixSlots: RingSlot[] = [
   { x: 165, y: 271, anchor: "start", widths: [80, 68, 55], icon: { x: 215, y: 206, size: 60 } },
   { x: 93, y: 236, anchor: "end", widths: [60, 62, 48], icon: { x: 91, y: 246, size: 67 } },
   { x: 65, y: 183, anchor: "end", widths: [59, 54], icon: { x: 5, y: 104, size: 60 } },
-  { x: 110, y: 61, stepX: -7, anchor: "end", widths: [65, 78, 82], icon: { x: 108, y: 4, size: 60 } },
+  { x: 110, y: 61, stepX: -7, anchor: "end", widths: [65, 73, 71], icon: { x: 108, y: 4, size: 60 } },
 ];
 
 function wrapLabel(label: string, widths: number[], measure: Measure) {
@@ -66,7 +66,7 @@ export function polarRingLayout(
     const width = Math.max(34, ...lines.map(measure));
     const iconHeight = mask || image ? 35 : 0;
     const height = iconHeight + 15 * lines.length;
-    const diameter = Math.min(64, (2 * Math.PI * 118) / entries.length);
+    const diameter = Math.min(60, (2 * Math.PI * 118) / entries.length);
     const scale = Math.min(1, diameter / Math.max(width, height));
     return {
       x,
