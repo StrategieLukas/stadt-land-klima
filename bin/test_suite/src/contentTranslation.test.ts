@@ -513,10 +513,11 @@ test("catalog reads share only the current SSR render and discard failures", asy
 test("typed frontend fetch captures SSR/client locale, preserves query/options and excludes external/private requests", () => {
   for (const locale of ["de-DE", "en-GB", "it-IT"]) {
     let hook: any;
+    const app: Record<string, any> = { $locale: locale };
     const { useContentFetch } = load(
       "composables/useContentFetch.ts",
       {
-        "#app": { useNuxtApp: () => ({ $locale: locale }) },
+        "#app": { useNuxtApp: () => app },
         "~/shared/requestError": { requestErrorStatus },
         "~/shared/contentTranslation": { CONTENT_LOCALE_QUERY: "contentLocale", contentTranslationPolicy },
       },
@@ -536,6 +537,15 @@ test("typed frontend fetch captures SSR/client locale, preserves query/options a
     assert.equal(options.query.v, "2026");
     assert.equal(options.timeout, 500);
     assert.equal(options.headers.custom, "value");
+    assert.ok(!("context" in options));
+    app.ssrContext = { event: { context: { securityLogRequestId: "render-id" } } };
+    useContentFetch();
+    const local: Record<string, any> = {};
+    hook({ request: "/api/public/news", options: local });
+    assert.equal(local.retry, 0);
+    assert.equal(local.context._platform.parentRequestId, "render-id");
+    delete app.ssrContext;
+    useContentFetch();
     for (const path of [
       "https://example.org/api/public/articles",
       "/api/editor/cms",

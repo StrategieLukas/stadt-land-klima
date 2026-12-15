@@ -12,6 +12,7 @@ import {
   userAgentInfo,
   configureServerDiagnostics,
   clientDiagnostic,
+  clientFailureCategory,
 } from "../../../src/frontend/shared/securityLog.ts";
 import {
   withLogContext,
@@ -188,6 +189,7 @@ function loadHook(writeFile?: (path: string, value: string, options: { mode: num
 }
 test("Directus pressure rejections before audit middleware log only a fixed signal", () => {
   const f = sink();
+  const pool = { numPendingAcquires: () => 3 };
   let observe: ((errors: unknown) => unknown) | undefined;
   loadHook()(
     {
@@ -198,7 +200,7 @@ test("Directus pressure rejections before audit middleware log only a fixed sign
         if (name === "request.error") observe = handler;
       },
     },
-    { logger: f.logger },
+    { logger: f.logger, database: { client: { pool } } },
   );
   const errors = [
     { message: secret, extensions: { code: "SERVICE_UNAVAILABLE", service: "api", reason: "Under pressure" } },
@@ -208,6 +210,12 @@ test("Directus pressure rejections before audit middleware log only a fixed sign
   assert.equal(observe!(errors), errors);
   assert.equal(f.rows[0]?.record.event, "directus.pressure.rejected");
   assert.equal(f.rows[0]?.record.status, 503);
+  assert.equal(f.rows[0]?.record.count, 3);
+  pool.numPendingAcquires = () => {
+    throw new Error(secret);
+  };
+  assert.equal(observe!(errors), errors);
+  assert.equal(f.rows[1]?.record.count, undefined);
   assert.ok(!JSON.stringify(f.rows).includes(secret));
 });
 
@@ -260,7 +268,7 @@ test("Directus mutation/login/logout hooks exclude payloads and preserve HTTP ac
 test("Public CMS diagnostics retain only the collection, status and server-generated correlation ID", async (t) => {
   const consoleError = t.mock.method(console, "error", () => {});
   const event = {
-    context: { securityLogRequestId: userA },
+    context: { securityLogRequestId: userA, parentRequestId: userB },
     path: "/api/public/catalogs",
     method: "GET",
     node: { req: { headers: {} } },
@@ -289,6 +297,8 @@ test("Public CMS diagnostics retain only the collection, status and server-gener
     },
   );
   assert.ok(!output.includes(secret));
+  assert.equal(JSON.parse(output).parentRequestId, userB);
+  assert.equal(event.context.publicCmsUnavailable, undefined);
   await cmsFetch(`https://cms.example.org/items/${secret}`);
   assert.equal(consoleError.mock.callCount(), 1);
   const malformed = await observeCmsFetch(
@@ -312,6 +322,11 @@ test("Public CMS diagnostics retain only the collection, status and server-gener
   );
   assert.deepEqual(await valid.json(), { data: [] });
   assert.equal(consoleError.mock.callCount(), 2);
+  await observeCmsFetch(
+    event,
+    async () => new Response(null, { status: 503 }),
+  )("https://cms.example.org/items/measures");
+  assert.equal(event.context.publicCmsUnavailable, true);
 });
 
 test("the five-minute dependency check records one private SMTP result without a second login or mail", async () => {
@@ -417,6 +432,29 @@ test("maintained runtime sources cannot reintroduce raw console or native logger
   }
 });
 
+test("browser categories distinguish runtime and HTTP errors without inspecting exception text", () => {
+  assert.equal(clientFailureCategory(new TypeError(secret)), "type");
+  assert.equal(clientFailureCategory({ name: "FetchError", response: { status: 503 } }), "http_5xx");
+  assert.equal(clientFailureCategory({ statusCode: 404 }), "http_4xx");
+  assert.equal(clientFailureCategory({ name: "AbortError" }), "abort");
+  assert.equal(clientFailureCategory(null, "Script error."), "opaque");
+  assert.equal(clientFailureCategory(undefined, "ResizeObserver loop limit exceeded"), "resize_observer");
+  assert.equal(clientFailureCategory({ name: secret }, secret), "other");
+  assert.equal(
+    clientFailureCategory(
+      new Proxy(
+        {},
+        {
+          get() {
+            throw new Error(secret);
+          },
+        },
+      ),
+    ),
+    "other",
+  );
+});
+
 test("client diagnostics only accept fixed codes, reject extra metadata and honor the strict write budget", async () => {
   const file = new URL("../../../src/frontend/server/api/security/client-event.post.ts", import.meta.url);
   const require = createRequire(file);
@@ -442,7 +480,8 @@ test("client diagnostics only accept fixed codes, reject extra metadata and hono
       },
     },
     "../../utils/securityLogging": {
-      requestLog: (_event: unknown, level: string, code: string) => logged.push({ level, code }),
+      requestLog: (_event: unknown, level: string, code: string, details: { resource?: string }) =>
+        logged.push({ level, code, resource: details.resource }),
     },
   };
   runInNewContext(
@@ -457,17 +496,22 @@ test("client diagnostics only accept fixed codes, reject extra metadata and hono
   );
   const handler = module.exports.default!;
   await handler({ body: { event: "client.runtime_failed" } });
-  assert.deepEqual(logged, [{ level: "warn", code: "client.runtime_failed" }]);
+  await handler({ body: { event: "client.runtime_failed", category: "type" } });
+  assert.deepEqual(logged, [
+    { level: "warn", code: "client.runtime_failed", resource: undefined },
+    { level: "warn", code: "client.runtime_failed", resource: "type" },
+  ]);
   for (const body of [
     { event: secret },
     { event: "client.runtime_failed", userId: userA },
     { event: "client.runtime_failed", stack: secret },
+    { event: "client.runtime_failed", category: secret },
   ]) {
     await assert.rejects(handler({ body }), { statusCode: 400 });
   }
   allowed = false;
   await assert.rejects(handler({ body: { event: "client.runtime_failed" } }), { statusCode: 429 });
-  assert.equal(logged.length, 1);
+  assert.equal(logged.length, 2);
 });
 
 test("malformed candidate credentials are rejected before reaching UUID database queries", async () => {
@@ -622,6 +666,20 @@ test("safe Nuxt errors preserve API validation data and the HTML error page with
     responseHeaders: {} as Record<string, string>,
     status: 0,
   });
+  for (const [path, original, expected] of [
+    ["/api/public/news", 500, 503],
+    ["/api/public/catalogs", 502, 503],
+    ["/api/public/news", 404, 404],
+    ["/api/editor/session", 500, 500],
+  ] as const) {
+    const read = event(path);
+    read.context = { publicCmsUnavailable: true };
+    await module.exports.default!({ statusCode: original }, read);
+    assert.equal(read.status, expected);
+  }
+  const unchanged = event("/api/public/news");
+  await module.exports.default!({ statusCode: 502 }, unchanged);
+  assert.equal(unchanged.status, 502);
   const api = event("/api/candidate/" + secret);
   const rejected = JSON.parse(
     await module.exports.default!({ statusCode: 422, message: "Validation failed", data: { field: "answer" } }, api),

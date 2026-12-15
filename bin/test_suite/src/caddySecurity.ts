@@ -442,6 +442,11 @@ try {
   assert.equal((await fetch("/_test/maintenance-down")).status, 200);
   try {
     await checkApiFailures();
+    const unavailable = await fetch("/unavailable");
+    assert.equal(unavailable.status, 503);
+    assert.equal(unavailable.headers["cache-control"], "no-store");
+    assert.equal(unavailable.headers["retry-after"], "60");
+    assert.equal(unavailable.body, "Service Unavailable");
   } finally {
     assert.equal((await fetch("/_test/maintenance-up")).status, 200);
   }

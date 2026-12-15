@@ -143,7 +143,7 @@
 <script setup lang="ts">
 import FooterCopyright from "~/components/FooterCopyright.vue";
 import WebsiteLogo from "~/components/WebsiteLogo.vue";
-import { requestErrorMessage } from "~/shared/requestError";
+import { newsletterErrorKey } from "~/shared/requestError";
 import type { PropType } from "vue";
 import type { NavigationItem } from "~/types/components/navigation";
 
@@ -191,7 +191,7 @@ async function subscribeNewsletter() {
     newsletterState.value = "success";
   } catch (err) {
     newsletterState.value = "idle";
-    newsletterError.value = requestErrorMessage(err, $t("newsletter.subscribe_failed"));
+    newsletterError.value = $t(newsletterErrorKey(err));
   }
 }
 

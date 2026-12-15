@@ -44,6 +44,7 @@ export function observeCmsFetch(event: H3Event, upstreamFetch: typeof fetch = fe
         };
       }
       if (!response.ok) {
+        if ([502, 503, 504].includes(response.status)) event.context.publicCmsUnavailable = true;
         requestLog(event, "error", "nuxt.cms.read_failed", {
           resource,
           status: response.status,

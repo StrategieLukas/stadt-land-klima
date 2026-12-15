@@ -187,7 +187,9 @@ non-cacheable generic JSON. Only the Nuxt request ID is copied from that respons
 Connection failures also get generic JSON. Nuxt sanitizes SLZ and editor CMS
 errors before they reach Caddy, including 4xx responses. The private candidate
 handler retains its stricter transport and upload limits. The website maintenance
-fallback remains available to page requests.
+fallback remains available to page requests. If a page response triggers
+maintenance while that service is offline, return a non-cacheable 503 with
+a one-minute retry hint instead of retrying the same failed fallback.
 
 The `test:security:caddy` fixture validates all five entrypoints with trusted temporary
 TLS and isolated Node upstreams. It covers redirects, query/path/upgrade guards,

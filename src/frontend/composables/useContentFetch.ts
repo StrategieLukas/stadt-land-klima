@@ -4,9 +4,16 @@ import { CONTENT_LOCALE_QUERY, contentTranslationPolicy } from "~/shared/content
 
 /** Capture Nuxt context during setup, then use this typed fetch in async callbacks too. */
 export function useContentFetch(): typeof $fetch {
-  const { $locale } = useNuxtApp();
+  const { $locale, ssrContext } = useNuxtApp();
+  const parentRequestId: unknown = ssrContext?.event.context.securityLogRequestId;
   return $fetch.create({
     onRequest({ request, options }) {
+      // Nitro passes this context in-process. Never forward a request header or a browser-supplied ID.
+      if (ssrContext && typeof request === "string" && request.startsWith("/api/public/")) {
+        options.retry = 0;
+        if (typeof parentRequestId === "string")
+          Object.assign(options, { context: { _platform: { parentRequestId } } });
+      }
       if (typeof request === "string" && contentTranslationPolicy(request)) {
         options.query = { ...options.query, [CONTENT_LOCALE_QUERY]: $locale };
       }

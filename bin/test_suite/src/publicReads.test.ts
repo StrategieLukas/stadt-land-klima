@@ -1,3 +1,4 @@
+import { coalescePublicRead } from "../../../src/frontend/server/utils/coalescePublicRead.ts";
 import {
   publicJobOrganisation,
   readWithOrganisationDarkLogo,
@@ -44,6 +45,7 @@ function load(path: string, dependencies: Record<string, unknown>, globals: Row 
       ...globals,
       require: (id: string) => {
         if (!(id in dependencies)) {
+          if (id.endsWith("/coalescePublicRead")) return { coalescePublicRead };
           const logging = loggingModule(id);
           if (logging) return logging;
           if (id === "~/server/utils/cmsValue") return load("server/utils/cmsValue.ts", {});
@@ -831,7 +833,10 @@ test("site layout reads the navigation singleton, retains nested links and strip
     ];
   });
   const route = load("server/api/public/site-layout.get.ts", transport.dependencies).default;
-  const result = plain(await route({}));
+  const [first, second] = await Promise.all([route({}), route({})]);
+  assert.equal(transport.commands.length, 3);
+  first.pages[0].menus.length = 0;
+  const result = plain(second);
   const item = result.navigationConfig.header_items[0];
   assert.equal(item.icon, "material-symbols:location-city");
   assert.equal(item.text_color, "#006e94");
@@ -918,4 +923,49 @@ test("municipality social image returns 429 before reading or rendering", async 
     "~/shared/municipality-score-publishing": {},
   });
   await assert.rejects(handler({ params: { slug: "city" } }), { statusCode: 429 });
+});
+
+test("fixed public reads share one attempt, propagate CMS outages and discard failed and successful results", async () => {
+  let calls = 0;
+  const read = coalescePublicRead(async (event) => {
+    if (++calls === 1) {
+      event.context.publicCmsUnavailable = true;
+      throw new Error("unavailable");
+    }
+    return [{ name: "original" }];
+  });
+  const a = { context: { publicCmsUnavailable: false } };
+  const b = { context: { publicCmsUnavailable: false } };
+  const results = await Promise.allSettled([read(a as never), read(b as never)]);
+  assert.deepEqual(
+    results.map((result) => result.status),
+    ["rejected", "rejected"],
+  );
+  assert.ok(a.context.publicCmsUnavailable && b.context.publicCmsUnavailable);
+  const [first, second] = await Promise.all([read(a as never), read(b as never)]);
+  assert.equal(calls, 2);
+  first[0]!.name = "translated";
+  assert.equal(second[0]!.name, "original");
+  await read(a as never);
+  assert.equal(calls, 3);
+});
+
+test("only unfiltered measures share a read and each version, search or sector uses its own query", async () => {
+  const transport = cms(() => []);
+  const route = load("server/api/public/measures.get.ts", {
+    ...transport.dependencies,
+    "~/server/utils/publicQuery": load("server/utils/publicQuery.ts", { h3 }),
+    "../../utils/municipalityPageData": {
+      readPublicCatalogs: async () => catalogs,
+      catalogForRequest: (_: unknown, name?: string) => (name ? catalogs[1] : catalogs[0]),
+      publicMeasureFields: ["id", "name"],
+    },
+  }).default;
+  const queries = [{}, { contentLocale: "it-IT" }, { v: "beta" }, { search: "solar" }, { sector: "energy" }];
+  await Promise.all(queries.map((query) => route({ query, context: {} })));
+  assert.equal(transport.commands.length, 4);
+  const filters = transport.commands.map(({ query }) => query.filter);
+  assert.equal(filters.filter((filter) => filter.catalog_version._eq === "old-id").length, 1);
+  assert.equal(filters.filter((filter) => filter._or?.[0]?.name?._contains === "solar").length, 1);
+  assert.equal(filters.filter((filter) => filter.sector_id?.slug?._eq === "energy").length, 1);
 });

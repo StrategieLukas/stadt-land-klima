@@ -4,8 +4,12 @@ import { getHeader, send, setResponseHeader, setResponseStatus } from "h3";
 
 /** Nitro's default diagnostic prints raw URLs/stacks; completion logging owns safe diagnostics. */
 export default defineNitroErrorHandler(async (error, event) => {
-  const status = error.statusCode || 500;
-  requestFailure(event, "nuxt.request.failed", error);
+  const unavailable =
+    event.path.startsWith("/api/public/") &&
+    event.context.publicCmsUnavailable === true &&
+    [500, 502].includes(error.statusCode || 500);
+  const status = unavailable ? 503 : error.statusCode || 500;
+  requestFailure(event, "nuxt.request.failed", unavailable ? { statusCode: 503 } : error);
   event.context.securityLogCompleted = true;
   const hidden = status >= 500 || error.unhandled || error.fatal;
   const message = hidden ? "Request failed" : error.statusMessage || error.message || "Request rejected";

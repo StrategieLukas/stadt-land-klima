@@ -44,6 +44,63 @@ async function check(name: string, run: () => Promise<void> | void) {
   console.info(`PASS ${name}`);
 }
 
+await check(
+  "missing local PNG dimensions recover before the pinned source limit and unsafe sources still fail",
+  async () => {
+    const source = readFileSync(join(root, "dist/services/assets.js"), "utf8");
+    const start = source.indexOf("let { width, height } = file;");
+    const end = source.indexOf("const { queue, process } = sharp.counters();", start);
+    assert.ok(start > source.indexOf("if (!accessAllowed)") && end > start);
+    const sharp = api("sharp");
+    const png = await sharp({ create: { width: 800, height: 284, channels: 3, background: "white" } })
+      .png()
+      .toBuffer();
+    const messages: unknown[] = [];
+    let reads = 0;
+    let bytes = png;
+    const inspect = runInNewContext(
+      `(async function(file, range) {
+    const type = file.type, id = file.id, version = undefined;
+    ${source.slice(start, end)}
+    return [width, height];
+  })`,
+      {
+        sharp,
+        Buffer,
+        IllegalAssetTransformationError: Error,
+        logger: { warn: (details: unknown) => messages.push(details) },
+        env: { ASSETS_TRANSFORM_MAX_CONCURRENT: 8, ASSETS_TRANSFORM_IMAGE_MAX_DIMENSION: 6000 },
+        storage: {
+          location: () => ({
+            read: async (_: string, input: { range: { end: number } }) => {
+              reads++;
+              assert.equal(input.range.end, png.length - 1);
+              return [bytes.subarray(0, 10), bytes.subarray(10)];
+            },
+          }),
+        },
+      },
+    );
+    const file = { type: "image/png", storage: "local", filesize: String(png.length), filename_disk: "PRIVATE" };
+    assert.deepEqual(Array.from(await inspect(file)), [800, 284]);
+    for (const patch of [
+      { width: 6720, height: 4480 },
+      { storage: "remote" },
+      { filesize: 1048577 },
+      { type: "image/jpeg" },
+    ])
+      await assert.rejects(inspect({ ...file, ...patch }));
+    await assert.rejects(inspect(file, { start: 2 }));
+    assert.equal(reads, 1);
+    bytes = Buffer.alloc(png.length);
+    await assert.rejects(inspect(file));
+    assert.equal(reads, 2);
+    assert.match(JSON.stringify(messages[0]), /oversized_source/);
+    assert.match(JSON.stringify(messages.at(-1)), /missing_dimensions/);
+    assert.doesNotMatch(JSON.stringify(messages), /PRIVATE/);
+  },
+);
+
 await check("mail flows await transport acceptance and sanitize rejected or cancelled sends", async () => {
   let accept!: (value: unknown) => void;
   let send: (message: unknown) => Promise<unknown> = () =>
@@ -553,6 +610,20 @@ await check("streamed JSON preserves hostile property names as data and bounds n
   const { Readable, Writable } = await import("node:stream");
   const assemblerRequire = createRequire(join(root, "package.json"));
   const streamJson = assemblerRequire("stream-json");
+  assert.throws(() => assemblerRequire.resolve("stream-json/jsonc/Parser.js"), { code: "MODULE_NOT_FOUND" });
+  await assert.rejects(
+    pipeline(
+      Readable.from(['{/* comment */"value":1}']),
+      streamJson.parser(),
+      new Writable({
+        objectMode: true,
+        write(_chunk, _encoding, done) {
+          done();
+        },
+      }),
+    ),
+    /Parser/,
+  );
   const Assembler = assemblerRequire("stream-json/Assembler.js");
   const assembler = new Assembler();
   const parser = streamJson.parser();
@@ -652,6 +723,21 @@ await check("the fixed CSS selector parser works with legacy css-select and the 
   const input =
     '<svg xmlns="http://www.w3.org/2000/svg"><style>.label{fill:red}</style><path class="label" d="M0 0h5v5z"/></svg>';
   assert.match(optimize(input).data, /<svg/);
+});
+
+await check("Knex constructs the patched SQL Server driver and compiles a query offline", async () => {
+  // Exercise driver construction and SQL compilation only. Never open a connection.
+  const knex = api("knex")({ client: "mssql" });
+  try {
+    const driver = knex.client._driver();
+    assert.equal(driver, api("tedious"));
+    assert.equal(typeof driver.Request, "function");
+    const connection = new driver.Connection({ server: "localhost", options: { encrypt: true } });
+    connection.close();
+    assert.equal(knex("probe").select("id").toSQL().sql, "select [id] from [probe]");
+  } finally {
+    await knex.destroy();
+  }
 });
 
 await check("every bundled vulnerable-library location resolves to the reviewed replacement", async () => {

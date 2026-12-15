@@ -6,6 +6,10 @@ Nuxt 4 frontend + Directus CMS backend, running in rootless Podman with Caddy.
 Code language and variables always favour english language.
 ---
 
+## Overnight log analysis
+
+For “perform overnight log analysis fixes” or similar requests, follow the [overnight log analysis workflow](docs/OVERNIGHT_LOG_ANALYSIS.md) across SLK and `~/IdeaProjects/CampaignManager`. Verify findings on the monitoring server and present proposed fixes for the user's response before implementing them.
+
 ## Design memory
 
 Read [Design guidelines](docs/DESIGN_GUIDELINES.md) before changing frontend appearance or interaction, including shared CSS, themes, overlays, navigation, buttons, cards, charts, spacing and typography. The current design is deliberate; the guidelines record details restored or refined in commits `8ee4e4aa` and `4a62c3e3`. Preserve them during refactors and unrelated fixes. Change a recorded decision only when the user's request calls for that change, and update the guidelines and feature inventory together.
@@ -235,6 +239,8 @@ or access to an unavailable environment or credential.
 8. Handle routine edits, lookups and checks directly. Reserve subagents for substantial independent work when delegation is authorized.
 
 ## Deployment
+
+Staging requires `staging` at `origin/staging`. Production requires `main` at `origin/main`.
 
 Fetch both remote branches with `git fetch origin main staging` before each deployment. Apply these rules to the requested environment only.
 

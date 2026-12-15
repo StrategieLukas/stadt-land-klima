@@ -47,6 +47,7 @@ export function requestLog(
       userId: actor?.userId,
       actorType: actor?.actorType ?? "anonymous",
       requestId: event.context.securityLogRequestId,
+      parentRequestId: event.context.parentRequestId,
       route: safeRequestRoute(event.path),
       method: event.method,
       userAgent: getHeader(event, "user-agent") ?? "",

@@ -85,7 +85,10 @@ function smtpOutcome(env: Record<string, unknown>, check?: { status: string; out
   return "connection";
 }
 
-const securityAudit: HookConfig = ({ action, init, filter, schedule }, { logger, services, getSchema, env }) => {
+const securityAudit: HookConfig = (
+  { action, init, filter, schedule },
+  { logger, services, getSchema, env, database },
+) => {
   schedule("*/5 * * * *", async () => {
     const started = Date.now();
     let timeout: ReturnType<typeof setTimeout> | undefined;
@@ -176,7 +179,14 @@ const securityAudit: HookConfig = ({ action, init, filter, schedule }, { logger,
         );
       })
     ) {
-      extensionLog(logger, "warn", "directus.pressure.rejected", { status: 503 });
+      // Sample Knex locally. A pressure rejection must never depend on another database query.
+      let count: unknown;
+      try {
+        count = database.client.pool?.numPendingAcquires();
+      } catch {
+        // The pool may already be closing.
+      }
+      extensionLog(logger, "warn", "directus.pressure.rejected", { status: 503, count });
     }
     return errors;
   });

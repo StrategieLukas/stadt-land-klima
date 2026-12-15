@@ -1,3 +1,4 @@
+import { coalescePublicRead } from "../../utils/coalescePublicRead";
 import { sectorsForMeasures } from "~/shared/contracts/sectors";
 import { readPublicItems } from "../../utils/publicItems";
 import { projectMeasureSector, publicSectorRelationFields } from "../../utils/measureSectors";
@@ -16,7 +17,7 @@ import { readItems } from "@directus/sdk";
 import { defineEventHandler, setResponseHeader } from "h3";
 import { createDirectusServerClient } from "../../utils/directusServerClient";
 
-export default defineEventHandler(async (event) => {
+const readPublished = coalescePublicRead(async (event) => {
   const client = createDirectusServerClient(event);
   const [news, articles, events, catalogs, visitReports] = await Promise.all([
     client
@@ -114,6 +115,8 @@ export default defineEventHandler(async (event) => {
   const visibleCatalogs = parseCms(
     z.array(z.object({ id: z.string(), name: z.string(), date_created: NullableTextSchema })),
     catalogs,
+    event,
+    "measure_catalog",
   );
   const catalogueMeasures = visibleCatalogs.length
     ? await readPublicItems(
@@ -127,10 +130,10 @@ export default defineEventHandler(async (event) => {
           },
         },
         5000,
+        event,
       )
     : [];
 
-  setResponseHeader(event, "Cache-Control", "public, max-age=60");
   return {
     news: parseCms(z.array(NewsListSchema), news, event, "news_items"),
     articles: parseCms(
@@ -143,8 +146,10 @@ export default defineEventHandler(async (event) => {
         }),
       ),
       articles,
+      event,
+      "articles",
     ),
-    events: parseCms(z.array(EventSchema.extend({ date_created: NullableTextSchema })), events),
+    events: parseCms(z.array(EventSchema.extend({ date_created: NullableTextSchema })), events, event, "events"),
     catalogs: visibleCatalogs.map((catalog) => ({
       ...catalog,
       sectors: sectorsForMeasures(
@@ -168,6 +173,14 @@ export default defineEventHandler(async (event) => {
         }),
       ),
       visitReports,
+      event,
+      "success_project_tour_stops",
     ),
   };
+});
+
+export default defineEventHandler(async (event) => {
+  const result = await readPublished(event);
+  setResponseHeader(event, "Cache-Control", "public, max-age=60");
+  return result;
 });

@@ -1,3 +1,4 @@
+import { coalescePublicRead } from "./coalescePublicRead";
 import { cmsRows } from "~/server/utils/cmsValue";
 import { z } from "zod";
 import { CatalogSchema, type Catalog } from "~/shared/contracts/search";
@@ -96,6 +97,11 @@ const ratingFields = [
   "source",
   "date_updated",
 ];
+
+// These routes share one fixed server identity. Preview and other client reads remain isolated.
+export const readPublicCatalogs = coalescePublicRead((event) =>
+  readMunicipalityCatalogs(createDirectusServerClient(event), event),
+);
 
 export async function readMunicipalityCatalogs(client: Client, event?: H3Event): Promise<Catalog[]> {
   const rows = await client.request(

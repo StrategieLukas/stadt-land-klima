@@ -1,3 +1,4 @@
+import { publicTranslations } from "../server/utils/publicTranslations";
 import { observeCmsFetch } from "../server/utils/publicCmsObservation";
 import { requestLog } from "../server/utils/securityLogging";
 import {
@@ -9,7 +10,7 @@ import {
   useRuntimeConfig,
   useState,
 } from "#app";
-import { createDirectus, staticToken, rest, readTranslations } from "@directus/sdk";
+import { createDirectus, staticToken, rest, readTranslations, withOptions } from "@directus/sdk";
 import resolveFullLocaleCode from "~/shared/resolveFullLocaleCode";
 import { serviceBaseUrl } from "~/shared/serviceUrl";
 import createTranslator from "~/shared/createTranslator";
@@ -34,14 +35,25 @@ export default defineNuxtPlugin(async () => {
     .with(rest())
     .with(staticToken(config.directusFrontendServerToken));
   const state = useState<TranslationEntry[]>("directus-translations", () => []);
-  try {
-    state.value = TranslationsSchema.parse(
-      await directus.request(readTranslations({ limit: -1, filter: { language: { _eq: locale } } })),
-    );
-  } catch {
-    state.value = [];
-    if (event) requestLog(event, "warn", "nuxt.translations.unavailable");
-  }
+  state.value = await publicTranslations(
+    locale,
+    async () =>
+      TranslationsSchema.parse(
+        await directus.request(
+          withOptions(
+            readTranslations({
+              fields: ["language", "key", "value"],
+              limit: -1,
+              filter: { language: { _eq: locale } },
+            }),
+            { signal: AbortSignal.timeout(3000) },
+          ),
+        ),
+      ),
+    () => {
+      if (event) requestLog(event, "warn", "nuxt.translations.unavailable");
+    },
+  );
   const translator = createTranslator(state.value);
   return {
     provide: {

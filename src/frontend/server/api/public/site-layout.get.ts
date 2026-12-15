@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { SiteLayoutSchema, WebsiteSettingsSchema } from "~/shared/contracts/navigation";
+import { coalescePublicRead } from "../../utils/coalescePublicRead";
 import { parseCms } from "~/server/utils/parseCms";
 import { cmsRows, cmsRecord } from "~/server/utils/cmsValue";
 import { readItems, readSingleton } from "@directus/sdk";
@@ -31,8 +32,7 @@ const settingsFields = cmsSettings
     field === "logo" || field === "logo_dark" ? [`${field}.id`, `${field}.type`, `${field}.folder.name`] : [field],
   );
 
-export default defineEventHandler(async (event) => {
-  setResponseHeader(event, "Cache-Control", "public, max-age=300");
+const readPublished = coalescePublicRead(async (event) => {
   const client = createDirectusServerClient(event);
 
   const [pages, navigationConfig, websiteSettings] = await Promise.all([
@@ -70,4 +70,10 @@ export default defineEventHandler(async (event) => {
     },
     event,
   );
+});
+
+export default defineEventHandler(async (event) => {
+  const result = await readPublished(event);
+  setResponseHeader(event, "Cache-Control", "public, max-age=300");
+  return result;
 });

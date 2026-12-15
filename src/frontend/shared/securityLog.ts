@@ -7,6 +7,7 @@ export type LogDetails = {
   actorType?: ActorType;
   requestId?: unknown;
   upstreamRequestId?: unknown;
+  parentRequestId?: unknown;
   route?: unknown;
   method?: unknown;
   status?: unknown;
@@ -89,6 +90,8 @@ export function securityRecord(event: string, details: LogDetails = {}) {
   };
   const requestId = logId(details.requestId);
   if (requestId !== null) record.requestId = requestId;
+  if (typeof details.parentRequestId === "string" && identifier.test(details.parentRequestId))
+    record.parentRequestId = details.parentRequestId;
   const upstreamRequestId = logId(details.upstreamRequestId);
   if (typeof upstreamRequestId === "string" && identifier.test(upstreamRequestId)) {
     record.upstreamRequestId = upstreamRequestId;
@@ -126,13 +129,72 @@ let serverReporter: ((event: string, level: LogLevel) => void) | undefined;
 export function configureServerDiagnostics(report: (event: string, level: LogLevel) => void): void {
   serverReporter = report;
 }
-let clientReporter: ((event: string) => void) | undefined;
-export function configureClientDiagnostics(report: (event: string) => void): void {
+export const CLIENT_FAILURE_CATEGORIES = [
+  "type",
+  "reference",
+  "range",
+  "syntax",
+  "chunk",
+  "timeout",
+  "abort",
+  "validation",
+  "network",
+  "http_4xx",
+  "http_5xx",
+  "resize_observer",
+  "opaque",
+  "other",
+] as const;
+export type ClientFailureCategory = (typeof CLIENT_FAILURE_CATEGORIES)[number];
+
+export function clientFailureCategory(error: unknown, message?: string): ClientFailureCategory {
+  if (
+    message === "ResizeObserver loop limit exceeded" ||
+    message === "ResizeObserver loop completed with undelivered notifications."
+  )
+    return "resize_observer";
+  if (!error && message === "Script error.") return "opaque";
+  const status = observedStatus(error);
+  if (status !== undefined) return status >= 500 ? "http_5xx" : "http_4xx";
+  try {
+    if (error && typeof error === "object") {
+      switch (Reflect.get(error, "name")) {
+        case "TypeError":
+          return "type";
+        case "ReferenceError":
+          return "reference";
+        case "RangeError":
+          return "range";
+        case "SyntaxError":
+          return "syntax";
+        case "ChunkLoadError":
+          return "chunk";
+        case "AbortError":
+          return "abort";
+        case "TimeoutError":
+          return "timeout";
+        case "ValidationError":
+        case "ZodError":
+          return "validation";
+        case "NetworkError":
+        case "FetchError":
+          return "network";
+      }
+    }
+  } catch {
+    // Getters on thrown values can themselves throw.
+  }
+  return "other";
+}
+
+type ClientReporter = (event: string, category?: ClientFailureCategory) => void;
+let clientReporter: ClientReporter | undefined;
+export function configureClientDiagnostics(report: ClientReporter): void {
   clientReporter = report;
 }
 
 /** Client console diagnostics contain fixed codes only, never error payloads or application data. */
-export function clientDiagnostic(event: string, level: LogLevel = "warn"): void {
+export function clientDiagnostic(event: string, level: LogLevel = "warn", category?: ClientFailureCategory): void {
   // Universal Vue/composable code also runs during SSR; use the active server request there.
   if (!("window" in globalThis) && serverReporter) {
     serverReporter(event, level);
@@ -143,13 +205,13 @@ export function clientDiagnostic(event: string, level: LogLevel = "warn"): void 
     userAgent: typeof navigator === "undefined" ? "" : navigator.userAgent,
   });
   record.severity = level;
-  clientReporter?.(String(record.event));
+  clientReporter?.(String(record.event), category);
   if (level === "error") console.error(record);
   else if (level === "warn") console.warn(record);
   else console.info(record);
 }
 
-export function errorStatus(error: unknown): number {
+function observedStatus(error: unknown): number | undefined {
   try {
     if (error && typeof error === "object") {
       for (const key of ["statusCode", "status", "status_code"]) {
@@ -164,10 +226,15 @@ export function errorStatus(error: unknown): number {
   } catch {
     /* Error objects are untrusted diagnostics, including their getters. */
   }
-  return 500;
+  return undefined;
 }
+
+export function errorStatus(error: unknown): number {
+  return observedStatus(error) ?? 500;
+}
+
 export function clientFailure(event: string, error: unknown): void {
-  clientDiagnostic(event, statusLevel(errorStatus(error)));
+  clientDiagnostic(event, statusLevel(errorStatus(error)), clientFailureCategory(error));
 }
 
 export function failureKind(error: unknown): NonNullable<LogDetails["failureKind"]> {
@@ -175,6 +242,8 @@ export function failureKind(error: unknown): NonNullable<LogDetails["failureKind
     const name: unknown = error && typeof error === "object" ? Reflect.get(error, "name") : undefined;
     if (["ReferenceError", "TypeError", "RangeError", "SyntaxError"].includes(String(name))) return "application";
     if (["ZodError", "ValidationError"].includes(String(name))) return "validation";
+    if (name === "FetchError" && error && typeof error === "object" && Reflect.get(error, "response"))
+      return "upstream";
     if (["FetchError", "NetworkError"].includes(String(name))) return "network";
     if (["TimeoutError", "AbortError"].includes(String(name))) return "timeout";
   } catch {

@@ -904,6 +904,7 @@ export const translationKeys = [
   "news.type.news",
   "news.type.project",
   "newsletter.already_subscribed",
+  "newsletter.check_input",
   "newsletter.confirmation_sent",
   "newsletter.email.placeholder",
   "newsletter.email.required",

@@ -286,20 +286,26 @@ test("candidate sessions use encrypted HttpOnly cookies with no header override 
 
 test("CSP reports never log document URLs, blocked URLs, script samples or unbounded directive keys", async () => {
   const logs: string[] = [];
-  let now = 0;
+  let report: (() => void) | undefined;
   const handler = load(
     "src/frontend/server/api/security/csp.post.ts",
     {
       "../../utils/readRequestBody": { readRequestBody: async (event: Row) => event.body },
       "../../utils/rateLimit": { rateLimit: async () => true },
       "../../utils/securityLogging": {
-        requestLog: (_event: unknown, level: string, code: string, details: unknown) =>
+        systemLog: (level: string, code: string, details: unknown) =>
           logs.push(JSON.stringify({ level, code, details })),
       },
     },
-    { Date: { now: () => now }, console: { info: (...args: unknown[]) => logs.push(JSON.stringify(args)) } },
+    {
+      setTimeout: (callback: () => void, delay: number) => {
+        assert.equal(delay, 60000);
+        assert.equal(report, undefined);
+        report = callback;
+        return { unref() {} };
+      },
+    },
   ).default;
-  now = 61000;
   await handler({
     body: {
       "csp-report": {
@@ -310,7 +316,20 @@ test("CSP reports never log document URLs, blocked URLs, script samples or unbou
       },
     },
   });
+  await handler({
+    body: [
+      { body: { effectiveDirective: "script-src-elem" } },
+      { body: { effectiveDirective: "private-token" } },
+      { body: { effectiveDirective: "bad input" } },
+    ],
+  });
+  assert.equal(logs.length, 0);
+  assert.ok(report);
+  report();
+  assert.equal(logs.length, 2);
   assert.match(logs.join(), /csp_blocked/);
+  assert.match(logs.join(), /"resource":"script-src-elem","count":2/);
+  assert.match(logs.join(), /"resource":"other"/);
   assert.match(logs.join(), /"count":1/);
   assert.doesNotMatch(logs.join(), /private|secret|evil\.org/);
 });

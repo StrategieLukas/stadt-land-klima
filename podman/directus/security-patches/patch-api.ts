@@ -40,6 +40,50 @@ export const assetGuard = `
       if (['extend', 'affine', 'composite', 'joinChannel'].includes(slkMethod)) throw new IllegalAssetTransformationError({invalidTransformations: [slkMethod]});
     }
 `;
+// Some legacy uploads lack metadata. Inspect only small local PNGs, after
+// authorization and a cache miss. Never write the source or its database row.
+export const assetDimensions = `
+      let { width, height } = file;
+      const slkBytes = Number(file.filesize);
+      if (width == null && height == null && type === "image/png" && file.storage === "local" &&
+          !range && Number.isSafeInteger(slkBytes) && slkBytes >= 33 && slkBytes <= 1048576) {
+        const slkLoad = sharp.counters();
+        if (slkLoad.queue + slkLoad.process <= env["ASSETS_TRANSFORM_MAX_CONCURRENT"]) {
+          try {
+            const stream = await storage.location(file.storage).read(file.filename_disk, {
+              version, range: { start: 0, end: slkBytes - 1 }
+            });
+            const bytes = Buffer.alloc(slkBytes);
+            let offset = 0;
+            for await (const chunk of stream) {
+              if (!Buffer.isBuffer(chunk) || offset + chunk.length > slkBytes) break;
+              offset += chunk.copy(bytes, offset);
+            }
+            if (offset === slkBytes && bytes.toString("hex", 0, 8) === "89504e470d0a1a0a") {
+              const metadata = await sharp(bytes, {
+                limitInputPixels: Math.trunc(env["ASSETS_TRANSFORM_IMAGE_MAX_DIMENSION"] ** 2),
+                failOn: env["ASSETS_INVALID_IMAGE_SENSITIVITY_LEVEL"]
+              }).metadata();
+              if (metadata.format === "png" && (metadata.pages ?? 1) === 1) {
+                width = metadata.width;
+                height = metadata.height;
+              }
+            }
+          } catch {
+            // Keep the original refusal for unreadable or malformed sources.
+          }
+        }
+      }
+`;
+export const assetRejection = `
+        logger.warn({
+          event: "directus.asset.transform_rejected", severity: "warn",
+          userId: this.accountability?.user ?? null, actorType: this.accountability?.user ? "user" : "anonymous",
+          resource: !width || !height ? "missing_dimensions" : "oversized_source",
+          resourceId: id
+        }, "Image transform rejected");
+`;
+const assetDigest = "ed0bbcfcdc8fa3247a4e1d15665eb4d3989e41f231bc218a45713399df82478e";
 export function patchDirectusApi(root: string) {
   const definitions = [
     [
@@ -54,11 +98,13 @@ export function patchDirectusApi(root: string) {
       "\tcreateColumn(table, field) {",
       "\tcreateColumn(table, field) {" + geometryGuard,
     ],
+    ["dist/services/assets.js", assetDigest, "\t\tconst modifiedOn =", assetGuard + "\t\tconst modifiedOn ="],
+    ["dist/services/assets.js", assetDigest, "const { width, height } = file;", assetDimensions],
     [
       "dist/services/assets.js",
-      "ed0bbcfcdc8fa3247a4e1d15665eb4d3989e41f231bc218a45713399df82478e",
-      "\t\tconst modifiedOn =",
-      assetGuard + "\t\tconst modifiedOn =",
+      assetDigest,
+      "logger.warn(`Image is too large to be transformed, or image size couldn't be determined.`);",
+      assetRejection,
     ],
   ] as const;
   // Verify every original before changing any file. Unexpected vendor bytes fail the build.

@@ -6,7 +6,7 @@ import { parseCms } from "~/server/utils/parseCms";
 import { readItems } from "@directus/sdk";
 import { defineEventHandler, getRouterParam, getQuery, createError, setResponseHeader } from "h3";
 import { createDirectusServerClient } from "../../../utils/directusServerClient";
-import { readMunicipalityCatalogs, catalogForRequest, publicMeasureFields } from "../../../utils/municipalityPageData";
+import { readPublicCatalogs, catalogForRequest, publicMeasureFields } from "../../../utils/municipalityPageData";
 
 import { projectMeasureSector } from "../../../utils/measureSectors";
 
@@ -22,7 +22,7 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 404, statusMessage: "Measure not found" });
   }
 
-  const catalogs = await readMunicipalityCatalogs(client, event);
+  const catalogs = await readPublicCatalogs(event);
   const selectedCatalog = catalogForRequest(catalogs, query.v, false);
 
   const measures = await client

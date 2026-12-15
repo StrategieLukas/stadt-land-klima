@@ -222,6 +222,13 @@ old wildcard grants), contained templates/includes/symlinks, validated AI/import
 outbound connections, dangerous deep-path/depth rejection, geometry subtype
 validation and final resolved image-dimension limits. AI remains enabled.
 
+For unmodified local PNG uploads with both stored dimensions missing, the
+pinned asset service may inspect at most 1 MiB with Sharp after file access
+checks and a transform cache miss. Skip range requests, nonlocal sources and
+other formats. Require a single PNG image and enforce the existing pixel,
+dimension and concurrency limits. A failed inspection preserves the rejection.
+No metadata write or original-file fallback is permitted.
+
 Compose forces response caching and TUS off, production WebSocket/MCP entrypoints
 off, and limits asset transforms (`SLK_ASSET_TRANSFORM_CONCURRENCY`, default 8).
 Redis is still required for sessions, quotas and synchronization. Retain locked
@@ -297,6 +304,14 @@ Alarm on structured server severity, not all stderr. Group related event/request
 records. Client telemetry accepts fixed codes only (2 KiB, five/minute, duplicate
 suppression); it cannot manufacture error alarms. Development HMR exception
 forwarding is excluded for the same privacy reason.
+
+Client fault categories and CSP directives use separate allowlists. CSP
+reports are counted by fixed directive per worker for one minute and emitted
+as system events. Browser events retain the original rate and severity limits.
+A private Directus image refusal may include the validated asset UUID and
+a fixed reason. The analyser drops the UUID. On a pressure rejection, `count`
+is a snapshot of pending Knex connection requests when available. It cannot
+establish the cause of the rejection.
 
 Directus native HTTP auto-logging is replaced by safe completion logging with
 `LOGGER_HTTP_AUTO_LOGGING=false`, `LOG_STYLE=raw` and source-verified error-printer
@@ -707,6 +722,15 @@ records still list the previously reviewed fixes. Directus fixes require
 The reviewed source checks and controls for those packages, legacy glob,
 PM2 and the Windows-only esbuild issue remain required. The review expires
 22 December 2026.
+
+The 15 December Linux scan started with 11 version matches in
+`.reports/checks/2026-12-15T11-17-26-515Z-2zfiyq/directus-image-audit/`.
+The rebuilt image has nine. The offline checks in
+[the runtime suite](podman/directus/security-patches/test-runtime.ts) verify
+that Knex resolves the replaced driver, constructs it and compiles SQL
+without a network connection. They also verify that the installed stream-json
+parser rejects comments and has no JSONC parser. The SQL Server check does
+not cover live connections.
 
 ### CSS selector parser replacement (2026-12-10)
 
