@@ -223,4 +223,29 @@ alone cannot identify failed user actions. No further PostgreSQL fatal records
 appeared through 14:54 UTC. Check concurrency and cancellation at the tile
 cache before changing database limits. CampaignManager has no staging target.
 
+### Release checks on 15 December
+
+The first staging import stopped when the board and treasurer had distinct
+public addresses. Both containers reverted to the previous healthy version.
+The importer in `5f243eb7` keeps the board address primary and adds the
+treasurer address with the previous team label. The staging database and
+public team API at `1cbd10c9` matched both addresses, the label and all eight
+tasks. The approved Caddy fragment passed validation and its active configuration
+contained the fallback marker after reload.
+
+The same staging PNG probe changed from HTTP 400 to 200 but still returned
+800 × 284 pixels. Directus resolved the preset without a resize before the
+source dimensions were available. The follow-up resolves missing PNG dimensions
+before computing a resize and its derivative key. The pinned-image test now
+checks output pixels, including 240 × 85 for this request, and rejection of
+oversized images even when an existing derivative has the requested width.
+
+CampaignManager `main` at `4bcd3875` limits shared tile work to eight operations
+per server, serializes duplicate fills and writes cache entries atomically.
+All 24 applicable Linux checks passed, including competing PostgreSQL writes.
+This work did not deploy CampaignManager. Monitoring found no further
+PostgreSQL fatal records or web 5xx from 12:56 through 18:30 UTC, before
+any deployment of this fix. The timing supports tile traffic as a contributor
+without establishing that it used all available connections.
+
 Follow the [overnight workflow](OVERNIGHT_LOG_ANALYSIS.md) for approval and verification.

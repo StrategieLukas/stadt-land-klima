@@ -11,6 +11,7 @@ import { createRequire } from "node:module";
 import { runInNewContext } from "node:vm";
 import { createServer, Agent as HttpAgent } from "node:http";
 import { isIP } from "node:net";
+import { Readable } from "node:stream";
 
 const require = createRequire("/directus/package.json");
 const root = dirname(require.resolve("@directus/api/package.json"));
@@ -44,62 +45,107 @@ async function check(name: string, run: () => Promise<void> | void) {
   console.info(`PASS ${name}`);
 }
 
-await check(
-  "missing local PNG dimensions recover before the pinned source limit and unsafe sources still fail",
-  async () => {
-    const source = readFileSync(join(root, "dist/services/assets.js"), "utf8");
-    const start = source.indexOf("let { width, height } = file;");
-    const end = source.indexOf("const { queue, process } = sharp.counters();", start);
-    assert.ok(start > source.indexOf("if (!accessAllowed)") && end > start);
-    const sharp = api("sharp");
-    const png = await sharp({ create: { width: 800, height: 284, channels: 3, background: "white" } })
-      .png()
-      .toBuffer();
-    const messages: unknown[] = [];
-    let reads = 0;
-    let bytes = png;
-    const inspect = runInNewContext(
-      `(async function(file, range) {
-    const type = file.type, id = file.id, version = undefined;
-    ${source.slice(start, end)}
+await check("legacy PNGs use the requested resize and derivative cache key after access checks", async () => {
+  const sharp = api("sharp");
+  const png = await sharp({ create: { width: 800, height: 284, channels: 3, background: "white" } })
+    .png()
+    .toBuffer();
+  const messages: unknown[] = [];
+  let reads = 0;
+  let bytes = png;
+  let allowed = true;
+  const file = { type: "image/png", storage: "local", filesize: String(png.length), filename_disk: "PRIVATE.png" };
+  let current = file;
+  const cache = new Map<string, Buffer>();
+  const location = {
+    exists: async (name: string) => name === file.filename_disk || cache.has(name),
+    read: async (name: string, input: { range?: { end: number } }) => {
+      if (name !== file.filename_disk) return Readable.from([cache.get(name)]);
+      if (input.range) {
+        assert.equal(input.range.end, bytes.length - 1);
+        reads++;
+      }
+      return Readable.from([bytes.subarray(0, 10), bytes.subarray(10)]);
+    },
+    write: async (name: string, stream: Readable) => {
+      const chunks = [];
+      for await (const chunk of stream) chunks.push(chunk);
+      cache.set(name, Buffer.concat(chunks));
+    },
+    stat: async () => ({}),
+  };
+  const { AssetsService } = load("dist/services/assets.js", {
+    ...load("dist/utils/transformations.js"),
+    path,
+    sharp,
+    hash: api("object-hash"),
+    contentType: api("mime-types").contentType,
+    getSharpInstance: () => sharp(),
+    getMilliseconds: () => 10000,
+    clamp: (v: number) => v,
+    FilesService: class {
+      async readOne() {
+        return { ...current };
+      }
+    },
+    getStorage: async () => ({ location: () => location }),
+    isValidUuid: () => true,
+    validateItemAccess: async () => ({ allowedRootFields: ["*"], accessAllowed: allowed }),
+    ForbiddenError: Error,
+    IllegalAssetTransformationError: Error,
+    SUPPORTED_IMAGE_TRANSFORM_FORMATS: ["image/png", "image/jpeg"],
+    useLogger: () => ({ warn: (details: unknown) => messages.push(details) }),
+    useEnv: () => ({ ASSETS_TRANSFORM_MAX_CONCURRENT: 8, ASSETS_TRANSFORM_IMAGE_MAX_DIMENSION: 6000 }),
+  });
+  const service = new AssetsService({
+    knex: { select: () => ({ from: () => ({ first: async () => ({}) }) }) },
+    accountability: {},
+  });
+  const inspect = async (params?: Record<string, number>, range?: { start: number }) => {
+    const { stream } = await service.getAsset("id", params && { transformationParams: params }, range);
+    const chunks = [];
+    for await (const chunk of stream) chunks.push(chunk);
+    const { width, height } = await sharp(Buffer.concat(chunks)).metadata();
     return [width, height];
-  })`,
-      {
-        sharp,
-        Buffer,
-        IllegalAssetTransformationError: Error,
-        logger: { warn: (details: unknown) => messages.push(details) },
-        env: { ASSETS_TRANSFORM_MAX_CONCURRENT: 8, ASSETS_TRANSFORM_IMAGE_MAX_DIMENSION: 6000 },
-        storage: {
-          location: () => ({
-            read: async (_: string, input: { range: { end: number } }) => {
-              reads++;
-              assert.equal(input.range.end, png.length - 1);
-              return [bytes.subarray(0, 10), bytes.subarray(10)];
-            },
-          }),
-        },
-      },
-    );
-    const file = { type: "image/png", storage: "local", filesize: String(png.length), filename_disk: "PRIVATE" };
-    assert.deepEqual(Array.from(await inspect(file)), [800, 284]);
-    for (const patch of [
-      { width: 6720, height: 4480 },
-      { storage: "remote" },
-      { filesize: 1048577 },
-      { type: "image/jpeg" },
-    ])
-      await assert.rejects(inspect({ ...file, ...patch }));
-    await assert.rejects(inspect(file, { start: 2 }));
-    assert.equal(reads, 1);
-    bytes = Buffer.alloc(png.length);
-    await assert.rejects(inspect(file));
-    assert.equal(reads, 2);
-    assert.match(JSON.stringify(messages[0]), /oversized_source/);
-    assert.match(JSON.stringify(messages.at(-1)), /missing_dimensions/);
-    assert.doesNotMatch(JSON.stringify(messages), /PRIVATE/);
-  },
-);
+  };
+  allowed = false;
+  await assert.rejects(inspect({ width: 240 }));
+  allowed = true;
+  assert.deepEqual(await inspect(), [800, 284]);
+  assert.equal(reads, 0);
+  assert.deepEqual(await inspect({ quality: 80 }), [800, 284]);
+  assert.deepEqual(await inspect({ quality: 80 }), [800, 284]);
+  assert.equal(reads, 1);
+  assert.deepEqual(await inspect({ width: 240, quality: 80 }), [240, 85]);
+  assert.deepEqual(await inspect({ width: 240 }), [240, 85]);
+  assert.deepEqual(await inspect({ height: 142 }), [400, 142]);
+  assert.equal(cache.size, 4);
+  await assert.rejects(inspect({ width: 4097 }));
+  const before = reads;
+  for (const patch of [
+    { width: 6720, height: 4480 },
+    { storage: "remote" },
+    { filesize: "1048577" },
+    { type: "image/jpeg" },
+  ]) {
+    current = { ...file, ...patch };
+    await assert.rejects(inspect({ width: 241, quality: 70 }));
+  }
+  current = file;
+  await assert.rejects(inspect({ width: 240 }, { start: 2 }));
+  assert.equal(reads, before);
+  bytes = Buffer.alloc(png.length);
+  await assert.rejects(inspect({ width: 240 }));
+  assert.equal(reads, before + 1);
+  bytes = await sharp({ create: { width: 6001, height: 1, channels: 3, background: "white" } })
+    .png()
+    .toBuffer();
+  current = { ...file, filesize: String(bytes.length) };
+  await assert.rejects(inspect({ width: 240 }));
+  assert.match(JSON.stringify(messages.at(-1)), /oversized_source/);
+  assert.match(JSON.stringify(messages.at(-2)), /missing_dimensions/);
+  assert.doesNotMatch(JSON.stringify(messages), /PRIVATE/);
+});
 
 await check("mail flows await transport acceptance and sanitize rejected or cancelled sends", async () => {
   let accept!: (value: unknown) => void;

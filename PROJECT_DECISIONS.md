@@ -224,7 +224,10 @@ validation and final resolved image-dimension limits. AI remains enabled.
 
 For unmodified local PNG uploads with both stored dimensions missing, the
 pinned asset service may inspect at most 1 MiB with Sharp after file access
-checks and a transform cache miss. Skip range requests, nonlocal sources and
+checks. For requested resizes, recover the dimensions before Directus resolves
+the preset and derivative key. Otherwise the preset silently loses the resize
+and shares the full-size cache entry. Other transforms inspect only on a
+cache miss. Skip range requests, nonlocal sources and
 other formats. Require a single PNG image and enforce the existing pixel,
 dimension and concurrency limits. A failed inspection preserves the rejection.
 No metadata write or original-file fallback is permitted.

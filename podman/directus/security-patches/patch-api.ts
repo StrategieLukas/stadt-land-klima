@@ -40,10 +40,11 @@ export const assetGuard = `
       if (['extend', 'affine', 'composite', 'joinChannel'].includes(slkMethod)) throw new IllegalAssetTransformationError({invalidTransformations: [slkMethod]});
     }
 `;
-// Some legacy uploads lack metadata. Inspect only small local PNGs, after
-// authorization and a cache miss. Never write the source or its database row.
+// A resize needs source dimensions to generate its preset and derivative cache key.
+// Other transforms can wait until the cache misses. Never modify the stored file.
 export const assetDimensions = `
-      let { width, height } = file;
+    let { width, height } = file;
+    const slkReadPngDimensions = async () => {
       const slkBytes = Number(file.filesize);
       if (width == null && height == null && type === "image/png" && file.storage === "local" &&
           !range && Number.isSafeInteger(slkBytes) && slkBytes >= 33 && slkBytes <= 1048576) {
@@ -74,6 +75,7 @@ export const assetDimensions = `
           }
         }
       }
+    };
 `;
 export const assetRejection = `
         logger.warn({
@@ -83,6 +85,21 @@ export const assetRejection = `
           resourceId: id
         }, "Image transform rejected");
 `;
+const assetPreset = `
+    const slkResizePng = type === "image/png" && width == null && height == null &&
+      (transformation?.transformationParams?.width || transformation?.transformationParams?.height);
+    if (slkResizePng) {
+      await slkReadPngDimensions();
+      // Directus silently drops a resize when either source dimension is absent.
+      if (!width || !height || Math.max(width, height) > env["ASSETS_TRANSFORM_IMAGE_MAX_DIMENSION"]) {
+        ${assetRejection}
+        throw new IllegalAssetTransformationError({ invalidTransformations: ["width", "height"] });
+      }
+    }
+    const transforms = transformation ? resolvePreset(transformation, slkResizePng ? { ...file, width, height } : file) : [];
+`;
+
+const transformBranch = "if (type && transforms.length > 0 && SUPPORTED_IMAGE_TRANSFORM_FORMATS.includes(type))";
 const assetDigest = "ed0bbcfcdc8fa3247a4e1d15665eb4d3989e41f231bc218a45713399df82478e";
 export function patchDirectusApi(root: string) {
   const definitions = [
@@ -98,8 +115,25 @@ export function patchDirectusApi(root: string) {
       "\tcreateColumn(table, field) {",
       "\tcreateColumn(table, field) {" + geometryGuard,
     ],
-    ["dist/services/assets.js", assetDigest, "\t\tconst modifiedOn =", assetGuard + "\t\tconst modifiedOn ="],
-    ["dist/services/assets.js", assetDigest, "const { width, height } = file;", assetDimensions],
+    // Resolve presets after the storage version is available, before naming the derivative.
+    [
+      "dist/services/assets.js",
+      assetDigest,
+      "const transforms = transformation ? resolvePreset(transformation, file) : [];",
+      "",
+    ],
+    [
+      "dist/services/assets.js",
+      assetDigest,
+      transformBranch,
+      assetDimensions + assetPreset + assetGuard + transformBranch,
+    ],
+    [
+      "dist/services/assets.js",
+      assetDigest,
+      "const { width, height } = file;",
+      "if (!slkResizePng && width == null && height == null) await slkReadPngDimensions();",
+    ],
     [
       "dist/services/assets.js",
       assetDigest,
