@@ -442,14 +442,9 @@ html[data-theme="staedteChallengeDark"] .slk-home-step-icon {
   box-shadow: 0 6px 12px -6px color-mix(in srgb, var(--slk-shadow-color) 85%, transparent);
 }
 .slk-timeline-links {
-  width: calc(100% - 2rem);
-  max-width: calc(var(--breakpoint-xl) - 2rem);
+  width: calc(100% - 2 * var(--slk-page-gutter));
+  max-width: var(--breakpoint-xl);
   margin-inline: auto;
-}
-@media (min-width: 640px) {
-  .slk-timeline-links {
-    width: calc(100% - 3rem);
-  }
 }
 .slk-timeline-pill,
 .slk-news-filter {
