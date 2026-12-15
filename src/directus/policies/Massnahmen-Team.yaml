@@ -76,6 +76,7 @@ permissions:
       - id
       - measure_id
       - sector
+      - sector_id
       - thesis
       - title
   - collection: measures
@@ -111,6 +112,7 @@ permissions:
       - name
       - recommended_search_queries
       - sector
+      - sector_id
       - slug
       - social_impact
       - status
@@ -157,6 +159,7 @@ permissions:
       - score_management
       - score_max
       - score_points
+      - sector_scores
       - score_total
       - score_transport
   - collection: ratings_measures
@@ -180,3 +183,13 @@ permissions:
       - source
       - status
       - why_not_applicable
+  - collection: sectors
+    action: read
+    permissions: {}
+    validation: {}
+    presets: null
+    fields:
+      - id
+      - slug
+      - title
+      - icon

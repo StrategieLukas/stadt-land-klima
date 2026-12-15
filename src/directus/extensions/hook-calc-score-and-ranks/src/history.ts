@@ -31,7 +31,7 @@ type Rating = {
   why_not_applicable: string | null;
   date_updated: string | null;
   date_created: string | null;
-  measure_id: { id: string; sector: string; weight: number | string | null };
+  measure_id: { id: string; weight: number | string | null };
 };
 const accountability = { admin: true, role: null, roles: [], user: null, app: false, ip: null };
 const hash = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
@@ -126,7 +126,6 @@ export async function recordRatingHistory(
           "date_updated",
           "date_created",
           "measure_id.id",
-          "measure_id.sector",
           "measure_id.weight",
         ],
         sort: ["id"],

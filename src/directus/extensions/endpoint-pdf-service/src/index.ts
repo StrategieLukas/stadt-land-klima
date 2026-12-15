@@ -1,3 +1,4 @@
+import { readSectorIcon } from "../../shared/sectorIcon.ts";
 import { extensionDiagnostic } from "../../shared/securityLogger.ts";
 import { municipalityType } from "../../../../frontend/shared/municipalityClassification.ts";
 import path from "path";
@@ -30,12 +31,8 @@ interface MunicipalityScore {
   catalog_version: { hidden: boolean };
   date_updated: string;
   score_total: number;
-  score_buildings: number;
-  score_energy: number;
-  score_transport: number;
-  score_industry: number;
-  score_management: number;
-  score_agriculture: number;
+  sector_scores: Record<string, number | null> | null;
+  sectors?: ReportSector[];
   percentage_rated: number;
   rank: number;
   municipality: {
@@ -51,15 +48,34 @@ interface MunicipalityScore {
   };
 }
 
+interface Sector {
+  id: string;
+  title: string;
+  report_title: string | null;
+  sort: number | null;
+  report_sort: number | null;
+  icon: Parameters<typeof readSectorIcon>[0];
+}
+
+interface ReportSector {
+  id: string;
+  title: string;
+  report_title: string;
+  report_sort: number | null;
+  score: number;
+  icon: number[] | null;
+}
+
 interface Measure {
   id: number;
-  sector: string;
+  sector_id: Sector | null;
 }
 
 interface RatingMeasure {
   date_updated?: string | null;
   date_created?: string | null;
   measure_id: number;
+  rating?: string | number | null;
   measure?: Measure;
 }
 
@@ -103,16 +119,19 @@ function sortMeasuresBySector(ratingMeasures: RatingMeasure[], measures: Measure
   if (!Array.isArray(ratingMeasures) || !Array.isArray(measures)) return {};
 
   const measureMap = new Map(measures.map((m) => [m.id, m]));
-  const result: SortedMeasures = {};
+  const result = new Map<string, RatingMeasure[]>();
 
   for (const item of ratingMeasures) {
     const measure = measureMap.get(item.measure_id);
     if (!measure) continue;
-    item.measure = measure;
-    (result[measure.sector] ??= []).push(item);
+    const key = measure.sector_id?.id ?? "unassigned";
+    const group = result.get(key) ?? [];
+    const rating = item.rating == null ? null : Number(item.rating);
+    group.push({ ...item, rating: Number.isFinite(rating) ? rating : null, measure });
+    result.set(key, group);
   }
 
-  return result;
+  return Object.fromEntries(result);
 }
 
 /** Returns a new array with HTML stripped from description_benefit (non-mutating). */
@@ -203,12 +222,7 @@ async function fetchReportData(
         "municipality.status",
         "date_updated",
         "score_total",
-        "score_buildings",
-        "score_energy",
-        "score_transport",
-        "score_industry",
-        "score_management",
-        "score_agriculture",
+        "sector_scores",
         "percentage_rated",
         "rank",
         "municipality.id",
@@ -238,7 +252,14 @@ async function fetchReportData(
         "id",
         "measure_id",
         "name",
-        "sector",
+        "sector_id.id",
+        "sector_id.title",
+        "sector_id.report_title",
+        "sector_id.sort",
+        "sector_id.report_sort",
+        "sector_id.icon.type",
+        "sector_id.icon.storage",
+        "sector_id.icon.filename_disk",
         "weight",
         "impact",
         "feasibility_political",
@@ -282,6 +303,26 @@ async function fetchReportData(
   }
 
   if (measures.length > 500 || ratingMeasures.length > 500) throw new HttpError(502, "Report data limit exceeded");
+  const sectors = new Map<string, Sector>();
+  for (const { sector_id } of measures) {
+    if (sector_id) sectors.set(sector_id.id, sector_id);
+  }
+  const ordered = [...sectors.values()].sort(
+    (a, b) => (a.sort ?? Infinity) - (b.sort ?? Infinity) || a.title.localeCompare(b.title),
+  );
+  municipalityScore.sectors = [];
+  for (const sector of ordered) {
+    const score = Number(municipalityScore.sector_scores?.[sector.id] ?? 0);
+    const icon = await readSectorIcon(sector.icon, process.env.STORAGE_LOCAL_ROOT || "/directus/uploads");
+    municipalityScore.sectors.push({
+      id: sector.id,
+      title: sector.title,
+      report_title: sector.report_title || sector.title,
+      report_sort: sector.report_sort,
+      score: Number.isFinite(score) ? Math.min(100, Math.max(0, score)) : 0,
+      icon: icon ? Array.from(icon) : null,
+    });
+  }
   return [municipalityScore, sortMeasuresBySector(ratingMeasures, measures)];
 }
 

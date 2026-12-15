@@ -1,0 +1,47 @@
+collection: localteams
+field: previous_slugs
+type: json
+meta:
+  collection: localteams
+  conditions: null
+  display: null
+  display_options: null
+  field: previous_slugs
+  group: null
+  hidden: true
+  interface: tags
+  note: null
+  options: null
+  readonly: true
+  required: false
+  searchable: false
+  sort: 15
+  special:
+    - cast-json
+  translations:
+    - language: de-DE
+      translation: Frühere E-Mail-Kürzel
+    - language: en-GB
+      translation: Previous email address slugs
+    - language: it-IT
+      translation: Identificativi email precedenti
+  validation: null
+  validation_message: null
+  width: full
+schema:
+  name: previous_slugs
+  table: localteams
+  data_type: json
+  default_value: null
+  max_length: null
+  numeric_precision: null
+  numeric_scale: null
+  is_nullable: true
+  is_unique: false
+  is_indexed: false
+  is_primary_key: false
+  is_generated: false
+  generation_expression: null
+  has_auto_increment: false
+  foreign_key_table: null
+  foreign_key_column: null

@@ -1,0 +1,3 @@
+language: en-GB
+key: directus.interfaces.localteam_mail_preferences.admin_hint
+value: "As the admin, you always receive this email."

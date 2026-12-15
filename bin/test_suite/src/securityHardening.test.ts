@@ -498,6 +498,7 @@ test("PDF compilation passes a native kill timeout and bounded binary buffers to
     "src/directus/extensions/endpoint-pdf-service/src/index.ts",
     {
       "./filename.ts": pdfFilename,
+      "../../shared/sectorIcon.ts": { readSectorIcon: async () => null },
       child_process: {
         execFile: (...args: unknown[]) => {
           captured = args[2] as Row;
@@ -937,6 +938,7 @@ test("editor CMS proxy preserves the personal ACL, strips credentials and header
     assert.equal(allowedEditorPath(path, "GET"), false, path);
   const event = (method: string, route = "items/pages", body = "") => ({
     method,
+    context: { securityLogRequestId: "21cd9239-4051-49ad-9c89-87aa88642930" },
     route,
     path: `/api/editor/cms/${route}`,
     headers: {},
@@ -971,6 +973,19 @@ test("editor CMS proxy preserves the personal ACL, strips credentials and header
   response = new Response("<svg/>", { headers: { "content-type": "image/svg+xml" } });
   const image = await handler(event("GET", "assets/12345678-1234-4234-8234-123456789abc"));
   assert.match(image.headers.get("content-security-policy"), /sandbox/);
+  for (const status of [403, 502]) {
+    response = new Response("private CMS diagnostic", {
+      status,
+      headers: { "content-type": "text/html", etag: "private-tag", "x-request-id": "forged" },
+    });
+    const failure = await handler(event("GET"));
+    assert.equal(failure.status, status);
+    assert.equal(failure.headers.has("etag"), false);
+    assert.deepEqual(await failure.json(), {
+      error: status === 403 ? "REQUEST_REJECTED" : "SERVICE_UNAVAILABLE",
+      requestId: "21cd9239-4051-49ad-9c89-87aa88642930",
+    });
+  }
 });
 
 test("pinned analytics retains normal delivery and drops candidate/preview events across SPA transitions", async () => {
@@ -1122,6 +1137,7 @@ test("PDF report data refuses unpublished/incomplete assessments and reads only 
     "src/directus/extensions/endpoint-pdf-service/src/index.ts",
     {
       "./filename.ts": pdfFilename,
+      "../../shared/sectorIcon.ts": { readSectorIcon: async () => null },
       "html-to-text": { convert: (value: unknown) => value },
     },
     {},
@@ -1139,7 +1155,11 @@ test("PDF report data refuses unpublished/incomplete assessments and reads only 
     async readByQuery(query: Row) {
       commands.push({ collection: this.collection, query });
       if (this.collection === "municipality_scores") return [score];
-      if (this.collection === "measures") return [{ id: "measure", sector: "energy" }];
+      if (this.collection === "measures")
+        return [
+          { id: "measure", sector_id: null },
+          { id: "missing-icon", sector_id: { id: "new-sector", title: "Test", sort: null, icon: null } },
+        ];
       return [{ measure_id: "measure", rating: 1, applicable: true, date_updated: "2026-01-01" }];
     }
   }
@@ -1149,7 +1169,11 @@ test("PDF report data refuses unpublished/incomplete assessments and reads only 
       {},
       ItemsService,
     );
-  await read();
+  const [report, groups] = await read();
+  assert.equal(report.sectors.length, 1);
+  assert.equal(report.sectors[0].score, 0);
+  assert.equal(report.sectors[0].icon, null);
+  assert.equal(groups.unassigned[0].measure_id, "measure");
   const ratings = commands.find((command) => command.collection === "ratings_measures")!.query;
   assert.equal(ratings.filter.status._eq, "published");
   assert.equal(ratings.filter.approved._eq, true);

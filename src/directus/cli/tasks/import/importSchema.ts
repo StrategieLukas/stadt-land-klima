@@ -4,6 +4,7 @@ import type { CliClient, TaskOptions } from "../shared/models.ts";
 import { errorMessage, errorMessages, RecordSchema } from "../shared/models.ts";
 import readYamlFile from "../shared/readYamlFile.ts";
 import readYamlFiles from "../shared/readYamlFiles.ts";
+import { readRoleIdsByName, resolveRoleReferences, ROLE_REFERENCE } from "../shared/roleReferences.ts";
 
 class SchemaImportError extends Error {
   label = "Schema import";
@@ -178,13 +179,20 @@ function getRetryReason(err: SchemaImportError) {
 
 async function runSchemaImport(
   src: string,
-  options: TaskOptions,
+  options: TaskOptions & { requireRoleReferences?: boolean },
   client: CliClient,
   retryConfig: ReturnType<typeof getRetryConfig>,
 ) {
   const header = readYamlFile(path.join(src, "header.yaml"), RecordSchema);
   const collections = readYamlFiles(path.join(src, "collections"), RecordSchema);
-  const fields = readYamlFiles(path.join(src, "fields"), RecordSchema);
+  const yamlFields = readYamlFiles(path.join(src, "fields"), RecordSchema);
+  // Only read roles when a field condition names one.
+  const roleReferences = JSON.stringify(yamlFields).includes(ROLE_REFERENCE)
+    ? resolveRoleReferences(yamlFields, await readRoleIdsByName(client))
+    : { fields: yamlFields, unresolved: [] as string[] };
+  if (roleReferences.unresolved.length && options.requireRoleReferences)
+    throw new Error(`Field conditions name unknown roles: ${roleReferences.unresolved.join(", ")}`);
+  const fields = roleReferences.fields;
   const relations = readYamlFiles(path.join(src, "relations"), RecordSchema);
   const schema = Object.assign({}, header, {
     collections: collections,
@@ -209,7 +217,7 @@ async function runSchemaImport(
     if (options.verbose) {
       console.info("No schema differences. Done.");
     }
-    return;
+    return roleReferences.unresolved;
   }
 
   let diffData;
@@ -227,7 +235,7 @@ async function runSchemaImport(
     if (options.verbose) {
       console.info("No schema differences. Done.");
     }
-    return;
+    return roleReferences.unresolved;
   }
 
   if (options.verbose) {
@@ -258,17 +266,24 @@ async function runSchemaImport(
   if (options.verbose) {
     console.info("Schema imported.");
   }
+  return roleReferences.unresolved;
 }
 
-async function importSchema(src: string, options: TaskOptions = {}) {
+/**
+ * Applies the YAML schema. Returns role names referenced by field conditions that
+ * do not exist yet; import them first or rerun with `requireRoleReferences`.
+ */
+async function importSchema(
+  src: string,
+  options: TaskOptions & { requireRoleReferences?: boolean } = {},
+): Promise<string[]> {
   const client = createDirectusClient();
   const retryConfig = getRetryConfig();
 
   try {
     for (let attempt = 1; attempt <= retryConfig.attempts; attempt++) {
       try {
-        await runSchemaImport(src, options, client, retryConfig);
-        return;
+        return await runSchemaImport(src, options, client, retryConfig);
       } catch (err) {
         if (!(err instanceof SchemaImportError) || !err.retryable || attempt === retryConfig.attempts) {
           logFinalSchemaError(err);
@@ -283,6 +298,7 @@ async function importSchema(src: string, options: TaskOptions = {}) {
         await sleep(delayMs);
       }
     }
+    throw new Error("Schema import did not run");
   } catch (err) {
     console.error(err);
     throw err;

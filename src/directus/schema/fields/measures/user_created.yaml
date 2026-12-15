@@ -16,7 +16,7 @@ meta:
   readonly: true
   required: false
   searchable: true
-  sort: 6
+  sort: 7
   special:
     - user-created
   translations: null

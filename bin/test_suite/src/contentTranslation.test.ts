@@ -466,6 +466,38 @@ function load(path: string, dependencies: Record<string, unknown>, globals: Reco
   return module.exports;
 }
 
+test("catalog reads share only the current SSR render and discard failures", async () => {
+  let ssrContext: object | undefined = {};
+  let calls = 0;
+  const { getAllCatalogVersions } = load(
+    "composables/getAllCatalogVersions.ts",
+    {
+      "#app": { tryUseNuxtApp: () => ({ ssrContext }) },
+      zod: frontend("zod"),
+      "~/shared/contracts/search": { CatalogSchema: frontend("zod").z.object({ id: frontend("zod").z.string() }) },
+    },
+    {
+      $fetch: async (url: string, options: { retry: number }) => {
+        assert.equal(url, "/api/public/catalogs");
+        assert.equal(options.retry, 0);
+        if (++calls === 2) throw new Error("offline");
+        return [{ id: String(calls) }];
+      },
+    },
+  );
+  const [a, b] = await Promise.all([getAllCatalogVersions(), getAllCatalogVersions()]);
+  a[0].id = "changed";
+  assert.equal(b[0].id, "1");
+  assert.equal((await getAllCatalogVersions())[0].id, "1");
+  ssrContext = {};
+  await assert.rejects(getAllCatalogVersions(), /offline/);
+  assert.equal((await getAllCatalogVersions())[0].id, "3");
+  ssrContext = undefined;
+  await getAllCatalogVersions();
+  await getAllCatalogVersions();
+  assert.equal(calls, 5);
+});
+
 test("typed frontend fetch captures SSR/client locale, preserves query/options and excludes external/private requests", () => {
   for (const locale of ["de-DE", "en-GB", "it-IT"]) {
     let hook: any;

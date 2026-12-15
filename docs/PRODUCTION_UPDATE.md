@@ -6,8 +6,9 @@ Run from the repository root as the **deploy** user:
 ./bin/slk release update --env production
 ```
 
-`slk deploy update --env production` is an alias. Neither command deploys a
-feature branch: merge the desired changes into `origin/main` first. No per-release
+`slk deploy update --env production` is an alias. Both commands deploy
+`origin/main`. First merge the reviewed `staging` branch into `main` and push
+`main`. The staging server remains on `staging`. No per-release
 tag, previous revision, manual YAML import or restart command is needed.
 
 The updater automatically uses the sole private `~/.config/slk/production.env` or

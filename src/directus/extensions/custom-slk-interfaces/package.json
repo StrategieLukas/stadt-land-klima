@@ -58,6 +58,11 @@
       },
       {
         "type": "interface",
+        "name": "localteam-mail-preferences",
+        "source": "./src/localteam-mail-preferences/index.ts"
+      },
+      {
+        "type": "interface",
         "name": "measure-preview",
         "source": "./src/measure-infos/index.ts"
       },
@@ -100,6 +105,11 @@
         "type": "hook",
         "name": "public-assets",
         "source": "./src/public-assets/index.ts"
+      },
+      {
+        "type": "hook",
+        "name": "sector-validation",
+        "source": "./src/sector-validation/index.ts"
       },
       {
         "type": "hook",

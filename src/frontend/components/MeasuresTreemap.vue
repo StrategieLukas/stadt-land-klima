@@ -14,7 +14,8 @@ import { ref, computed, onMounted, onBeforeUnmount, watch } from "vue";
 import { Chart, LinearScale, Tooltip, Legend } from "chart.js";
 import { TreemapController, TreemapElement } from "chartjs-chart-treemap";
 Chart.register(TreemapController, TreemapElement, LinearScale, Tooltip, Legend);
-const { $t, $translateDynamic } = useNuxtApp();
+const { $t } = useNuxtApp();
+const { sectorLabel } = useSectorPresentation();
 
 const props = defineProps({
   measures: {
@@ -27,11 +28,6 @@ const props = defineProps({
   },
 });
 
-function sectorName(sector: string) {
-  const translated = $translateDynamic(`measure_sectors.${sector}.title`);
-  return translated === `measure_sectors.${sector}.title` ? sector : translated;
-}
-
 const chartCanvas = ref<HTMLCanvasElement | null>(null);
 let chartInstance: Chart<"treemap"> | null = null;
 
@@ -39,8 +35,9 @@ const treeData = computed(() => {
   return props.measures
     .filter((m) => Number(m.weight ?? 0) > 0)
     .map((m) => ({
-      sector: m.sector,
-      sectorName: sectorName(m.sector),
+      sector: m.sector ?? "unassigned",
+      sectorName: sectorLabel(m.sectorDetails),
+      sectorColor: m.sectorDetails?.color,
       measure_id: m.measure_id,
       measure_name: m.name,
       slug: m.slug,
@@ -54,15 +51,7 @@ function colorFromRaw(ctx: ScriptableContext<"treemap">) {
   if (children.length > 1) return "#ebebeb";
   const item = children[0];
   if (!item) return "#9D9D9C";
-  const sectorColors: Record<string, string> = {
-    energy: "#F39200",
-    transport: "#16BAE7",
-    agriculture: "#1EA64A",
-    industry: "#6B4C9A",
-    buildings: "#E30613",
-    management: "#AFCA0B",
-  };
-  return sectorColors[item.sector] ?? "#9D9D9C";
+  return item.sectorColor ?? "#9D9D9C";
 }
 
 const chartData = computed<ChartData<"treemap">>(() => ({
@@ -72,7 +61,7 @@ const chartData = computed<ChartData<"treemap">>(() => ({
       label: $t("stats.measures.title"),
       tree: treeData.value,
       key: "value",
-      groups: ["sectorName", "measure_name"],
+      groups: ["sector", "measure_name"],
       spacing: 0.5,
       borderWidth: 2,
       borderColor: "white",
@@ -82,7 +71,7 @@ const chartData = computed<ChartData<"treemap">>(() => ({
         formatter: (ctx) => {
           if (!ctx.raw) return "";
           const children = treemapDatum(ctx.raw).children ?? [];
-          if (children.length > 1) return treemapDatum(ctx.raw).sectorName ?? "";
+          if (children.length > 1) return children[0]?.sectorName ?? "";
           const item = children[0];
           if (!item) return "";
           return item.measure_name ?? "";
@@ -110,7 +99,7 @@ const chartOptions = computed<ChartOptions<"treemap">>(() => ({
     tooltip: {
       callbacks: {
         title(context) {
-          if (context.length === 1) return treemapDatum(context[0]?.raw).sectorName ?? "";
+          if (context.length === 1) return treemapDatum(context[0]?.raw).children[0]?.sectorName ?? "";
           const item = treemapDatum(context[1]?.raw).children?.[0];
           return item?.measure_name ?? "";
         },

@@ -4,6 +4,7 @@ import path from "path";
 import { stringify } from "yaml";
 import createDirectusClient from "../shared/createDirectusClient.ts";
 import type { TaskOptions } from "../shared/models.ts";
+import { nameRoleReferences, readRoleIdsByName } from "../shared/roleReferences.ts";
 
 async function exportSchema(dest: string, options: TaskOptions = {}) {
   const client = createDirectusClient();
@@ -16,7 +17,8 @@ async function exportSchema(dest: string, options: TaskOptions = {}) {
       vendor: snapshot.vendor,
     };
     const collections = (snapshot.collections || []).sort((a, b) => a.collection.localeCompare(b.collection));
-    const fields = (snapshot.fields || []).sort((a, b) => {
+    const roleIds = await readRoleIdsByName(client);
+    const fields = (nameRoleReferences(snapshot.fields || [], roleIds) as typeof snapshot.fields).sort((a, b) => {
       if (a.collection === b.collection) return a.field.localeCompare(b.field);
       return a.collection.localeCompare(b.collection);
     });

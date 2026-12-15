@@ -1,3 +1,6 @@
+import { sectorsForMeasures } from "~/shared/contracts/sectors";
+import { readPublicItems } from "../../utils/publicItems";
+import { projectMeasureSector, publicSectorRelationFields } from "../../utils/measureSectors";
 import { cmsRows } from "~/server/utils/cmsValue";
 import { z } from "zod";
 import {
@@ -108,6 +111,25 @@ export default defineEventHandler(async (event) => {
       )
       .then(cmsRows),
   ]);
+  const visibleCatalogs = parseCms(
+    z.array(z.object({ id: z.string(), name: z.string(), date_created: NullableTextSchema })),
+    catalogs,
+  );
+  const catalogueMeasures = visibleCatalogs.length
+    ? await readPublicItems(
+        "measures",
+        {
+          fields: ["catalog_version", ...publicSectorRelationFields],
+          filter: {
+            catalog_version: { _in: visibleCatalogs.map(({ id }) => id) },
+            status: { _eq: "published" },
+            sector_id: { _nnull: true },
+          },
+        },
+        5000,
+      )
+    : [];
+
   setResponseHeader(event, "Cache-Control", "public, max-age=60");
   return {
     news: parseCms(z.array(NewsListSchema), news, event, "news_items"),
@@ -123,10 +145,13 @@ export default defineEventHandler(async (event) => {
       articles,
     ),
     events: parseCms(z.array(EventSchema.extend({ date_created: NullableTextSchema })), events),
-    catalogs: parseCms(
-      z.array(z.object({ id: z.string(), name: z.string(), date_created: NullableTextSchema })),
-      catalogs,
-    ),
+    catalogs: visibleCatalogs.map((catalog) => ({
+      ...catalog,
+      sectors: sectorsForMeasures(
+        catalogueMeasures.filter((row) => row.catalog_version === catalog.id).map(projectMeasureSector),
+        "catalog_sort",
+      ),
+    })),
     visitReports: parseCms(
       z.array(
         ContentIdentitySchema.extend({

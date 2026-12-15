@@ -181,7 +181,7 @@ test("Directus error narrowing handles transport variants without trusting malfo
   assert.equal(requestErrorStatus({ response: { status: 403 } }), 403);
 });
 
-test("StadtLandZahl proxy forwards Node request bytes while replacing credentials and rewriting responses", async () => {
+test("StadtLandZahl proxy forwards Node request bytes while replacing credentials and rewriting responses", async (t) => {
   const source = readFileSync(new URL("src/frontend/server/api/stadtlandzahl/[...path].ts", root), "utf8");
   const compiled = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
@@ -194,6 +194,10 @@ test("StadtLandZahl proxy forwards Node request bytes while replacing credential
   let primaryStatus = 200;
   let secondaryStatus = 200;
   let cacheControl = "";
+  let fixture: Response | undefined;
+  const privateValue = "private-fixture-must-never-be-logged";
+  const requestId = "21cd9239-4051-49ad-9c89-87aa88642930";
+  const warnings = t.mock.method(console, "warn", () => {});
   runInNewContext(compiled.outputText, {
     module,
     exports: module.exports,
@@ -229,6 +233,7 @@ test("StadtLandZahl proxy forwards Node request bytes while replacing credential
     rewriteStadtlandzahlPayload: (value: unknown) => value,
     fetch: async (url: URL, init: RequestInit) => {
       requests.push({ url: String(url), init });
+      if (fixture) return fixture;
       const status = url.hostname === "upstream.example.org" ? primaryStatus : secondaryStatus;
       if (status === 403 && url.searchParams.has("interrupted-denial")) {
         const body = new ReadableStream({
@@ -319,9 +324,10 @@ test("StadtLandZahl proxy forwards Node request bytes while replacing credential
   );
   assert.equal(requests.length, beforeDenied);
 
-  const get = (query = "") =>
+  const get = (query = "", method = "GET") =>
     module.exports.default({
-      method: "GET",
+      method,
+      context: { securityLogRequestId: requestId },
       path: `/api/stadtlandzahl/api/manifests/collections-index${query}`,
       node: { req: { headers: {} } },
     });
@@ -364,4 +370,56 @@ test("StadtLandZahl proxy forwards Node request bytes while replacing credential
   primaryStatus = 503;
   secondaryStatus = 504;
   assert.equal((await get("?mutable")).status, 504);
+
+  alternate = false;
+  const reason = "verified_distribution_missing";
+  for (const [status, type, body] of [
+    [503, "application/json", JSON.stringify({ reason, stack: privateValue })],
+    [503, "application/json", JSON.stringify({ reason: privateValue })],
+    [503, "application/json", JSON.stringify({ reason, padding: "x".repeat(4096) })],
+    [502, "text/html", "<html>" + privateValue],
+    [500, "text/plain", privateValue],
+    [429, "application/json", privateValue],
+    [400, "text/html", privateValue],
+    [401, "application/json", privateValue],
+    [200, "application/json", "not-json " + privateValue],
+  ] as const) {
+    fixture = new Response(body, {
+      status,
+      statusText: privateValue,
+      headers: {
+        "content-type": type,
+        "x-request-id": privateValue,
+        location: privateValue,
+        "x-internal": privateValue,
+        "www-authenticate": privateValue,
+        "cache-control": "public",
+        "set-cookie": privateValue,
+      },
+    });
+    const output = await get("?sensitive");
+    assert.equal(output.status, status === 401 || status === 200 ? 502 : status);
+    assert.equal(output.statusText, "");
+    assert.equal(output.headers.get("cache-control"), "private, no-store");
+    assert.equal(output.headers.get("x-request-id"), requestId);
+    assert.ok(!JSON.stringify([...output.headers]).includes(privateValue));
+    assert.deepEqual(await output.json(), {
+      error: output.status >= 500 ? "SERVICE_UNAVAILABLE" : "REQUEST_REJECTED",
+      requestId,
+    });
+  }
+  const diagnostics = warnings.mock.calls.map((call) => String(call.arguments[0]));
+  assert.ok(diagnostics.every((line) => !line.includes(privateValue)));
+  assert.equal(diagnostics.filter((line) => line.includes(reason)).length, 1);
+  assert.equal(JSON.parse(diagnostics.find((line) => line.includes(reason))!).requestId, requestId);
+  fixture = new Response(null, { status: 503 });
+  assert.equal((await get("", "HEAD")).body, null);
+  fixture = new Response(privateValue, { status: 302, headers: { location: "https://private.example.org/" } });
+  assert.equal((await get()).status, 502);
+  fixture = new Response(privateValue, { status: 301, headers: { location: "/api/collections/" } });
+  const moved = await get();
+  assert.equal(moved.headers.get("location"), "/api/stadtlandzahl/api/collections/");
+  assert.equal(moved.body, null);
+  fixture = Response.json({ ok: true }, { headers: { "x-internal": privateValue, "x-request-id": privateValue } });
+  assert.ok(!JSON.stringify([...(await get()).headers]).includes(privateValue));
 });

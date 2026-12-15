@@ -42,6 +42,7 @@ const scoreFields = [
   "score_max",
   "rank",
   "catalog_version",
+  "sector_scores",
   "score_energy",
   "score_buildings",
   "score_transport",
@@ -49,6 +50,7 @@ const scoreFields = [
   "score_agriculture",
   "score_management",
 ];
+const chartMeasureFields = publicMeasureFields.filter((field) => !field.startsWith("sector_id."));
 const fieldsByCollection = {
   ratings_measures: [
     "id",
@@ -56,11 +58,11 @@ const fieldsByCollection = {
     "applicable",
     "measure_id",
     "localteam_id",
-    ...publicMeasureFields.map((field) => `measure_id.${field}`),
+    ...chartMeasureFields.map((field) => `measure_id.${field}`),
   ],
   municipality_scores: [...scoreFields, ...municipalityFields.map((field) => `municipality.${field}`)],
   municipalities: municipalityFields,
-  measures: [...publicMeasureFields, "catalog_version", "catalog_version.name"],
+  measures: [...chartMeasureFields, "catalog_version", "catalog_version.name"],
   measure_catalog: ["id", "name", "isCurrentFrontend", "isCurrentBackend", "date_created"],
 };
 

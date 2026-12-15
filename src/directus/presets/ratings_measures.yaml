@@ -8,18 +8,18 @@ layout_query:
   tabular:
     limit: 50
     fields:
-      - measure_id.sector
+      - measure_id.sector_id.title
       - measure_id.name
       - applicable
       - rating
       - status
     page: 1
     sort:
-      - measure_id.sector
+      - measure_id.sector_id.title
 layout_options:
   tabular:
     widths:
-      measure_id.sector: 320
+      measure_id.sector_id.title: 320
       measure_id.name: 500
       applicable: 135
       status: 95

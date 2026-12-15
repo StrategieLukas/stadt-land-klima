@@ -465,7 +465,7 @@ const parser = yargs(hideBin(process.argv))
   )
   .command(
     "release <action> [config] [tag] [previous]",
-    "Update main automatically, or back up, stage, activate and roll back an application release",
+    "Update the deployment branch automatically, or back up, stage, activate and roll back an application release",
     (p) =>
       p
         .positional("action", {
@@ -479,7 +479,7 @@ const parser = yargs(hideBin(process.argv))
         .option("prebuilt", {
           type: "string",
           requiresArg: true,
-          description: "Staging only: origin/main revision whose images and frontend output were imported",
+          description: "Staging only: origin/staging revision whose images and frontend output were imported",
         })
         .check((argv) => argv.env === "production" || "Release operations require explicit --env production")
         .check((argv) => argv.target === undefined || argv.action === "update" || "--target requires release update")
@@ -543,7 +543,7 @@ const parser = yargs(hideBin(process.argv))
       p
         .positional("action", { choices: ["import-images", "import-output"] as const })
         .positional("config", { type: "string", description: "Private staging host config" })
-        .positional("revision", { type: "string", description: "Full origin/main revision of the transfer" })
+        .positional("revision", { type: "string", description: "Full origin/staging revision of the transfer" })
         .check((argv) => argv.env === "production" || "Prebuilt imports require explicit --env production"),
     async (argv) => {
       const { lockedPrebuiltImport } = await import("./release-prebuilt.ts");
@@ -564,7 +564,7 @@ const parser = yargs(hideBin(process.argv))
         .option("local-build", {
           type: "boolean",
           default: false,
-          description: "Staging: build images and frontend output locally from origin/main and stream them over SSH",
+          description: "Staging: build images and frontend output locally from origin/staging and stream them over SSH",
         })
         .option("no-backup", { type: "boolean", default: false })
         .option("no-restart", { type: "boolean", default: false })
@@ -611,8 +611,8 @@ const parser = yargs(hideBin(process.argv))
   .example("$0 stack build --env production", "Build application/data/maintenance images")
   .example("$0 release update --env production", "Fetch main, verify backups, stage and activate an application update")
   .example("$0 release update --env production --remote prod", "Run the guarded release updater over SSH as deploy")
-  .example("$0 deploy staging --remote slk-staging", "Update staging from origin/main over an SSH alias")
-  .example("$0 deploy staging --local-build", "Build staging locally from origin/main and stream it over SSH")
+  .example("$0 deploy staging --remote slk-staging", "Update staging from origin/staging over an SSH alias")
+  .example("$0 deploy staging --local-build", "Build staging locally from origin/staging and stream it over SSH")
   .example("$0 stack start --env production --import", "Start and import YAML")
   .example("$0 stack restart frontend --env production", "Reload edited runtime settings")
   .example("$0 cache flush", "Flush development application caches and restart CMS/frontend")

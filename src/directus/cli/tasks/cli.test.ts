@@ -27,6 +27,7 @@ type Call = {
   url: URL;
   body: Record<string, unknown>;
   rows: Record<string, unknown>[];
+  deleteKeys?: string[];
 };
 type Reply = {
   status?: number;
@@ -44,12 +45,17 @@ const server = createServer(async (request, response) => {
     const text = Buffer.concat(chunks).toString();
     const url = new URL(request.url ?? "/", "http://fixture");
     const payload: unknown = text ? JSON.parse(text) : {};
+    const deleteKeys =
+      request.method === "DELETE" && Array.isArray(payload) && payload.every((key) => typeof key === "string")
+        ? payload
+        : undefined;
     const call = {
       method: request.method ?? "GET",
       path: url.pathname,
       url,
       body: Array.isArray(payload) ? {} : RecordSchema.parse(payload),
-      rows: Array.isArray(payload) ? RecordSchema.array().parse(payload) : [],
+      rows: Array.isArray(payload) && !deleteKeys ? RecordSchema.array().parse(payload) : [],
+      deleteKeys,
     };
     requests.push(call);
     const result = call.path === "/utils/cache/clear" ? { status: 204 } : await handle(call);
@@ -863,6 +869,37 @@ test("checked-in administrative YAML matches the maintained import contracts", (
   };
   for (const [directory, schema] of Object.entries(schemas))
     assert.ok(readYamlFiles(join(source, directory), schema).length > 0, directory);
+});
+
+test("translation import matches by language and key for creates, updates and orphan cleanup", async () => {
+  const source = folder("translation-index");
+  for (const [language, value] of [
+    ["de-DE", "Neu"],
+    ["en-US", "Keep"],
+    ["it-IT", "Nuovo"],
+  ] as const) {
+    writeFileSync(join(source, `demo.${language}.yaml`), stringify({ language, key: "demo", value }));
+  }
+  reset((call) => ({
+    data:
+      call.method === "GET"
+        ? [
+            { id: "de", language: "de-DE", key: "demo", value: "Alt" },
+            { id: "en", language: "en-US", key: "demo", value: "Keep" },
+            { id: "orphan", language: "it-IT", key: "old", value: "Vecchio" },
+          ]
+        : [],
+  }));
+  const result = await command("import:translations", source, "--force", "--remove-orphans");
+  assert.equal(result.code, 0, result.output);
+  const writes = requests.filter((call) => call.path === "/translations" && call.method !== "GET");
+  assert.deepEqual(
+    writes.map((call) => call.method),
+    ["POST", "PATCH", "DELETE"],
+  );
+  assert.deepEqual(writes[0]?.rows, [{ language: "it-IT", key: "demo", value: "Nuovo" }]);
+  assert.deepEqual(writes[1]?.rows, [{ id: "de", value: "Neu" }]);
+  assert.deepEqual(writes[2]?.deleteKeys, ["orphan"]);
 });
 
 test("translation export rejects unsafe language path segments before creating files", async () => {

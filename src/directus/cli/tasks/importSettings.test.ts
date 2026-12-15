@@ -4,6 +4,40 @@ import { applySettings } from "./import/importSettings.ts";
 import { createServer } from "node:http";
 import { once } from "node:events";
 
+test("settings use a fresh connection after earlier CMS reads and never follow redirects", async () => {
+  const calls: string[] = [];
+  const pooled = new Set<number>();
+  const server = createServer(async (request, response) => {
+    calls.push(request.method + " " + request.url);
+    if (request.method === "GET") pooled.add(request.socket.remotePort!);
+    else {
+      assert.equal(pooled.has(request.socket.remotePort!), false);
+      assert.equal(request.headers.connection, "close");
+      assert.equal(request.headers.authorization, "Bearer fixture");
+      let text = "";
+      for await (const chunk of request) text += chunk.toString();
+      assert.equal(Number(request.headers["content-length"]), Buffer.byteLength(text));
+      assert.deepEqual(JSON.parse(text), { project_name: "München" });
+      response.writeHead(307, { location: "/other" });
+    }
+    response.end();
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  assert(address && typeof address === "object");
+  const base = `http://127.0.0.1:${address.port}`;
+  try {
+    await (await fetch(base + "/translations")).text();
+    await (await fetch(base + "/translations")).text();
+    await assert.rejects(applySettings(base, "fixture", { project_name: "München" }), /HTTP 307/);
+    assert.deepEqual(calls, ["GET /translations", "GET /translations", "PATCH /settings"]);
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
 test("a real dropped TCP response is recovered by readback after exactly one settings write", async () => {
   let writes = 0;
   let persisted: unknown;

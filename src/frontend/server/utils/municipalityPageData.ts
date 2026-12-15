@@ -10,7 +10,8 @@ import {
   RatingSchema,
   ScoreSchema,
 } from "~/shared/contracts/municipality";
-import type { Sector } from "~/shared/domain";
+import { sectorsForMeasures, UNASSIGNED_SECTOR } from "~/shared/contracts/sectors";
+import { projectMeasureSector, publicSectorRelationFields } from "./measureSectors";
 import { parseCms } from "./parseCms";
 import { queryText } from "./publicQuery";
 import { readItems } from "@directus/sdk";
@@ -50,6 +51,7 @@ const scoreFields = [
   "score_max",
   "score_points",
   "rank",
+  "sector_scores",
   "score_agriculture",
   "score_buildings",
   "score_energy",
@@ -65,6 +67,7 @@ export const publicMeasureFields = [
   "name",
   "slug",
   "sector",
+  ...publicSectorRelationFields,
   "weight",
   "image",
   "image_credits",
@@ -95,17 +98,14 @@ const ratingFields = [
 ];
 
 export async function readMunicipalityCatalogs(client: Client, event?: H3Event): Promise<Catalog[]> {
-  const rows = await client
-    .request(
-      readItems("measure_catalog", {
-        fields: catalogFields,
-        filter: { hidden: { _eq: false } },
-        limit: 101,
-      }),
-    )
-    .then(cmsRows);
-  if (rows.length > 100) throw createError({ statusCode: 502, statusMessage: "Catalog limit exceeded" });
-  return parseCms(z.array(CatalogSchema), rows, event, "measure_catalog");
+  const rows = await client.request(
+    readItems("measure_catalog", {
+      fields: catalogFields,
+      filter: { hidden: { _eq: false } },
+      limit: 101,
+    }),
+  );
+  return parseCms(z.array(CatalogSchema).max(100), rows, event, "measure_catalog");
 }
 
 export function catalogForRequest(catalogs: Catalog[], name: unknown, preview: boolean): Catalog {
@@ -212,38 +212,47 @@ export async function loadMunicipalityPageData(
   if (measures.length > 500 || ratings.length > 500) {
     throw createError({ statusCode: 502, statusMessage: "Municipality data limit exceeded" });
   }
-  const safeMeasures = parseCms(z.array(MeasureSchema), measures);
+  const safeMeasures = parseCms(z.array(MeasureSchema), measures.map(projectMeasureSector));
   const measureById = new Map(safeMeasures.map((measure) => [measure.id, measure]));
-  const ratingsBySector: Partial<
-    Record<Sector, (z.output<typeof RatingSchema> & { measure: z.output<typeof MeasureSchema> })[]>
-  > = {};
+  const ratingsBySector = new Map<
+    string,
+    (z.output<typeof RatingSchema> & { measure: z.output<typeof MeasureSchema> })[]
+  >();
+  function addRating(rating: z.output<typeof RatingSchema>, measure: z.output<typeof MeasureSchema>) {
+    const key = measure.sector ?? UNASSIGNED_SECTOR;
+    const entries = ratingsBySector.get(key) ?? [];
+    entries.push({ ...rating, measure });
+    ratingsBySector.set(key, entries);
+  }
   const ratedIds = new Set<string>();
   for (const row of parseCms(z.array(RatingSchema), ratings)) {
     const measure = measureById.get(row.measure_id);
     if (!measure) continue;
     const rating = { ...row };
     if (rating.applicable === false) rating.rating = null;
-    (ratingsBySector[measure.sector] ??= []).push({ ...rating, measure });
+    addRating(rating, measure);
     ratedIds.add(measure.id);
   }
   if (previewAuthorized) {
     for (const measure of safeMeasures) {
       if (!ratedIds.has(measure.id)) {
-        (ratingsBySector[measure.sector] ??= []).push({
-          id: `unrated-${measure.id}`,
-          measure_id: measure.id,
+        addRating(
+          {
+            id: `unrated-${measure.id}`,
+            measure_id: measure.id,
+            rating: null,
+            applicable: null,
+            why_not_applicable: null,
+            current_progress: null,
+            source: null,
+            date_updated: null,
+          },
           measure,
-          rating: null,
-          applicable: null,
-          why_not_applicable: null,
-          current_progress: null,
-          source: null,
-          date_updated: null,
-        });
+        );
       }
     }
   }
-  for (const ratings of Object.values(ratingsBySector)) {
+  for (const ratings of ratingsBySector.values()) {
     ratings.sort(
       (a, b) =>
         (b.rating == null ? -1 : b.rating) - (a.rating == null ? -1 : a.rating) ||
@@ -263,7 +272,8 @@ export async function loadMunicipalityPageData(
           }),
         },
       },
-      ratingsBySector,
+      sectors: sectorsForMeasures(safeMeasures),
+      ratingsBySector: Object.fromEntries(ratingsBySector),
     },
   });
 }

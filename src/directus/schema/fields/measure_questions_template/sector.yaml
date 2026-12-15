@@ -4,49 +4,23 @@ type: string
 meta:
   collection: measure_questions_template
   conditions: null
-  display: labels
-  display_options:
-    choices:
-      - text: $t:measure_sectors.energy.title
-        value: energy
-      - text: $t:measure_sectors.agriculture.title
-        value: agriculture
-      - text: $t:measure_sectors.transport.title
-        value: transport
-      - text: $t:measure_sectors.industry.title
-        value: industry
-      - text: $t:measure_sectors.buildings.title
-        value: buildings
-      - text: $t:measure_sectors.management.title
-        value: management
-    format: true
+  display: null
+  display_options: null
   field: sector
   group: null
-  hidden: false
-  interface: select-dropdown
-  note: null
+  hidden: true
+  interface: input
+  note: Legacy slug projection
   options:
-    choices:
-      - text: $t:measure_categories.energie.title
-        value: energy
-      - text: $t:measure_sectors.buildings.title
-        value: buildings
-      - text: $t:measure_sectors.industry.title
-        value: industry
-      - text: $t:measure_sectors.management.title
-        value: management
-      - text: $t:measure_sectors.agriculture.title
-        value: agriculture
-      - text: $t:measure_sectors.transport.title
-        value: transport
-  readonly: false
-  required: true
+    trim: true
+  readonly: true
+  required: false
   searchable: true
   sort: 3
   special: null
   translations:
-    - language: de-DE
-      translation: Sektor
+  - language: de-DE
+    translation: Sektor
   validation: null
   validation_message: null
   width: half

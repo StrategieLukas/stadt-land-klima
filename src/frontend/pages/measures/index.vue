@@ -124,19 +124,20 @@
               {{ $t("measure_sectors.all") }}
             </button>
             <button
-              v-for="sector in SECTORS"
-              :key="sector"
+              v-for="sector in availableSectors"
+              :key="sector.id"
               class="slk-filter-pill"
-              :class="selectedSector === sector ? 'slk-filter-pill--active' : ''"
-              @click="setSector(sector)"
+              :class="selectedSector === sector.slug ? 'slk-filter-pill--active' : ''"
+              @click="setSector(sector.slug)"
             >
               <img
-                :src="sectorImages[sector]"
+                v-if="sectorIcon(sector)"
+                :src="sectorIcon(sector)"
                 class="slk-filter-sector-icon h-6 w-6 shrink-0 mix-blend-multiply grayscale invert"
-                :class="selectedSector === sector ? 'opacity-100' : 'opacity-40'"
+                :class="selectedSector === sector.slug ? 'opacity-100' : 'opacity-40'"
                 alt=""
               />
-              {{ $translateDynamic(`measure_sectors.${sector}.title`) }}
+              {{ sectorLabel(sector) }}
             </button>
           </div>
         </div>
@@ -263,11 +264,11 @@
 
     <!-- Sector description (shown when a sector is selected) -->
     <div
-      v-if="selectedSector"
+      v-if="selectedSectorDetails"
       class="mb-4 max-w-2xl border-l-4 border-gray/30 bg-gray/5 px-4 py-3 text-sm text-gray-700"
     >
-      <p class="mb-1 font-bold">{{ $translateDynamic(`measure_sectors.${selectedSector}.title`) }}</p>
-      <p>{{ $translateDynamic(`measure_sectors.${selectedSector}.description`) }}</p>
+      <p class="mb-1 font-bold">{{ sectorLabel(selectedSectorDetails) }}</p>
+      <CmsHtml v-if="selectedSectorDescription" :html="selectedSectorDescription" />
     </div>
 
     <!-- Result count (list / cards only) -->
@@ -293,7 +294,7 @@
         :to="`/measures/${measure.slug}?v=${currentCatalogVersion.name}`"
         :measure_id="measure.measure_id"
         :name="measure.name"
-        :sector="measure.sector"
+        :sector="measure.sectorDetails"
         :description="truncateHtml(measure.description_about)"
         :image_id="measure.image || null"
         :image_credits="measure.image_credits || null"
@@ -310,7 +311,12 @@
       >
         <div class="card-body">
           <div class="flex items-start gap-3">
-            <img :src="sectorImages[measure.sector]" class="mt-0.5 h-7 w-7 shrink-0 opacity-50" alt="" />
+            <img
+              v-if="sectorIcon(measure.sectorDetails)"
+              :src="sectorIcon(measure.sectorDetails)"
+              class="mt-0.5 h-7 w-7 shrink-0 opacity-50"
+              alt=""
+            />
             <div class="min-w-0 flex-1">
               <div class="mb-1 flex flex-wrap items-center gap-2">
                 <span class="shrink-0 rounded-sm bg-gray px-2 py-0.5 font-mono text-xs text-white">{{
@@ -349,13 +355,15 @@
 
 <script setup lang="ts">
 import { ref, computed, watch } from "vue";
-import sectorImages from "~/shared/sectorImages";
+import { sectorsForMeasures } from "~/shared/contracts/sectors";
+import MarkdownIt from "markdown-it";
 
 import { singleRouteValue } from "~/shared/routeValues";
 const fetchContent = useContentFetch();
 
-const SECTORS = ["energy", "agriculture", "transport", "industry", "buildings", "management"] as const;
-const { $t, $translateDynamic } = useNuxtApp();
+const { $t } = useNuxtApp();
+const { sectorIcon, sectorLabel, sectorMarkdown } = useSectorPresentation();
+const markdown = new MarkdownIt({ html: false, breaks: true, linkify: true });
 const config = useRuntimeConfig();
 const route = useRoute();
 const router = useRouter();
@@ -392,6 +400,13 @@ watch(
 
 // ── Filter state ────────────────────────────────────────────────────────────
 const selectedSector = ref(singleRouteValue(route.query.sector) ?? null);
+const availableSectors = computed(() => sectorsForMeasures(measureList.value, "catalog_sort"));
+const selectedSectorDetails = computed(() =>
+  availableSectors.value.find((sector) => sector.slug === selectedSector.value),
+);
+const selectedSectorDescription = computed(() =>
+  markdown.render(selectedSectorDetails.value ? (sectorMarkdown(selectedSectorDetails.value) ?? "") : ""),
+);
 watch(
   () => route.query.sector,
   (sector) => {

@@ -20,7 +20,8 @@
         <div class="slk-chart-panel mt-4 rounded-box border-base-300 bg-base-100 p-6">
           <MunicipalityPolarChart
             v-if="activeTab === 'polar'"
-            :sub-scores="subScores"
+            :sub-scores="municipalityScore.sector_scores ?? {}"
+            :sectors="sectors"
             :name-municipality="municipality.name"
           />
           <MunicipalityTreeMap
@@ -113,7 +114,8 @@
           <div class="slk-chart-panel mt-4 rounded-box border-base-300 bg-base-100 p-6">
             <MunicipalityPolarChart
               v-if="activeTab === 'polar'"
-              :sub-scores="subScores"
+              :sub-scores="municipalityScore.sector_scores ?? {}"
+              :sectors="sectors"
               :name-municipality="municipality.name"
             />
             <MunicipalityTreeMap
@@ -269,6 +271,7 @@ import { isMunicipalityScoreComplete } from "~/shared/municipality-score-publish
 import { clientFailure } from "~/shared/securityLog";
 
 import type { Project } from "~/types/components/content";
+import type { MeasureSector } from "~/shared/contracts/sectors";
 import type { MunicipalityScore, RatingsBySector } from "~/types/components/municipality";
 
 import type { PropType } from "vue";
@@ -289,6 +292,7 @@ const md = new MarkdownIt({
 const { $t, $locale } = useNuxtApp();
 
 const props = defineProps({
+  sectors: { type: Array as PropType<MeasureSector[]>, required: true },
   localGroups: { type: Array as PropType<LocalGroup[]>, required: false },
   municipalityScore: {
     type: Object as PropType<MunicipalityScore>,
@@ -302,7 +306,6 @@ const props = defineProps({
 
 const municipalityScore = props.municipalityScore;
 const municipality = municipalityScore.municipality;
-const subScores = createSubScoreObject(municipalityScore);
 const municipalityProjectsHref = `/projects?${new URLSearchParams({ municipality: municipality.name })}`;
 
 const sanitizedPublicContact = computed(() => sanitizeHtml(md.render(municipality.public_contact ?? "")));
@@ -354,16 +357,6 @@ async function fetchMunicipalityProjects() {
   } finally {
     loadingProjects.value = false;
   }
-}
-
-function createSubScoreObject(municipalityScore: MunicipalityScore) {
-  const temp: Record<string, number> = {};
-  for (const [key, value] of Object.entries(municipalityScore)) {
-    if (key.includes("score")) {
-      temp[key] = Number(value);
-    }
-  }
-  return temp;
 }
 </script>
 

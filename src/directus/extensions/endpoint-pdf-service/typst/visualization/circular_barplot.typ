@@ -11,10 +11,9 @@
   }
 )
 
-#let num_slices = 6;
-
 #let draw_slice(value,
                 position,
+                num_slices,
                 img_height,
                 img_width,
                 unit,
@@ -23,29 +22,35 @@
   #let value = float(value);
   #let color = colors.select_color_from_range(value);
   #let radius = scale(value, area_scale: area_scale);
-  #let arc_0 = position * 2 * calc.pi / num_slices;
-  #let arc_3 = (position + 1) * 2 * calc.pi / num_slices;
-  #let p0_x = (radius * calc.sin(arc_0)) * unit;
-  #let p0_y = (-radius * calc.cos(arc_0)) * unit;
-  #let p3_x = (radius * calc.sin(arc_3)) * unit;
-  #let p3_y = (-radius * calc.cos(arc_3)) * unit;
+  // Split wide angles so the same cubic approximation works for one or two sectors.
+  #let segments = int(calc.ceil(4 / num_slices));
+  #let segment_count = num_slices * segments;
+  #for segment in range(segments) [
+    #let segment_index = position * segments + segment;
+    #let arc_0 = segment_index * 2 * calc.pi / segment_count;
+    #let arc_3 = (segment_index + 1) * 2 * calc.pi / segment_count;
+    #let p0_x = (radius * calc.sin(arc_0)) * unit;
+    #let p0_y = (-radius * calc.cos(arc_0)) * unit;
+    #let p3_x = (radius * calc.sin(arc_3)) * unit;
+    #let p3_y = (-radius * calc.cos(arc_3)) * unit;
 
-  #let dist = radius * 4/3 * calc.tan(calc.pi / (2 * num_slices));
-  #let p1_x = p0_x + dist * calc.sin(arc_0 + calc.pi / 2) * unit;
-  #let p1_y = p0_y - dist * calc.cos(arc_0 + calc.pi / 2) * unit;
-  #let p2_x = p3_x - dist * calc.sin(arc_3 + calc.pi / 2) * unit;
-  #let p2_y = p3_y + dist * calc.cos(arc_3 + calc.pi / 2) * unit;
+    #let dist = radius * 4/3 * calc.tan(calc.pi / (2 * segment_count));
+    #let p1_x = p0_x + dist * calc.sin(arc_0 + calc.pi / 2) * unit;
+    #let p1_y = p0_y - dist * calc.cos(arc_0 + calc.pi / 2) * unit;
+    #let p2_x = p3_x - dist * calc.sin(arc_3 + calc.pi / 2) * unit;
+    #let p2_y = p3_y + dist * calc.cos(arc_3 + calc.pi / 2) * unit;
 
-  #place(dx: img_width * 0.5 * unit, dy: img_height * 0.5 * unit,
-    curve(
-      fill: color,
-      stroke: color,
-      curve.move((0 * unit, 0 * unit), relative: false),
-      curve.line((p0_x, p0_y), relative: false),
-      curve.cubic((p1_x, p1_y), (p2_x, p2_y), (p3_x, p3_y), relative: false),
-      curve.line((0 * unit, 0 * unit), relative: false),
+    #place(dx: img_width * 0.5 * unit, dy: img_height * 0.5 * unit,
+      curve(
+        fill: color,
+        stroke: color,
+        curve.move((0 * unit, 0 * unit), relative: false),
+        curve.line((p0_x, p0_y), relative: false),
+        curve.cubic((p1_x, p1_y), (p2_x, p2_y), (p3_x, p3_y), relative: false),
+        curve.line((0 * unit, 0 * unit), relative: false),
+      )
     )
-  )
+  ]
 ]
 
 #let lines = 1pt + gray
@@ -55,17 +60,25 @@
           img_width: 300,
           unit: 1em,
           area_scale: true,
-          auxiliaryCircles: true,
-          background_image: none
+          auxiliaryCircles: true
          ) = block[
   #box(height: img_height * unit, width: img_width * unit)[
 
-    #draw_slice(municipalityScore.score_energy, 0, img_height, img_width, unit, area_scale: area_scale)
-    #draw_slice(municipalityScore.score_transport, 1, img_height, img_width, unit, area_scale: area_scale)
-    #draw_slice(municipalityScore.score_agriculture, 2, img_height, img_width, unit, area_scale: area_scale)
-    #draw_slice(municipalityScore.score_industry, 3, img_height, img_width, unit, area_scale: area_scale)
-    #draw_slice(municipalityScore.score_buildings, 4, img_height, img_width, unit, area_scale: area_scale)
-    #draw_slice(municipalityScore.score_management, 5, img_height, img_width, unit, area_scale: area_scale)
+    #let sectors = municipalityScore.at("sectors", default: ())
+    #let num_slices = sectors.len()
+    #if num_slices > 0 [
+      #place(center + horizon, circle(radius: 125 * unit, stroke: 47 * unit + rgb("#ededed")))
+    ]
+    #for (i, sector) in sectors.enumerate() [
+      #draw_slice(sector.score, i, num_slices, img_height, img_width, unit, area_scale: area_scale)
+      #let angle = (i + 0.5) * 2 * calc.pi / num_slices
+      #place(
+        center + horizon,
+        dx: 120 * calc.sin(angle) * unit,
+        dy: -120 * calc.cos(angle) * unit,
+        block(width: 60 * unit, align(center, text(sector.title, size: 9 * unit))),
+      )
+    ]
 
     #for i in range(num_slices) [
       #place(dx: img_width * 0.5 * unit, dy: img_height * 0.5 * unit,
@@ -74,7 +87,7 @@
           start: (0 * unit, 0 * unit),
           end: (
             100 *  calc.sin(i * 2 * calc.pi / num_slices) * unit,
-            100 * calc.cos(i * 2 * calc.pi / num_slices) * unit,
+            -100 * calc.cos(i * 2 * calc.pi / num_slices) * unit,
           ),
         )
       )
@@ -85,9 +98,6 @@
       #place(center+horizon, circle(stroke: lines, radius: 60 * unit))
       #place(center+horizon, circle(stroke: lines, radius: 40 * unit))
       #place(center+horizon, circle(stroke: lines, radius: 20 * unit))
-    ]
-    #if background_image != none [
-      #place(center+horizon, background_image)
     ]
   ]
 ]

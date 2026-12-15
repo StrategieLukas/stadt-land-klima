@@ -1,0 +1,3 @@
+language: de-DE
+key: directus.interfaces.localteam_mail_preferences.intro
+value: "Wähle, für welche deiner Lokalteams du E-Mails an die Team-Adresse erhalten möchtest."

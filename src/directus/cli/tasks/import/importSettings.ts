@@ -1,34 +1,69 @@
 import path from "path";
+import { request as httpRequest } from "node:http";
+import { request as httpsRequest } from "node:https";
 import createDirectusClient from "../shared/createDirectusClient.ts";
 import type { TaskOptions } from "../shared/models.ts";
 import { RecordSchema } from "../shared/models.ts";
 import readYamlFile from "../shared/readYamlFile.ts";
 import { isDeepStrictEqual } from "node:util";
 
+// Synchronous translation processing can outlast the CMS keep-alive timeout. Open a
+// single fresh connection for this non-idempotent write. Never follow a redirect.
+function writeSettings(
+  url: string,
+  { headers, signal, body }: { headers: Record<string, string>; signal: AbortSignal; body: string },
+): Promise<Pick<Response, "status" | "ok">> {
+  const target = new URL(url);
+  const request = target.protocol === "https:" ? httpsRequest : httpRequest;
+  return new Promise((resolve, reject) => {
+    const req = request(
+      target,
+      {
+        method: "PATCH",
+        agent: false,
+        signal,
+        headers: { ...headers, "Content-Length": Buffer.byteLength(body) },
+      },
+      (response) => {
+        const status = response.statusCode ?? 0;
+        response.resume();
+        resolve({ status, ok: status >= 200 && status < 300 });
+      },
+    );
+    req.on("error", reject);
+    req.end(body);
+  });
+}
+
 /** A lost PATCH response is ambiguous: verify every intended value, never blindly replay it. */
 export async function applySettings(
   baseUrl: string,
   token: string,
   settings: Record<string, unknown>,
-  fetcher: typeof globalThis.fetch = globalThis.fetch,
+  fetcher?: typeof globalThis.fetch,
   wait: () => Promise<void> = () => new Promise((resolve) => setTimeout(resolve, 1000)),
 ): Promise<boolean> {
   const url = `${baseUrl.replace(/\/$/, "")}/settings`;
   const headers = { Authorization: `Bearer ${token}` };
-  let response: Response;
+  let response: Pick<Response, "status" | "ok">;
   try {
-    response = await fetcher(url, {
+    const options = {
       method: "PATCH",
-      redirect: "error",
+      redirect: "error" as const,
       signal: AbortSignal.timeout(30_000),
       headers: { ...headers, "Content-Type": "application/json" },
       body: JSON.stringify(settings),
-    });
+    };
+    response = await (fetcher ?? writeSettings)(url, options);
   } catch {
     for (let attempt = 0; attempt < 6; attempt++) {
       if (attempt) await wait();
       try {
-        const read = await fetcher(url, { headers, redirect: "error", signal: AbortSignal.timeout(5000) });
+        const read = await (fetcher ?? globalThis.fetch)(url, {
+          headers,
+          redirect: "error",
+          signal: AbortSignal.timeout(5000),
+        });
         if (read.status === 401 || read.status === 403) break;
         if (!read.ok) continue;
         const body = RecordSchema.parse(await read.json());

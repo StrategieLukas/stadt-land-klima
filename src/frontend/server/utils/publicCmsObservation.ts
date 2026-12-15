@@ -24,6 +24,25 @@ export function observeCmsFetch(event: H3Event, upstreamFetch: typeof fetch = fe
         ids.set(resource, upstreamRequestId);
         readRequestIds.set(event, ids);
       }
+      // The SDK consumes JSON after fetch resolves. A truncated 200 would otherwise
+      // disappear into a generic request error without the CMS correlation ID.
+      if (response.ok && response.headers.get("content-type")?.toLowerCase().startsWith("application/json")) {
+        const readJson: () => Promise<unknown> = response.json.bind(response);
+        response.json = async () => {
+          try {
+            return await readJson();
+          } catch (error) {
+            requestLog(event, "error", "nuxt.cms.decode_failed", {
+              resource,
+              status: response.status,
+              upstreamRequestId,
+              durationMs: performance.now() - started,
+              failureKind: error instanceof SyntaxError ? "validation" : "network",
+            });
+            throw error;
+          }
+        };
+      }
       if (!response.ok) {
         requestLog(event, "error", "nuxt.cms.read_failed", {
           resource,
@@ -38,7 +57,8 @@ export function observeCmsFetch(event: H3Event, upstreamFetch: typeof fetch = fe
       requestLog(event, "error", "nuxt.cms.read_failed", {
         resource,
         durationMs: performance.now() - started,
-        failureKind: error instanceof Error && error.name === "TimeoutError" ? "timeout" : "network",
+        failureKind:
+          error instanceof Error && ["TimeoutError", "AbortError"].includes(error.name) ? "timeout" : "network",
       });
       throw error;
     }

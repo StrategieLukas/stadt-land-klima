@@ -1,6 +1,7 @@
 import type { HookConfig } from "@directus/types";
 import type { Request, Response, NextFunction } from "express";
 import { randomUUID } from "node:crypto";
+import { writeFile } from "node:fs/promises";
 import { extensionLog, withLogContext, setExtensionLogActor } from "../../../shared/securityLogger.ts";
 import { publicCmsResource } from "../../../../../frontend/shared/publicCmsLog.ts";
 import { statusLevel } from "../../../../../frontend/shared/securityLog.ts";
@@ -58,22 +59,64 @@ function authOperation(path: string): string | undefined {
   };
   return route ? events[route] : undefined;
 }
-const securityAudit: HookConfig = ({ action, init, filter, schedule }, { logger }) => {
+function smtpOutcome(env: Record<string, unknown>, check?: { status: string; output?: unknown }) {
+  // The application relay uses implicit TLS. Never report a sendmail sink or unauthenticated relay as healthy.
+  if (
+    !check ||
+    env.EMAIL_TRANSPORT !== "smtp" ||
+    !env.EMAIL_SMTP_HOST ||
+    !env.EMAIL_SMTP_PORT ||
+    !env.EMAIL_SMTP_USER ||
+    !env.EMAIL_SMTP_PASSWORD ||
+    env.EMAIL_SMTP_SECURE !== true ||
+    env.EMAIL_SMTP_IGNORE_TLS ||
+    env.EMAIL_SMTP_TLS_REJECT_UNAUTHORIZED === false
+  )
+    return "configuration";
+  if (check.status === "ok") return "ok";
+  const error = check.output;
+  if (
+    error &&
+    typeof error === "object" &&
+    (("code" in error && error.code === "EAUTH") || ("responseCode" in error && error.responseCode === 535))
+  ) {
+    return "authentication";
+  }
+  return "connection";
+}
+
+const securityAudit: HookConfig = ({ action, init, filter, schedule }, { logger, services, getSchema, env }) => {
   schedule("*/5 * * * *", async () => {
+    const started = Date.now();
+    let timeout: ReturnType<typeof setTimeout> | undefined;
     try {
-      const result = await fetch("http://127.0.0.1:8055/server/health", { signal: AbortSignal.timeout(8_000) });
-      if (!result.ok) {
+      // Only this scheduled call needs the per-dependency details. No HTTP request or user gets this context.
+      const health = async () =>
+        new services.ServerService({
+          schema: await getSchema(),
+          accountability: { user: null, role: null, roles: [], app: false, admin: true, ip: null },
+        }).health();
+      const result = await Promise.race([
+        health(),
+        new Promise<never>((_, reject) => {
+          timeout = setTimeout(() => reject(new Error("TimeoutError")), 30_000);
+        }),
+      ]);
+      if (result.status === "error") {
         extensionLog(logger, "warn", "directus.dependencies.degraded", {
-          status: result.status,
-          upstreamRequestId: result.headers.get("x-request-id"),
+          status: 503,
           failureKind: "upstream",
         });
       }
-      await result.body?.cancel();
+      const email = "checks" in result ? result.checks["email:connection"]?.[0] : undefined;
+      // The private tmpfs holds only the latest timestamp and a fixed outcome. No addresses or provider text.
+      await writeFile("/directus/.tmp/slk-smtp-check", `${started} ${smtpOutcome(env, email)}\n`, { mode: 0o600 });
     } catch (error) {
       extensionLog(logger, "warn", "directus.dependencies.degraded", {
-        failureKind: error instanceof Error && error.name === "TimeoutError" ? "timeout" : "network",
+        failureKind: error instanceof Error && error.message === "TimeoutError" ? "timeout" : "application",
       });
+    } finally {
+      clearTimeout(timeout);
     }
   });
   init("middlewares.before", ({ app }) => {
@@ -113,6 +156,30 @@ const securityAudit: HookConfig = ({ action, init, filter, schedule }, { logger 
     });
   });
   // Native JWT metadata supplies a verified account for refresh requests without reading tokens.
+  // Directus checks pressure before middlewares.before, so a rejection never
+  // reaches our request logger. Inspect only the pinned API's fixed error tuple.
+  filter("request.error", (errors: unknown) => {
+    if (
+      Array.isArray(errors) &&
+      errors.some((error: unknown) => {
+        if (!error || typeof error !== "object" || !("extensions" in error)) return false;
+        const fields = error.extensions;
+        return (
+          fields &&
+          typeof fields === "object" &&
+          "code" in fields &&
+          fields.code === "SERVICE_UNAVAILABLE" &&
+          "service" in fields &&
+          fields.service === "api" &&
+          "reason" in fields &&
+          fields.reason === "Under pressure"
+        );
+      })
+    ) {
+      extensionLog(logger, "warn", "directus.pressure.rejected", { status: 503 });
+    }
+    return errors;
+  });
   filter("auth.jwt", (payload, meta) => {
     setExtensionLogActor(meta.user);
     return payload;
