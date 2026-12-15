@@ -59,14 +59,14 @@ The frontend reads public website data through Nuxt `/api/public/*` routes. Serv
 
 Grouped interfaces live in `src/directus/extensions/custom-slk-interfaces/src/<name>/`.
 
-After editing `src/interface.vue`, rebuild:
+From the repository root, install once after checkout or lockfile changes and rebuild after editing an interface.
 
 ```bash
-cd src/directus/extensions/custom-slk-interfaces
-npm run build
+npm ci --prefix src/directus/extensions --ignore-scripts
+npm --prefix src/directus/extensions run build --workspace custom-slk-interfaces
 ```
 
-Then restart Directus to pick up the new `dist/index.js`:
+Then restart Directus to pick up the rebuilt bundle.
 
 ```bash
 ./bin/slk stack restart --env development directus
@@ -147,7 +147,7 @@ DO NOT update Directus beyond 11.17.4
 3. Check any existing page for how directus requests are done properly in this version
 4. Use DaisyUI components for new designs where possible
 5. For notes on deployment and config, you can see README.md
-6. Extensions must be created in `src/directus/extensions` They are then compiled with `npm install` and `npm run build`.
+6. Register new Directus extensions in the private `src/directus/extensions` npm workspace. Declare dependencies in each member and keep a single lockfile and all overrides in the workspace root. Follow [the extension build instructions](docs/CHECKS.md#building-directus-extensions).
 7. Reuse existing Vue-components where possible (/frontend/components)
 8. IMPORTANT: Always verify if changes to the frontend actually work by doing curl requests to localhost:8080
 9. The frontend automatically hot-reloads when changes are made, no need to restart containers.
@@ -179,7 +179,7 @@ automatically. Include only canonical, public, indexable URLs.
 
 1. src/frontend - contains a NuxtJS/Vue/DaisyUI/Blokkli frontend
 2. src/directus - contains exports of the current directus config in .yaml files using the import/export scripts from src/directus/cli
-3. src/directus/extensions - our custom extensions. Compile with `npm install` and then `npm run build`.
+3. src/directus/extensions - shared npm workspace for the custom extensions. Compile with `./bin/slk extensions build`.
 
 Keep Directus YAML files alphabetically ordered and use the importer command above
 with the correct target Compose profile/host storage overlay.

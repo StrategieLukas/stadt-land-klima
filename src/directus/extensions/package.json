@@ -1,0 +1,39 @@
+{
+  "name": "slk-directus-extensions",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "blokkli-persistence",
+    "community-activity",
+    "consent-management",
+    "content-translations",
+    "custom-slk-interfaces",
+    "editor-manager",
+    "election-check",
+    "endpoint-generate-reset-link",
+    "endpoint-pdf-service",
+    "endpoint-unsplash",
+    "erfolgsprojekte-user-manager",
+    "hook-calc-score-and-ranks",
+    "hook-job-offer-slug",
+    "hook-localteam-mail-sync",
+    "hook-measure-rating-reports",
+    "hook-search-index",
+    "municipality-climate-region"
+  ],
+  "scripts": {
+    "build": "npm run build --workspaces",
+    "typecheck": "npm run typecheck --workspaces"
+  },
+  "overrides": {
+    "esbuild": "^0.28.2",
+    "vite": "^8.3.8",
+    "svgo": "^4.1.0",
+    "browserslist": "^4.29.5",
+    "baseline-browser-mapping": "^2.11.36",
+    "immutable": "^5.1.10",
+    "decode-uri-component": "0.5.1",
+    "postcss-selector-parser": "^7.2.0",
+    "zod": "4.6.7"
+  }
+}

@@ -22,6 +22,7 @@ import { checkPlan, type Check, type PlanOptions } from "./check-plan.ts";
 import { defaultCheckJobs, logExcerpt, npmInvocation, runChecks } from "./check-runner.ts";
 import { checkSnapshot, reusableChecks } from "./check-snapshot.ts";
 import { root } from "./process.ts";
+import { extensionWorkspaces } from "./extension-workspaces.ts";
 
 function fixture(t: TestContext): string {
   const directory = mkdtempSync(join(tmpdir(), "slk-checks-test-"));
@@ -144,6 +145,16 @@ test("all workflow gates use the shared runner and quality steps cover its compl
       commands.some((command) => /npm ci[^\n]*--prefix bin(?: |$|\n)/.test(command)),
       `${name} must bootstrap the CLI`,
     );
+    if (name === "quality.yml") {
+      const installs = commands
+        .join("\n")
+        .split("\n")
+        .filter((line) => line.includes("src/directus/extensions"));
+      assert.deepEqual(
+        installs.map((line) => line.trim()),
+        ["npm ci --prefix src/directus/extensions --ignore-scripts"],
+      );
+    }
     for (const command of runnerCommands) {
       if (name === "quality.yml") {
         const selector = /--only ([\w.,-]+)/.exec(command)?.[1];
@@ -353,78 +364,163 @@ test("readiness reuse requires matching source and bundle evidence and reruns fa
   assert.throws(() => reusableChecks(filename, snapshot().files, plan, reportRoot), /current inputs must match/);
 });
 
+function extensionFixture(directory: string) {
+  const members = ["a", "b", "c"];
+  const packages: Record<string, unknown> = { "": { workspaces: members } };
+  mkdirSync(directory, { recursive: true });
+  writeFileSync(join(directory, "package.json"), JSON.stringify({ private: true, workspaces: members }));
+  for (const folder of members) {
+    const name = "extension-" + folder;
+    const pkg = {
+      name,
+      version: "1.0.0",
+      "directus:extension": { type: "hook" },
+      scripts: { build: "bundle", typecheck: "tsc", prebuild: "npm run typecheck" },
+    };
+    mkdirSync(join(directory, folder));
+    writeFileSync(join(directory, folder, "package.json"), JSON.stringify(pkg));
+    packages[folder] = { name, version: pkg.version };
+    packages["node_modules/" + name] = { resolved: folder, link: true };
+  }
+  writeFileSync(join(directory, "package-lock.json"), JSON.stringify({ packages }));
+}
+
+test("workspace manifests and installed lock data invalidate saved checks", (t) => {
+  const checkout = fixture(t);
+  const dir = join(checkout, "src/directus/extensions");
+  extensionFixture(dir);
+  execFileSync("git", ["init", "-q"], { cwd: checkout });
+  writeFileSync(join(checkout, ".gitignore"), "node_modules/\n");
+  mkdirSync(join(checkout, "src/frontend"));
+  mkdirSync(join(dir, "node_modules"));
+  const fingerprint = () => checkSnapshot([], undefined, checkout).source;
+  for (const file of ["package-lock.json", "a/package.json", "node_modules/.package-lock.json"]) {
+    const before = fingerprint();
+    writeFileSync(join(dir, file), "changed");
+    assert.notEqual(fingerprint(), before, file);
+  }
+});
+
+test("extension checks cover every workspace once and select its package by name", () => {
+  const directory = join(root, "src/directus/extensions");
+  const expected = readdirSync(directory)
+    .filter((folder) => existsSync(join(directory, folder, "package.json")))
+    .sort();
+  assert.ok(expected.length > 0);
+  for (const script of ["typecheck", "build"] as const) {
+    const checks = checkPlan({
+      ...planOptions,
+      only: ["extensions"],
+      ...(script === "typecheck" ? { extensionScript: script } : {}),
+    }).filter((check) => check.group === "extensions");
+    assert.deepEqual(
+      checks.map((check) => check.id),
+      expected.map((folder) => "extensions." + folder),
+    );
+    for (const check of checks) {
+      const folder = check.id.slice("extensions.".length);
+      const pkg = JSON.parse(readFileSync(join(directory, folder, "package.json"), "utf8"));
+      assert.deepEqual(check.args, ["--prefix", "src/directus/extensions", "--workspace", pkg.name, "run", script]);
+    }
+  }
+});
+
+test("workspace inventory rejects missing, duplicate, stale and individually locked members", (t) => {
+  const dir = fixture(t);
+  extensionFixture(dir);
+  const a = join(dir, "a/package.json");
+  const pkg = JSON.parse(readFileSync(a, "utf8"));
+  mkdirSync(join(dir, "shared"));
+  mkdirSync(join(dir, "node_modules"));
+  assert.deepEqual(
+    extensionWorkspaces(dir).map(({ name }) => name),
+    ["extension-a", "extension-b", "extension-c"],
+  );
+  writeFileSync(join(dir, "shared/package.json"), "{}");
+  assert.throws(() => extensionWorkspaces(dir), /each extension directory/);
+  rmSync(join(dir, "shared/package.json"));
+  writeFileSync(a, JSON.stringify({ ...pkg, scripts: {} }));
+  assert.throws(() => extensionWorkspaces(dir), /Invalid or duplicate/);
+  writeFileSync(a, JSON.stringify({ ...pkg, dependencies: { missing: "1.0.0" } }));
+  assert.throws(() => extensionWorkspaces(dir), /lockfile for a/);
+  writeFileSync(a, JSON.stringify(pkg));
+  writeFileSync(join(dir, "a/package-lock.json"), "{}");
+  assert.throws(() => extensionWorkspaces(dir), /shared Directus overrides/);
+  rmSync(join(dir, "a/package-lock.json"));
+  writeFileSync(join(dir, "package.json"), JSON.stringify({ private: true, workspaces: ["a", "a", "b", "c"] }));
+  assert.throws(() => extensionWorkspaces(dir), /each extension directory/);
+});
+
 test(
-  "Directus image extension workers preserve stage order and wait for running packages on failure",
-  {
-    skip: process.platform === "win32",
-  },
+  "image builder installs once, waits for all active builds and prunes only on success",
+  { skip: process.platform === "win32" },
   (t) => {
     const directory = fixture(t);
     const extensions = join(directory, "extensions");
+    extensionFixture(extensions);
     const toolDir = join(directory, "tools");
     mkdirSync(toolDir);
-    for (const name of ["a", "b", "c"]) {
-      const pkg = join(extensions, name);
-      mkdirSync(pkg, { recursive: true });
-      writeFileSync(join(pkg, "package.json"), "{}");
-    }
     writeFileSync(
       join(toolDir, "npm"),
       String.raw`#!/usr/bin/env node
 const fs = require("node:fs");
-const name = require("node:path").basename(process.cwd());
-const phase = process.argv[2];
+const args = process.argv.slice(2);
+const phase = args[0];
 const log = process.env.SLK_EXTENSION_TEST_LOG;
-fs.appendFileSync(log, name + " " + phase + "\n");
-if (name === "a" && phase === "ci") {
-  const timer = setInterval(() => {
-    if (!fs.readFileSync(log, "utf8").includes("b ci")) return;
-    clearInterval(timer);
-    process.exitCode = Number(process.env.SLK_EXTENSION_TEST_FAILURE);
-  }, 20);
+function record(line) { fs.appendFileSync(log, line + "\n"); }
+if (process.cwd() !== process.env.SLK_EXTENSION_ROOT) process.exit(100);
+if (phase === "ci") {
+  if (!args.includes("--include=dev") || !args.includes("--ignore-scripts")) process.exit(101);
+  record("ci");
+  if (process.env.SLK_EXTENSION_TEST_FAILURE === "9") process.exit(9);
+} else if (phase === "prune") {
+  if (!args.includes("--omit=dev") || !args.includes("--ignore-scripts")) process.exit(102);
+  record("prune");
+} else {
+  if (args.slice(0, 3).join(" ") !== "run build --workspace") process.exit(103);
+  const name = args[3];
+  record(name);
+  if (name === "extension-a") {
+    const timer = setInterval(() => {
+      if (!fs.readFileSync(log, "utf8").includes("extension-b")) return;
+      clearInterval(timer);
+      process.exitCode = Number(process.env.SLK_EXTENSION_TEST_FAILURE);
+    }, 10);
+  }
+  if (name === "extension-b") setTimeout(() => record("finished-b"), 450);
 }
-if (name === "b" && phase === "ci") setTimeout(() => {}, 450);
 `,
       { mode: 0o755 },
     );
-    const script = join(root, "src/directus/cli/scripts/buildExtensions.ts");
     function run(failure: number) {
-      const log = join(directory, `stages-${failure}`);
-      const result = spawnSync(
-        process.execPath,
-        [
-          "--input-type=module",
-          "-e",
-          `import { buildExtensions } from ${JSON.stringify(pathToFileURL(script).href)};
-        await buildExtensions(process.argv[1], 2);`,
-          extensions,
-        ],
-        {
-          encoding: "utf8",
-          env: {
-            ...process.env,
-            PATH: `${toolDir}:${process.env.PATH}`,
-            SLK_EXTENSION_TEST_LOG: log,
-            SLK_EXTENSION_TEST_FAILURE: String(failure),
-          },
-          timeout: 5000,
+      const log = join(directory, "stages-" + failure);
+      const result = spawnSync(process.execPath, [join(root, "bin/cli/extension-workspaces.ts"), extensions, "2"], {
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          PATH: toolDir + ":" + process.env.PATH,
+          SLK_EXTENSION_ROOT: extensions,
+          SLK_EXTENSION_TEST_LOG: log,
+          SLK_EXTENSION_TEST_FAILURE: String(failure),
         },
-      );
+        timeout: 10000,
+      });
       assert.ok(existsSync(log), result.stderr);
       return { result, stages: readFileSync(log, "utf8").trim().split("\n") };
     }
     const passed = run(0);
     assert.equal(passed.result.status, 0, passed.result.stderr);
-    for (const name of ["a", "b", "c"])
-      assert.deepEqual(
-        passed.stages.filter((stage) => stage.startsWith(name)),
-        [`${name} ci`, `${name} run`, `${name} prune`],
-      );
+    assert.equal(passed.stages[0], "ci");
+    assert.equal(passed.stages.at(-1), "prune");
+    assert.deepEqual(passed.stages.slice(1, -1).sort(), ["extension-a", "extension-b", "extension-c", "finished-b"]);
+    const installFailure = run(9);
+    assert.equal(installFailure.result.status, 1, installFailure.result.stderr);
+    assert.match(installFailure.result.stderr, /npm ci exited with 9/);
+    assert.deepEqual(installFailure.stages, ["ci"]);
     const failed = run(7);
     assert.equal(failed.result.status, 1, failed.result.stderr);
-    assert.match(failed.result.stderr, /npm ci exited with 7/);
-    assert.ok(failed.stages.includes("b prune"));
-    assert.ok(!failed.stages.some((stage) => stage.startsWith("c")));
+    assert.match(failed.result.stderr, /npm run exited with 7/);
+    assert.deepEqual(failed.stages.sort(), ["ci", "extension-a", "extension-b", "finished-b"]);
   },
 );
 

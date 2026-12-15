@@ -149,7 +149,16 @@ test("only the disposable frontend builder relaxes rootfs writes; runtime code n
   assert.match(read("podman/directus/Containerfile"), /^ARG SLK_DIRECTUS_EXTENSION_JOBS=1$/m);
   assert.match(
     read("podman/directus/Containerfile"),
-    /node \/directus\/cli\/scripts\/buildExtensions\.ts "\$SLK_DIRECTUS_EXTENSION_JOBS"/,
+    /node \/tmp\/extension-workspaces\.mts \/directus\/extensions "\$SLK_DIRECTUS_EXTENSION_JOBS"/,
+  );
+  assert.match(read(".containerignore"), /^!bin\/cli\/extension-workspaces\.ts$/m);
+  assert.match(
+    read("podman/directus/Containerfile"),
+    /COPY .*bin\/cli\/extension-workspaces\.ts \/tmp\/extension-workspaces\.mts/,
+  );
+  assert.match(
+    read("podman/directus/Containerfile"),
+    /node \/tmp\/extension-workspaces\.mts [^\n]+\n\s*&& node \/directus\/cli\/scripts\/verifyExtensionBuild\.ts/,
   );
   assert.equal(base.services.directus.build.args.SLK_DIRECTUS_EXTENSION_JOBS, "${SLK_DIRECTUS_EXTENSION_JOBS:-1}");
   assert.equal(production.services.directus.build?.args?.SLK_DIRECTUS_EXTENSION_JOBS, undefined);

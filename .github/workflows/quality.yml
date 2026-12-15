@@ -33,9 +33,7 @@ jobs:
           npm ci --prefix src/directus/cli
           npm ci --prefix bin/test_suite
           npm ci --prefix podman/directus/security-patches --ignore-scripts
-          for package in src/directus/extensions/*/package-lock.json; do
-            npm ci --prefix "$(dirname "$package")" --ignore-scripts
-          done
+          npm ci --prefix src/directus/extensions --ignore-scripts
       - name: Install Playwright Chromium
         run: npm --prefix bin/test_suite exec -- playwright install --with-deps chromium
       - name: Strict checking, lint and formatting

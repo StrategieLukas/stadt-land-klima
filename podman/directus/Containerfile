@@ -5,6 +5,7 @@
 FROM localhost/slk-podman-directus-runtime:local AS build
 ARG SLK_DIRECTUS_EXTENSION_JOBS=1
 USER node
+COPY --chown=1000:1000 bin/cli/extension-workspaces.ts /tmp/extension-workspaces.mts
 COPY --chown=1000:1000 src/directus/cli /directus/cli
 COPY --chown=1000:1000 src/frontend/public/icons/icon_category_*.svg /directus/cli/sector-icons/
 COPY --chown=1000:1000 src/directus/extensions /directus/extensions
@@ -27,7 +28,8 @@ USER node
 COPY --chown=1000:1000 src/frontend/server/utils/rateLimitConfig.ts /frontend/server/utils/rateLimitConfig.ts
 RUN npm ci --prefix /directus/cli --include=dev --no-audit --no-fund \
     && npm --prefix /directus/cli run typecheck \
-    && node /directus/cli/scripts/buildExtensions.ts "$SLK_DIRECTUS_EXTENSION_JOBS" \
+    && node /tmp/extension-workspaces.mts /directus/extensions "$SLK_DIRECTUS_EXTENSION_JOBS" \
+    && node /directus/cli/scripts/verifyExtensionBuild.ts \
     && chmod -R a+rX,go-w /directus/cli /directus/extensions \
     && rm -rf /home/node/.npm
 
