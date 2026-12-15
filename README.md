@@ -422,8 +422,10 @@ running application. If the branch advances during the transfer, rerun the comma
 The workstation needs rootless Podman and `podman-compose`. Builds use the
 checked-in inputs without private configuration. The runtime base images
 (`slk-runtime-env`, `slk-podman-{directus,frontend}-runtime:local`) are rebuilt
-when their inputs differ. Allow 5 GiB free on the host for the buffered archive
-and extracted layers. Omitting `--local-build` builds on the server and requires
+when their inputs differ. The staging image import requires at least 3 GiB
+free after retention. Podman buffers the archive and then extracts new layers
+on the same disk. A previous import exhausted 3.3 GiB, so allow extra space
+when many layers change. Omitting `--local-build` builds on the server and requires
 6 GiB free. Both paths prune abandoned releases, retain application rollback and
 skip the production RAM preflight and verified release checkpoint. A failed
 update prints the last lines of its remote systemd unit journal.

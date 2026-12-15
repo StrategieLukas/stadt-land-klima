@@ -38,8 +38,9 @@ export type PrebuiltImport = "import-images" | "import-output";
 /**
  * Space needed before loading: `podman load` first writes the uncompressed archive (~2 GiB for the Directus and
  * frontend images) to the temporary directory on the same disk, then extracts the layers alongside it.
+ * This is an admission threshold. The peak depends on which layers are already in the store.
  */
-export const PREBUILT_IMAGE_IMPORT_DISK_GIB = 5;
+export const PREBUILT_IMAGE_IMPORT_DISK_GIB = 3;
 export const PREBUILT_OUTPUT_IMPORT_DISK_GIB = 0.5;
 
 type ComposeService = {
