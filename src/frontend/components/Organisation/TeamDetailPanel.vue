@@ -9,14 +9,40 @@
       <div class="px-5 py-5" :style="headerStyle(category.color)">
         <h2 class="font-heading text-3xl leading-tight font-bold text-(--slk-text-strong)">{{ category.label }}</h2>
         <p class="mt-3 text-base leading-relaxed text-(--slk-text)">{{ category.description }}</p>
-        <CanonicalButton
+        <!-- Lokalteams have no Team panel; their category offers the ways to take part instead. -->
+        <div
           v-if="category.key === 'local'"
-          href="/map"
-          :label="$t('organisation.map_link')"
-          icon-slug="icon_map_view"
-          color="dark-green"
-          class="mt-4"
-        />
+          class="mt-4 flex flex-wrap gap-2"
+          data-testid="organisation-localteam-actions"
+        >
+          <CanonicalButton
+            href="/municipalities?view=map"
+            :label="$t('organisation.map_link')"
+            icon-slug="icon_map_view"
+            color="dark-green"
+          />
+          <CanonicalButton
+            href="/register_localteam"
+            :label="$t('localteam.create')"
+            icon-slug="mdi:map-marker-plus-outline"
+            color="dark-green"
+          />
+          <CanonicalButton
+            href="/contact?type=localteam_join"
+            :label="$t('localteam.join')"
+            icon-slug="icon_team"
+            color="dark-green"
+            variant="outline"
+          />
+          <CanonicalButton
+            type="button"
+            :label="$t('organisation.localteam_search')"
+            icon-slug="mdi:magnify"
+            color="dark-green"
+            variant="outline"
+            :on-click="openSearch"
+          />
+        </div>
       </div>
       <div v-if="category.teams.length" class="border-t border-(--slk-border) px-5 py-5">
         <h3 class="mb-3 font-heading text-lg font-bold text-(--slk-text-strong)">
@@ -24,12 +50,7 @@
         </h3>
         <ul class="flex flex-wrap gap-2">
           <li v-for="entry in category.teams" :key="entry.key">
-            <button
-              type="button"
-              class="slk-filter-pill inline-flex items-center gap-2 rounded-full border"
-              @click="emit('selectTeam', entry.key)"
-            >
-              <span class="h-2.5 w-2.5 shrink-0 rounded-full" :style="{ background: entry.color }" aria-hidden="true" />
+            <button type="button" class="slk-filter-pill rounded-full border" @click="emit('selectTeam', entry.key)">
               {{ entry.label }}
               <span v-if="entry.completed" class="sr-only">({{ $t("organisation.status.completed") }})</span>
             </button>
@@ -51,7 +72,17 @@
             {{ $t(team.completed ? "organisation.status.completed" : "organisation.status.active") }}
           </span>
         </div>
-        <h2 class="font-heading text-3xl leading-tight font-bold text-(--slk-text-strong)">{{ team.label }}</h2>
+        <h2 class="flex items-center gap-3 font-heading text-3xl leading-tight font-bold text-(--slk-text-strong)">
+          <svg
+            v-if="!team.map"
+            class="h-8 w-8 shrink-0"
+            :viewBox="`0 0 ${ORGANISATION_ICON_VIEWBOX} ${ORGANISATION_ICON_VIEWBOX}`"
+            aria-hidden="true"
+          >
+            <path :d="team.icon" fill="currentColor" />
+          </svg>
+          <span class="min-w-0">{{ team.label }}</span>
+        </h2>
         <p v-if="team.description" class="mt-3 text-base leading-relaxed whitespace-pre-line text-(--slk-text)">
           {{ team.description }}
         </p>
@@ -86,7 +117,7 @@
         </ul>
         <CanonicalButton
           v-if="team.map"
-          href="/map"
+          href="/municipalities?view=map"
           :label="$t('organisation.map_link')"
           icon-slug="icon_map_view"
           color="dark-green"
@@ -168,7 +199,16 @@ import {
   type OrganisationPanelCategory,
   type OrganisationViewTeam,
 } from "~/shared/organisationTeams";
+import { ORGANISATION_ICON_VIEWBOX } from "~/shared/organisationTeamIcons";
 import { organisationContacts, organisationContactHref } from "~/utils/organisationContacts";
+
+const { open: openSearchPalette } = useSearchPalette();
+const searchBridge = useEmbeddedSearchBridge();
+
+/** Behaves like the header search bar (and Ctrl+K): focus it, else open the standalone palette on phones. */
+function openSearch() {
+  if (!searchBridge.focusHeaderInput()) openSearchPalette();
+}
 
 const props = defineProps<{
   team: OrganisationViewTeam | null;

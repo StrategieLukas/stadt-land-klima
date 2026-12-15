@@ -19,11 +19,11 @@
         <OrganisationFlowerDiagram
           :categories="diagramCategories"
           :active="active"
+          :localteam-locations="localteamLocations ?? []"
           @select="select"
-          @member="(id) => scrollToMember(id, memberColor(id))"
         />
 
-        <!-- Phones hide the small petal labels; this index offers the same selection with readable targets. -->
+        <!-- Phones hide the small section labels; this index offers the same selection with readable targets. -->
         <nav class="mt-6 flex flex-col gap-4 sm:hidden" :aria-label="$t('organisation.team_index')">
           <div v-for="category in diagramCategories" :key="category.key">
             <button
@@ -38,16 +38,11 @@
               <li v-for="team in category.teams" :key="team.key">
                 <button
                   type="button"
-                  class="slk-filter-pill inline-flex items-center gap-2 rounded-full border"
+                  class="slk-filter-pill rounded-full border"
                   :class="{ 'slk-filter-pill--active': active === `team:${team.key}` }"
                   :aria-pressed="active === `team:${team.key}`"
                   @click="select('team', team.key)"
                 >
-                  <span
-                    class="h-2.5 w-2.5 shrink-0 rounded-full"
-                    :style="{ background: team.color }"
-                    aria-hidden="true"
-                  />
                   {{ team.label }}
                 </button>
               </li>
@@ -56,9 +51,9 @@
         </nav>
       </div>
 
-      <!-- panelStyle pins max-height to the diagram height (tracked by ResizeObserver) so the row height
-           never changes while switching Teams: no scrollbar jitter on the page. -->
-      <div class="org-detail-panel" :class="diagramHeight > 0 ? 'lg:overflow-y-auto' : ''" :style="panelStyle">
+      <!-- The panel takes its natural height and never scrolls or clips internally. The stable page
+           scrollbar gutter (main.css) keeps the diagram width steady when its height changes. -->
+      <div class="org-detail-panel">
         <OrganisationTeamDetailPanel
           v-if="activeTeam || activeCategory"
           :team="activeTeam"
@@ -119,6 +114,7 @@
 <script setup lang="ts">
 import type { TeamMember } from "~/shared/contracts/content";
 import type { FlowerCategory } from "~/shared/organisationFlowerLayout";
+import { organisationTeamIcon } from "~/shared/organisationTeamIcons";
 import {
   ORGANISATION_CATEGORY_COLORS,
   ORGANISATION_CATEGORY_DESCRIPTIONS,
@@ -141,17 +137,23 @@ const FALLBACK_COLOR = "#16bae7";
 // ── Data ──────────────────────────────────────────────────────────────────────
 const { data: members } = await useAsyncData("org-members", () => fetchContent("/api/org-members"));
 const { data: cmsTeams } = await useAsyncData("org-teams", () => fetchContent("/api/public/organisation-teams"));
+const { data: localteamLocations } = await useAsyncData("org-localteam-locations", () =>
+  fetchContent("/api/public/localteam-locations"),
+);
 
 const teams = computed<OrganisationViewTeam[]>(() =>
   (cmsTeams.value ?? []).map((team) => {
     const completed = team.category === "project" && team.status === "completed";
-    const color = /^#[0-9a-f]{6}$/i.test(team.color ?? "") ? team.color! : ORGANISATION_CATEGORY_COLORS[team.category];
+    // Teams take their category colour: the diagram shows four calm colour families instead of a
+    // different saturated colour per Team.
+    const color = ORGANISATION_CATEGORY_COLORS[team.category];
     return {
       key: team.team_key,
       label: team.label?.trim() || team.team_key,
       color: completed ? COMPLETED_COLOR : color,
       category: team.category,
       completed,
+      icon: organisationTeamIcon(team.team_key, team.category),
       map: team.category === "local",
       description: team.description,
       tasks: team.tasks,
@@ -191,10 +193,6 @@ function membersOf(team: OrganisationViewTeam) {
   );
 }
 
-function displayName(member: Pick<TeamMember, "first_name" | "last_name">) {
-  return [member.first_name, member.last_name].filter(Boolean).join(" ");
-}
-
 const diagramCategories = computed<(FlowerCategory & { key: (typeof ORGANISATION_TEAM_CATEGORIES)[number] })[]>(() =>
   ORGANISATION_TEAM_CATEGORIES.map((category) => ({
     key: category,
@@ -208,9 +206,7 @@ const diagramCategories = computed<(FlowerCategory & { key: (typeof ORGANISATION
         color: team.color,
         completed: team.completed,
         map: team.map,
-        members: [team.head, team.deputy, ...membersOf(team)]
-          .filter((member): member is NonNullable<typeof member> => Boolean(member))
-          .map((member) => ({ id: member.id, name: displayName(member) })),
+        icon: team.icon,
       })),
   })),
 );
@@ -218,14 +214,21 @@ const diagramCategories = computed<(FlowerCategory & { key: (typeof ORGANISATION
 // ── Selection ─────────────────────────────────────────────────────────────────
 const active = ref<string | null>(null);
 
+/** The Lokalteams map Team has no detail panel of its own: selecting it opens its category. */
+function selection(kind: "team" | "category", key: string) {
+  const team = kind === "team" ? teamByKey.value.get(key) : undefined;
+  return team?.map ? `category:${team.category}` : `${kind}:${key}`;
+}
+
 function select(kind: "team" | "category", key: string) {
-  const value = `${kind}:${key}`;
+  const value = selection(kind, key);
   active.value = active.value === value ? null : value;
 }
 
-const activeTeam = computed(() =>
-  active.value?.startsWith("team:") ? (teamByKey.value.get(active.value.slice(5)) ?? null) : null,
-);
+const activeTeam = computed(() => {
+  const team = active.value?.startsWith("team:") ? teamByKey.value.get(active.value.slice(5)) : undefined;
+  return team && !team.map ? team : null;
+});
 const activeCategory = computed<OrganisationPanelCategory | null>(() => {
   const key = active.value?.startsWith("category:") ? active.value.slice(9) : null;
   if (!key || !isOrganisationTeamCategory(key)) return null;
@@ -234,7 +237,7 @@ const activeCategory = computed<OrganisationPanelCategory | null>(() => {
     label: $t(ORGANISATION_CATEGORY_LABELS[key]),
     description: $t(ORGANISATION_CATEGORY_DESCRIPTIONS[key]),
     color: ORGANISATION_CATEGORY_COLORS[key],
-    teams: teams.value.filter((team) => team.category === key),
+    teams: teams.value.filter((team) => team.category === key && !team.map),
   };
 });
 
@@ -274,7 +277,7 @@ const route = useRoute();
 function handleHash(hash: string) {
   if (!hash) return;
   if (hash.startsWith("#team-")) {
-    active.value = `team:${resolveTeamKey(decodeURIComponent(hash.slice("#team-".length)))}`;
+    active.value = selection("team", resolveTeamKey(decodeURIComponent(hash.slice("#team-".length))));
     void nextTick(() =>
       document.getElementById("team-detail-panel")?.scrollIntoView({ behavior: "smooth", block: "start" }),
     );
@@ -288,9 +291,8 @@ function handleHash(hash: string) {
 
 watch(() => route.hash, handleHash);
 
-// ── Layout stability: lock panel height to diagram height ────────────────────
-// When panel content changes height the row height must not change, otherwise a page scrollbar can
-// appear/disappear → viewport width changes → diagram resizes → visible jitter.
+// ── Placeholder height ───────────────────────────────────────────────────────
+// Before a selection the empty placeholder matches the diagram height beside it.
 const diagramRef = ref<HTMLElement | null>(null);
 const diagramHeight = ref(0);
 const isLg = ref(false);
@@ -319,9 +321,6 @@ onUnmounted(() => {
   mediaQuery?.removeEventListener("change", onMediaChange);
 });
 
-const panelStyle = computed(() =>
-  isLg.value && diagramHeight.value > 0 ? { maxHeight: `${diagramHeight.value}px` } : {},
-);
 const placeholderStyle = computed(() =>
   isLg.value && diagramHeight.value > 0 ? { minHeight: `${diagramHeight.value}px` } : { minHeight: "220px" },
 );

@@ -17,6 +17,7 @@ COPY --chown=1000:1000 \
     src/frontend/shared/securityLog.ts \
     src/frontend/shared/thesisCategories.ts \
     /frontend/shared/
+COPY --chown=1000:1000 src/frontend/utils/blokkliColors.ts /frontend/utils/
 USER root
 RUN mkdir -p /frontend/node_modules && ln -s /directus/cli/node_modules/zod /frontend/node_modules/zod
 USER node

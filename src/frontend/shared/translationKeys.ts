@@ -925,6 +925,7 @@ export const translationKeys = [
   "organisation.email",
   "organisation.head",
   "organisation.jobs",
+  "organisation.localteam_search",
   "organisation.map_link",
   "organisation.members",
   "organisation.no_jobs",

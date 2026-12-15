@@ -32,7 +32,7 @@
   </div>
 
   <!-- Main Footer -->
-  <footer class="relative isolate overflow-hidden bg-olive-green px-4 py-10 text-white xl:px-10">
+  <footer class="slk-site-footer relative isolate overflow-hidden bg-olive-green px-4 py-10 text-white xl:px-10">
     <img
       src="~/assets/images/Stadt-Land-Klima-Blume.svg"
       alt=""
@@ -119,16 +119,7 @@
         <!-- Logo -->
         <div class="shrink-0">
           <NuxtLink to="/">
-            <img
-              src="~/assets/images/Stadt-Land-Klima-Logo.svg"
-              class="h-24 w-auto dark:hidden"
-              :alt="$t('logo.alt')"
-            />
-            <img
-              src="~/assets/images/Stadt-Land-Klima-Logo-dark.svg"
-              class="hidden h-24 w-auto dark:block"
-              :alt="$t('logo.alt')"
-            />
+            <WebsiteLogo class="h-24" />
           </NuxtLink>
         </div>
 
@@ -140,9 +131,7 @@
 
         <!-- Copyright + internal login -->
         <div class="text-center text-sm text-rating-4-very-light">
-          <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/deed">
-            <div>{{ $t("footer.copyright") }}</div>
-          </a>
+          <FooterCopyright />
           <button
             v-if="!isAuthenticated"
             class="mt-1 text-xs text-rating-4-light transition-colors hover:text-white"
@@ -165,6 +154,8 @@
 </template>
 
 <script setup lang="ts">
+import FooterCopyright from "~/components/FooterCopyright.vue";
+import WebsiteLogo from "~/components/WebsiteLogo.vue";
 import { requestErrorMessage } from "~/shared/requestError";
 import type { PropType } from "vue";
 import type { NavigationItem } from "~/types/components/navigation";

@@ -54,13 +54,7 @@
                 "
                 @click="closeDrawer"
               >
-                <img
-                  v-if="item.image_id && imageUrlMap[item.image_id ?? '']"
-                  :src="imageUrlMap[item.image_id ?? '']"
-                  class="h-4 w-auto shrink-0 object-contain"
-                  alt=""
-                />
-                <span>{{ navLabel(item) }}</span>
+                <NavigationLabel :item="item" :image="imageUrlMap[item.image_id ?? '']" />
               </component>
               <component
                 :is="'a'"
@@ -71,22 +65,10 @@
                 class="flex min-w-0 flex-1 items-center gap-2 px-5 py-3 text-sm font-semibold text-gray-800"
                 @click="closeDrawer"
               >
-                <img
-                  v-if="item.image_id && imageUrlMap[item.image_id ?? '']"
-                  :src="imageUrlMap[item.image_id ?? '']"
-                  class="h-4 w-auto shrink-0 object-contain"
-                  alt=""
-                />
-                <span>{{ navLabel(item) }}</span>
+                <NavigationLabel :item="item" :image="imageUrlMap[item.image_id ?? '']" />
               </component>
               <span v-else class="flex min-w-0 flex-1 items-center gap-2 px-5 py-3 text-sm font-semibold text-gray-800">
-                <img
-                  v-if="item.image_id && imageUrlMap[item.image_id ?? '']"
-                  :src="imageUrlMap[item.image_id ?? '']"
-                  class="h-4 w-auto shrink-0 object-contain"
-                  alt=""
-                />
-                {{ navLabel(item) }}
+                <NavigationLabel :item="item" :image="imageUrlMap[item.image_id ?? '']" />
               </span>
               <!-- Chevron: toggles accordion only -->
               <button
@@ -139,7 +121,7 @@
                         class="text-xs leading-snug font-semibold text-white"
                         style="text-shadow: 0 1px 3px rgba(0, 0, 0, 0.5)"
                       >
-                        {{ navLabel(child) }}
+                        <NavigationLabel :item="child" />
                       </div>
                     </div>
                   </component>
@@ -178,7 +160,7 @@
                           d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"
                         />
                       </svg>
-                      {{ navLabel(child) }}
+                      <NavigationLabel :item="child" />
                     </span>
                     <span v-if="child.description" class="mt-0.5 text-xs leading-snug font-normal text-gray-400">{{
                       navDescription(child)
@@ -204,12 +186,6 @@
             }"
             @click="closeDrawer"
           >
-            <img
-              v-if="item.image_id && imageUrlMap[item.image_id ?? '']"
-              :src="imageUrlMap[item.image_id ?? '']"
-              class="h-4 w-auto shrink-0 object-contain"
-              alt=""
-            />
             <svg
               v-if="item.link_type === 'external'"
               xmlns="http://www.w3.org/2000/svg"
@@ -225,7 +201,7 @@
                 d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"
               />
             </svg>
-            {{ navLabel(item) }}
+            <NavigationLabel :item="item" :image="imageUrlMap[item.image_id ?? '']" />
           </component>
 
           <!-- Label-only (no link, no children) -->
@@ -233,13 +209,7 @@
             v-else
             class="flex w-full items-center gap-2 border-b border-gray-100 px-5 py-3 text-sm font-semibold text-gray-400"
           >
-            <img
-              v-if="item.image_id && imageUrlMap[item.image_id ?? '']"
-              :src="imageUrlMap[item.image_id ?? '']"
-              class="h-4 w-auto shrink-0 object-contain"
-              alt=""
-            />
-            {{ navLabel(item) }}
+            <NavigationLabel :item="item" :image="imageUrlMap[item.image_id ?? '']" />
           </span>
         </li>
       </ul>
@@ -273,6 +243,7 @@ import type { NavigationPage, NavigationItem } from "~/types/components/navigati
 import { ref, computed, onMounted, resolveComponent } from "vue";
 import { useRuntimeConfig } from "#imports";
 import { useSearchPalette } from "~/composables/useSearchPalette";
+import NavigationLabel from "~/components/NavigationLabel.vue";
 import translatedNavigationLabel from "~/shared/translatedNavigationLabel";
 
 const NuxtLink = resolveComponent("NuxtLink");

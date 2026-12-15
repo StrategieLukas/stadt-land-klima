@@ -21,12 +21,12 @@ export const ORGANISATION_CATEGORY_DESCRIPTIONS = {
   coordination: "organisation.category.coordination.description",
 } as const satisfies Record<OrganisationTeamCategory, TranslationKey>;
 
-/** Brand-derived category hues used for the inner petals and glass glow. */
+/** Brand tokens for the inner ring of the diagram; Team sections use tints of them. */
 export const ORGANISATION_CATEGORY_COLORS = {
-  local: "#afca0b",
-  topic: "#16bae7",
-  project: "#1da64a",
-  coordination: "#006e94",
+  local: "#3f8342", // olive-green
+  topic: "#006e94", // stats-dark
+  project: "#f27c00", // slk-orange
+  coordination: "#ffd400", // rating-2 (brand yellow)
 } as const satisfies Record<OrganisationTeamCategory, string>;
 
 /**
@@ -67,6 +67,8 @@ export type OrganisationViewTeam = {
   color: string;
   category: OrganisationTeamCategory;
   completed: boolean;
+  /** SVG path data (24 × 24) from `organisationTeamIcon`. */
+  icon: string;
   /** The Lokalteams petal shows the map thumbnail and links to the map. */
   map: boolean;
   description: string | null;

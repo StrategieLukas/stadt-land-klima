@@ -5,6 +5,7 @@ import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
+import { BRAND_COLORS } from "../../../src/frontend/utils/blokkliColors.ts";
 
 const extensions = new URL("../../../src/directus/extensions/", import.meta.url);
 const frontend = createRequire(new URL("../../../src/frontend/package.json", import.meta.url));
@@ -18,7 +19,10 @@ const ssr = frontend(
 
 function load<T>(name: string, globals: Record<string, unknown> = {}, dependencies: Record<string, unknown> = {}): T {
   const file = new URL(name, extensions);
-  const source = readFileSync(file, "utf8");
+  const content = readFileSync(file, "utf8");
+  const source = name.endsWith(".vue")
+    ? compiler.compileScript(compiler.parse(content).descriptor, { id: name, inlineTemplate: true }).content
+    : content;
   const module = { exports: {} };
   const require = createRequire(file);
   runInNewContext(
@@ -377,6 +381,34 @@ test("Unsplash search handles query-bearing requests and rejects missing or malf
   const reply = response();
   await handler({ query: { q: "  " }, accountability: { user: "fixture-user" } }, reply);
   assert.equal(reply.code, 400);
+});
+
+test("navigation color pickers receive Directus widths and the Blökkli palette", async () => {
+  const { default: form } = load<{ default: import("../../../src/frontend/node_modules/vue/dist/vue.js").Component }>(
+    "custom-slk-interfaces/src/navigation-editor/NavItemForm.vue",
+    {},
+    { vue },
+  );
+  const app = vue.createSSRApp(form, {
+    buffer: { text_color: "#112233", text_color_dark: "#445566" },
+    allowNoneLink: true,
+    pageResults: [],
+  });
+  app.component("interface-select-icon", { render: () => null });
+  // Studio reads width.startsWith("half") only when the palette is opened.
+  type Picker = { value: string; width: string; presets: { name: string; color: string }[] };
+  const pickers: Picker[] = [];
+  app.component("interface-select-color", ({ value, width, presets }: Picker) => {
+    pickers.push({ value, width, presets: structuredClone(presets) });
+    return null;
+  });
+  await ssr.renderToString(app);
+  const { default: themeDefault, ...colors } = BRAND_COLORS;
+  const presets = Object.values(colors).map(({ label, hex }) => ({ name: label, color: hex }));
+  assert.deepEqual(pickers, [
+    { value: "#112233", width: "half", presets },
+    { value: "#445566", width: "half", presets },
+  ]);
 });
 
 test("rating radio choices render without an undefined block property and preserve native button states", async () => {

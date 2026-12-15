@@ -899,6 +899,23 @@ permissions:
       - categories
       - levels
       - status
+  - collection: website_settings
+    action: read
+    permissions: {}
+    validation: null
+    presets: null
+    fields:
+      - footer_address
+      - footer_bank_details
+      - footer_board
+      - footer_board_en
+      - footer_board_it
+      - footer_color
+      - footer_copyright
+      - footer_copyright_url
+      - header_color
+      - logo
+      - logo_dark
   - collection: elections
     action: update
     permissions:

@@ -193,6 +193,44 @@ test("organisation teams expose opted-in leaders and checked contacts without pr
   assert.ok(!fields.some((field) => field === "*" || field.endsWith(".email") || field.endsWith(".token")));
 });
 
+test("Lokalteam locations expose one rounded point per team and nothing else", async () => {
+  const reads: Row[] = [];
+  const transport = cms(() => []);
+  const route = load("server/api/public/localteam-locations.get.ts", {
+    ...transport.dependencies,
+    "~/shared/contracts/content": contentContracts,
+    "../../utils/publicItems": {
+      readPublicItems: async (collection: string, query: Row) => {
+        reads.push({ collection, query: plain(query) });
+        return [
+          { localteam_id: "team-a", geolocation: { type: "Point", coordinates: [13.404954, 52.520008] } },
+          // A second municipality of the same Lokalteam does not add a second dot.
+          { localteam_id: "team-a", geolocation: { type: "Point", coordinates: [11.5, 48.1] } },
+          { localteam_id: 7, geolocation: { type: "Point", coordinates: [9.993682, 53.551086] }, name: "private" },
+          { localteam_id: "team-c", geolocation: null },
+        ];
+      },
+    },
+  }).default;
+  const headers: Record<string, string> = {};
+  const locations = plain(
+    await route({ node: { res: { setHeader: (key: string, value: string) => (headers[key] = value) } } }),
+  );
+  assert.deepEqual(locations, [
+    [13.4, 52.52],
+    [9.99, 53.55],
+  ]);
+  assert.equal(reads.length, 1);
+  assert.equal(reads[0]!.collection, "municipalities");
+  const query = reads[0]!.query as Row;
+  assert.deepEqual(query.fields, ["localteam_id", "geolocation"]);
+  assert.deepEqual(query.filter, {
+    status: { _in: ["published", "draft"] },
+    localteam_id: { _nnull: true, status: { _neq: "archived" } },
+    geolocation: { _nnull: true },
+  });
+});
+
 test("organisation members expose only the public contract and opt-in email", async () => {
   const commands: Row[] = [];
   const route = load(
@@ -725,6 +763,7 @@ test("area search distinguishes outdated, in-progress and unavailable external d
 
 test("site layout reads the navigation singleton, retains nested links and strips private fields", async () => {
   const transport = cms((command) => {
+    if (command.collection === "website_settings") throw new Error("Singleton unavailable before import");
     if (command.collection === "navigation_config") {
       assert.equal((command as Row).singleton, true);
       return {
@@ -734,7 +773,13 @@ test("site layout reads the navigation singleton, retains nested links and strip
             label: "Start",
             link_type: "page",
             page_slug: "start",
-            children: [{ id: "child", label: "Child", private: "secret" }],
+            icon: "location_city",
+            text_color: "#006e94",
+            text_color_dark: "#B7ECFA",
+            children: [
+              { id: "child", label: "Child", icon: "mdi:leaf", text_color: "#337733", private: "secret" },
+              { id: "bad", icon: "<svg>", text_color: "red;display:none", text_color_dark: "url(secret)" },
+            ],
           },
         ],
         footer_columns: [],
@@ -759,12 +804,64 @@ test("site layout reads the navigation singleton, retains nested links and strip
   });
   const route = load("server/api/public/site-layout.get.ts", transport.dependencies).default;
   const result = plain(await route({}));
-  assert.equal(result.navigationConfig.header_items[0].children[0].label, "Child");
+  const item = result.navigationConfig.header_items[0];
+  assert.equal(item.icon, "material-symbols:location-city");
+  assert.equal(item.text_color, "#006e94");
+  assert.equal(item.text_color_dark, "#B7ECFA");
+  assert.equal(item.children[0].label, "Child");
+  assert.equal(item.children[0].icon, "mdi:leaf");
+  assert.equal(item.children[0].text_color, "#337733");
+  assert.equal(item.children[1].icon, null);
+  assert.equal(item.children[1].text_color, null);
+  assert.equal(item.children[1].text_color_dark, null);
+  assert.equal(result.websiteSettings, null);
   assert.equal(result.municipalities, undefined);
   assert.equal(result.pages[0].contents, undefined);
   assert.deepEqual(result.pages[0].menus, ["main", "dock"]);
   assert.match(result.pages[0].icon_svg, /viewBox/);
   assert.doesNotMatch(JSON.stringify(result), /secret|private|preview_token/);
+});
+
+test("site layout projects website settings and rejects private logos and unsafe overrides", async () => {
+  let headerColor = "blue";
+  const logo = { id: "dd9b09b2-2183-4f34-814f-a709b8c17a3b", type: "image/svg+xml" };
+  const transport = cms((command) => {
+    if (command.collection === "pages") return [];
+    if (command.collection === "navigation_config") return {};
+    return {
+      footer_address: "  Club\nStreet  ",
+      footer_board_en: "Chair",
+      footer_bank_details: "   ",
+      footer_copyright: "© Club",
+      footer_copyright_url: "javascript:alert(1)",
+      header_color: headerColor,
+      footer_color: "url(https://example.org)",
+      logo: { ...logo, folder: { name: "public" } },
+      logo_dark: { ...logo, folder: { name: "private" } },
+      internal: "secret",
+    };
+  });
+  const route = load("server/api/public/site-layout.get.ts", transport.dependencies).default;
+  const { websiteSettings } = plain(await route({}));
+  const read = transport.commands.find(({ collection }) => collection === "website_settings");
+  assert.equal((read as Row).singleton, true);
+  assert.ok(read?.query.fields.includes("logo.folder.name"));
+  assert.ok(!read?.query.fields.includes("*"));
+  assert.deepEqual(websiteSettings, {
+    footer_address: "Club\nStreet",
+    footer_bank_details: null,
+    footer_board: null,
+    footer_board_en: "Chair",
+    footer_board_it: null,
+    footer_copyright: "© Club",
+    footer_copyright_url: null,
+    logo: logo.id,
+    logo_dark: null,
+    header_color: "blue",
+    footer_color: null,
+  });
+  headerColor = "neutral";
+  assert.equal((await route({})).websiteSettings.header_color, "neutral");
 });
 
 test("municipality social image returns 429 before reading or rendering", async () => {

@@ -989,17 +989,32 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
         (window as unknown as Record<string, unknown>).publicNavigationMarker = true;
       });
       await clientNavigate(page, "/organisation");
-      const petal = page.locator(
+      const section = page.locator(
         `[data-testid="organisation-flower"] svg [role="button"][aria-label="Public team ${config.runId}"]`,
       );
-      await petal.waitFor();
+      await section.waitFor();
       assert(
         (await page.locator('[data-testid="organisation-flower"] svg [role="button"]').count()) >= 5,
-        "The organisation flower must render category and team petals",
+        "The organisation flower must render category and team sections",
       );
-      await petal.focus();
+      await section.focus();
       await page.keyboard.press("Enter");
-      assert((await petal.getAttribute("aria-pressed")) === "true", "Keyboard selection must mark the petal");
+      assert((await section.getAttribute("aria-pressed")) === "true", "Keyboard selection must mark the section");
+      // The diagram is one tab stop; arrow keys move focus between sections and Down leads inward.
+      await page.keyboard.press("ArrowDown");
+      assert(
+        (await page.evaluate(() => document.activeElement?.id ?? "")).startsWith("org-section-category-"),
+        "ArrowDown must move focus from a Team to its category",
+      );
+      await page.keyboard.press("ArrowUp");
+      assert(
+        (await page.evaluate(() => document.activeElement?.id ?? "")).startsWith("org-section-team-"),
+        "ArrowUp must move focus back out to a Team",
+      );
+      assert(
+        (await page.locator('[data-testid="organisation-flower"] svg [tabindex="0"]').count()) === 1,
+        "The diagram must keep a single tab stop",
+      );
       await page.locator("#team-detail-panel").getByText(`Public team ${config.runId}`, { exact: true }).waitFor();
       await page.locator("#team-detail-panel").getByText("Public team regression task", { exact: true }).waitFor();
       await page
@@ -1023,6 +1038,16 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
       );
       await leadership.getByRole("button", { name: "Public Leader" }).click();
       await page.locator("#member-public-leader.member-highlight").waitFor();
+      // Lokalteams have no Team panel; their category offers founding, joining, the map and search.
+      await page.locator('[data-testid="organisation-flower"] svg [role="button"][aria-label="Lokalteams"]').click();
+      const localteamActions = page.locator('[data-testid="organisation-localteam-actions"]');
+      await localteamActions.locator('a[href="/register_localteam"]').waitFor();
+      await localteamActions.locator('a[href="/contact?type=localteam_join"]').waitFor();
+      await localteamActions.locator('a[href="/municipalities?view=map"]').waitFor();
+      await localteamActions.locator("button").click();
+      await page.getByRole("dialog").waitFor();
+      await page.keyboard.press("Escape");
+      await page.getByRole("dialog").waitFor({ state: "hidden" });
       await page.route("**/api/area-search?*", (route) => route.fulfill({ json: [] }));
       await page.keyboard.press("Control+k");
       await page.keyboard.insertText(fixture.municipalityName);

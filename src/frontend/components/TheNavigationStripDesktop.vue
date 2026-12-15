@@ -10,8 +10,12 @@
         v-for="item in safeItems"
         :key="item.id"
         :data-navigation-id="item.id"
-        class="flex min-h-10 items-stretch"
-        @mouseenter="scheduleOpen(item)"
+        class="nav-item flex min-h-10 items-stretch"
+        :class="{
+          'nav-current': isActive(item) || item.children?.some(isActive),
+          'nav-open': openItem?.id === item.id,
+        }"
+        @mouseenter="scheduleOpen(item, $event)"
         @mouseleave="scheduleClose"
       >
         <NavigationDestination
@@ -21,21 +25,20 @@
           :current="isActive(item) ? 'page' : undefined"
           @click="closeMenu()"
           @focusin="closeMenu()"
-          >{{ navLabel(item) }}</NavigationDestination
         >
-        <div
-          v-else
-          class="flex items-stretch"
-          :class="{ 'nav-active': isActive(item) || item.children.some(isActive) || openItem?.id === item.id }"
-        >
+          <NavigationLabel :item="item" />
+        </NavigationDestination>
+        <div v-else class="flex items-stretch">
           <NavigationDestination
             v-if="item.link_type === 'page' && item.page_slug"
             :item="item"
             class="nav-label flex items-center py-2 pr-1 pl-3 text-sm font-semibold"
+            :current="isActive(item) ? 'page' : undefined"
             @click="closeMenu()"
             @keydown.down.prevent="openMenu(item, true)"
-            >{{ navLabel(item) }}</NavigationDestination
           >
+            <NavigationLabel :item="item" />
+          </NavigationDestination>
           <button
             v-else
             type="button"
@@ -45,7 +48,7 @@
             @click="toggleMenu(item)"
             @keydown.down.prevent="openMenu(item, true)"
           >
-            {{ navLabel(item) }}
+            <NavigationLabel :item="item" />
           </button>
           <button
             type="button"
@@ -72,7 +75,7 @@
           v-if="openItem"
           :id="panelId"
           ref="panelRef"
-          class="navigation-panel fixed z-10001 overflow-hidden rounded-xl border border-(--slk-border) bg-(--slk-surface) p-2 text-(--slk-text) shadow-xl"
+          class="navigation-panel slk-navigation-surface fixed z-10001 overflow-hidden rounded-xl border border-(--slk-border) p-2 text-(--slk-text) shadow-xl"
           :style="panelStyle"
           :aria-label="navLabel(openItem)"
           @mouseenter="cancelClose"
@@ -104,13 +107,14 @@
                       @mouseenter="previewId = child.id"
                       @focusin="previewId = child.id"
                       @click="closeMenu()"
-                      ><span class="block text-sm font-bold">{{ navLabel(child) }}</span
-                      ><span
+                    >
+                      <NavigationLabel :item="child" class="block text-sm font-bold" />
+                      <span
                         v-if="navDescription(child)"
                         class="mt-0.5 block text-xs leading-snug text-(--slk-text-subtle)"
                         >{{ navDescription(child) }}</span
-                      ></NavigationDestination
-                    >
+                      >
+                    </NavigationDestination>
                   </li>
                 </ul>
                 <div class="relative min-h-44 overflow-hidden rounded-lg bg-(--slk-surface-subdued)" aria-hidden="true">
@@ -158,8 +162,7 @@
                   />
                   <span class="relative" :class="{ 'text-white': layout === 'cards' && imageUrl(child) }"
                     ><span class="block text-sm font-bold"
-                      >{{ navLabel(child)
-                      }}<Icon
+                      ><NavigationLabel :item="child" :hide-icon="layout === 'cards' && !imageUrl(child)" /><Icon
                         v-if="child.link_type === 'external'"
                         icon="mdi:arrow-top-right"
                         class="ml-1 inline h-3 w-3" /></span
@@ -179,6 +182,7 @@
 
 <script setup lang="ts">
 import { Icon } from "@iconify/vue";
+import NavigationLabel from "~/components/NavigationLabel.vue";
 import { computed, nextTick, onMounted, onUnmounted, ref, useId, watch } from "vue";
 import type { CSSProperties } from "vue";
 import type { NavigationItem } from "~/types/components/navigation";
@@ -252,10 +256,12 @@ function position() {
     layout.value === "preview" ? 560 : layout.value === "cards" ? 460 : 280,
     window.innerWidth - 32,
   );
-  const availableHeight = Math.max(100, window.innerHeight - rect.bottom - 20);
+  // Keep the selected section visible when the navigation wraps onto another row.
+  const stripBottom = navRef.value?.getBoundingClientRect().bottom ?? rect.bottom;
+  const availableHeight = Math.max(100, window.innerHeight - stripBottom - 20);
   contentMaxHeight.value = `${availableHeight - 18}px`;
   panelStyle.value = {
-    top: `${rect.bottom + 6}px`,
+    top: `${stripBottom + 6}px`,
     left: `${Math.max(16, Math.min(rect.left + rect.width / 2 - width / 2, window.innerWidth - width - 16))}px`,
     width: `${width}px`,
     height: `${Math.min((contentRef.value?.scrollHeight ?? 0) + 18, availableHeight)}px`,
@@ -287,14 +293,23 @@ async function openMenu(item: NavigationItem, focus = false) {
   position();
   if (focus || focusWasInside) contentRef.value?.querySelector<HTMLElement>("[data-nav-destination]")?.focus();
 }
-function scheduleOpen(item: NavigationItem) {
+function scheduleOpen(item: NavigationItem, event: MouseEvent) {
   clearTimeout(openTimer);
   cancelClose();
-  if (!item.children?.length) {
+  // Give the pointer time to cross a lower row on its way to the open panel.
+  // Leaving the item cancels this timer in scheduleClose.
+  const current = anchor();
+  const crossingRow =
+    current && event.currentTarget instanceof HTMLElement && event.currentTarget.offsetTop > current.offsetTop;
+  if (!crossingRow && !item.children?.length) {
     closeMenu();
     return;
   }
-  openTimer = setTimeout(() => void openMenu(item), openItem.value ? 60 : 120);
+  const delay = crossingRow ? 180 : openItem.value ? 60 : 120;
+  openTimer = setTimeout(() => {
+    if (item.children?.length) void openMenu(item);
+    else closeMenu();
+  }, delay);
 }
 function scheduleClose() {
   clearTimeout(openTimer);
@@ -347,19 +362,59 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
-.nav-label {
+.nav-item {
+  position: relative;
+  isolation: isolate;
   color: var(--slk-text);
-  transition:
-    background 150ms,
-    color 150ms;
+  transition: color 150ms ease;
 }
-.nav-label:hover,
-.nav-label[aria-current="page"],
-.nav-active,
+/* Inset the pill, keeping the full row height clickable and the dropdown anchor fixed. */
+.nav-item::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 4px 2px;
+  pointer-events: none;
+  border: 1px solid transparent;
+  border-radius: 9999px;
+  transition:
+    background-color 150ms ease,
+    border-color 150ms ease;
+}
+.nav-item:is(:hover, .nav-open, .nav-current) {
+  color: var(--slk-text-strong);
+}
+.nav-item:is(:hover, .nav-open)::before {
+  background-color: var(--slk-surface-subdued);
+  border-color: var(--slk-border);
+}
+.nav-item.nav-open::before {
+  border-color: var(--slk-border-strong);
+}
+.nav-item.nav-current::before {
+  background-color: color-mix(in srgb, var(--slk-accent-green) 18%, var(--slk-surface));
+  border-color: color-mix(in srgb, var(--slk-accent-green) 72%, var(--slk-surface));
+}
+.nav-label {
+  color: inherit;
+  border-radius: 9999px;
+}
 .nav-destination:hover,
 .nav-destination[aria-current="page"] {
   background: var(--slk-surface-subdued);
   color: var(--slk-text-strong);
+}
+.nav-destination {
+  position: relative;
+}
+/* Paint above the card artwork and gradient without changing the measured panel size. */
+.nav-destination:hover:not(:focus-visible)::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border: 1px solid var(--slk-border-strong);
+  border-radius: inherit;
 }
 .nav-label:focus-visible,
 .nav-destination:focus-visible {

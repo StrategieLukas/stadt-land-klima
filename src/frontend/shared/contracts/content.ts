@@ -109,6 +109,10 @@ export const OrganisationTeamSchema = z.object({
     .transform((value) => value ?? []),
 });
 export type OrganisationTeam = z.infer<typeof OrganisationTeamSchema>;
+/** Rounded `[longitude, latitude]` per Lokalteam for the organisation map thumbnail. */
+export const LocalteamLocationsSchema = z
+  .array(z.tuple([z.number().min(-180).max(180), z.number().min(-90).max(90)]))
+  .max(5000);
 export const TeamMemberSchema = z.object({
   id: z.string(),
   first_name: NullableTextSchema,

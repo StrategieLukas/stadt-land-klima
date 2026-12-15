@@ -1,6 +1,6 @@
 /**
- * Geometry for the organisation "flower": a centre disc, one inner petal per Team category,
- * one outer petal per Team and one dot per member outside each Team petal.
+ * Geometry for the organisation diagram: a centre disc, an inner ring with one section per Team category
+ * and an outer ring with one section per Team. Sections are plain annular (donut) segments.
  * Angles are in degrees, clockwise from 12 o'clock. Pure and SSR-safe.
  */
 
@@ -8,38 +8,37 @@ export const FLOWER = {
   size: 1000,
   centre: 500,
   core: 112,
-  categoryRing: [122, 236] as const,
-  teamRing: [246, 400] as const,
-  tipBulge: 16,
-  dotGap: 14,
-  dotRadius: 4.6,
-  dotPitch: 13,
-  dotRowPitch: 12.5,
-  dotMaxRadius: 490,
-  gap: 7,
-  corner: 13,
+  categoryRing: [118, 276] as const,
+  teamRing: [282, 496] as const,
+  gap: 6,
+  /** Clearance between a label and the edges of its section. */
+  labelPadding: 8,
   minCategoryAngle: 46,
   emptyCategoryWeight: 1,
 } as const;
 
-/** View model for one Team petal in the organisation diagram. */
+/** View model for one Team section in the organisation diagram. */
 export type FlowerTeam = {
   key: string;
   label: string;
   color: string;
   completed: boolean;
-  /** Renders the Germany outline instead of a text label. */
+  /** Renders the Germany map instead of a text label and links to the municipality map. */
   map: boolean;
-  members: { id: string; name: string }[];
+  /** SVG path data (24 × 24) drawn above the label. */
+  icon: string;
 };
 export type FlowerCategory = { key: string; label: string; color: string; teams: FlowerTeam[] };
 
 export type FlowerTeamInput = {
   key: string;
   label: string;
-  memberCount: number;
   /** Relative angular share inside its category; defaults to 1. */
   weight?: number;
+  /** Reserves the section for the map thumbnail instead of a label. */
+  map?: boolean;
+  /** Reserves room for an icon above the label. */
+  icon?: boolean;
 };
 
 export type FlowerCategoryInput = {
@@ -51,14 +50,17 @@ export type FlowerCategoryInput = {
 export type FlowerLabel = {
   x: number;
   y: number;
+  /** 0 for horizontal labels; otherwise a straight label aligned with the ring, never upside down. */
   rotate: number;
   fontSize: number;
   lines: string[];
+  /** Edge length of the icon stacked above the text; 0 without an icon. */
+  icon: number;
 };
 
-export type FlowerDot = { x: number; y: number; index: number };
+export type FlowerMap = { x: number; y: number; scale: number };
 
-export type FlowerTeamPetal = {
+export type FlowerTeamSection = {
   key: string;
   category: string;
   start: number;
@@ -66,30 +68,25 @@ export type FlowerTeamPetal = {
   mid: number;
   path: string;
   label: FlowerLabel;
-  /** Unit vector pointing away from the centre, for hover nudges. */
-  direction: { x: number; y: number };
-  /** Centre of the petal's body, for embedded thumbnails. */
-  anchor: { x: number; y: number };
-  dots: FlowerDot[];
-  hiddenMembers: number;
-  overflow: { x: number; y: number } | null;
+  map: FlowerMap | null;
 };
 
-export type FlowerCategoryPetal = {
+export type FlowerCategorySection = {
   key: string;
   start: number;
   end: number;
   mid: number;
   path: string;
-  labelPath: string;
-  labelFontSize: number;
-  direction: { x: number; y: number };
+  label: FlowerLabel;
 };
 
-export type FlowerLayout = { categories: FlowerCategoryPetal[]; teams: FlowerTeamPetal[] };
+export type FlowerLayout = { categories: FlowerCategorySection[]; teams: FlowerTeamSection[] };
+
+type Sector = { inner: number; outer: number; start: number; end: number };
 
 const rad = (degrees: number) => (degrees * Math.PI) / 180;
 const round = (value: number) => Math.round(value * 100) / 100;
+const normalize = (angle: number) => ((angle % 360) + 360) % 360;
 
 export function polar(radius: number, angle: number) {
   return {
@@ -102,10 +99,6 @@ const point = (radius: number, angle: number) => {
   const { x, y } = polar(radius, angle);
   return `${x} ${y}`;
 };
-
-function direction(angle: number) {
-  return { x: round(Math.sin(rad(angle))), y: round(-Math.cos(rad(angle))) };
-}
 
 /** Splits 360° by weight while keeping every category at least `minCategoryAngle` wide. */
 export function allocateAngles(weights: readonly number[], minimum: number = FLOWER.minCategoryAngle): number[] {
@@ -126,59 +119,99 @@ export function allocateAngles(weights: readonly number[], minimum: number = FLO
   return angles;
 }
 
-/**
- * A rounded annular sector. Radial edges are offset by half the gap in user units, so the gaps keep an
- * even width. `bulge` pushes the outer edge into a soft petal tip.
- */
-export function petalPath(inner: number, outer: number, start: number, end: number, bulge = 0): string {
+/** Angle offset that keeps a gap of `half` user units from a radial edge at the given radius. */
+const edgeOffset = (half: number, radius: number) => ((half / radius) * 180) / Math.PI;
+
+/** A plain annular sector. Radial edges are offset by half the gap, so gaps keep an even width. */
+export function sectionPath(inner: number, outer: number, start: number, end: number): string {
   const half = FLOWER.gap / 2;
-  const corner = Math.min(FLOWER.corner, (outer - inner) / 3);
-  const edge = (radius: number, angle: number, side: 1 | -1) => angle + (side * (half / radius) * 180) / Math.PI;
-  const span = (radius: number) => ((end - start) * Math.PI * radius) / 180;
-  const c0 = Math.min(corner, span(inner) / 3);
-  const c1 = Math.min(corner, span(outer) / 3);
-  const a0 = (radius: number) => edge(radius, start, 1);
-  const a1 = (radius: number) => edge(radius, end, -1);
-  const cornerAngle = (length: number, radius: number) => (length / radius) * (180 / Math.PI);
-  const outerStart = a0(outer) + cornerAngle(c1, outer);
-  const outerEnd = a1(outer) - cornerAngle(c1, outer);
-  const innerStart = a0(inner) + cornerAngle(c0, inner);
-  const innerEnd = a1(inner) - cornerAngle(c0, inner);
+  const outerStart = start + edgeOffset(half, outer);
+  const outerEnd = end - edgeOffset(half, outer);
+  const innerStart = start + edgeOffset(half, inner);
+  const innerEnd = end - edgeOffset(half, inner);
   const large = (to: number, from: number) => (to - from > 180 ? 1 : 0);
-  let outerEdge: string;
-  if (bulge > 0) {
-    const mid = (outerStart + outerEnd) / 2;
-    const halfSpan = rad((outerEnd - outerStart) / 2);
-    const control = 2 * (outer + bulge) - outer * Math.cos(halfSpan);
-    outerEdge = `Q ${point(control, mid)} ${point(outer, outerEnd)}`;
-  } else {
-    outerEdge = `A ${outer} ${outer} 0 ${large(outerEnd, outerStart)} 1 ${point(outer, outerEnd)}`;
-  }
   return [
-    `M ${point(outer - c1, a0(outer - c1))}`,
-    `Q ${point(outer, a0(outer))} ${point(outer, outerStart)}`,
-    outerEdge,
-    `Q ${point(outer, a1(outer))} ${point(outer - c1, a1(outer - c1))}`,
-    `L ${point(inner + c0, a1(inner + c0))}`,
-    `Q ${point(inner, a1(inner))} ${point(inner, innerEnd)}`,
+    `M ${point(outer, outerStart)}`,
+    `A ${outer} ${outer} 0 ${large(outerEnd, outerStart)} 1 ${point(outer, outerEnd)}`,
+    `L ${point(inner, innerEnd)}`,
     `A ${inner} ${inner} 0 ${large(innerEnd, innerStart)} 0 ${point(inner, innerStart)}`,
-    `Q ${point(inner, a0(inner))} ${point(inner + c0, a0(inner + c0))}`,
     "Z",
   ].join(" ");
 }
 
-/** Arc used as a text path. Lower-half arcs run counter-clockwise so their text stays upright. */
-export function labelArc(radius: number, start: number, end: number): string {
-  const mid = ((((start + end) / 2) % 360) + 360) % 360;
-  const upright = mid <= 90 || mid >= 270;
-  const large = end - start > 180 ? 1 : 0;
-  return upright
-    ? `M ${point(radius, start)} A ${radius} ${radius} 0 ${large} 1 ${point(radius, end)}`
-    : `M ${point(radius, end)} A ${radius} ${radius} 0 ${large} 0 ${point(radius, start)}`;
+/** True when a point lies inside the sector with at least `padding` clearance from every edge. */
+function insideSector(x: number, y: number, sector: Sector, padding: number) {
+  const dx = x - FLOWER.centre;
+  const dy = y - FLOWER.centre;
+  const radius = Math.hypot(dx, dy);
+  if (radius < sector.inner + padding || radius > sector.outer - padding) return false;
+  const angle = normalize((Math.atan2(dx, -dy) * 180) / Math.PI);
+  const span = sector.end - sector.start;
+  const offset = normalize(angle - sector.start);
+  if (span < 360 && offset > span) return false;
+  if (span >= 360) return true;
+  // Perpendicular distance to both radial edges, including half of the visual gap.
+  const distance = (edge: number) => Math.abs(dx * Math.cos(rad(edge)) + dy * Math.sin(rad(edge)));
+  const clearance = padding + FLOWER.gap / 2;
+  return distance(sector.start) >= clearance && distance(sector.end) >= clearance;
 }
 
-const COMPOUND_STEMS = ["entwicklung", "management", "arbeit", "planung", "projekte", "vorstand", "office", "team"];
-const SOFT_HYPHEN = /\u00ad/g;
+/** Tests a rotated box centred at (x, y) by sampling its outline. */
+function boxFits(x: number, y: number, width: number, height: number, rotate: number, sector: Sector, padding: number) {
+  const cos = Math.cos(rad(rotate));
+  const sin = Math.sin(rad(rotate));
+  const steps = 6;
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps - 0.5;
+    for (const [u, v] of [
+      [t * width, -height / 2],
+      [t * width, height / 2],
+      [-width / 2, t * height],
+      [width / 2, t * height],
+    ] as const) {
+      if (!insideSector(x + u * cos - v * sin, y + u * sin + v * cos, sector, padding)) return false;
+    }
+  }
+  return true;
+}
+
+/** Rotation for a straight label running along the ring at `mid`, kept upright. */
+function tangentRotation(mid: number) {
+  const angle = normalize(mid);
+  return round(angle > 90 && angle < 270 ? angle - 180 : angle);
+}
+
+/**
+ * Finds the position of the largest box (scaled by `scale`) that fits the sector, searching along the
+ * bisector from the middle outward. Horizontal placement is always tried before the tangent fallback.
+ */
+function placeBox(sector: Sector, width: number, height: number, padding: number, allowTangent: boolean) {
+  const mid = (sector.start + sector.end) / 2;
+  const middle = (sector.inner + sector.outer) / 2;
+  const half = (sector.outer - sector.inner) / 2;
+  const offsets = [0, 0.15, -0.15, 0.3, -0.3, 0.45, -0.45].map((share) => middle + share * half);
+  const rotations = allowTangent ? [0, tangentRotation(mid)] : [0];
+  for (const rotate of rotations) {
+    for (const radius of offsets) {
+      const { x, y } = polar(radius, mid);
+      if (boxFits(x, y, width, height, rotate, sector, padding)) return { x, y, rotate };
+    }
+  }
+  return null;
+}
+
+const COMPOUND_STEMS = [
+  "entwicklung",
+  "management",
+  "arbeit",
+  "keit",
+  "planung",
+  "projekte",
+  "vorstand",
+  "office",
+  "team",
+];
+const SOFT_HYPHEN = /­/g;
 
 /** How a word longer than one line may be broken: not at all, at authored/compound boundaries, or anywhere. */
 export type LabelBreakMode = "whole" | "compound" | "hard";
@@ -222,79 +255,146 @@ export function wrapLabel(label: string, maxChars: number, mode: LabelBreakMode 
   return lines;
 }
 
-const CHAR_WIDTH = 0.5;
-const LINE_HEIGHT = 1.1;
-const LABEL_SIZES = { max: 26, min: 15, shared: 19 } as const;
+/** Average advance of the condensed heading face, as a share of the font size. */
+const CHAR_WIDTH = 0.48;
+export const LABEL_LINE_HEIGHT = 1.12;
+/** Icon edge and the gap below it, as shares of the label font size. */
+export const LABEL_ICON = { size: 1.3, gap: 0.25 } as const;
 
-/** Fits a radial label into a petal: whole words first, then compound breaks, then hard breaks. */
-export function fitTeamLabel(label: string, radialLength: number, arcWidth: number, maxSize: number = LABEL_SIZES.max) {
-  const attempt = (fontSize: number, mode: LabelBreakMode) => {
-    const maxChars = Math.max(4, Math.floor(radialLength / (fontSize * CHAR_WIDTH)));
+const iconSize = (fontSize: number) => Math.round(fontSize * LABEL_ICON.size);
+/** Height of a label block: the icon and its gap, then the text lines. */
+export const labelHeight = (fontSize: number, lines: number, icon: boolean) =>
+  lines * fontSize * LABEL_LINE_HEIGHT + (icon ? iconSize(fontSize) + fontSize * LABEL_ICON.gap : 0);
+export const LABEL_SIZES = {
+  team: { max: 40, min: 18 },
+  category: { max: 40, min: 22 },
+} as const;
+
+/** Distinct wrappings of a label, from the fewest lines to the most. */
+function wrappings(label: string, mode: LabelBreakMode) {
+  const seen = new Set<string>();
+  const result: string[][] = [];
+  for (let maxChars = label.length; maxChars >= 4; maxChars--) {
     const lines = wrapLabel(label, maxChars, mode);
-    return lines && lines.length * fontSize * LINE_HEIGHT <= arcWidth * 0.86 ? { fontSize, lines } : null;
+    if (!lines || lines.length > 4) continue;
+    const key = lines.join("\n");
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(lines);
+  }
+  return result;
+}
+
+type FitOptions = { allowTangent?: boolean; preferWhole?: boolean; icon?: boolean };
+
+/** Break modes tried in order: category names stay unbroken before they break at all. */
+const breakPasses = (preferWhole: boolean): (readonly LabelBreakMode[])[] =>
+  preferWhole
+    ? [["whole"], ["whole", "compound"], ["whole", "compound", "hard"]]
+    : [
+        ["whole", "compound"],
+        ["whole", "compound", "hard"],
+      ];
+
+/** Places a label at exactly `fontSize`, trying the given break modes; null when it does not fit. */
+function placeLabel(
+  label: string,
+  sector: Sector,
+  fontSize: number,
+  modes: readonly LabelBreakMode[],
+  icon: boolean,
+  tangent: boolean,
+): FlowerLabel | null {
+  for (const mode of modes) {
+    for (const lines of wrappings(label, mode)) {
+      const textWidth = Math.max(...lines.map((line) => line.length)) * fontSize * CHAR_WIDTH;
+      const width = Math.max(textWidth, icon ? iconSize(fontSize) : 0);
+      const height = labelHeight(fontSize, lines.length, icon);
+      const placed = placeBox(sector, width, height, FLOWER.labelPadding, tangent);
+      if (placed) return { ...placed, fontSize, lines, icon: icon ? iconSize(fontSize) : 0 };
+    }
+  }
+  return null;
+}
+
+/**
+ * Fits a label into a section at the largest size: whole words first, then compound and hard breaks.
+ * Horizontal text is preferred at every size; a straight, ring-aligned label is the fallback.
+ */
+export function fitLabel(
+  label: string,
+  sector: Sector,
+  sizes: { max: number; min: number },
+  { allowTangent = true, preferWhole = false, icon = false }: FitOptions = {},
+): FlowerLabel {
+  for (const tangent of allowTangent ? [false, true] : [false]) {
+    for (const modes of breakPasses(preferWhole)) {
+      for (let fontSize = sizes.max; fontSize >= sizes.min; fontSize -= 1) {
+        const fitted = placeLabel(label, sector, fontSize, modes, icon, tangent);
+        if (fitted) return fitted;
+      }
+    }
+  }
+  const mid = (sector.start + sector.end) / 2;
+  return {
+    ...polar((sector.inner + sector.outer) / 2, mid),
+    rotate: tangentRotation(mid),
+    fontSize: sizes.min,
+    lines: (wrapLabel(label, 10) ?? [label]).slice(0, 4),
+    icon: 0,
   };
-  // Prefer a large size with compound breaks over a tiny unbroken word; hard breaks are the last resort.
-  for (let fontSize = Math.min(maxSize, LABEL_SIZES.max); fontSize >= LABEL_SIZES.min; fontSize -= 1) {
-    const fitted = attempt(fontSize, "whole") ?? attempt(fontSize, "compound");
-    if (fitted) return fitted;
-  }
-  for (let fontSize: number = LABEL_SIZES.max; fontSize >= LABEL_SIZES.min; fontSize -= 1) {
-    const fitted = attempt(fontSize, "hard");
-    if (fitted) return fitted;
-  }
-  const fontSize = LABEL_SIZES.min;
-  const lines = wrapLabel(label, Math.floor(radialLength / (fontSize * CHAR_WIDTH))) ?? [label];
-  return { fontSize, lines: lines.slice(0, 4) };
 }
 
-function teamLabelBounds(start: number, end: number) {
-  const [inner, outer] = FLOWER.teamRing;
-  const radius = (inner + outer) / 2;
-  return { radius, radial: outer - inner - 26, width: ((end - start) * Math.PI * radius) / 180 - FLOWER.gap };
-}
-
-function teamLabel(label: string, start: number, end: number, maxSize: number): FlowerLabel {
-  const { radius, radial, width } = teamLabelBounds(start, end);
-  const mid = (start + end) / 2;
-  const { fontSize, lines } = fitTeamLabel(label, radial, width, maxSize);
-  const normalized = ((mid % 360) + 360) % 360;
-  // Text runs outward on the right half and inward on the left half, so it never reads upside down.
-  const rotate = normalized <= 180 ? normalized - 90 : normalized + 90;
-  return { ...polar(radius, mid), rotate: round(rotate), fontSize, lines };
-}
-
-/** Places member dots on arcs beyond a petal tip, wrapping to further rows as needed. */
-export function memberDots(count: number, start: number, end: number) {
-  const dots: FlowerDot[] = [];
-  const first = FLOWER.teamRing[1] + FLOWER.tipBulge + FLOWER.dotGap;
-  const inset = 2.2;
-  let radius = first;
-  let index = 0;
-  let lastRow: { radius: number; angles: number[] } | null = null;
-  while (index < count && radius <= FLOWER.dotMaxRadius) {
-    const usable = ((end - start - 2 * inset) * Math.PI * radius) / 180;
-    const capacity = Math.max(1, Math.floor(usable / FLOWER.dotPitch) + 1);
-    const inRow = Math.min(capacity, count - index);
-    const step = inRow > 1 ? Math.min(FLOWER.dotPitch, usable / (inRow - 1)) : 0;
-    const stepAngle = (step / radius) * (180 / Math.PI);
-    const mid = (start + end) / 2;
-    const angles = Array.from({ length: inRow }, (_, n) => mid + (n - (inRow - 1) / 2) * stepAngle);
-    for (const angle of angles) dots.push({ ...polar(radius, angle), index: index++ });
-    lastRow = { radius, angles };
-    radius += FLOWER.dotRowPitch;
+/**
+ * The largest font size at which every label of a ring fits horizontally, so the whole ring shares
+ * exactly one size. Unbroken names are preferred over a larger size where `preferWhole` is set.
+ */
+export function uniformLabelSize(
+  entries: readonly { label: string; sector: Sector; icon: boolean }[],
+  sizes: { max: number; min: number },
+  preferWhole = false,
+): number {
+  for (const modes of breakPasses(preferWhole)) {
+    for (let fontSize = sizes.max; fontSize >= sizes.min; fontSize -= 1) {
+      if (entries.every(({ label, sector, icon }) => placeLabel(label, sector, fontSize, modes, icon, false)))
+        return fontSize;
+    }
   }
-  let hidden = count - dots.length;
-  let overflow: { x: number; y: number } | null = null;
-  if (hidden > 0 && lastRow) {
-    // The final dot becomes a "+n" marker so the total remains discoverable.
-    const replaced = dots.pop()!;
-    hidden += 1;
-    overflow = { x: replaced.x, y: replaced.y };
-  }
-  return { dots, hidden: Math.max(0, hidden), overflow };
+  return sizes.min;
 }
 
-export function layoutFlower(categories: readonly FlowerCategoryInput[]): FlowerLayout {
+/** Largest horizontal placement of the Germany map (74 × 100 units) inside its section. */
+function fitMap(sector: Sector, width: number, height: number): FlowerMap {
+  for (let scale = 2.8; scale >= 0.6; scale -= 0.05) {
+    const placed = placeBox(sector, width * scale, height * scale, FLOWER.labelPadding, false);
+    if (placed) return { x: placed.x, y: placed.y, scale: round(scale) };
+  }
+  const { x, y } = polar((sector.inner + sector.outer) / 2, (sector.start + sector.end) / 2);
+  return { x, y, scale: 0.6 };
+}
+
+/** Relative luminance of a #rrggbb colour (WCAG 2). */
+function luminance(hex: string) {
+  const channels = [1, 3, 5].map((offset) => parseInt(hex.slice(offset, offset + 2), 16) / 255);
+  const [r, g, b] = channels.map((value) => (value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+}
+
+export const LABEL_DARK = "#18222f";
+export const LABEL_LIGHT = "#ffffff";
+
+/** Picks the dark or white label colour with the higher contrast against a solid section colour. */
+export function readableLabelColor(background: string) {
+  if (!/^#[0-9a-f]{6}$/i.test(background)) return LABEL_DARK;
+  const surface = luminance(background);
+  const contrast = (text: number) => (Math.max(surface, text) + 0.05) / (Math.min(surface, text) + 0.05);
+  return contrast(luminance(LABEL_DARK)) >= contrast(1) ? LABEL_DARK : LABEL_LIGHT;
+}
+
+export function layoutFlower(
+  categories: readonly FlowerCategoryInput[],
+  map: { width: number; height: number } = { width: 74, height: 100 },
+): FlowerLayout {
   const weights = categories.map(({ teams }) =>
     Math.max(
       FLOWER.emptyCategoryWeight,
@@ -304,61 +404,106 @@ export function layoutFlower(categories: readonly FlowerCategoryInput[]): Flower
   const angles = allocateAngles(weights);
   const [categoryInner, categoryOuter] = FLOWER.categoryRing;
   const [teamInner, teamOuter] = FLOWER.teamRing;
-  const labelRadius = (categoryInner + categoryOuter) / 2;
-  // Centre the first category at the top of the flower.
+  // Centre the first category at the top.
   let cursor = -(angles[0] ?? 0) / 2;
-  const categoryPetals: FlowerCategoryPetal[] = [];
-  const spans: { team: FlowerTeamInput; category: string; start: number; end: number }[] = [];
+  const categorySectors: { key: string; label: string; sector: Sector }[] = [];
+  const spans: { team: FlowerTeamInput; category: string; sector: Sector }[] = [];
   categories.forEach((category, index) => {
     const span = angles[index] ?? 0;
     const start = cursor;
     const end = cursor + span;
     cursor = end;
-    const mid = (start + end) / 2;
-    const arcLength = (span * Math.PI * labelRadius) / 180;
-    categoryPetals.push({
+    categorySectors.push({
       key: category.key,
-      start,
-      end,
-      mid,
-      path: petalPath(categoryInner, categoryOuter, start, end),
-      labelPath: labelArc(labelRadius - 9, start + 1, end - 1),
-      labelFontSize: round(
-        Math.max(22, Math.min(34, (arcLength * 0.8) / Math.max(1, category.label.length * CHAR_WIDTH))),
-      ),
-      direction: direction(mid),
+      label: category.label,
+      sector: { inner: categoryInner, outer: categoryOuter, start, end },
     });
     const total = category.teams.reduce((sum, team) => sum + (team.weight ?? 1), 0);
     let teamCursor = start;
     for (const team of category.teams) {
       const teamSpan = total > 0 ? (span * (team.weight ?? 1)) / total : 0;
-      spans.push({ team, category: category.key, start: teamCursor, end: teamCursor + teamSpan });
+      spans.push({
+        team,
+        category: category.key,
+        sector: { inner: teamInner, outer: teamOuter, start: teamCursor, end: teamCursor + teamSpan },
+      });
       teamCursor += teamSpan;
     }
   });
-  // One shared label size keeps the ring calm; only labels that cannot fit it become smaller.
-  const fitted = spans.map(({ team, start, end }) => {
-    const { radial, width } = teamLabelBounds(start, end);
-    return fitTeamLabel(team.label, radial, width).fontSize;
-  });
-  const sharedSize = Math.max(LABEL_SIZES.shared, Math.min(LABEL_SIZES.max, ...fitted));
-  const teams = spans.map(({ team, category, start, end }): FlowerTeamPetal => {
-    const mid = (start + end) / 2;
-    const { dots, hidden, overflow } = memberDots(team.memberCount, start, end);
-    return {
+
+  // Every label of a ring uses exactly one size: the largest at which all of them fit.
+  const categorySize = uniformLabelSize(
+    categorySectors.map(({ label, sector }) => ({ label, sector, icon: false })),
+    LABEL_SIZES.category,
+    true,
+  );
+  const labelled = spans
+    .filter(({ team }) => !team.map)
+    .map(({ team, sector }) => ({ label: team.label, sector, icon: Boolean(team.icon) }));
+  const teamSize = uniformLabelSize(labelled, LABEL_SIZES.team);
+
+  return {
+    categories: categorySectors.map(({ key, label, sector }) => ({
+      key,
+      start: sector.start,
+      end: sector.end,
+      mid: (sector.start + sector.end) / 2,
+      path: sectionPath(sector.inner, sector.outer, sector.start, sector.end),
+      label: fitLabel(label, sector, { max: categorySize, min: categorySize }, { preferWhole: true }),
+    })),
+    teams: spans.map(({ team, category, sector }) => ({
       key: team.key,
       category,
-      start,
-      end,
-      mid,
-      path: petalPath(teamInner, teamOuter, start, end, FLOWER.tipBulge),
-      label: teamLabel(team.label, start, end, sharedSize),
-      direction: direction(mid),
-      anchor: polar((teamInner + teamOuter) / 2 + 6, mid),
-      dots,
-      hiddenMembers: hidden,
-      overflow,
-    };
-  });
-  return { categories: categoryPetals, teams };
+      start: sector.start,
+      end: sector.end,
+      mid: (sector.start + sector.end) / 2,
+      path: sectionPath(sector.inner, sector.outer, sector.start, sector.end),
+      label: fitLabel(team.label, sector, { max: teamSize, min: teamSize }, { icon: Boolean(team.icon) }),
+      map: team.map ? fitMap(sector, map.width, map.height) : null,
+    })),
+  };
 }
+
+/** Identifies a diagram section for keyboard navigation: `category:<key>` or `team:<key>`. */
+export type FlowerSectionId = `category:${string}` | `team:${string}`;
+
+/**
+ * Target of an arrow key in the diagram, or null when the key does not move. Left/Right move around the
+ * current ring (clockwise is Right), Home/End jump to its ends, Up moves outward from a category to its
+ * first Team and Down moves inward from a Team to its category.
+ */
+export function flowerNeighbour(layout: FlowerLayout, current: FlowerSectionId, key: string): FlowerSectionId | null {
+  const separator = current.indexOf(":");
+  const kind = current.slice(0, separator);
+  const id = current.slice(separator + 1);
+  const ring: FlowerSectionId[] =
+    kind === "category"
+      ? layout.categories.map((category) => `category:${category.key}` as const)
+      : layout.teams.map((team) => `team:${team.key}` as const);
+  const index = ring.indexOf(current);
+  if (index < 0) return null;
+  switch (key) {
+    case "ArrowRight":
+      return ring[(index + 1) % ring.length] ?? null;
+    case "ArrowLeft":
+      return ring[(index - 1 + ring.length) % ring.length] ?? null;
+    case "Home":
+      return ring[0] ?? null;
+    case "End":
+      return ring.at(-1) ?? null;
+    case "ArrowUp": {
+      if (kind !== "category") return null;
+      const team = layout.teams.find((entry) => entry.category === id);
+      return team ? `team:${team.key}` : null;
+    }
+    case "ArrowDown": {
+      if (kind !== "team") return null;
+      const team = layout.teams.find((entry) => entry.key === id);
+      return team ? `category:${team.category}` : null;
+    }
+    default:
+      return null;
+  }
+}
+
+export const FLOWER_NAVIGATION_KEYS = ["ArrowRight", "ArrowLeft", "ArrowUp", "ArrowDown", "Home", "End"] as const;
