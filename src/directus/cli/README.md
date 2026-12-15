@@ -99,9 +99,14 @@ before moving memberships. It verifies all target links before clearing each
 legacy assignment. It retains existing jobs even when the target hides jobs.
 New links require an eligible team. Re-imports respect edited memberships.
 
-Back up before import. Pause edits during the upgrade. A conflicting team email
-or description, malformed membership list or missing target rolls back the team
-transaction. Reconcile the reported records with the original content and
+When the board and treasurer have different public email addresses, the board
+keeps its primary address. The treasurer address becomes a contact labeled
+with the former team name. Existing labels are preserved.
+
+Back up before import. Pause edits during the upgrade. Other email conflicts,
+invalid addresses during that merge, conflicting descriptions, more than 20
+merged contacts, malformed membership lists or missing targets roll back the
+team transaction. Reconcile the reported records with the original content and
 rerun the importer. Earlier schema steps are separate. If an earlier importer
 already discarded assignments, recover those values from a pre-upgrade backup.
 

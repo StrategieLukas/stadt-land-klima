@@ -23,15 +23,29 @@ test(
       INSERT INTO directus_users(slk_team) VALUES ('["technik","finance","missing"]');
       INSERT INTO organisation_teams(team_key,label,email,tasks,contacts) VALUES
         ('finance','Custom finance',NULL,NULL,NULL),
-        ('vorstand','Board','conflict@example.org','["A"]',NULL),
+        ('vorstand','Board','board@example.org','["A"]',NULL),
         ('kassenwart','Treasurer','treasurer@example.org','["A","B"]','[{"type":"phone","value":"+491234567"}]');
       UPDATE organisation_teams SET head=gen_random_uuid() WHERE team_key='kassenwart';
       INSERT INTO job_offers_organisation_teams (job_offers_id,organisation_teams_id)
         SELECT 1,id FROM organisation_teams WHERE team_key IN ('kassenwart','vorstand');
       INSERT INTO job_offers_organisation_teams (job_offers_id,organisation_teams_id)
         SELECT n,id FROM organisation_teams CROSS JOIN (VALUES(2),(2)) links(n) WHERE team_key='kassenwart';`);
-      await assert.rejects(migrateOrganisationTeams(db), /Conflicting email/);
-      await db.query("UPDATE organisation_teams SET email=NULL WHERE team_key='vorstand'");
+      await db.query(
+        "INSERT INTO organisation_teams(team_key,label,email) VALUES ('board','Other','other@example.org')",
+      );
+      await assert.rejects(migrateOrganisationTeams(db), /Conflicting email on vorstand and board/);
+      await db.query("DELETE FROM organisation_teams WHERE team_key='board'");
+      await db.query("UPDATE organisation_teams SET description=team_key WHERE team_key IN ('vorstand','kassenwart')");
+      await assert.rejects(migrateOrganisationTeams(db), /Conflicting description/);
+      await db.query("UPDATE organisation_teams SET description=NULL");
+      await db.query("UPDATE organisation_teams SET email='invalid' WHERE team_key='kassenwart'");
+      await assert.rejects(migrateOrganisationTeams(db), /Invalid board or treasurer email/);
+      await db.query("UPDATE organisation_teams SET email='treasurer@example.org' WHERE team_key='kassenwart'");
+      await db.query("UPDATE organisation_teams SET contacts=$1 WHERE team_key='vorstand'", [
+        JSON.stringify(Array.from({ length: 19 }, (_, i) => ({ type: "phone", value: "+491234" + i }))),
+      ]);
+      await assert.rejects(migrateOrganisationTeams(db), /20 public contact limit/);
+      await db.query("UPDATE organisation_teams SET contacts=NULL WHERE team_key='vorstand'");
       await assert.rejects(migrateOrganisationTeams(db), /Unmapped/);
       assert.equal((await db.query("SELECT * FROM organisation_teams")).rowCount, 3);
       assert.deepEqual((await db.query("SELECT slk_team FROM directus_users")).rows[0].slk_team, [
@@ -54,9 +68,12 @@ test(
         "Custom finance",
       );
       const board = (await db.query("SELECT * FROM organisation_teams WHERE team_key='board'")).rows[0];
-      assert.equal(board.email, "treasurer@example.org");
+      assert.equal(board.email, "board@example.org");
       assert.deepEqual(board.tasks, ["A", "B"]);
-      assert.equal(board.contacts[0].value, "+491234567");
+      assert.deepEqual(board.contacts, [
+        { type: "phone", value: "+491234567" },
+        { type: "email", value: "treasurer@example.org", label: "Treasurer" },
+      ]);
       assert.equal(
         (await db.query("SELECT * FROM job_offers_organisation_teams WHERE organisation_teams_id=$1", [board.id]))
           .rowCount,
@@ -88,6 +105,10 @@ test(
       );
       await migrateOrganisationTeams(db);
       assert.deepEqual(await assignments(), ["board", "software_development"]);
+      assert.deepEqual(
+        (await db.query("SELECT contacts FROM organisation_teams WHERE id=$1", [board.id])).rows[0].contacts,
+        board.contacts,
+      );
       assert.equal((await db.query("SELECT * FROM organisation_teams")).rowCount, 11);
       await db.query("ALTER TABLE directus_users DROP COLUMN slk_team");
       await migrateOrganisationTeams(db);

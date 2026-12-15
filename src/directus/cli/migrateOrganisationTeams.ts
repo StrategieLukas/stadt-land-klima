@@ -1,6 +1,7 @@
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
+import { z } from "zod";
 import { LEGACY_TEAM_KEY_ALIASES, ORGANISATION_TEAM_KEY } from "../../frontend/shared/organisationTeamKeys.ts";
 import clearDirectusCache from "./tasks/shared/clearDirectusCache.ts";
 import { legacyMembershipKeys, organisationTeamSeeds } from "./shared/organisationTeamMigration.ts";
@@ -10,6 +11,7 @@ const jobs = "job_offers_organisation_teams";
 type Team = {
   id: string;
   team_key: string;
+  label: string;
   head: string | null;
   deputy: string | null;
   email: string | null;
@@ -26,21 +28,47 @@ function mergeList(a: unknown, b: unknown) {
     if (!Array.isArray(list)) throw new Error("Unexpected organisation team list. Resolve it before import.");
     for (const value of list) items.set(JSON.stringify(value), value);
   }
-  return JSON.stringify([...items.values()]);
+  return [...items.values()];
 }
 
 async function mergeTeam(db: pg.Client, source: Team, target: Team) {
-  for (const field of ["email", "description"] as const) {
-    if (source[field] && target[field] && source[field] !== target[field])
-      throw new Error(`Conflicting ${field} on ${source.team_key} and ${target.team_key}. Reconcile before importing.`);
+  if (source.description && target.description && source.description !== target.description)
+    throw new Error(
+      `Conflicting description on ${source.team_key} and ${target.team_key}. Reconcile before importing.`,
+    );
+
+  const tasks = mergeList(target.tasks, source.tasks);
+  let contacts = mergeList(target.contacts, source.contacts);
+  if (source.email && target.email && source.email !== target.email) {
+    if (source.team_key !== "kassenwart" || target.team_key !== "board")
+      throw new Error(`Conflicting email on ${source.team_key} and ${target.team_key}. Reconcile before importing.`);
+
+    // Both legacy teams have public addresses. Keep the board primary and preserve any existing contact label.
+    const email = z.email().max(255);
+    if (!email.safeParse(source.email).success || !email.safeParse(target.email).success)
+      throw new Error("Invalid board or treasurer email. Reconcile before importing.");
+    contacts ??= [];
+    const existing = contacts.find(
+      (contact): contact is Record<string, unknown> =>
+        typeof contact === "object" &&
+        contact !== null &&
+        "type" in contact &&
+        contact.type === "email" &&
+        "value" in contact &&
+        contact.value === source.email,
+    );
+    if (!existing) contacts.push({ type: "email", value: source.email, label: source.label });
+    else if (!existing.label) existing.label = source.label;
   }
+  if (contacts && contacts.length > 20)
+    throw new Error("Merged team exceeds the 20 public contact limit. Reconcile before importing.");
   // The target keeps its identity and offices. Former officers remain ordinary members.
   await db.query("UPDATE organisation_teams SET email=$2, description=$3, tasks=$4, contacts=$5 WHERE id=$1", [
     target.id,
     target.email || source.email,
     target.description || source.description,
-    mergeList(target.tasks, source.tasks),
-    mergeList(target.contacts, source.contacts),
+    tasks && JSON.stringify(tasks),
+    contacts && JSON.stringify(contacts),
   ]);
   await db.query(
     `INSERT INTO ${members} (directus_users_id,organisation_teams_id)
@@ -122,7 +150,7 @@ export async function migrateOrganisationTeams(db: pg.Client) {
     const findTeam = async (key: string) =>
       (
         await db.query<Team>(
-          "SELECT id, team_key, head, deputy, email, description, tasks, contacts FROM organisation_teams WHERE team_key=$1",
+          "SELECT id, team_key, label, head, deputy, email, description, tasks, contacts FROM organisation_teams WHERE team_key=$1",
           [key],
         )
       ).rows[0];
