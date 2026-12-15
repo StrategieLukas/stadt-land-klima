@@ -3,6 +3,7 @@ import { calculateWahlcheckSectorScores } from "../../../src/frontend/shared/wah
 import assert from "node:assert/strict";
 import test from "node:test";
 import { calculateMunicipalityScores } from "../../../src/directus/extensions/hook-calc-score-and-ranks/src/calculateScores.ts";
+import { polarRingLayout } from "../../../src/frontend/utils/polarRing.js";
 import { sectorsForMeasures } from "../../../src/frontend/shared/contracts/sectors.js";
 
 const a = "11111111-1111-4111-8111-111111111111";
@@ -70,6 +71,61 @@ test("the selected catalogue supplies the sectors, deduplicated and sorted indep
   assert.deepEqual(sectorsForMeasures(beta), [energy, adaptation]);
   assert.deepEqual(sectorsForMeasures([{ sectorDetails: adaptation }]), [adaptation]);
   assert.deepEqual(sectorsForMeasures([{ sectorDetails: null }]), []);
+});
+
+test("the polar ring keeps its large outline artwork and wraps complete labels along the original curve", () => {
+  const labels = [
+    "Energie",
+    "Verkehr",
+    "Landwirtschaft, Natur & Ernährung",
+    "Industrie, Wirtschaft & Konsum",
+    "Gebäude & Wärme",
+    "Klimaschutzmanagement & Verwaltung",
+  ];
+  const entries = polarRingLayout(
+    labels.map((label) => ({ label, mask: "outline.svg" })),
+    (text) => text.length * 5,
+  );
+  assert.deepEqual(
+    entries.map(({ lines }) => lines),
+    [
+      ["Energie"],
+      ["Verkehr"],
+      ["Landwirtschaft,", "Natur &", "Ernährung"],
+      ["Industrie,", "Wirtschaft &", "Konsum"],
+      ["Gebäude &", "Wärme"],
+      ["Klimaschutz-", "management &", "Verwaltung"],
+    ],
+  );
+  assert.ok(entries.every(({ scale, icon }) => scale === 1 && icon.size >= 60));
+  for (const [index, { icon }] of entries.entries()) {
+    const angle = Math.atan2(icon.x + icon.size / 2 - 160, 160 - icon.y - icon.size / 2);
+    assert.equal(Math.floor(((angle + 2 * Math.PI) % (2 * Math.PI)) / (Math.PI / 3)), index);
+  }
+});
+
+test("polar labels follow the selected order, including new sectors, long translations and empty catalogues", () => {
+  const measure = (text: string) => text.length * 5;
+  assert.deepEqual(polarRingLayout([], measure), []);
+  const two = polarRingLayout([{ label: "Stadtgrün" }, { label: "Klimaanpassung", image: "icon.svg" }], measure);
+  assert.deepEqual(
+    two.map(({ lines }) => lines),
+    [["Stadtgrün"], ["Klimaanpassung"]],
+  );
+  assert.ok(two[0]!.x > 160 && two[1]!.x < 160);
+  const title = "Climate action management and administration";
+  for (const count of [3, 6, 8]) {
+    const labels = Array.from({ length: count }, (_, i) => (i === 0 ? title : String(i)));
+    const ring = polarRingLayout(
+      labels.map((label) => ({ label, mask: "outline.svg" })),
+      measure,
+    );
+    assert.deepEqual(
+      ring.map(({ lines }) => lines.join(" ")),
+      labels,
+    );
+    assert.ok(ring.every(({ scale }) => scale > 0 && scale <= 1));
+  }
 });
 
 test("Wahlcheck sector agreement preserves weighted percentages, valid answer zero and unanswered questions", () => {
