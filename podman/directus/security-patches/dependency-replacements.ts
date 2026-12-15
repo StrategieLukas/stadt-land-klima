@@ -97,6 +97,12 @@ export const dependencyReplacements = [
     version: "5.0.13",
   },
   {
+    name: "braintrust",
+    original: "3.3.0",
+    replacement: "slk-braintrust-3",
+    version: "3.44.0",
+  },
+  {
     name: "browserslist",
     original: "4.27.0",
     replacement: "slk-browserslist-4",
@@ -293,6 +299,12 @@ export const dependencyReplacements = [
     original: "7.5.13",
     replacement: "tar",
     version: "8.1.2",
+  },
+  {
+    name: "tedious",
+    original: "18.6.1",
+    replacement: "slk-tedious-18",
+    version: "20.4.4",
   },
   {
     name: "terser",

@@ -1,7 +1,7 @@
 /** Exact, dated dispositions. New advisories/versions never inherit an exception. */
 // Reassessed against current upstream advisories and rebuilt-image controls on
-// 2026-12-07. See PROJECT_DECISIONS.md for evidence and version constraints.
-export const IMAGE_REVIEW_EXPIRES = "2026-12-14";
+// 2026-12-15. See PROJECT_DECISIONS.md for evidence and version constraints.
+export const IMAGE_REVIEW_EXPIRES = "2026-12-22";
 export const IMAGE_ADVISORY_REVIEW = [
   {
     name: "directus",
@@ -49,13 +49,6 @@ export const IMAGE_ADVISORY_REVIEW = [
     platform: "linux",
     control:
       "Windows-only development-server advisory; this audited image is Linux and exposes no esbuild development server.",
-  },
-  {
-    name: "braintrust",
-    version: "3.3.0",
-    id: "GHSA-h8xp-g5cq-35xw",
-    control:
-      "Only Claude Agent SDK instrumentation leaks keys; the image has no @anthropic-ai/claude-agent-sdk, and Directus loads only the @braintrust/otel span processor when AI_TELEMETRY_ENABLED selects braintrust, which maintained configuration never sets.",
   },
   {
     name: "pm2",
