@@ -222,9 +222,11 @@ rollback. Commands are in [the deployment runbook](DEPLOYMENT_CHECKLIST.md).
   role. Routine notification email carries a case reference and does not carry
   the evidence. See [compliance operations](docs/COMPLIANCE_OPERATIONS.md) for
   decisions, reversible restrictions and response workflows.
-- Folderless files stay private. The spare Frontend-Public identity reads only
-  the explicit public folder. Native raster upload and import decode and re-encode
-  JPEG, PNG and WebP under the pinned runtime before storage.
+- Directus automatically assigns images uploaded without a folder to `public`.
+  Their asset URLs work even before the referring content is published. Explicit
+  folder selections and non-image uploads stay as supplied. Frontend-Public
+  reads only the public folder. Native raster upload and import decode and
+  re-encode JPEG, PNG and WebP under the pinned runtime before storage.
 - Election mail requires an approved input fingerprint and a persistent
   reservation before delivery. Recipient links are never copied to an
   administrative CC. Ordinary visitor result addresses contain no answer

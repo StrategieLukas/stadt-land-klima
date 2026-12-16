@@ -135,10 +135,17 @@ export class DirectusClient {
     await this.request<null>("DELETE", `/users/${id}`);
   }
 
-  async uploadFile<T>(filename: string, contentType: string, bytes: Uint8Array, title: string): Promise<T> {
+  async uploadFile<T>(
+    filename: string,
+    contentType: string,
+    bytes: Uint8Array,
+    title: string,
+    folder?: string,
+  ): Promise<T> {
     const url = this.url("/files");
     const formData = new FormData();
     formData.set("title", title);
+    if (folder) formData.set("folder", folder);
     const fileBytes = new Uint8Array(bytes);
     const fileBuffer = fileBytes.buffer.slice(
       fileBytes.byteOffset,

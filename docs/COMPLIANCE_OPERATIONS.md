@@ -180,6 +180,11 @@ Check personal-data and personality rights independently. Keep rights-holder
 identities or permission documents private when they are not required for
 attribution.
 
+Directus puts images uploaded without a folder in `public` immediately. An
+asset link can work while its page is still a draft. Choose a restricted
+folder at upload time for any image that must stay private. Moving a page
+back to draft does not withdraw its images.
+
 When publishing a localteam assessment, record the contributor or organisation,
 assessment date, catalogue and methodology version, sources and review scope.
 Distinguish source checks from independent verification. Record the revision,
@@ -221,7 +226,7 @@ for each row before approving the register.
 | Processing                              | Purpose and subject/data categories                                                                 | Controls to verify                                                                                                           |
 | --------------------------------------- | --------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
 | Account, registration and contributions | Contact and authentication data, localteam relationship, content, timestamps and editor history     | Scoped identities, TOTP, permissions, session revocation, retention for active and closed accounts                           |
-| Publications, files and search          | Contributor/author credits, source and file metadata, published ratings, articles, feeds and search | Publication defaults, private original/released copy handling, attributable licences, unpublish and index/cache verification |
+| Publications, files and search          | Contributor/author credits, source and file metadata, published ratings, articles, feeds and search | Automatic image publication, restricted folders, attributable licences, unpublish and index/cache verification               |
 | Public forms, feedback and cases        | Contact details, message, related content, security proof and a case timeline                       | Purpose limits, restricted case recipients and retention, proportionate protection                                           |
 | Elections and Wahlcheck                 | Candidate data and contact, approved mail inputs, public answers and browser-local visitor answers  | Article 6/9 and Article 14 review, secret-link handling, no profile analytics, limited correspondence and evidence retention |
 | Delivery and newsletter                 | SMTP, provider delivery data, Listmonk confirmation and unsubscribe state                           | Separate transactional and marketing purposes, suppression, list ownership and sender checks                                 |

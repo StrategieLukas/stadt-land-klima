@@ -231,9 +231,10 @@ Related requirements are combined where they share an implementation.
 
 - [ ] **P0 — Make file publication explicit and remove unnecessary metadata. [REQ-10]**
 
-  At assessment time, a hook moved folderless images into `public` and could
-  publish them independently of a page. That hook has since been retired.
-  See the [implementation handover](COMPLIANCE_IMPLEMENTATION.md).
+  The [upload hook](../src/directus/extensions/custom-slk-interfaces/src/public-assets/index.ts)
+  keeps placing images uploaded without a folder in `public` so their asset
+  links work independently of the page. A draft can therefore reference an
+  already public image. See the [implementation handover](COMPLIANCE_IMPLEMENTATION.md).
 
   **Option A, recommended:** retain private originals and explicitly release
   sanitised public copies. This fits the existing public-folder boundary.
