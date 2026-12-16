@@ -595,12 +595,12 @@ Related requirements are combined where they share an implementation.
 
 - [ ] **P0 — Reconcile newsletter withdrawal and assess outreach legality.**
 
-  The public newsletter route uses Listmonk's double opt-in. The CMS consent
-  endpoints manipulate local records without visible Listmonk synchronisation;
-  opt-out deletes only the current-version consent.
+  The website and CMS request Listmonk double opt-in. The CMS checks live
+  membership and verifies changes for the configured list. Confirm deployed
+  permissions, actual email delivery and withdrawal using an approved address.
+  Reconcile historical evidence without inferring marketing permission.
 
-  Make actual subscription state and withdrawal authoritative across both
-  systems, while retaining only necessary consent evidence. Separate newsletter
+  Retain only necessary consent evidence. Separate newsletter
   marketing, transactional messages and candidate invitations. A published email
   address alone does not settle outreach permission.
   [Section 7 UWG](https://www.gesetze-im-internet.de/uwg_2004/BJNR141400004.html)

@@ -23,7 +23,7 @@
           <!-- eslint-disable-next-line vue/no-v-html -->
           <div class="prose" :lang="status.privacy.language || 'de-DE'" v-html="privacyHtml" />
         </section>
-        <p>{{ $t("agreement.newsletter_management") }}</p>
+        <NewsletterPanel ref="newsletter" :accepted="status.hasAccepted" :submitting="submitting" />
       </template>
     </div>
   </private-view>
@@ -32,6 +32,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
 import { useApi } from "@directus/extensions-sdk";
+import NewsletterPanel from "./NewsletterPanel.vue";
 import MarkdownIt from "markdown-it";
 import DOMPurify from "dompurify";
 import { clientFailure } from "../../../../../../frontend/shared/securityLog";
@@ -42,6 +43,7 @@ type ConsentStatus = { hasAccepted: boolean; terms: Agreement & { hash: string }
 const api = useApi();
 const markdown = new MarkdownIt({ html: false, linkify: true, breaks: true });
 const status = ref<ConsentStatus | null>(null);
+const newsletter = ref<InstanceType<typeof NewsletterPanel>>();
 const loading = ref(true);
 const submitting = ref(false);
 const checked = ref(false);
@@ -67,7 +69,10 @@ async function acceptTerms() {
   submitting.value = true;
   try {
     await api.post("/consent/accept", { termsId: terms.id, termsHash: terms.hash });
-    await loadStatus();
+    // Acceptance is already committed. A provider outage must never keep
+    // this account from editing, even if the newsletter request times out.
+    if (status.value) status.value.hasAccepted = true;
+    newsletter.value?.afterAcceptance();
   } catch (error) {
     if ((error as { response?: { status?: number } })?.response?.status === 409) {
       status.value = null;
@@ -99,6 +104,8 @@ onMounted(async () => {
 <style scoped>
 .agreement-content {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
   gap: 24px;
   max-width: 800px;
   margin: 0 auto;
@@ -108,5 +115,12 @@ onMounted(async () => {
 section {
   display: grid;
   gap: 12px;
+}
+.agreement-content :deep(.v-checkbox) {
+  height: auto;
+  white-space: normal;
+}
+.agreement-content :deep(.v-checkbox .label) {
+  white-space: normal;
 }
 </style>

@@ -217,7 +217,13 @@ rollback. Commands are in [the deployment runbook](DEPLOYMENT_CHECKLIST.md).
 
 - Terms acceptance binds the displayed version and hash to an authenticated
   account in a transaction. The privacy notice is information. Newsletter
-  subscription and withdrawal stay with Listmonk.
+  membership lives in Listmonk. The CMS checks the active account's current
+  address on demand. A separate unchecked choice requests double opt-in only
+  after acceptance succeeds. Later status, resend and withdrawal use the same
+  provider. No historical consent is imported or used to subscribe people.
+  The CMS re-reads membership after writes and logs redacted errors when a
+  change cannot be verified. Per-account rate limits use a private request
+  table shared by replicas. Provider I/O runs outside database transactions.
 - Content notices and data-rights requests use a separate MFA-protected reviewer
   role. Routine notification email carries a case reference and does not carry
   the evidence. See [compliance operations](docs/COMPLIANCE_OPERATIONS.md) for
@@ -776,6 +782,9 @@ in the vendor copies of `semver` 7.5.4, 7.7.2 and 7.7.3. Replace each copy
 with the locked 7.8.6 fix. The image regression verifies the resolved version
 at every original location and checks range matching across the Directus major
 version boundary. The Directus pin and existing review expiry are unchanged.
+The extension workspace also pins `semver@7.8.6` for the SDK, HTML validation
+and the reset-link JWT bundle. It uses `css-what@8.1.0` for the SVG build path
+described below. Verify the shared lock with `npm audit` and rebuild all members.
 
 ### CSS selector parser replacement (2026-12-10)
 

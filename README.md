@@ -241,9 +241,31 @@ do not replace an existing private dotenv with the empty example during deployme
 Run diagnostic commands through the runtime environment loader: a bare container
 `exec` does not inherit the mounted dotenv values loaded by the server process.
 
-Subscription acknowledgement accepts both legacy `data: true` and Listmonk 6's
-`data: { has_optin: boolean }`. Actual confirmation-email delivery remains a
-separate acceptance check requiring an explicitly approved test recipient.
+The website accepts the legacy `data: true` or Listmonk 6's positive
+`data: { has_optin: true }`. A negative acknowledgement cannot establish
+whether someone already subscribes or a message was sent.
+
+### Directus newsletter management
+
+Set the same four `LISTMONK_*` keys in the private **Directus** runtime dotenv.
+Use the HTTPS base URL without `/api`, the numeric ID of the intended active
+public double opt-in list and a dedicated API user. Keep Nuxt's credentials
+read-only. In Listmonk enable both the public subscription page
+(`app.enable_public_subscription_page`) and confirmation emails
+(`app.send_optin_confirmation`). For Listmonk 6.2, allow
+subscriber lookup across lists (`subscribers:get_all` with full list visibility)
+and `subscribers:manage` with list management restricted to the intended list.
+The subscriber lookup must see people who have only joined other lists. No SQL
+query permission is needed. Exclude query strings from provider and proxy logs
+because the lookup searches for the account address.
+
+Import the schema including `newsletter_requests` and restart Directus with
+the configured environment. Without it, terms acceptance still works and the
+newsletter panel reports an unavailable service. Use an isolated test provider
+and an explicitly approved test recipient outside production. Verify signup,
+confirmation, refresh, withdrawal and receipt of the actual email separately.
+See [newsletter operations](docs/COMPLIANCE_OPERATIONS.md#newsletter-management)
+and [failure logs](docs/CENTRAL_LOGGING.md#newsletter-synchronisation).
 
 ## Local-team registration mail
 

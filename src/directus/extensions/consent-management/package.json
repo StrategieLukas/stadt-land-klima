@@ -21,7 +21,8 @@
   "license": "MIT",
   "dependencies": {
     "markdown-it": "^15.0.3",
-    "dompurify": "^3.5.1"
+    "dompurify": "^3.5.1",
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@directus/extensions-sdk": "18.1.1",

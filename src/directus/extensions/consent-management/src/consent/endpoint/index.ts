@@ -1,3 +1,4 @@
+import { registerNewsletter } from "./newsletter.ts";
 import { createHash } from "node:crypto";
 import { extensionDiagnostic } from "../../../../shared/securityLogger.ts";
 import type { Request, Router } from "express";
@@ -22,9 +23,11 @@ function agreementHash(text: string) {
 
 function registerConsent(
   router: Router,
-  { services, getSchema, database }: Pick<ApiExtensionContext, "services" | "getSchema" | "database">,
+  context: Pick<ApiExtensionContext, "services" | "getSchema" | "database" | "env" | "logger">,
 ) {
+  const { services, getSchema, database } = context;
   const { ItemsService } = services;
+  registerNewsletter(router, context);
 
   router.get("/status", async (req: ConsentRequest, res) => {
     const user = req.accountability?.user;
@@ -104,23 +107,6 @@ function registerConsent(
       if (result === "stale") return res.status(409).json({ code: "agreement_changed" });
       if (result === "inactive") return res.status(401).json({ error: "Unauthorized" });
       return res.status(result === "created" ? 201 : 200).json({ success: true });
-    } catch {
-      extensionDiagnostic("error", "app.consent-management.consent.endpoint.index.failed");
-      return res.status(500).json({ error: "Internal server error" });
-    }
-  });
-
-  // Preserve old clients' ability to withdraw local historical records without
-  // presenting a local toggle as the newsletter provider's subscription state.
-  router.delete("/newsletter/optout", async (req: ConsentRequest, res) => {
-    const user = req.accountability?.user;
-    if (!user) return res.status(401).json({ error: "Unauthorized" });
-    try {
-      await database("user_consent")
-        .where({ user_id: user })
-        .whereIn("consent_target", database("agreement_versions").select("id").where({ type: "newsletter" }))
-        .delete();
-      return res.json({ success: true, manageDeliveryWithProvider: true });
     } catch {
       extensionDiagnostic("error", "app.consent-management.consent.endpoint.index.failed");
       return res.status(500).json({ error: "Internal server error" });

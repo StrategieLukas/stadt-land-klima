@@ -130,10 +130,26 @@ The application records acceptance of the exact displayed terms with the
 account, version, language, SHA-256 and server time. Uploaded or imported old
 consent records are historic evidence with unknown text hash where absent.
 Present the privacy notice as information. Do not interpret newsletter consent
-or distribution rights from agreement acceptance. Newsletter signup and withdrawal
-are managed by Listmonk. Use its confirmed subscription and unsubscribe
-function as the authoritative state, and reconcile historical local CMS records
-without silently subscribing people.
+or distribution rights from agreement acceptance.
+
+### Newsletter management
+
+Listmonk owns subscription and withdrawal for the configured list. The CMS
+agreement screen checks the signed-in account's current address. Its optional
+checkbox starts unchecked. Only an explicit choice after successful acceptance
+requests confirmation. Existing accounts can subscribe, resend a pending
+confirmation, refresh after following the email link, cancel or unsubscribe.
+The older opt-out route also checks delivery state before clearing local history.
+An address change does not transfer a subscription. Use the unsubscribe link
+for the previous mailbox. Never enrol users from historic records.
+
+Verify [configuration and permissions](../README.md#directus-newsletter-management)
+before rollout. The panel respects suppressed accounts and avoids requesting
+a confirmation that could also confirm other pending double opt-ins. Resolve
+those with the subscriber in Listmonk. A successful request verifies provider
+state only. Check mail delivery and bounce logs separately. If a request fails,
+[inspect the error](CENTRAL_LOGGING.md#newsletter-synchronisation) and refresh
+provider state before retrying. Do not retry sends automatically.
 
 [GDPR](https://eur-lex.europa.eu/eli/reg/2016/679/oj/eng)
 

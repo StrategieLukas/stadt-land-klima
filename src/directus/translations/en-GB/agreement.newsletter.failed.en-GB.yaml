@@ -1,0 +1,3 @@
+language: en-GB
+key: agreement.newsletter.failed
+value: "We could not verify your subscription. Refresh the status later. You can also unsubscribe using the link in any newsletter email."

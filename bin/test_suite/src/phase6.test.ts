@@ -945,11 +945,12 @@ test("newsletter normalizes provider URLs, validates acknowledgement and hides p
   assert.equal((await handler(event)).success, true);
   assert.deepEqual(plain(requests[0]!.body.list_uuids), ["public-id"]);
   assert.ok(!requests[0]!.headers.Authorization, "Public subscription never receives provider credentials");
-  for (const value of [{ data: { has_optin: true } }, { data: { has_optin: false } }, { data: true }]) {
+  for (const value of [{ data: { has_optin: true } }, { data: true }]) {
     response = value;
     assert.deepEqual(plain(await handler(event)), { success: true, alreadySubscribed: false });
   }
   for (const value of [
+    { data: { has_optin: false } },
     { data: false },
     { data: {} },
     { data: { has_optin: "true" } },

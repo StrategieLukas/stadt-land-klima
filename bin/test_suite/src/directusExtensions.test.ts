@@ -268,7 +268,7 @@ test("consent endpoints reject anonymous callers and resolve a missing request s
   extension.default.handler(
     {
       get: (path: string, handler: Handler) => routes.set(path, handler),
-      post: (path: string, handler: Handler) => routes.set(path, handler),
+      post: (path: string, handler: Handler) => routes.set("POST " + path, handler),
       delete: (path: string, handler: Handler) => routes.set(path, handler),
     },
     {
@@ -279,7 +279,7 @@ test("consent endpoints reject anonymous callers and resolve a missing request s
       },
     },
   );
-  assert.equal(routes.size, 3);
+  assert.equal(routes.size, 5);
   for (const handler of routes.values()) {
     const reply = response();
     await handler({}, reply);
