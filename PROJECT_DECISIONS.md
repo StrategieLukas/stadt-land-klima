@@ -735,6 +735,14 @@ without a network connection. They also verify that the installed stream-json
 parser rejects comments and has no JSONC parser. The SQL Server check does
 not cover live connections.
 
+### Directus semver replacement (2026-12-16)
+
+The 16 December image audit found [GHSA-rfgr-cjwv-66j6](https://github.com/npm/node-semver/security/advisories/GHSA-rfgr-cjwv-66j6)
+in the vendor copies of `semver` 7.5.4, 7.7.2 and 7.7.3. Replace each copy
+with the locked 7.8.6 fix. The image regression verifies the resolved version
+at every original location and checks range matching across the Directus major
+version boundary. The Directus pin and existing review expiry are unchanged.
+
 ### CSS selector parser replacement (2026-12-10)
 
 The pinned Directus Linux image uses `css-what@8.1.0` for the vendor

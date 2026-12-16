@@ -832,6 +832,9 @@ await check("every bundled vulnerable-library location resolves to the reviewed 
   const proxy = api("proxy-addr");
   assert.equal(proxy.compile("::ffff:10.0.0.0/8")("203.0.113.1"), false);
   const replacement = createRequire("/opt/slk-directus-runtime-security/package.json");
+  const semver = replacement("semver");
+  assert.equal(semver.satisfies("11.17.4", "^11.0.0"), true);
+  assert.equal(semver.satisfies("12.0.0", "^11.0.0"), false);
   const git = replacement("simple-git").simpleGit();
   assert.equal(typeof (await git.version()).installed, "boolean");
   const unsafeVisual = replacement("simple-git")

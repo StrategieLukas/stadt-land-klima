@@ -11,6 +11,7 @@
     "liquidjs": "10.30.1",
     "minimatch": "11.0.10",
     "proxy-addr": "2.0.8",
+    "semver": "7.8.6",
     "simple-git": "4.0.2",
     "tar": "8.1.2",
     "undici": "7.30.2",

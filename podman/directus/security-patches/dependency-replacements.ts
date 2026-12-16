@@ -270,6 +270,9 @@ export const dependencyReplacements = [
     replacement: "slk-sanitize-html-2",
     version: "2.18.2",
   },
+  { name: "semver", original: "7.5.4", replacement: "semver", version: "7.8.6" },
+  { name: "semver", original: "7.7.2", replacement: "semver", version: "7.8.6" },
+  { name: "semver", original: "7.7.3", replacement: "semver", version: "7.8.6" },
   {
     name: "serialize-javascript",
     original: "7.0.3",
