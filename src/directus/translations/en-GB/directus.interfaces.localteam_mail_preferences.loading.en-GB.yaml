@@ -1,0 +1,3 @@
+language: en-GB
+key: directus.interfaces.localteam_mail_preferences.loading
+value: "Loading local teams …"

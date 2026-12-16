@@ -657,8 +657,11 @@ const safeCall =
 
 /** ---------- Hook Registration ---------- **/
 
-export default ({ action, filter, schedule }: HookContext, extensionContext: ServiceContext) => {
-  const { services, getSchema, logger } = extensionContext;
+export default (
+  { action, filter, schedule }: HookContext,
+  extensionContext: ServiceContext & { emitter: { onAction: HookContext["action"] } },
+) => {
+  const { services, getSchema, logger, emitter } = extensionContext;
 
   // Run initial sync at startup — all context variables are in scope here
   syncAllMunicipalityScores({ services, getSchema, logger })
@@ -697,6 +700,18 @@ export default ({ action, filter, schedule }: HookContext, extensionContext: Ser
     await captureMeasureSnapshots({ ...meta, keys }, extensionContext);
     return keys;
   });
+
+  const initializeRegisteredMunicipality = safeCall(
+    "localteam.registration.municipality",
+    extensionContext,
+    async (meta, ctx) => {
+      if (meta.key !== undefined) await ensurePreviewToken(meta.key, ctx);
+      return handleMunicipalityCreated(meta, ctx);
+    },
+  );
+  emitter.onAction("localteam.registration.municipality", (meta, event) =>
+    initializeRegisteredMunicipality({ ...meta, collection: "municipalities" }, event),
+  );
 
   action(
     "items.create",

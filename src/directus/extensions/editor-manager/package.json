@@ -1,6 +1,6 @@
 {
   "name": "editor-manager",
-  "description": "Bundle: add-editor + delete-editor operations for managing LokalteamMitglied editors",
+  "description": "Local-team member invitations and website registration",
   "version": "1.0.0",
   "keywords": [
     "directus",
@@ -21,20 +21,14 @@
     },
     "entries": [
       {
-        "type": "operation",
-        "name": "operation-add-editor",
-        "source": {
-          "app": "src/add-editor/app.ts",
-          "api": "src/add-editor/api.ts"
-        }
+        "type": "endpoint",
+        "name": "localteam-registration",
+        "source": "src/registration.ts"
       },
       {
-        "type": "operation",
-        "name": "delete-editor",
-        "source": {
-          "app": "src/delete-editor/app.ts",
-          "api": "src/delete-editor/api.ts"
-        }
+        "type": "hook",
+        "name": "localteam-editor-invitations",
+        "source": "src/editorInvitations.ts"
       }
     ]
   },
@@ -65,6 +59,7 @@
     "zod": "4.6.7"
   },
   "dependencies": {
-    "@directus/errors": "^3.0.0"
+    "@directus/errors": "^3.0.0",
+    "zod": "4.6.7"
   }
 }

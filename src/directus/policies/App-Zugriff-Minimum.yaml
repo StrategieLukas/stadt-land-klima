@@ -81,6 +81,7 @@ permissions:
       - role
       - verified
       - is_localzero
+      - localteam_mail
   - collection: directus_users
     action: update
     permissions:

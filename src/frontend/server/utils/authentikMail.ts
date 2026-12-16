@@ -1,17 +1,6 @@
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
+import { isRecord, parseMailAddress, serviceOrigin } from "../../shared/stalwartMailingLists.ts";
 
-export function parseMailAddress(value: unknown): string {
-  if (
-    typeof value !== "string" ||
-    value !== value.trim() ||
-    value.length > 254 ||
-    !/^[a-z0-9_%+!-]+(?:\.[a-z0-9_%+!-]+)*@(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/i.test(value)
-  )
-    throw new Error("Invalid mail address");
-  return value;
-}
+export { isRecord, parseMailAddress, serviceOrigin };
 
 export function parseConfigMap(value: unknown, name: string): Map<string, string> {
   try {
@@ -55,21 +44,6 @@ function addressList(value: unknown): string[] {
   if (value === undefined) return [];
   if (!Array.isArray(value) || value.length > 500) throw new Error("Invalid Authentik address list");
   return [...new Set(value.map(parseMailAddress))].sort();
-}
-
-export function serviceOrigin(input: string): URL {
-  const url = new URL(input);
-  if (
-    (url.protocol !== "https:" &&
-      !(url.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname))) ||
-    url.username ||
-    url.password ||
-    url.pathname !== "/" ||
-    url.search ||
-    url.hash
-  )
-    throw new Error("Use the HTTPS service origin");
-  return url;
 }
 
 export async function readAuthentikMailGroup(origin: string, token: string, id: string): Promise<AuthentikMailGroup> {

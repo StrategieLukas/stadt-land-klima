@@ -98,7 +98,8 @@ account. Use Directus's native invitation URL and acceptance/password flow.
 The shared helper awaits mail because the pinned native generic sender does not;
 new account creation rolls back on send failure. Advisory locks prevent duplicate
 invites. Persistent rate limits are shared across both invitation interfaces.
-Local-team invitations remain a separate supported workflow.
+Local-team invitations share their implementation between Directus Studio and
+website registration. See [the registration specification](docs/LOCALTEAM_REGISTRATION.md).
 The pinned mail flow operation is source-hash patched to await `MailService.send`
 and reject cancelled/failed sends with sanitized errors. Native per-flow and
 global mail rate limits remain in place; no Directus version upgrade is involved.
@@ -151,7 +152,7 @@ null, lengths, batch size, duplicates and unexpected fields. Candidate/preview
 navigation suppresses analytics and uses private referrer handling.
 
 Credential policy is [credential-rotation.yaml](src/directus/cli/credential-rotation.yaml).
-It inventories 28 families without secret values; owners/dates are planning
+It inventories 29 families without secret values; owners/dates are planning
 metadata, not a background rotation scheduler. Keep unverified dates null.
 
 | Family / action                                     | Decision and consequences                                                                                                                                            |
@@ -188,6 +189,20 @@ rollback. Commands are in [the deployment runbook](DEPLOYMENT_CHECKLIST.md).
   require private administrator authentication and a fixed welcome template;
   configured aliases provide UUIDs only, requests use the private CMS URL and
   reject redirects. Newsletter lists are allowlisted with existing double opt-in.
+- Localteam forwarding uses one Stalwart list per draft or published team. The
+  active designated admin always receives the mail; members receive it after
+  opting in per membership on their profile. Directus is the single writer for
+  these lists: a CMS hook reads one database snapshot and reconciles all tagged
+  lists after team, membership and user changes, plus once a day as drift
+  repair. Archived or deleted teams and teams without a recipient are retired.
+  Former slugs stay aliases and cannot be reused by another team. The Stalwart
+  key therefore lives in the CMS environment; a CMS compromise could rewrite
+  localteam forwarding, so the key is limited to domain reads and mailing-list
+  management, and the hook is off unless `SLK_LOCALTEAM_MAIL_SYNC` enables it.
+  Because staging runs the production profile on restored data, only the real
+  production deployment (profile, host target and public origin) may write the
+  production domain; elsewhere `apply` needs a test domain and a test inbox that
+  replaces every recipient, and otherwise falls back to read-only `plan`.
 - Shared SSR/browser sanitization constrains HTML/SVG and URL protocols. Static
   checked-in SVG exceptions remain explicit. Nonce CSP excludes script
   `unsafe-inline`/`unsafe-eval`; style attributes remain supported for Vue/maps/
@@ -354,11 +369,11 @@ artifact/host review. No remote installation is implied by these checked files.
   Preview links are scoped to the selected catalogue. The deprecated
   `creator_verified` mirror grants no access. Inactive legacy flow YAML is retained
   to disable old deployed flows during import; deleting it can leave them active.
-- Registration uses exactly one visible backend catalogue and actual
-  `localteam_id`. Current-catalogue publication determines its completed state;
-  otherwise distinguish absent team, zero/missing progress and work in progress.
-  Do not infer team existence from URL/external slugs or another catalogue.
-  Registration status and public ranking eligibility have distinct contracts.
+- Registration determines team existence from the municipality's actual
+  `localteam_id`. Rating copy uses exactly one visible backend catalogue when
+  available, with publication and completion handled separately from team existence.
+  Older municipality records without an ARS require a Stadt.Land.Zahl name match.
+  URL and external slugs never select a team.
 - Score/rank hooks recalculate affected municipality/catalogue pairs, regroup all
   bulk rating changes and rank across the catalogue. Measure updates/deletes
   capture old publication/catalogue state before mutation. Progress/source/note
@@ -422,7 +437,18 @@ application release workflow as production. The fixed RAM, swap and disk
 preflight and verified recovery checkpoint apply to production. Staging keeps
 revision verification, the staged build, Directus YAML import and application
 rollback. Skipping the backup record during activation requires an explicit
-staging target in the private host configuration.
+staging target in the private host configuration. Staging hosts have small
+disks: each staging update prunes images and staged outputs of attempts that
+never activated, keeping the active and previous release, and checks free space
+before building (6 GiB on-host, 1 GiB for prebuilt releases).
+
+Only staging may receive application images and frontend output built on a
+workstation (`deploy staging --local-build`). They come from a temporary clean
+worktree at the fetched `origin/main` revision, using the checked-in Compose
+build definitions without private configuration. The host still checks out that
+exact `origin/main`, refuses a different revision, verifies OCI revision labels
+and the frontend output fingerprint, and activates through the guarded workflow.
+Production keeps on-host builds behind verified backups.
 
 Development acceptance on the installed Podman 5.4.2/podman-compose 1.6.0 host
 allows a verified AppArmor-enabled kernel where rootless Podman reports no
@@ -613,16 +639,17 @@ esbuild development server. The existing cache-off and IP-deny-list controls sta
 mandatory and are checked by `directusImageAudit.ts --reviewed`. The next review
 expires on 4 December 2026; new findings or changed versions still fail.
 
-| Package / finding                                                                            | Current upstream fix | Maintained disposition and evidence                                                                                                                                                         |
-| -------------------------------------------------------------------------------------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Directus 11.17.4 — [GHSA-c6w9-5g5j-jh2p](https://github.com/advisories/GHSA-c6w9-5g5j-jh2p)  | 12.0.0               | Above the 11.17.4 cap. Response caching remains disabled in Compose and the effective-library probe.                                                                                        |
-| Directus 11.17.4 — [GHSA-j5h6-vqc3-phqh](https://github.com/advisories/GHSA-j5h6-vqc3-phqh)  | 12.0.0               | Above the cap. Retain the exact-source unspecified-address backport, connection-time address checks and deny-list; rebuilt-image tests reject literal, DNS and redirected loopback targets. |
-| Directus 11.17.4 — [GHSA-7h45-q5jx-7r87](https://github.com/advisories/GHSA-7h45-q5jx-7r87)  | 12.3.1               | Above the cap. Retain the upstream share-update backport; rebuilt-image tests cover creator changes and effective full/partial target changes before mutation.                              |
-| stream-json 1.9.1 — [GHSA-hqr4-qq8f-hg3x](https://github.com/advisories/GHSA-hqr4-qq8f-hg3x) | 3.6.0                | The reported JSONC implementation does not exist in the maintained 1.x package. Keep the Directus-compatible 1.x API and the runtime absence check.                                         |
-| stream-json 1.9.1 — [GHSA-mjw6-4jj6-33hc](https://github.com/advisories/GHSA-mjw6-4jj6-33hc) | 3.6.0                | Keep the compatible own-data-property backport. The actual image retains hostile keys without inherited privileges.                                                                         |
-| stream-json 1.9.1 — [GHSA-528h-pc64-c93x](https://github.com/advisories/GHSA-528h-pc64-c93x) | 3.5.0                | Keep compatible parser/assembler depth bounds. The actual image rejects excessive nesting before filter work.                                                                               |
-| esbuild 0.27.3 — [GHSA-g7r4-m6w7-qqqr](https://github.com/advisories/GHSA-g7r4-m6w7-qqqr)    | 0.28.1               | The advisory concerns a Windows development server. The audited runtime is Linux and runs no esbuild development server; project build tooling already has its separately locked version.   |
-| pm2 6.0.14 — [GHSA-x5gf-qvw8-r2rm](https://github.com/advisories/GHSA-x5gf-qvw8-r2rm)        | 7.0.0                | The affected monitoring CLI is not used by maintained startup commands. No request-controlled expression is sent to it.                                                                     |
+| Package / finding                                                                            | Current upstream fix | Maintained disposition and evidence                                                                                                                                                                                                                                                                                    |
+| -------------------------------------------------------------------------------------------- | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Directus 11.17.4 — [GHSA-c6w9-5g5j-jh2p](https://github.com/advisories/GHSA-c6w9-5g5j-jh2p)  | 12.0.0               | Above the 11.17.4 cap. Response caching remains disabled in Compose and the effective-library probe.                                                                                                                                                                                                                   |
+| Directus 11.17.4 — [GHSA-j5h6-vqc3-phqh](https://github.com/advisories/GHSA-j5h6-vqc3-phqh)  | 12.0.0               | Above the cap. Retain the exact-source unspecified-address backport, connection-time address checks and deny-list; rebuilt-image tests reject literal, DNS and redirected loopback targets.                                                                                                                            |
+| Directus 11.17.4 — [GHSA-7h45-q5jx-7r87](https://github.com/advisories/GHSA-7h45-q5jx-7r87)  | 12.3.1               | Above the cap. Retain the upstream share-update backport; rebuilt-image tests cover creator changes and effective full/partial target changes before mutation.                                                                                                                                                         |
+| stream-json 1.9.1 — [GHSA-hqr4-qq8f-hg3x](https://github.com/advisories/GHSA-hqr4-qq8f-hg3x) | 3.6.0                | The reported JSONC implementation does not exist in the maintained 1.x package. Keep the Directus-compatible 1.x API and the runtime absence check.                                                                                                                                                                    |
+| stream-json 1.9.1 — [GHSA-mjw6-4jj6-33hc](https://github.com/advisories/GHSA-mjw6-4jj6-33hc) | 3.6.0                | Keep the compatible own-data-property backport. The actual image retains hostile keys without inherited privileges.                                                                                                                                                                                                    |
+| stream-json 1.9.1 — [GHSA-528h-pc64-c93x](https://github.com/advisories/GHSA-528h-pc64-c93x) | 3.5.0                | Keep compatible parser/assembler depth bounds. The actual image rejects excessive nesting before filter work.                                                                                                                                                                                                          |
+| esbuild 0.27.3 — [GHSA-g7r4-m6w7-qqqr](https://github.com/advisories/GHSA-g7r4-m6w7-qqqr)    | 0.28.1               | The advisory concerns a Windows development server. The audited runtime is Linux and runs no esbuild development server; project build tooling already has its separately locked version.                                                                                                                              |
+| braintrust 3.3.0 — [GHSA-h8xp-g5cq-35xw](https://github.com/advisories/GHSA-h8xp-g5cq-35xw)  | 3.23.1               | Published 11 December 2026. Affects only Braintrust's Claude Agent SDK instrumentation. The image contains no `@anthropic-ai/claude-agent-sdk`; Directus 11.17.4 loads only the `@braintrust/otel` span processor, and only when `AI_TELEMETRY_ENABLED` selects Braintrust, which maintained configuration never sets. |
+| pm2 6.0.14 — [GHSA-x5gf-qvw8-r2rm](https://github.com/advisories/GHSA-x5gf-qvw8-r2rm)        | 7.0.0                | The affected monitoring CLI is not used by maintained startup commands. No request-controlled expression is sent to it.                                                                                                                                                                                                |
 
 The [deepmerge advisory GHSA-gcqx-w48m-w2h4](https://github.com/advisories/GHSA-gcqx-w48m-w2h4)
 was withdrawn upstream on 16 November 2026 and is absent from the current eight

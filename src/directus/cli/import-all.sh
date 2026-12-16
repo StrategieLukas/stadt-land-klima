@@ -11,6 +11,9 @@ npm --prefix "$SCRIPT_DIR" run typecheck
 "$SCRIPT_DIR/node_modules/.bin/tsx" "$SCRIPT_DIR/migrateSuccessProjectTours.ts" --prepare
 "$SCRIPT_DIR/node_modules/.bin/tsx" "$SCRIPT_DIR/migrateSuccessProjectTours.ts"
 
+# Link legacy members before the YAML snapshot removes duplicate email storage.
+"$SCRIPT_DIR/node_modules/.bin/tsx" "$SCRIPT_DIR/migrateEditorUsers.ts"
+
 # Use the new import:all command which clears cache once and imports sequentially
 "$SCRIPT_DIR/index.mjs" -f -r import:all
 

@@ -1,0 +1,3 @@
+language: de-DE
+key: directus.interfaces.localteam_mail_preferences.loading
+value: "Lokalteams werden geladen …"

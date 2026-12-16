@@ -7,7 +7,7 @@ meta:
   collapse: open
   collection: editors
   color: null
-  display_template: null
+  display_template: "{{user_id.email}}"
   group: team
   hidden: false
   icon: group_add

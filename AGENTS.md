@@ -43,6 +43,8 @@ Create `src/directus/schema/fields/<collection>.<field>.yaml`. Follow the exact 
 alter table "<table>" alter column "id" drop not null — column "id" is in a primary key
 ```
 
+**Role-based field conditions:** role IDs differ between databases. In a field's `meta.conditions`, write roles as `$ROLE:<name>` (for example `role: { _in: ["$ROLE:LokalteamMitglied"] }`), never as UUIDs. The importer resolves the names; `roleReferences.test.ts` rejects UUIDs.
+
 ### Adding / changing permissions
 
 The frontend reads public website data through Nuxt `/api/public/*` routes. Server-side CMS requests use the **private Frontend-Server identity** (`src/directus/policies/Frontend-Server.yaml`); never serialize that credential into public runtime configuration or use it in browser SDK code. `Frontend-Public` is the minimal asset identity, and `Frontend-Preview` is an isolated server-only preview verifier. Editor requests use personal authorization behind opaque HttpOnly website sessions.

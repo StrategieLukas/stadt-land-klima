@@ -1,10 +1,24 @@
 collection: election_mail_approvals
 meta:
-  collection: election_mail_approvals
   accountability: null
+  archive_app_filter: true
+  archive_field: null
+  archive_value: null
+  collapse: open
+  collection: election_mail_approvals
+  color: null
+  display_template: null
+  group: null
   hidden: true
-  singleton: false
-  versioning: false
+  icon: null
+  item_duplication_fields: null
   note: Restricted election mail evidence.
+  preview_url: null
+  singleton: false
+  sort: null
+  sort_field: null
+  translations: null
+  unarchive_value: null
+  versioning: false
 schema:
   name: election_mail_approvals

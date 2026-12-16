@@ -1,4 +1,3 @@
 language: it-IT
 key: localteam.register.completed.body
-value: Il team locale di <strong>:name</strong> ha completato la valutazione.
-  Visualizza i risultati o contattaci per supportare il team.
+value: "Il gruppo locale di <strong>:name</strong> ha completato la valutazione. Puoi consultare i risultati e unirti al gruppo."

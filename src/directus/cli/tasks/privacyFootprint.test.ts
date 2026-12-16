@@ -17,6 +17,10 @@ test("privacy footprint requires an explicit scoped request and excludes credent
     return path === "/users" ? [{ id: "fixture-user" }] : [];
   });
   assert.equal(report.caseReference, "case-1234");
+  assert.deepEqual(calls.find(({ path }) => path === "/users")?.filter, { email: { _eq: "person@example.org" } });
+  assert.deepEqual(calls.find(({ path }) => path === "/items/editors")?.filter, {
+    user_id: { _in: ["fixture-user"] },
+  });
   assert(calls.some(({ path }) => path === "/items/feedback"));
   assert(calls.some(({ path }) => path === "/items/user_consent"));
   assert(calls.some(({ path }) => path === "/activity"));

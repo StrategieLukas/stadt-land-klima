@@ -1,5 +1,5 @@
 import { posix } from "node:path";
-import { run } from "./process.ts";
+import { run, CommandError } from "./process.ts";
 import type { ReleaseTarget } from "./release-update.ts";
 
 export const releaseRemoteOptions = {
@@ -10,6 +10,10 @@ export const releaseRemoteOptions = {
     description: "Absolute checkout path on the SSH host (default: deploy's ~/stadt-land-klima)",
   },
 } as const;
+
+export type RemoteOptions = { host?: string | undefined; directory?: string | undefined; config?: string | undefined };
+export const DEFAULT_STAGING_ALIAS = "staging";
+const revisionPattern = /^[a-f0-9]{40}$/;
 
 // OpenSSH passes a command string to the deployment user's shell.
 const shellArgument = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
@@ -24,12 +28,35 @@ const updateCheckout = `cd "\${1:-$HOME/stadt-land-klima}" || exit
 shift
 exec env PATH="/usr/local/lib/slk:$PATH" ./bin/slk release update --env production "$@"`;
 
-const updateStagingCheckout = `cd "$HOME/stadt-land-klima" || exit 1
-exec ./bin/slk release update "$HOME/.config/slk/staging.env" --env production --target staging`;
+// Staging provides Node only in the deploy login environment, so always enter it through a login shell.
+const useStagingDeployLogin = `script=$1
+shift
+case "$(id -un)" in
+  deploy) exec /bin/sh -lc "$script" "$@" ;;
+  root) exec su - deploy -c "$script" "$@" ;;
+  *) printf '%s\\n' 'The SSH alias must log in as deploy or root.' >&2; exit 1 ;;
+esac`;
 
-async function runRemoteCommand(host: string, args: string[]) {
-  await run("ssh", [
-    "-nT",
+// Positional values only: su passes them to the login shell after its own option parsing.
+const stagingCheckout = `action=$1 directory=$2 config=$3 revision=$4
+cd "\${directory:-$HOME/stadt-land-klima}" || exit 1
+config=\${config:-$HOME/.config/slk/staging.env}
+case "$action" in
+  update)
+    if [ -n "$revision" ]; then
+      exec ./bin/slk release update "$config" --env production --target staging --prebuilt "$revision"
+    fi
+    exec ./bin/slk release update "$config" --env production --target staging ;;
+  import-images|import-output) exec ./bin/slk prebuilt "$action" "$config" "$revision" --env production ;;
+  *) exit 2 ;;
+esac`;
+
+export type StagingAction = "update" | "import-images" | "import-output";
+
+/** OpenSSH arguments for a non-interactive command; stdin is forwarded only for explicit transfers. */
+export function sshArguments(host: string, args: string[], forwardStdin = false) {
+  return [
+    forwardStdin ? "-T" : "-nT",
     "-o",
     "BatchMode=yes",
     "-o",
@@ -39,24 +66,26 @@ async function runRemoteCommand(host: string, args: string[]) {
     "--",
     host,
     args.map(shellArgument).join(" "),
-  ]);
+  ];
 }
 
-export async function runStagingUpdate() {
-  await runRemoteCommand("root@staging", ["su", "-", "deploy", "-c", updateStagingCheckout]);
+export const unreachable = (host: string) =>
+  new Error(`ssh could not reach "${host}" (exit 255). Configure that SSH alias or pass --remote <alias>.`);
+
+export function sshFailure(host: string, error: unknown) {
+  return error instanceof CommandError && error.code === 255 ? unreachable(host) : error;
 }
 
-export async function runReleaseUpdate(
-  config?: string,
-  host?: string,
-  directory?: string,
-  target: ReleaseTarget = "production",
-) {
-  if (host === undefined && directory === undefined) {
-    const { releaseUpdate } = await import("./release-update.ts");
-    await releaseUpdate(config, target);
-    return;
+async function runRemoteCommand(host: string, args: string[]) {
+  try {
+    await run("ssh", sshArguments(host, args));
+  } catch (error) {
+    throw sshFailure(host, error);
   }
+}
+
+/** Reject anything that could become an SSH option or a relative remote path before contacting the host. */
+export function checkRemoteOptions({ host, directory, config }: RemoteOptions) {
   if (typeof host !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/.test(host)) {
     throw new Error("Provide an SSH host alias with --remote, without a username or SSH options");
   }
@@ -66,9 +95,50 @@ export async function runReleaseUpdate(
   if (config !== undefined && (typeof config !== "string" || !posix.isAbsolute(config))) {
     throw new Error("Provide an absolute path for the private config on the SSH host");
   }
+  return host;
+}
+
+/** The remote command that runs a staging action as deploy in its login environment. */
+export function stagingCommand(action: StagingAction, remote: RemoteOptions, revision?: string) {
+  if (revision !== undefined && !revisionPattern.test(revision))
+    throw new Error("A full 40-character revision is required");
+  if (action !== "update" && revision === undefined) throw new Error("Prebuilt transfers need their revision");
+  return [
+    "/bin/sh",
+    "-c",
+    useStagingDeployLogin,
+    "slk-staging-ssh",
+    stagingCheckout,
+    "slk-staging",
+    action,
+    remote.directory ?? "",
+    remote.config ?? "",
+    revision ?? "",
+  ];
+}
+
+export async function runStagingUpdate(remote: RemoteOptions = {}, prebuilt?: string) {
+  const host = checkRemoteOptions({ ...remote, host: remote.host ?? DEFAULT_STAGING_ALIAS });
+  await runRemoteCommand(host, stagingCommand("update", remote, prebuilt));
+}
+
+export async function runReleaseUpdate(
+  config?: string,
+  host?: string,
+  directory?: string,
+  target: ReleaseTarget = "production",
+  prebuilt?: string,
+) {
+  if (host === undefined && directory === undefined) {
+    const { releaseUpdate } = await import("./release-update.ts");
+    await releaseUpdate(config, target, prebuilt);
+    return;
+  }
+  if (prebuilt !== undefined) throw new Error("Use slk deploy staging --local-build for remote prebuilt releases");
+  checkRemoteOptions({ host, directory, config });
 
   // Resolve the checkout and enter it only after switching to the deployment account.
-  await runRemoteCommand(host, [
+  await runRemoteCommand(host!, [
     "/bin/sh",
     "-c",
     useDeployAccount,

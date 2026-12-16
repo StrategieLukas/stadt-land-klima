@@ -55,7 +55,7 @@
 
       <!-- Mobile: Participate Section -->
       <div
-        v-if="municipality.public_contact"
+        v-if="municipality.public_contact || localGroups?.length"
         class="collapse-plus collapse mb-4 rounded-xs p-2 px-0 shadow-list md:px-2"
       >
         <input type="checkbox" name="sectors-accordion" autocomplete="off" />
@@ -66,7 +66,12 @@
           </h2>
         </div>
         <div class="collapse-content px-2 md:px-4">
-          <div class="has-long-links prose" v-html="sanitizeHtml(sanitizedPublicContact)"></div>
+          <div
+            v-if="municipality.public_contact"
+            class="has-long-links prose"
+            v-html="sanitizeHtml(sanitizedPublicContact)"
+          ></div>
+          <LocalGroupLinks v-if="localGroups?.length" :groups="localGroups" />
         </div>
       </div>
 
@@ -175,7 +180,10 @@
           <MunicipalityDetailActions :score="municipalityScore" />
 
           <!-- Participate Section -->
-          <div v-if="municipality?.public_contact" class="collapse-plus collapse rounded-xs p-2 shadow-list md:px-2">
+          <div
+            v-if="municipality?.public_contact || localGroups?.length"
+            class="collapse-plus collapse rounded-xs p-2 shadow-list md:px-2"
+          >
             <input type="checkbox" name="contact-accordion" autocomplete="off" />
             <div class="collapse-title flex items-center gap-3 px-2 md:px-4">
               <img src="~/assets/icons/icon_team.svg" class="h-6 w-6 opacity-60" />
@@ -184,7 +192,12 @@
               </h3>
             </div>
             <div class="collapse-content px-2 md:px-4">
-              <div class="has-long-links prose prose-sm max-w-none" v-html="sanitizeHtml(sanitizedPublicContact)"></div>
+              <div
+                v-if="municipality.public_contact"
+                class="has-long-links prose prose-sm max-w-none"
+                v-html="sanitizeHtml(sanitizedPublicContact)"
+              ></div>
+              <LocalGroupLinks v-if="localGroups?.length" :groups="localGroups" />
             </div>
           </div>
 
@@ -251,6 +264,7 @@
 </template>
 
 <script setup lang="ts">
+import type { LocalGroup } from "~/shared/contracts/localGroups";
 import { isMunicipalityScoreComplete } from "~/shared/municipality-score-publishing";
 import { clientFailure } from "~/shared/securityLog";
 
@@ -275,6 +289,7 @@ const md = new MarkdownIt({
 const { $t, $locale } = useNuxtApp();
 
 const props = defineProps({
+  localGroups: { type: Array as PropType<LocalGroup[]>, required: false },
   municipalityScore: {
     type: Object as PropType<MunicipalityScore>,
     required: true,

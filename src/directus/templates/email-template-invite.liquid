@@ -3,7 +3,11 @@
 <h1>Du wurdest zu {{ projectName }} eingeladen!</h1>
 
 <p style="padding-bottom: 30px">
-  Du wurdest von {{ fullName }} eingeladen, dem Lokalteam {{ municipality_name }} beizutreten!
+  {% if fullName and fullName != "" %}
+  Du wurdest von {{ fullName | escape }} eingeladen, dem Lokalteam {{ municipality_name | escape }} beizutreten!
+  {% else %}
+  Schön, dass du im Lokalteam {{ municipality_name | escape }} mitmachen möchtest!
+  {% endif %}
   Klick auf den Button unten um die Einladung anzunehmen und deinen Account zu erstellen.
   Dort kannst du dann direkt ein sicheres Passwort für deinen Account vergeben.
 </p>

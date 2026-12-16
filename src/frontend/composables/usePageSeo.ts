@@ -1,5 +1,5 @@
 import { computed, toValue, type MaybeRefOrGetter } from "vue";
-import { useHead, useNuxtApp, useRoute, useRuntimeConfig, useSeoMeta } from "#imports";
+import { useHead, useNuxtApp, useRoute, useRuntimeConfig, useSeoMeta, useState } from "#imports";
 import logo from "~/assets/images/Stadt-Land-Klima-Logo_quad_bordered.png";
 import { seoMessages } from "~/shared/seoMessages";
 import type { TranslationParams } from "~/shared/i18n";
@@ -111,7 +111,8 @@ export function useSiteSeo() {
   const route = useRoute();
   const { $locale } = useNuxtApp();
   usePageSeo();
-  const privateRoute = computed(() => isPrivateSeoRoute(route.path, route.query));
+  const noindexPath = useState<string | null>("slk-noindex-path", () => null);
+  const privateRoute = computed(() => noindexPath.value === route.path || isPrivateSeoRoute(route.path, route.query));
   useHead(
     () => ({
       titleTemplate: (title) => metadataTitle(title),

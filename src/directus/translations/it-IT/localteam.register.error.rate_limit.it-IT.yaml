@@ -1,0 +1,3 @@
+language: it-IT
+key: localteam.register.error.rate_limit
+value: "Troppe richieste. Attendi un minuto e riprova."

@@ -17,6 +17,8 @@ export interface RateLimitPreset {
 }
 
 export const RATE_LIMIT_CONFIG: Record<string, RateLimitPreset> = {
+  "local-group-logo": { max: 10, windowSeconds: 60 },
+  "local-group-area-search": { max: 10, windowSeconds: 60 },
   "municipality-updates": { max: 10, windowSeconds: 60 },
   "municipality-social-image": { max: 10, windowSeconds: 60 },
   "job-social-image": { max: 10, windowSeconds: 60 },
@@ -44,7 +46,7 @@ export const RATE_LIMIT_CONFIG: Record<string, RateLimitPreset> = {
   /** Generic form response submission */
   "form-response": { max: 10, windowSeconds: 60 },
   /** Municipality registration */
-  register: { max: 10, windowSeconds: 60 },
+  register: { max: 5, windowSeconds: 60 },
   /** Article submission */
   article: { max: 10, windowSeconds: 60 },
   /** Candidate answer submission */
@@ -73,6 +75,7 @@ export const RATE_LIMIT_CONFIG: Record<string, RateLimitPreset> = {
   stadtlandzahl: { max: 300, windowSeconds: 60 },
   "municipality-overview": { max: 10, windowSeconds: 60 },
   "region-municipalities": { max: 10, windowSeconds: 60 },
+  "project-feed": { max: 10, windowSeconds: 60 },
   "municipality-overview-regions": { max: 10, windowSeconds: 60 },
   "municipality-overview-members": { max: 10, windowSeconds: 60 },
   "municipality-overview-search": { max: 10, windowSeconds: 60 },

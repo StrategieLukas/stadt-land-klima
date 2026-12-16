@@ -3,15 +3,25 @@ field: image_rights_confirmed_at
 type: timestamp
 meta:
   collection: articles
+  conditions: null
+  display: null
+  display_options: null
   field: image_rights_confirmed_at
+  group: null
+  hidden: false
   interface: datetime
+  note: null
   options: null
   readonly: true
-  hidden: false
   required: false
+  searchable: true
+  sort: 8
+  special: null
   translations:
     - language: de-DE
       translation: Bestätigung der Bildrechte
+  validation: null
+  validation_message: null
   width: half
 schema:
   name: image_rights_confirmed_at
@@ -19,7 +29,14 @@ schema:
   data_type: timestamp with time zone
   default_value: null
   max_length: null
+  numeric_precision: null
+  numeric_scale: null
   is_nullable: true
   is_unique: false
+  is_indexed: false
   is_primary_key: false
+  is_generated: false
+  generation_expression: null
   has_auto_increment: false
+  foreign_key_table: null
+  foreign_key_column: null

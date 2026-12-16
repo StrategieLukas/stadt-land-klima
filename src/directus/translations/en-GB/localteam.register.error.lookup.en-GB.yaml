@@ -1,0 +1,3 @@
+language: en-GB
+key: localteam.register.error.lookup
+value: "We could not check the local team status. Please try again."
