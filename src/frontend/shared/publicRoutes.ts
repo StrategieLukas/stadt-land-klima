@@ -16,7 +16,7 @@ export const PUBLIC_NUXT_ROUTES = [
   {
     id: "static_register_localteam",
     url: "/register_localteam",
-    titleKey: "localteam.create",
+    titleKey: "localteam.register.title",
     textKeys: ["localteam.register.intro"],
   },
   { id: "static_news", url: "/news", titleKey: "news.title", textKeys: ["news.description"] },

@@ -8,20 +8,32 @@ meta:
   display_options: null
   field: slug
   group: null
-  hidden: true
-  interface: input
-  note: null
+  hidden: false
+  interface: auto-slug
+  note: Ergibt die Adresse <Kürzel>@stadt-land-klima.de. Frühere Kürzel bleiben als Alias erhalten.
   options:
-    slug: true
+    source_field: municipality_name
+    sync_existing: false
     trim: true
   readonly: false
   required: false
   searchable: true
   sort: 9
   special: null
-  translations: null
-  validation: null
-  validation_message: null
+  translations:
+    - language: de-DE
+      translation: Kürzel für die E-Mail-Adresse
+    - language: en-GB
+      translation: Email address slug
+    - language: it-IT
+      translation: Identificativo per l’indirizzo email
+  validation:
+    _or:
+      - slug:
+          _null: true
+      - slug:
+          _regex: ^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$
+  validation_message: Nur Kleinbuchstaben, Ziffern und Bindestriche (höchstens 64 Zeichen, nicht am Anfang oder Ende).
   width: half
 schema:
   name: slug

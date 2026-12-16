@@ -35,7 +35,9 @@ export async function collectPrivacyFootprint(
   subject: Subject,
   read: (path: string, fields: string, filter: Row) => Promise<Row[]>,
 ) {
-  const accountFilter = subject.userId ? { id: { _eq: subject.userId } } : { email: { _eq: subject.email } };
+  const accountFilter = subject.userId
+    ? { id: { _eq: subject.userId } }
+    : { email: { _eq: subject.email?.toLowerCase() } };
   const accounts = await read("/users", "id,first_name,last_name,email,phone,title,status,last_access", accountFilter);
   if (subject.userId && accounts.length !== 1)
     throw new Error("The requested account could not be verified in Directus.");
@@ -43,7 +45,6 @@ export async function collectPrivacyFootprint(
   const scope: Array<{ key: string; path: string; fields: string; filter: Row }> = [];
   if (email) {
     for (const [collection, match, fields] of [
-      ["editors", "email", "id,localteam_id,organisation,date_created"],
       ["feedback", "sender_contact", "id,case_reference,type,title,content,status,date_created"],
       ["form_responses", "sender_email", "id,form_title,page_path,response_data,status,date_created"],
       ["articles", "submitter_email", "id,title,status,image,image_credits,date_created"],
@@ -62,7 +63,8 @@ export async function collectPrivacyFootprint(
   const accountIds = accounts.map(({ id }) => id);
   if (accountIds.length) {
     for (const [collection, field, fields] of [
-      ["junction_directus_users_localteams", "directus_users_id", "id,localteam_id"],
+      ["editors", "user_id", "id,localteam_id,organisation,date_created"],
+      ["junction_directus_users_localteams", "directus_users_id", "id,localteam_id,receive_mail"],
       ["user_consent", "user_id", "id,consent_target,date_created,accepted_language,accepted_text_hash"],
       ["ratings_measures", "user_updated", "id,localteam_id,measure_id,date_updated"],
       ["directus_files", "uploaded_by", "id,title,folder,uploaded_on"],

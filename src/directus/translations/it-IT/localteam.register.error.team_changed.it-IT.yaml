@@ -1,0 +1,3 @@
+language: it-IT
+key: localteam.register.error.team_changed
+value: "Lo stato del gruppo locale per questo comune è cambiato. Controlla quale azione è ora disponibile."

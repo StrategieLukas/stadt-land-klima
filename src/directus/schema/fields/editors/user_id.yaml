@@ -1,0 +1,45 @@
+collection: editors
+field: user_id
+type: uuid
+meta:
+  collection: editors
+  field: user_id
+  interface: select-dropdown-m2o
+  display: related-values
+  display_options:
+    template: "{{email}}"
+  options:
+    enableCreate: false
+    enableSelect: false
+    template: "{{email}}"
+  readonly: true
+  required: false
+  searchable: true
+  sort: 6
+  special:
+    - m2o
+  translations:
+    - language: de-DE
+      translation: Benutzerkonto
+    - language: en-GB
+      translation: User account
+    - language: it-IT
+      translation: Account utente
+  width: half
+schema:
+  name: user_id
+  table: editors
+  data_type: uuid
+  default_value: null
+  max_length: null
+  numeric_precision: null
+  numeric_scale: null
+  is_nullable: true
+  is_unique: false
+  is_indexed: true
+  is_primary_key: false
+  is_generated: false
+  generation_expression: null
+  has_auto_increment: false
+  foreign_key_table: directus_users
+  foreign_key_column: id

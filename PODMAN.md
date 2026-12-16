@@ -302,6 +302,34 @@ file to prevent Podman Compose from mounting two sources at one destination. Pre
 accepting writes needs a fresh consistent transfer; starting an old snapshot
 would lose new writes. Normal backups retain the separate bootstrap operator.
 
+### Image storage on small disks
+
+Every service runs with `userns_mode: keep-id:…` so mounted private dotenv files
+stay readable without changing their host owner. Rootless native overlay cannot
+remap image ownership (`podman info --format '{{json .Store.GraphStatus}}'`
+reports `"Supports shifting":"false"`), so Podman stores a complete re-owned copy
+of each image per running container (`diff1` in the container layer, about
+2.5 GB for the whole stack). A release briefly needs the old images, the new
+images and both sets of copies.
+
+On space-constrained hosts, such as staging, let `fuse-overlayfs` map ownership
+instead. As the deployment account, add to `~/.config/containers/storage.conf`:
+
+```toml
+[storage]
+driver = "overlay"
+
+[storage.options.overlay]
+mount_program = "/usr/bin/fuse-overlayfs"
+```
+
+`podman info` must then report `"Supports shifting":"true"`. Existing images and
+volumes stay valid; containers drop their copies when the next release or stack
+start recreates them. Named volumes are plain directories and keep native I/O;
+only image file access goes through FUSE. To roll back, remove the
+`[storage.options.overlay]` block and recreate the containers. Never use
+`podman system reset` for this change: it deletes the named volumes.
+
 ## Verification and boot
 
 `npm --prefix bin/test_suite run test:runtime-environment` exercises the actual
@@ -407,6 +435,14 @@ arguments. Manual actions remain available for rehearsals and recovery.
 Tags must contain 8–40 lowercase hexadecimal revision characters and match a clean
 checkout. Runtime base images are prepared separately; prebuilt application images
 need matching OCI revision labels. Staging never replaces the active output.
+`slk deploy staging --local-build` imports workstation-built images
+(`prebuilt-<revision>` tags) and frontend output through `slk prebuilt
+import-images|import-output` under the update lock. `slk release update --target
+staging --prebuilt <revision>` then retags them for the chosen release, copies the
+output into its staged volume and runs `stage-prebuilt`. With
+`SLK_RELEASE_PREBUILT_OUTPUT` set, a frontend output that fails verification is
+refused instead of rebuilt on the host. The private host configuration must select
+`SLK_DEPLOYMENT_TARGET=staging`.
 Activation requires `stage.ok` and, on production, a verified backup record. It
 starts maintenance, records the previous homepage and application output, imports
 YAML, checks the new app and rolls back once on failure. A private host config

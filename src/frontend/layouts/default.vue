@@ -214,7 +214,6 @@ const navigationConfig = computed(() => layoutData.value?.navigationConfig);
 // Seed the SSR state before the header starts tracking wrapped rows on resize.
 if (import.meta.server && !navigationConfig.value?.header_items?.length) headerSpacerHeight.value = 106;
 
-const analyticsPreference = useAnalyticsPreference();
 useHead({
   htmlAttrs: {
     lang: $locale,
@@ -230,8 +229,7 @@ useHead({
       crossorigin: "anonymous",
     },
   ],
-  script: computed(() =>
-    analyticsPreference.value === "1" &&
+  script:
     plausibleAnalyticsUrl &&
     plausibleAnalyticsDomain &&
     !analyticsRoute.path.startsWith("/elections/thesen") &&
@@ -250,7 +248,6 @@ useHead({
           },
         ]
       : [],
-  ),
 });
 //
 </script>

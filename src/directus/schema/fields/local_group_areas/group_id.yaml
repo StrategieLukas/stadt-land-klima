@@ -1,0 +1,50 @@
+collection: local_group_areas
+field: group_id
+type: uuid
+meta:
+  collection: local_group_areas
+  conditions: null
+  display: null
+  display_options: null
+  field: group_id
+  group: null
+  hidden: false
+  interface: select-dropdown-m2o
+  note: null
+  options:
+    enableCreate: false
+    enableSelect: true
+    template: '{{name}}'
+  readonly: false
+  required: true
+  searchable: true
+  sort: 2
+  special:
+  - m2o
+  translations:
+  - language: de-DE
+    translation: Klimagruppe
+  - language: en-GB
+    translation: Climate group
+  - language: it-IT
+    translation: Gruppo per il clima
+  validation: null
+  validation_message: null
+  width: full
+schema:
+  name: group_id
+  table: local_group_areas
+  data_type: uuid
+  default_value: null
+  max_length: null
+  numeric_precision: null
+  numeric_scale: null
+  is_nullable: false
+  is_unique: false
+  is_indexed: true
+  is_primary_key: false
+  is_generated: false
+  generation_expression: null
+  has_auto_increment: false
+  foreign_key_table: local_groups
+  foreign_key_column: id

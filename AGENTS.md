@@ -43,6 +43,8 @@ Create `src/directus/schema/fields/<collection>.<field>.yaml`. Follow the exact 
 alter table "<table>" alter column "id" drop not null — column "id" is in a primary key
 ```
 
+**Role-based field conditions:** role IDs differ between databases. In a field's `meta.conditions`, write roles as `$ROLE:<name>` (for example `role: { _in: ["$ROLE:LokalteamMitglied"] }`), never as UUIDs. The importer resolves the names; `roleReferences.test.ts` rejects UUIDs.
+
 ### Adding / changing permissions
 
 The frontend reads public website data through Nuxt `/api/public/*` routes. Server-side CMS requests use the **private Frontend-Server identity** (`src/directus/policies/Frontend-Server.yaml`); never serialize that credential into public runtime configuration or use it in browser SDK code. `Frontend-Public` is the minimal asset identity, and `Frontend-Preview` is an isolated server-only preview verifier. Editor requests use personal authorization behind opaque HttpOnly website sessions.
@@ -231,6 +233,23 @@ or access to an unavailable environment or credential.
 6. [Check runner reference](docs/CHECKS.md) documents prerequisites and profiles. The shared plan is `bin/cli/check-plan.ts`; GitHub Actions calls the same runner. Keep workflow coverage and its targeted `bin/cli/checks.test.ts` regressions aligned when adding or changing gates.
 7. Settle changes before starting the final gate. Launch each long check once with brief output and keep one job handle. Let that tool invocation wait for completion using the longest responsive yields supported by the client. Avoid separate model calls to poll status or reread logs. Inspect interim output only for actionable failures, timeouts, or a user status request. Review each result once unless new evidence warrants another look. Inspect failed IDs, exit statuses and relevant excerpts from the private logs in `.reports/checks/`. Use `--output summary --tail 12` for inline excerpts and JSON for programmatic parsing. For commands outside the runner, save verbose output to a file and preserve the command's exit status. Report the actual validation scope and blockers.
 8. Handle routine edits, lookups and checks directly. Reserve subagents for substantial independent work when delegation is authorized.
+
+## Pull requests after pushing
+
+After each authorized push to a working branch, verify the remote commit and
+automatically open a GitHub pull request. First check for an open PR from that
+branch. Reuse it and update its description for the new changes, preserving
+reviewer notes and other contributors' edits. Never create duplicates. Use the
+requested base, otherwise the parent branch for dependent work or the repository
+default branch for independent work. Check the full diff against that base.
+
+Give the PR a specific title and explain the problem, user-visible changes,
+important implementation choices, verification results and remaining risks.
+Include relevant measurements, rollout requirements and dependencies on other
+PRs. Omit secrets and machine-local links. Verify the PR base, head commit and
+published description, then report its URL and any outstanding checks or conflicts.
+Respect explicit instructions to skip or defer a PR. This step grants no new
+permission to push, merge or deploy. Do not open PRs from `main` or `staging`.
 
 ## Deployment
 

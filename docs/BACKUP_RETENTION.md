@@ -41,6 +41,11 @@ Commands default to a dry-run; `--apply` makes the changes:
 ./bin/slk images retain --project slk-podman-future --apply
 ```
 
+Staging updates call the same image retention with the active release tag from the
+private host configuration, so abandoned attempts are pruned even before the first
+successful activation. They also remove the staged frontend output volumes of those
+attempts. The active output and `before_*` rollback copies are never removed.
+
 Staging and production can run the same Git revision. The shared
 `slk release backup` command reads `SLK_DEPLOYMENT_TARGET` from its private host
 configuration. With `staging`, it keeps **one** complete local rollback

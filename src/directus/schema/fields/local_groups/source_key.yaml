@@ -1,0 +1,47 @@
+collection: local_groups
+field: source_key
+type: string
+meta:
+  collection: local_groups
+  conditions: null
+  display: null
+  display_options: null
+  field: source_key
+  group: null
+  hidden: false
+  interface: input
+  note: null
+  options:
+    trim: true
+  readonly: true
+  required: false
+  searchable: true
+  sort: 7
+  special: null
+  translations:
+  - language: de-DE
+    translation: Quellschlüssel
+  - language: en-GB
+    translation: Source key
+  - language: it-IT
+    translation: Chiave sorgente
+  validation: null
+  validation_message: null
+  width: full
+schema:
+  name: source_key
+  table: local_groups
+  data_type: character varying
+  default_value: null
+  max_length: 255
+  numeric_precision: null
+  numeric_scale: null
+  is_nullable: true
+  is_unique: true
+  is_indexed: false
+  is_primary_key: false
+  is_generated: false
+  generation_expression: null
+  has_auto_increment: false
+  foreign_key_table: null
+  foreign_key_column: null

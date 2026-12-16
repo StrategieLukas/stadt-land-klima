@@ -187,9 +187,9 @@ Related requirements are combined where they share an implementation.
   **Options:** use native revocation where it meets the required timing; otherwise
   add an account revocation/version check at the relevant request boundary.
 
-  Review [editor deletion](../src/directus/extensions/editor-manager/src/delete-editor/api.ts):
-  its operation resolves users by email and deletes accounts. Removing a local
-  relationship should have a separately defined effect.
+  At assessment time, editor deletion resolved users by email and deleted
+  accounts. The [current hook](../src/directus/extensions/editor-manager/src/editorInvitations.ts)
+  removes the referenced team membership and preserves the account.
 
   **Impact:** affected sessions stop working; membership removal becomes safer for
   people serving multiple teams.
@@ -231,9 +231,10 @@ Related requirements are combined where they share an implementation.
 
 - [ ] **P0 — Make file publication explicit and remove unnecessary metadata. [REQ-10]**
 
-  The [public-assets hook](../src/directus/extensions/custom-slk-interfaces/src/public-assets/index.ts)
-  moves images without a selected folder into `public`. Consequently, uploading
-  an image can publish it independently of a page.
+  The [upload hook](../src/directus/extensions/custom-slk-interfaces/src/public-assets/index.ts)
+  keeps placing images uploaded without a folder in `public` so their asset
+  links work independently of the page. A draft can therefore reference an
+  already public image. See the [implementation handover](COMPLIANCE_IMPLEMENTATION.md).
 
   **Option A, recommended:** retain private originals and explicitly release
   sanitised public copies. This fits the existing public-folder boundary.

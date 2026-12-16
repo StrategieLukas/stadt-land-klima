@@ -19,8 +19,8 @@ meta:
         _and:
           - role:
               _in:
-                - b8c043a2-a245-42d1-b28f-20c657270926
-                - 18781584-6436-49b7-a69d-69f4f5e5db8b
+                - $ROLE:LokalteamAdmin
+                - $ROLE:LokalteamMitglied
   display: related-values
   display_options:
     template: "{{localteam_id.name}}"

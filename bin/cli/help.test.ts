@@ -31,6 +31,7 @@ const groups = [
   "backup",
   "release",
   "cms-origin",
+  "prebuilt",
   "deploy",
 ];
 

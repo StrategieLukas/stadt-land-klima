@@ -1,0 +1,3 @@
+language: en-GB
+key: directus.interfaces.localteam_mail_preferences.intro
+value: "Choose which of your local teams should forward email sent to the team address to you."

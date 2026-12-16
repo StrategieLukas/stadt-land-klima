@@ -828,7 +828,8 @@ for descriptor in /proc/self/fd/*; do
 done
 printf '%s:%s\n' "$SLK_PODMAN_TAG" "$*" >> "$RELEASE_PROBE_CALLS"
 case "$*" in
-  *'--profile maintenance build '*) exit 33 ;;
+  *'productionOutput.mts verify'*) if [ "$RELEASE_PROBE_FAIL_VERIFY" = 1 ]; then exit 37; fi ;;
+  *'--profile maintenance build '*) if [ "$RELEASE_PROBE_ALLOW_MAINTENANCE" != 1 ]; then exit 33; fi ;;
   *'up -d --no-build --no-deps directus'*) if [ \"$RELEASE_PROBE_ALLOW_START\" != 1 ]; then exit 34; fi ;;
   *'production audit'*) if [ "$RELEASE_PROBE_FAIL_AUDIT" = 1 ]; then exit 36; fi ;;
 esac
@@ -913,6 +914,43 @@ esac
     () => readFileSync(join(state, "stage.ok")),
     "Failed re-staging must invalidate the old approval marker",
   );
+  const labelledPodman = readFileSync(join(tools, "podman"), "utf8");
+  writeFileSync(
+    join(tools, "podman"),
+    labelledPodman.replace(
+      'case "$*" in',
+      "case \"$*\" in\n  *'image inspect'*) echo deadbeef00000000000000000000000000000000 ;;",
+    ),
+    { mode: 0o700 },
+  );
+  const prebuiltStage = (prebuiltOutput: boolean) =>
+    spawnSync("bash", [script, config, "stage-prebuilt", "release-deadbeef", "release-b477ac14"], {
+      env: {
+        ...env,
+        SLK_DEPLOYMENT_TARGET: "staging",
+        RELEASE_PROBE_ALLOW_MAINTENANCE: "1",
+        RELEASE_PROBE_FAIL_VERIFY: "1",
+        ...(prebuiltOutput ? { SLK_RELEASE_PREBUILT_OUTPUT: "1" } : {}),
+      },
+      encoding: "utf8",
+    });
+  writeFileSync(calls, "");
+  const mismatchedOutput = prebuiltStage(true);
+  assert.equal(mismatchedOutput.status, 1, mismatchedOutput.stderr);
+  assert.match(mismatchedOutput.stderr, /Prebuilt frontend output does not match/);
+  assert.doesNotMatch(
+    readFileSync(calls, "utf8"),
+    /frontend-build/,
+    "Transferred output never falls back to a host build",
+  );
+  writeFileSync(calls, "");
+  assert.notEqual(prebuiltStage(false).status, 0);
+  assert.match(
+    readFileSync(calls, "utf8"),
+    /frontend-build/,
+    "Image-only prebuilt staging still builds missing output",
+  );
+  writeFileSync(join(tools, "podman"), labelledPodman, { mode: 0o700 });
   writeFileSync(join(state, "stage.ok"), "");
   const failed = run("activate");
   assert.equal(failed.status, 34, failed.stderr);

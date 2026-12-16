@@ -1,0 +1,24 @@
+collection: editors
+field: invite_email
+type: alias
+meta:
+  collection: editors
+  field: invite_email
+  interface: input
+  options:
+    trim: true
+  required: false
+  searchable: false
+  sort: 5
+  special:
+    - alias
+    - no-data
+  translations:
+    - language: de-DE
+      translation: E-Mail-Adresse für die Einladung
+    - language: en-GB
+      translation: Invitation email address
+    - language: it-IT
+      translation: Indirizzo email per l’invito
+  width: half
+schema: null

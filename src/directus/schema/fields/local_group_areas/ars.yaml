@@ -1,0 +1,47 @@
+collection: local_group_areas
+field: ars
+type: string
+meta:
+  collection: local_group_areas
+  conditions: null
+  display: null
+  display_options: null
+  field: ars
+  group: null
+  hidden: false
+  interface: local-group-area-picker
+  note: Beim Speichern wird der Regionalschlüssel geprüft.
+  options:
+    trim: true
+  readonly: false
+  required: true
+  searchable: true
+  sort: 3
+  special: null
+  translations:
+  - language: de-DE
+    translation: Regionalschlüssel (ARS)
+  - language: en-GB
+    translation: Area key (ARS)
+  - language: it-IT
+    translation: Codice territoriale (ARS)
+  validation: null
+  validation_message: null
+  width: full
+schema:
+  name: ars
+  table: local_group_areas
+  data_type: character varying
+  default_value: null
+  max_length: 12
+  numeric_precision: null
+  numeric_scale: null
+  is_nullable: false
+  is_unique: false
+  is_indexed: true
+  is_primary_key: false
+  is_generated: false
+  generation_expression: null
+  has_auto_increment: false
+  foreign_key_table: null
+  foreign_key_column: null

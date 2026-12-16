@@ -165,6 +165,7 @@ References: [measure details](../src/frontend/components/StaticMeasureDetails.vu
 - Use the page's established heading color: for example `text-gray` for organisation/measures, `text-stats-dark` for news/events/tools, `text-orange` for jobs, and `text-light-blue` for projects.
 - Keep introductory copy at `max-w-3xl text-lg leading-relaxed text-gray`. Do not add a desktop `text-xl` size or extra font weight to a standard introduction.
 - Use the existing `mb-8` or `mb-10` header spacing to suit the page. Optional hero actions use `CanonicalButton`, a relevant icon, and the heading's color, preserving the component's shared styling.
+- Keep the Erfolgsprojekte RSS subscription as a compact, underlined link below the primary project actions. Preserve the existing button row and page gutters.
 - Keep section headings subordinate to the hero, normally `font-heading text-3xl font-bold`. Use smaller headings inside detail panels and member cards instead of increasing every heading level together.
 
 Reference implementations: [news](../src/frontend/pages/news/index.vue), [events](../src/frontend/pages/events/index.vue), [tools](../src/frontend/pages/tools/index.vue), [organisation](../src/frontend/pages/organisation/index.vue).
@@ -395,11 +396,12 @@ route and a dark-green CanonicalButton calendar action, then explain that contac
 messages are reserved for technical registration problems. Other categories hide
 this guidance. Keep the existing form layout and shared button styling.
 
-The standalone `Lokalteam beitreten` action on `/register_localteam` and its
-existing-team states uses the join contact category. Preserve the selected
-municipality in the editable subject and message when one is available. The
-join form can be submitted without choosing a municipality. A duplicate
-registration response also offers the join action.
+The registration page keeps the centered form width, municipality search, selected
+municipality map and rating summary. After lookup, a canonical action opens the
+same contact fields for either joining or founding a localteam. Move keyboard
+focus to the form heading on open. The join form shows a checked notification
+checkbox with a disclosure of what is shared. The contact page still accepts
+direct inquiries about localteams.
 
 Personal onboarding opens `CalBookingFrame` lazily in `OnboardingDialog`, a native
 modal dialog with a translated heading and close control, Escape support, focus
@@ -438,6 +440,16 @@ threshold bar share this direction; missing values retain their neutral state.
 - The contact form keeps its standard controls and anti-abuse flow. Structured
   notices add a labelled location and good-faith declaration, an email
   alternative, and an inline case reference.
-- Optional analytics uses a non-blocking footer preference. External video
-  blocks reserve their existing aspect ratio and wait for an explicit action
-  before loading a provider.
+- Configured Plausible analytics runs automatically on eligible pages without
+  a footer preference. External video blocks reserve their existing aspect
+  ratio and wait for an explicit action before loading a provider.
+
+## Local climate groups
+
+Show the shared local group list inside the rated municipality's **Mitmachen**
+accordion at both breakpoints. The accordion also opens for group links when
+there is no contact text. Place the same list near the join or start-team action
+for an unrated town and in the municipality-specific 404 when an exact area match
+exists. Use compact, wrapping links with contained logos and visible names.
+Keep a legible logo backing in dark mode and a visible keyboard focus outline.
+Omit the list when there are no public groups. See the [link component](../src/frontend/components/LocalGroupLinks.vue).

@@ -1,0 +1,3 @@
+language: en-GB
+key: directus.interfaces.localteam_mail_preferences.save_user_first
+value: "Save this person first to set up their local team email."

@@ -1,8 +1,9 @@
 # Extends the pinned, patched CMS runtime.
-FROM localhost/slk-podman-directus-runtime:local
-ARG SLK_REVISION=unknown
+# Build in a separate stage so npm caches and the ownership change never add
+# duplicate layers to the deployed image. The CLI keeps its dev dependencies:
+# import-all.sh type-checks the tooling inside the container before writes.
+FROM localhost/slk-podman-directus-runtime:local AS build
 ARG SLK_DIRECTUS_EXTENSION_JOBS=1
-LABEL org.opencontainers.image.revision=$SLK_REVISION
 USER node
 COPY --chown=1000:1000 src/directus/cli /directus/cli
 COPY --chown=1000:1000 src/directus/extensions /directus/extensions
@@ -14,6 +15,7 @@ COPY --chown=1000:1000 \
     src/frontend/shared/routeValues.ts \
     src/frontend/shared/searchDocumentContent.ts \
     src/frontend/shared/securityLog.ts \
+    src/frontend/shared/stalwartMailingLists.ts \
     src/frontend/shared/thesisCategories.ts \
     /frontend/shared/
 USER root
@@ -22,10 +24,19 @@ USER node
 COPY --chown=1000:1000 src/frontend/server/utils/rateLimitConfig.ts /frontend/server/utils/rateLimitConfig.ts
 RUN npm ci --prefix /directus/cli --include=dev --no-audit --no-fund \
     && npm --prefix /directus/cli run typecheck \
-    && node /directus/cli/scripts/buildExtensions.ts "$SLK_DIRECTUS_EXTENSION_JOBS"
+    && node /directus/cli/scripts/buildExtensions.ts "$SLK_DIRECTUS_EXTENSION_JOBS" \
+    && chmod -R a+rX,go-w /directus/cli /directus/extensions \
+    && rm -rf /home/node/.npm
+
+FROM localhost/slk-podman-directus-runtime:local
+ARG SLK_REVISION=unknown
+LABEL org.opencontainers.image.revision=$SLK_REVISION
 # Runtime source and dependencies belong to a different UID and cannot be modified.
+COPY --from=build --chown=0:0 /directus/cli /directus/cli
+COPY --from=build --chown=0:0 /directus/extensions /directus/extensions
+COPY --from=build /frontend /frontend
+# COPY keeps the upstream owner of an existing destination directory.
 USER root
-RUN chown -R root:root /directus/cli /directus/extensions \
-    && chmod -R a+rX,go-w /directus/cli /directus/extensions
+RUN chown root:root /directus/extensions
 USER node
 WORKDIR /directus

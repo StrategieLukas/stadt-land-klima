@@ -18,8 +18,11 @@ import { fileDigest, releasePayloads, verifyCheckpoint } from "./release-checkpo
 import { commandDigest, releaseBackupUnit, verifyRemoteCheckpoint } from "./release-cloud.ts";
 import {
   releaseUpdateConfig,
+  assertReleaseDisk,
   assertReleaseResources,
   releaseUpdateServiceArguments,
+  releaseUnitJournalArguments,
+  STAGING_LOCAL_BUILD_HINT,
   prepareReleaseRuntimes,
   releasePublicOrigin,
   checkReleaseRead,
@@ -66,6 +69,16 @@ test("low-memory production builds require real RAM/swap and disk headroom befor
   );
   assert.throws(() => assertReleaseResources("MemAvailable: 100000 kB\nSwapFree: 7500000 kB", 10 * 1024 ** 3), /RAM/);
   assert.throws(() => assertReleaseResources("MemAvailable: 6000000 kB\nSwapFree: 0 kB", 1024 ** 3), /8 GiB/);
+  assert.throws(() => assertReleaseDisk(Number.NaN, 1), /1 GiB/);
+  assert.doesNotThrow(() => assertReleaseDisk(2 * 1024 ** 3, 1));
+  assert.throws(() => assertReleaseDisk(3 * 1024 ** 3, 6, STAGING_LOCAL_BUILD_HINT), /6 GiB.*--local-build/);
+});
+
+test("failed update units show their own journal lines only", () => {
+  const args = releaseUnitJournalArguments("slk-release-update-slk-podman-staging-abc8a6d5");
+  assert.deepEqual(args.slice(0, 3), ["--user", "--unit", "slk-release-update-slk-podman-staging-abc8a6d5"]);
+  for (const unit of ["ssh.service", "slk-release-update-app-abc8a6d5 --since=-1y", "slk-release-update-app-ABC8A6D5"])
+    assert.throws(() => releaseUnitJournalArguments(unit), /Invalid release update unit/);
 });
 
 test("release health checks reject maintenance HTML, empty catalogs and credential-bearing public origins", (t) => {
@@ -327,7 +340,9 @@ test(
             { mode: 0o600 },
           );
         }
+        if (tool === "df") return `Avail\n${20 * 1024 ** 3}`;
         if (tool === "podman") {
+          if (args[1] === "info") return "/store";
           if (args[1] === "inspect") return activated ? f.target : f.active;
           if (args[1] === "ps") return "c".repeat(64);
           if (args.includes("slk-query")) return JSON.stringify(counts);
@@ -367,7 +382,11 @@ test(
       }
       if (failure) await assert.rejects(promise);
       else await promise;
-      const actions = calls.filter((c) => c.tool === process.execPath).map((c) => c.args[2]);
+      const actions = calls.filter((c) => c.tool === process.execPath && c.args[0] === "bin/slk").map((c) => c.args[2]);
+      const retention = calls.filter((c) => c.tool === process.execPath && c.args[0] === "bin/cli/image-retention.ts");
+      // Staging prunes abandoned attempts before building and again after a verified update.
+      assert.equal(retention.length, deployment === "staging" ? (failure ? 1 : 2) : 0);
+      if (retention[0]) assert.deepEqual(retention[0].args.slice(-2), ["--active", previous]);
       const backup = deployment === "production" ? ["backup"] : [];
       const deploymentActions =
         failure === "cloud"
@@ -399,6 +418,106 @@ test(
         calls.some((c) => c.tool === "podman" && c.args.includes("podman/database/Containerfile")),
         false,
       );
+    }
+  },
+);
+
+test(
+  "prebuilt staging releases stage transferred images and output without building them on the host",
+  { skip: process.platform === "win32" },
+  async (t) => {
+    for (const scenario of ["success", "moved-main", "unlabelled", "low-disk", "production"] as const) {
+      const f = repository(t),
+        home = join(f.base, "home");
+      mkdirSync(home);
+      writeFileSync(join(home, "frontend.env"), "PUBLIC_URL=https://website.test\n", { mode: 0o600 });
+      const deployment = scenario === "production" ? "production" : "staging";
+      const previous = `release-${f.active.slice(0, 8)}`,
+        tag = `release-${f.target.slice(0, 12)}`,
+        prebuilt = scenario === "moved-main" ? f.initial : f.target;
+      const calls: { tool: string; args: string[]; env?: NodeJS.ProcessEnv | undefined }[] = [];
+      let activated = false;
+      const execute: UpdateCommand = async (tool, args, options) => {
+        calls.push({ tool, args, env: options?.env });
+        if (tool === "git") return run(tool, args, { ...options, cwd: f.repo, capture: true });
+        if (tool === process.execPath && args[0] === "bin/slk") {
+          if (args[2] === "stage-prebuilt")
+            mkdirSync(join(home, ".local/state/slk-releases", tag), { recursive: true });
+          if (args[2] === "activate") activated = true;
+        }
+        if (tool === "df") return `Avail\n${(scenario === "low-disk" ? 0.5 : 2) * 1024 ** 3}`;
+        if (tool === "podman") {
+          if (args[1] === "info") return "/store";
+          if (args[1] === "inspect") return activated ? f.target : f.active;
+          if (args[1] === "image" && args[2] === "inspect")
+            return args[3]!.endsWith(`:prebuilt-${f.target}`) && scenario !== "unlabelled" ? f.target : "";
+        }
+        if (tool === "curl") return args.at(-1)?.endsWith("/site-layout") ? JSON.stringify({ pages: [{}] }) : "[{}]";
+        return "";
+      };
+      const promise = updateApplicationRelease(
+        {
+          repository: f.repo,
+          home,
+          config: join(home, "host.env"),
+          deployment,
+          prebuilt,
+          environment: {
+            SLK_PODMAN_PROJECT: "fixture",
+            SLK_DEPLOYMENT_TARGET: deployment,
+            SLK_PODMAN_TAG: previous,
+            SLK_PODMAN_FRONTEND_ENV_FILE: join(home, "frontend.env"),
+          },
+        },
+        execute,
+      );
+      const builds = () => calls.filter((c) => c.tool === "podman" && c.args.includes("build"));
+      if (scenario === "production") {
+        await assert.rejects(promise, /limited to staging/);
+        assert.equal(calls.length, 0);
+        continue;
+      }
+      if (scenario === "moved-main") {
+        await assert.rejects(promise, /origin\/main changed/);
+        assert.equal(f.git("rev-parse", "HEAD"), f.active, "A stale transfer never switches the live checkout");
+        continue;
+      }
+      if (scenario === "low-disk") {
+        await assert.rejects(promise, /Free at least 1 GiB/);
+        assert.equal(builds().length, 0);
+        continue;
+      }
+      if (scenario === "unlabelled") {
+        await assert.rejects(promise, /do not identify origin\/main/);
+        assert.equal(activated, false);
+      } else await promise;
+      const actions = calls.filter((c) => c.tool === process.execPath && c.args[0] === "bin/slk").map((c) => c.args[2]);
+      assert.deepEqual(actions, scenario === "success" ? ["stage-prebuilt", "activate"] : []);
+      // Only the small maintenance prerequisites may be built on the host.
+      for (const build of builds())
+        assert.match(build.args.join(" "), /slk-runtime-env:local|slk-caddy:/, "Application runtimes are not rebuilt");
+      const retention = calls.find((c) => c.args[0] === "bin/cli/image-retention.ts")!;
+      assert.deepEqual(retention.args.slice(-4), ["--active", previous, "--keep", `prebuilt-${f.target}`]);
+      const cleaned = calls.filter((c) => c.tool === "podman").map((c) => c.args.slice(1).join(" "));
+      const prebuiltName = `localhost/slk-podman-frontend:prebuilt-${f.target}`;
+      assert.ok(cleaned.includes(`image untag ${prebuiltName} ${prebuiltName}`), "Only the prebuilt name is removed");
+      assert.ok(cleaned.includes(`volume rm fixture_frontend-output_prebuilt-${f.target.slice(0, 12)}`));
+      if (scenario === "success") {
+        for (const service of ["directus", "frontend"])
+          assert.ok(
+            cleaned.includes(
+              `tag localhost/slk-podman-${service}:prebuilt-${f.target} localhost/slk-podman-${service}:${tag}`,
+            ),
+          );
+        const copy = calls.find((c) => c.tool === "bash")!;
+        assert.deepEqual(copy.args.slice(-2), [
+          `fixture_frontend-output_prebuilt-${f.target.slice(0, 12)}`,
+          `fixture_frontend-output_${tag.slice(8)}`,
+        ]);
+        const stage = calls.find((c) => c.args[2] === "stage-prebuilt")!;
+        assert.equal(stage.env?.SLK_RELEASE_PREBUILT_OUTPUT, "1");
+        assert.equal(f.git("rev-parse", "HEAD"), f.target);
+      }
     }
   },
 );

@@ -146,7 +146,6 @@
           <NuxtLink to="/contact?type=illegal_content" class="mt-1 block underline">
             {{ $t("feedback.type.illegal_content") }}
           </NuxtLink>
-          <div><AnalyticsPreference /></div>
           <button
             v-if="!isAuthenticated"
             class="mt-1 text-xs text-rating-4-light transition-colors hover:text-white"
