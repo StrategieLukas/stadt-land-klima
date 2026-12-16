@@ -255,6 +255,14 @@ under their current labels.
 
 Reference: [thesis listing](../src/frontend/pages/abschlussarbeiten/index.vue).
 
+## Data product availability
+
+For a checked no-data summary, keep the product title and show the localized
+no-data message in the reserved space. Avoid presenting a zero, an endless
+loading state or an empty comparison chart. A valid aggregate remains useful
+when a comparison is absent. Malformed or unavailable responses retain a
+separate loading-error state.
+
 ## Loading stability
 
 - Avoid page layout jitter or motion while content loads. Reserve space for asynchronous images, maps, and other content using known dimensions, aspect ratios, or stable containers.

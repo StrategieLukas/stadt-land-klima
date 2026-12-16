@@ -9,6 +9,7 @@
       <div class="h-10 w-24 animate-pulse rounded-sm bg-gray-200" />
       <div class="mt-1 h-3 w-16 animate-pulse rounded-sm bg-gray-200" />
     </template>
+    <p v-else-if="noData" role="status" class="text-sm text-gray">{{ $t("generic.no_data") }}</p>
     <template v-else>
       <p v-if="titleText" class="text-sm leading-snug font-bold text-gray-900">
         {{ titleText }}
@@ -37,6 +38,7 @@
 </template>
 
 <script setup lang="ts">
+import { SummarySchema } from "~/shared/contracts/slz";
 import { thresholdColor } from "~/shared/thresholds";
 import { ref, computed, onMounted, watch } from "vue";
 import { useSlzLocale } from "~/composables/useSlzLocale";
@@ -55,6 +57,7 @@ const props = defineProps<{
 const { t } = useSlzLocale();
 
 const loading = ref(false);
+const noData = ref(false);
 const aggregate = ref<Record<string, unknown> | null>(null);
 const canonicalKpi = ref<{ value: number | null; precision?: number | null | undefined } | null>(null);
 
@@ -108,8 +111,12 @@ const kpiColor = computed(() => thresholdColor(kpiValue.value, props.element.thr
 watch(
   () => props.summary,
   (data) => {
-    if (!data) return;
-    aggregate.value = data.aggregate as Record<string, unknown>;
+    noData.value = data?.status === "no_data";
+    aggregate.value = data?.aggregate ?? null;
+    if (!data) {
+      canonicalKpi.value = null;
+      return;
+    }
     const values = data.kpi_values ?? data.kpiValues ?? {};
     const kpi = values[props.element.plot_id];
     canonicalKpi.value = kpi ? { value: kpi.value, precision: kpi.precision ?? undefined } : null;
@@ -122,12 +129,15 @@ onMounted(async () => {
   if (!props.ars || !props.collectionSlug) return;
   loading.value = true;
   try {
-    const data = await $fetch<CollectionSummary>(`${props.baseUrl}/api/collections/${props.collectionSlug}/summary/`, {
-      params: { area: props.ars },
-      timeout: 10000,
-      retry: 0,
-    });
-    aggregate.value = (data?.aggregate as Record<string, unknown>) ?? null;
+    const data = SummarySchema.parse(
+      await $fetch<unknown>(`${props.baseUrl}/api/collections/${props.collectionSlug}/summary/`, {
+        params: { area: props.ars },
+        timeout: 10000,
+        retry: 0,
+      }),
+    );
+    noData.value = data.status === "no_data";
+    aggregate.value = data.aggregate;
     const kpiValues = data?.kpi_values ?? data?.kpiValues ?? {};
     canonicalKpi.value =
       (kpiValues?.[props.element.plot_id] as

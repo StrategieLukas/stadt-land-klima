@@ -365,11 +365,13 @@ test(
         }
         if (tool === "curl" && failure === "health") throw new Error("health failed");
         if (tool === "curl")
-          return failure === "maintenance"
-            ? "<html>Maintenance</html>"
-            : args.at(-1)?.endsWith("/site-layout")
-              ? JSON.stringify({ pages: [{}] })
-              : "[{}]";
+          return (
+            (failure === "maintenance"
+              ? "<html>Maintenance</html>"
+              : args.at(-1)?.endsWith("/site-layout")
+                ? JSON.stringify({ pages: [{}] })
+                : "[{}]") + "\n200"
+          );
         return "";
       };
       const promise = updateApplicationRelease(
@@ -470,7 +472,8 @@ test(
           if (args[1] === "image" && args[2] === "inspect")
             return args[3]!.endsWith(`:prebuilt-${f.staging}`) && scenario !== "unlabelled" ? f.staging : "";
         }
-        if (tool === "curl") return args.at(-1)?.endsWith("/site-layout") ? JSON.stringify({ pages: [{}] }) : "[{}]";
+        if (tool === "curl")
+          return (args.at(-1)?.endsWith("/site-layout") ? JSON.stringify({ pages: [{}] }) : "[{}]") + "\n200";
         return "";
       };
       const promise = updateApplicationRelease(

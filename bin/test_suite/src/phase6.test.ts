@@ -479,6 +479,7 @@ test("collection summaries retain metadata and native chart vocabulary, rejectin
   const summary = SummarySchema.parse({
     aggregate: { custom_metric: 12, metadata: { effective_date: "2026-10-01", license_name: "CC BY" } },
   });
+  assert.ok(summary.aggregate);
   assert.equal(summary.aggregate.metadata?.license_name, "CC BY");
   assert.equal(summary.aggregate.custom_metric, 12);
   const collection = {
@@ -1086,4 +1087,22 @@ test("CMS page paths reserve workflows and details, and allow nested pages and e
     !ContentPageSchema.safeParse({ id: "id", slug: "map", name: "Map", status: "published", render_mode: "bogus" })
       .success,
   );
+});
+test("collection summaries require explicit no-data evidence and keep partial aggregates", () => {
+  for (const reason of ["area_outside_published_cohort", "invalid-osm-vegetation-geometry"]) {
+    const result = SummarySchema.parse({ status: "no_data", reason, aggregate: null, kpi_values: {} });
+    assert.equal(result.aggregate, null);
+    assert.deepEqual(
+      resolveDataAttribution({ summary: result }, () => ""),
+      [],
+    );
+  }
+  for (const invalid of [
+    { aggregate: null },
+    { status: "no_data", aggregate: null },
+    { status: "no_data", reason: "x", aggregate: {} },
+    { status: "unavailable", aggregate: null },
+  ])
+    assert.equal(SummarySchema.safeParse(invalid).success, false);
+  assert.equal(SummarySchema.parse({ aggregate: { count: 0 }, child_distribution: null }).aggregate?.count, 0);
 });

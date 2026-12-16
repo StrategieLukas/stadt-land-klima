@@ -816,7 +816,8 @@ test("release build failures preserve the live application and only staging can 
   const calls = join(directory, "calls");
   mkdirSync(join(repo, "bin/lib"), { recursive: true });
   mkdirSync(join(repo, "bin/cli"), { recursive: true });
-  copyFileSync(new URL("../../cli/host-environment.ts", import.meta.url), join(repo, "bin/cli/host-environment.ts"));
+  for (const name of ["host-environment.ts", "release-reads.ts", "process.ts"])
+    copyFileSync(new URL("../../cli/" + name, import.meta.url), join(repo, "bin/cli", name));
   copyFileSync(new URL("../../lib/podman-security.ts", import.meta.url), join(repo, "bin/lib/podman-security.ts"));
   copyFileSync(new URL("../../package.json", import.meta.url), join(repo, "bin/package.json"));
   symlinkSync(fileURLToPath(new URL("../../node_modules", import.meta.url)), join(repo, "bin/node_modules"), "dir");
@@ -878,11 +879,12 @@ case "$*" in *host.env*) echo 600:1000 ;; *) echo 700:1000 ;; esac
     SLK_PODMAN_PROJECT: "slk-test",
     RELEASE_PROBE_CALLS: calls,
   };
-  const run = (action: string, allowStart = false, failAudit = false) =>
+  const run = (action: string, allowStart = false, failAudit = false, brokenRead = false) =>
     spawnSync("bash", [script, config, action, "release-deadbeef", "release-b477ac14"], {
       env: {
         ...env,
         SLK_DEPLOYMENT_TARGET: "staging",
+        RELEASE_PROBE_BROKEN_READ: brokenRead ? "1" : "0",
         RELEASE_PROBE_ALLOW_START: allowStart ? "1" : "0",
         RELEASE_PROBE_FAIL_AUDIT: failAudit ? "1" : "0",
       },
@@ -914,6 +916,9 @@ esac
 case "$*" in
   *'/api/public/pages/index'*) echo '{"page":{"id":"homepage"}}' ;;
   *'/api/public/blocks'*) echo '{"blocks":[]}' ;;
+  *'--write-out'*'/api/public/site-layout') echo '{"pages":[{}]}'; echo 200 ;;
+  *'--write-out'*'/api/org-members') echo '[{}]'; if [ "$RELEASE_PROBE_BROKEN_READ" = 1 ]; then echo 403; else echo 200; fi ;;
+  *'--write-out'*) echo '[{}]'; echo 200 ;;
 esac
 `,
     { mode: 0o700 },
@@ -976,6 +981,13 @@ esac
   assert.match(rollbackCalls, /production compose run .*rollbackHomepage.ts/);
   assert.match(rollbackCalls, /release-b477ac14:production compose up -d --no-build --no-deps frontend/);
   assert.match(rollbackCalls, /production compose --profile maintenance stop maintenance/);
+  const incompatible = run("rollback", true, false, true);
+  assert.notEqual(incompatible.status, 0);
+  assert.match(incompatible.stderr, /org-members.*HTTP 403/);
+  assert.throws(() => readFileSync(join(state, "rollback.ok")));
+  const refused = readFileSync(calls, "utf8").slice(rollbackCalls.length);
+  assert.match(refused, /stop frontend/);
+  assert.doesNotMatch(refused, /stop maintenance/);
   const auditFailure = run("activate", true, true);
   assert.equal(auditFailure.status, 36, auditFailure.stderr);
   assert.equal(

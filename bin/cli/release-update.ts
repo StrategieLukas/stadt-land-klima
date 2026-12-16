@@ -13,6 +13,9 @@ import {
 import { homedir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { checkRollbackCompatibility, gatewayStatus } from "./release-compatibility.ts";
+import { verifyPublicReads } from "./release-reads.ts";
+export { checkReleaseRead } from "./release-reads.ts";
 import dotenv from "dotenv";
 import { hostEnvironment } from "./host-environment.ts";
 import { run, root, CommandError, type RunOptions } from "./process.ts";
@@ -92,21 +95,6 @@ export function releasePublicOrigin(repository: string, environment: NodeJS.Proc
     return url.origin;
   } catch {
     throw new Error("Configure a credential-free HTTPS PUBLIC_URL in the private frontend environment");
-  }
-}
-
-export function checkReleaseRead(path: string, text: string): void {
-  let body: unknown;
-  try {
-    body = JSON.parse(text);
-  } catch {
-    throw new Error("Public release read returned non-JSON content");
-  }
-  if (path === "/api/public/site-layout") {
-    if (!body || typeof body !== "object" || !("pages" in body) || !Array.isArray(body.pages) || !body.pages.length)
-      throw new Error("Public site layout is missing its checked content");
-  } else if (!Array.isArray(body) || (path === "/api/public/catalogs" && !body.length)) {
-    throw new Error("Public release read is missing its checked content");
   }
 }
 
@@ -267,18 +255,6 @@ export async function prepareReleaseRuntimes(
   }
 }
 
-async function verifyPublicReads(publicOrigin: string, port: string, execute: UpdateCommand): Promise<void> {
-  for (const origin of [`http://127.0.0.1:${port}`, publicOrigin])
-    for (const path of ["/api/public/site-layout", "/api/public/catalogs", "/api/public/wahlcheck"]) {
-      const response = await execute(
-        "curl",
-        ["--fail", "--silent", "--show-error", "--max-time", "30", `${origin}${path}`],
-        { capture: true },
-      );
-      checkReleaseRead(path, response);
-    }
-}
-
 export async function updateApplicationRelease(
   options: {
     repository: string;
@@ -362,6 +338,7 @@ export async function updateApplicationRelease(
       throw new Error(`Local ${branch} has diverged. Preserve its commits before updating.`);
     }
   }
+  if (target !== active) await checkRollbackCompatibility(execute, active, target);
   const selectBranch = async () => {
     await execute(
       "git",
@@ -375,6 +352,11 @@ export async function updateApplicationRelease(
     await execute("git", ["branch", `--set-upstream-to=origin/${branch}`, branch]);
     await execute("git", ["submodule", "sync", "--recursive"]);
     await execute("git", ["submodule", "update", "--init", "--recursive"]);
+    const gateway = gatewayStatus(repository, environment.SLK_CADDY_INSTALLED_SHA256);
+    if (gateway !== "current")
+      console.warn(
+        `Host Caddy application.caddy: ${gateway}. Verify the host config separately before accepting this release.`,
+      );
   };
   if (target === active) {
     await selectBranch();
@@ -570,6 +552,9 @@ export function releaseUpdateServiceArguments(
     "--property=KillMode=process",
     "--property=StandardOutput=journal",
     "--property=StandardError=journal",
+    ...(/^[a-f0-9]{64}$/.test(environment.SLK_CADDY_INSTALLED_SHA256 ?? "")
+      ? ["--setenv", `SLK_CADDY_INSTALLED_SHA256=${environment.SLK_CADDY_INSTALLED_SHA256}`]
+      : []),
     "--setenv",
     `PATH=${environment.PATH}`,
     "--setenv",

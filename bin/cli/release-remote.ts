@@ -18,7 +18,12 @@ const revisionPattern = /^[a-f0-9]{40}$/;
 // OpenSSH passes a command string to the deployment user's shell.
 const shellArgument = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
 
-const useDeployAccount = `case "$(id -un)" in
+const gatewayDigest = `if [ -r /etc/caddy/application.caddy ]; then
+  digest=$(sha256sum /etc/caddy/application.caddy)
+  export SLK_CADDY_INSTALLED_SHA256=\${digest%% *}
+fi`;
+const useDeployAccount = `${gatewayDigest}
+case "$(id -un)" in
   deploy) exec "$@" ;;
   root) exec runuser -u deploy -- env -u XDG_RUNTIME_DIR -u DBUS_SESSION_BUS_ADDRESS "$@" ;;
   *) printf '%s\\n' 'The SSH alias must log in as deploy or root.' >&2; exit 1 ;;
@@ -30,6 +35,14 @@ exec env PATH="/usr/local/lib/slk:$PATH" ./bin/slk release update --env producti
 
 // Staging provides Node only in the deploy login environment, so always enter it through a login shell.
 const useStagingDeployLogin = `script=$1
+if [ "$3" = update ]; then
+  ${gatewayDigest}
+  case "$SLK_CADDY_INSTALLED_SHA256" in
+    *[!0-9a-f]*|"") ;;
+    *) script="export SLK_CADDY_INSTALLED_SHA256=$SLK_CADDY_INSTALLED_SHA256
+$script" ;;
+  esac
+fi
 shift
 case "$(id -un)" in
   deploy) exec /bin/sh -lc "$script" "$@" ;;

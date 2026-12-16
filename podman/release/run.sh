@@ -121,6 +121,9 @@ remove_app_containers() {
 }
 rollback() {
   trap - ERR
+  rm -f "$state/rollback.ok" || return 1
+  # Post-activation checks can fail after maintenance was already stopped.
+  compose --profile maintenance up -d --no-build --no-deps maintenance || return 1
   echo 'Restoring previous application images and output; data services remain running.'
   if [[ -f "$state/cms-origin.before.json" ]]; then
     node "$SCRIPT_DIR/lib/cms-origin.ts" restore "$config" "$state" || return 1
@@ -144,7 +147,13 @@ rollback() {
   wait_ready "http://127.0.0.1:${SLK_PODMAN_CMS_PORT:-9001}/server/info" || return 1
   host_command translation-worker || return 1
   compose up -d --no-build --no-deps frontend || return 1
-  wait_ready "http://127.0.0.1:${SLK_PODMAN_WEB_PORT:-9000}/" || return 1
+  # The old image must still be able to read the imported schema and permissions.
+  if ! wait_ready "http://127.0.0.1:${SLK_PODMAN_WEB_PORT:-9000}/" ||
+    ! node "$SCRIPT_DIR/cli/release-reads.ts" "${SLK_PODMAN_WEB_PORT:-9000}"; then
+    echo 'Rollback verification failed. Maintenance retained. Review CMS compatibility.' >&2
+    compose stop frontend || return 1
+    return 1
+  fi
   compose --profile maintenance stop maintenance || return 1
   touch "$state/rollback.ok"
 }

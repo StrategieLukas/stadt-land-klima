@@ -318,7 +318,14 @@ test("CSP reports never log document URLs, blocked URLs, script samples or unbou
   });
   await handler({
     body: [
-      { body: { effectiveDirective: "script-src-elem" } },
+      {
+        body: {
+          effectiveDirective: "script-src-elem",
+          documentURL: "https://site.test",
+          blockedURL: "https://other.test/private",
+        },
+      },
+      { body: { effectiveDirective: "script-src-elem", blockedURL: "inline" } },
       { body: { effectiveDirective: "private-token" } },
       { body: { effectiveDirective: "bad input" } },
     ],
@@ -326,7 +333,9 @@ test("CSP reports never log document URLs, blocked URLs, script samples or unbou
   assert.equal(logs.length, 0);
   assert.ok(report);
   report();
-  assert.equal(logs.length, 2);
+  assert.equal(logs.length, 3);
+  assert.match(logs.join(), /"operation":"external"/);
+  assert.match(logs.join(), /"operation":"inline"/);
   assert.match(logs.join(), /csp_blocked/);
   assert.match(logs.join(), /"resource":"script-src-elem","count":2/);
   assert.match(logs.join(), /"resource":"other"/);
@@ -1097,6 +1106,7 @@ test("pinned Directus runtime guards reject inherited deep paths, SQL geometry a
 
 test("tour media uses private runtime CMS configuration, checks publication and preserves streaming/ranges without build-time env", async () => {
   let reports = true;
+  let mediaStatus = 206;
   const reads: Row[] = [];
   const requests: Row[] = [];
   const handler = load(
@@ -1121,7 +1131,7 @@ test("tour media uses private runtime CMS configuration, checks publication and 
       fetch: async (url: string, options: Row) => {
         requests.push({ url, options });
         return new Response("image-bytes", {
-          status: 206,
+          status: mediaStatus,
           headers: {
             "content-type": "image/png",
             "content-range": "bytes 0-10/11",
@@ -1149,6 +1159,15 @@ test("tour media uses private runtime CMS configuration, checks publication and 
   reports = false;
   await assert.rejects(handler(event), { statusCode: 404 });
   assert.equal(requests.length, 1, "Unpublished media must never be fetched");
+  assert.equal(reads[0].options.retry, 0);
+  reports = true;
+  for (const status of [400, 404, 416, 429, 503, 504, 403, 500]) {
+    mediaStatus = status;
+    await assert.rejects(handler(event), {
+      statusCode: status === 403 || status === 500 ? 502 : status,
+      statusMessage: "Media unavailable",
+    });
+  }
 });
 
 test("PDF report data refuses unpublished/incomplete assessments and reads only public catalog ratings", async () => {

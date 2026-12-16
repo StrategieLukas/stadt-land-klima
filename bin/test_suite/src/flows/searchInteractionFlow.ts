@@ -374,6 +374,13 @@ export async function runSearchInteractionFlow(
         await filterArea.press("Escape");
         // A focusable native result must survive the input's blur until click activation.
         await goto(searchPath);
+        // A missing area intentionally skips catalogue selection. Resolve the same
+        // synthetic area on the detail page even when the external provider is offline.
+        await page.route(
+          (url) => url.pathname === "/api/area-by-slug" && url.searchParams.get("slug") === "110000000000",
+          (route) =>
+            route.fulfill({ json: { ars: "110000000000", name: "Search area pointer", prefix: "Gemeinde", level: 5 } }),
+        );
         await area.fill("pointer");
         const areaLink = page.locator(".slk-area-search-result").first();
         await expect(areaLink).toContainText("pointer");

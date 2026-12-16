@@ -13,6 +13,7 @@ import {
   configureServerDiagnostics,
   clientDiagnostic,
   clientFailureCategory,
+  vueOperation,
 } from "../../../src/frontend/shared/securityLog.ts";
 import {
   withLogContext,
@@ -433,6 +434,10 @@ test("maintained runtime sources cannot reintroduce raw console or native logger
 });
 
 test("browser categories distinguish runtime and HTTP errors without inspecting exception text", () => {
+  assert.equal(vueOperation("MapLibreRenderElement"), "map_component");
+  assert.equal(vueOperation(secret, "mounted hook"), "mounted");
+  assert.equal(vueOperation(secret, secret), "render");
+  assert.equal(securityRecord("client.runtime_failed", { operation: secret as never }).operation, undefined);
   assert.equal(clientFailureCategory(new TypeError(secret)), "type");
   assert.equal(clientFailureCategory({ name: "FetchError", response: { status: 503 } }), "http_5xx");
   assert.equal(clientFailureCategory({ statusCode: 404 }), "http_4xx");
@@ -506,6 +511,7 @@ test("client diagnostics only accept fixed codes, reject extra metadata and hono
     { event: "client.runtime_failed", userId: userA },
     { event: "client.runtime_failed", stack: secret },
     { event: "client.runtime_failed", category: secret },
+    { event: "client.runtime_failed", operation: secret },
   ]) {
     await assert.rejects(handler({ body }), { statusCode: 400 });
   }

@@ -206,6 +206,8 @@ export const translationKeys = [
   "directus.interfaces.municipality_scores_publisher.unverified.message",
   "directus.interfaces.municipality_scores_publisher.unverified.title",
   "directus.interfaces.no_measure_found_error",
+  "directus.interfaces.unsplash_image.oversized",
+  "directus.interfaces.unsplash_image.unreadable",
   "donate.label",
   "donate.page.description",
   "donate.page.eyebrow",

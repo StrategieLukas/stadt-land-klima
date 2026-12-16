@@ -133,7 +133,7 @@ update.
    default; `SLK_FRONTEND_BUILD_MEMORY_LIMIT` and `SLK_FRONTEND_BUILD_SWAP_LIMIT`
    configure its resource limits independently of the serving frontend.
 7. Activate through the existing release coordinator: maintenance, saved previous
-   output, application container replacement, YAML import, translation-worker
+   output, application container replacement, read-only team preflight, YAML import, translation-worker
    provisioning, output switch and runtime audit. PostgreSQL, Redis and
    Meilisearch containers remain running.
 8. Check real CMS-backed public JSON APIs through both loopback and the configured public HTTPS origin, plus both running revision labels. Application
@@ -142,7 +142,30 @@ update.
    operator-led database recovery; application rollback does not reverse arbitrary
    schema migrations.
 
-An already deployed main revision is a no-op apart from selecting main. Runtime
+Before switching revisions, the updater compares the active and incoming
+`Frontend-Server.yaml` read fields. To retire a read, first remove its consumers
+and list the exact `collection.field` in [retired-reads.json](../podman/release/retired-reads.json)
+while retaining the grant. Deploy this compatible version to each environment
+before removing the grant and the list entry. A literal `collection.*` matches
+only a previous wildcard grant. The list never grants access. Review changes to
+filters, field types and relations separately. Import also checks legacy team
+merges and memberships before schema writes and rechecks during migration.
+
+The updater compares the installed `/etc/caddy/application.caddy` digest with
+the selected revision. A warning indicates drift or unreadable configuration.
+Verify the host file and running configuration separately. This check never
+installs configuration or reloads Caddy.
+
+The five reads check layout pages, catalogues, Wahlcheck, organisation teams
+and organisation members. Layout, catalogue and team lists must be populated.
+Temporary network failures, selected HTTP failures and missing entries get
+at most three attempts per route. Invalid JSON, incompatible shapes and
+permission failures fail immediately. A rollback must pass the same loopback
+reads before maintenance stops. If these fail, the frontend stops, maintenance
+stays available and the operator must review schema and policy compatibility
+before restoring service. No permissions are automatically broadened.
+
+An already deployed main revision still selects main and checks public reads. Runtime
 dotenv edits still use `slk stack restart frontend directus --env production`
 under the selected host environment; they do not require a Git release.
 

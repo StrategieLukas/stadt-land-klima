@@ -3,19 +3,22 @@
     <!-- Loading -->
     <div v-if="loading" class="flex items-center justify-center gap-2 py-12">
       <SlkFlowerSpinner :size="28" />
-      <span class="text-sm text-gray-500">Daten werden geladen…</span>
+      <span class="text-sm text-gray-500">{{ $t("generic.loading") }}</span>
     </div>
 
-    <!-- Error -->
-    <div v-else-if="error" class="px-4 py-8 text-center text-sm text-gray-400">
-      Für diese Kommune sind noch keine Daten vorhanden.
+    <div v-else-if="summary?.status === 'no_data'" role="status" class="px-4 py-8 text-center text-sm text-gray">
+      {{ $t("generic.no_data") }}
     </div>
 
     <template v-else>
+      <!-- Summary failure does not invalidate independent charts. -->
+      <p v-if="error" role="status" class="px-4 py-8 text-center text-sm text-gray">
+        {{ $t("generic.loading_error") }}
+      </p>
       <!-- Row 1: KPI + Histogram -->
-      <div v-if="kpiElement || histogramElements.length" class="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2">
+      <div v-if="(kpiElement && !error) || histogramElements.length" class="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2">
         <!-- KPI card -->
-        <div v-if="kpiElement" class="flex flex-col justify-center rounded-xl bg-gray-50 p-4">
+        <div v-if="kpiElement && !error" class="flex flex-col justify-center rounded-xl bg-gray-50 p-4">
           <div class="text-4xl leading-none font-black tabular-nums" :style="{ color: kpiColor }">
             {{ kpiDisplayValue }}
           </div>
@@ -322,6 +325,7 @@ const kpiColor = computed(() => thresholdColor(kpiValue.value, kpiElement.value?
 async function loadData() {
   if (props.initialSummary !== undefined) {
     summary.value = props.initialSummary ? SummarySchema.parse(props.initialSummary) : null;
+    error.value = !!props.ars && !summary.value && renderElements.value.length > 0;
     return;
   }
   if (!props.collection?.id || !props.ars) return;
@@ -336,14 +340,15 @@ async function loadData() {
 
     const [summaryResult, pipelineResult] = await Promise.allSettled([
       $fetch(`${base}/summary/`, { params: { area: props.ars }, timeout: 10000, retry: 0 }),
-      $fetch(`${base}/pipeline/`),
+      $fetch(`${base}/pipeline/`, { timeout: 8000, retry: 0 }),
     ]);
 
     if (summaryResult.status === "fulfilled") {
       summary.value = SummarySchema.parse(summaryResult.value);
     }
     if (pipelineResult.status === "fulfilled") {
-      pipeline.value = PipelineSchema.parse(pipelineResult.value);
+      const details = PipelineSchema.safeParse(pipelineResult.value);
+      if (details.success) pipeline.value = details.data;
     }
 
     if (renderElements.value.length > 0 && !summary.value) {
@@ -367,7 +372,7 @@ watch(
 );
 
 onMounted(async () => {
-  if (props.initialSummary === undefined) return;
+  if (props.initialSummary === undefined || props.initialSummary?.status === "no_data") return;
   try {
     pipeline.value = PipelineSchema.parse(
       await $fetch(`${props.baseUrl}/api/collections/${props.collection.id}/pipeline/`, { timeout: 8000, retry: 0 }),
