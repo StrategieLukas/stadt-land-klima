@@ -479,6 +479,8 @@ export default defineBlokkliEditAdapter<AdapterState>((ctx) => {
           title: "Newsletter abonnieren",
           description: "Bleib auf dem Laufenden mit Neuigkeiten und Tipps zu kommunalem Klimaschutz.",
         };
+      case "donation_page":
+        return { eyebrow: "", title: "", description: "" };
       case "donation_widget":
         return {};
       case "form":
@@ -855,6 +857,12 @@ export default defineBlokkliEditAdapter<AdapterState>((ctx) => {
           allowReusable: true,
         },
         {
+          id: "donation_page",
+          label: $t("blokkli.donation.label"),
+          description: $t("blokkli.donation.description"),
+          allowReusable: false,
+        },
+        {
           id: "donation_widget",
           label: "Spenden-Widget",
           description: "betterplace.org Spenden-Widget",
@@ -909,6 +917,7 @@ export default defineBlokkliEditAdapter<AdapterState>((ctx) => {
         "projects_carousel",
         "municipality_search_hero",
         "landing_page",
+        "donation_page",
         "newsletter_signup",
         "form",
         "donation_widget",
@@ -1334,6 +1343,33 @@ export default defineBlokkliEditAdapter<AdapterState>((ctx) => {
 
     getEditableFieldConfig(): Promise<EditableFieldConfig[]> {
       return Promise.resolve([
+        {
+          name: "eyebrow",
+          entityType: "block",
+          entityBundle: "donation_page",
+          label: $t("blokkli.donation.eyebrow"),
+          type: "plain",
+          required: false,
+          maxLength: 0,
+        },
+        {
+          name: "title",
+          entityType: "block",
+          entityBundle: "donation_page",
+          label: $t("blokkli.landing.title"),
+          type: "plain",
+          required: false,
+          maxLength: 0,
+        },
+        {
+          name: "description",
+          entityType: "block",
+          entityBundle: "donation_page",
+          label: $t("blokkli.landing.subtitle"),
+          type: "plain",
+          required: false,
+          maxLength: 0,
+        },
         {
           name: "title",
           entityType: "block",

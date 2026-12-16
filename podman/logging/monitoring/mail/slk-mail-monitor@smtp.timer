@@ -1,0 +1,9 @@
+[Unit]
+Description=Read the Directus SMTP verification result
+
+[Timer]
+OnCalendar=*-*-* *:00/5:45 UTC
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

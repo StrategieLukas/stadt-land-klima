@@ -35,7 +35,7 @@
   </div>
 
   <!-- Main Footer -->
-  <footer class="relative isolate overflow-hidden bg-olive-green p-6 pb-[120px] text-white sm:pb-6">
+  <footer class="slk-site-footer relative isolate overflow-hidden bg-olive-green p-6 pb-[120px] text-white sm:pb-6">
     <img
       src="~/assets/images/Stadt-Land-Klima-Blume.svg"
       alt=""
@@ -86,19 +86,13 @@
           <h6 class="footer-title mb-2 text-sm font-bold text-white opacity-100">
             {{ navTitle(col) }}
           </h6>
-          <template v-for="link in col.links" :key="link.id">
-            <NuxtLink v-if="link.link_type === 'page'" :to="'/' + link.page_slug" class="link text-sm link-hover">{{
-              navLabel(link)
-            }}</NuxtLink>
-            <a
-              v-else
-              :href="link.external_url ?? undefined"
-              :target="link.open_new_tab ? '_blank' : undefined"
-              rel="noopener noreferrer"
-              class="link text-sm link-hover"
-              >{{ navLabel(link) }}</a
-            >
-          </template>
+          <NavigationDestination
+            v-for="link in col.links"
+            :key="link.id"
+            :item="link"
+            class="link text-sm link-hover"
+            >{{ navLabel(link) }}</NavigationDestination
+          >
         </nav>
       </div>
     </div>
@@ -113,12 +107,7 @@
       <div class="flex w-full flex-col items-center gap-4 pt-2 pb-4">
         <!-- Logo -->
         <NuxtLink to="/" class="flex justify-center">
-          <img src="~/assets/images/Stadt-Land-Klima-Logo.svg" class="h-16 w-auto dark:hidden" :alt="$t('logo.alt')" />
-          <img
-            src="~/assets/images/Stadt-Land-Klima-Logo-dark.svg"
-            class="hidden h-16 w-auto dark:block"
-            :alt="$t('logo.alt')"
-          />
+          <WebsiteLogo class="h-16" />
         </NuxtLink>
 
         <!-- Footer actions -->
@@ -130,9 +119,7 @@
 
       <!-- Copyright + internal login -->
       <div class="w-full pb-4 text-center text-xs text-rating-4-very-light">
-        <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/deed">
-          <div>{{ $t("footer.copyright") }}</div>
-        </a>
+        <FooterCopyright />
         <button
           v-if="!isAuthenticated"
           class="mt-1 text-xs text-rating-4-light transition-colors hover:text-white"
@@ -154,7 +141,9 @@
 </template>
 
 <script setup lang="ts">
-import { requestErrorMessage } from "~/shared/requestError";
+import FooterCopyright from "~/components/FooterCopyright.vue";
+import WebsiteLogo from "~/components/WebsiteLogo.vue";
+import { newsletterErrorKey } from "~/shared/requestError";
 import type { PropType } from "vue";
 import type { NavigationItem } from "~/types/components/navigation";
 
@@ -202,7 +191,7 @@ async function subscribeNewsletter() {
     newsletterState.value = "success";
   } catch (err) {
     newsletterState.value = "idle";
-    newsletterError.value = requestErrorMessage(err, $t("newsletter.subscribe_failed"));
+    newsletterError.value = $t(newsletterErrorKey(err));
   }
 }
 

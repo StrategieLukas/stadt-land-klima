@@ -8,9 +8,9 @@ meta:
   display_options: null
   field: slk_team
   group: null
-  hidden: false
+  hidden: true
   interface: select-multiple-dropdown
-  note: SLK Arbeitsgruppe(n) – Auswahl für die Teamseite
+  note: Veraltet – wurde in „Teams“ übernommen und wird nach der Migration entfernt. Nicht mehr bearbeiten.
   options:
     choices:
       - text: Lokalteams / Netzwerk
@@ -29,7 +29,7 @@ meta:
         value: vorstand
       - text: Kassenwart
         value: kassenwart
-  readonly: false
+  readonly: true
   required: false
   searchable: true
   sort: 999

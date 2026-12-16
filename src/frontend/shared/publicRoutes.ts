@@ -32,7 +32,6 @@ export const PUBLIC_NUXT_ROUTES = [
   { id: "static_events", url: "/events", titleKey: "events.title", textKeys: ["events.hero.description"] },
   { id: "static_data", url: "/data", titleKey: "data.overview.title", textKeys: ["data.dashboard.intro"] },
   { id: "static_tools", url: "/tools", titleKey: "tools.title", textKeys: ["tools.description"] },
-  { id: "static_donate", url: "/spenden", titleKey: "donate.page.title", textKeys: ["donate.page.description"] },
   {
     id: "static_wahlcheck",
     url: "/elections/wahlcheck",

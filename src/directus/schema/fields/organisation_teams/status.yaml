@@ -1,0 +1,72 @@
+collection: organisation_teams
+field: status
+type: string
+meta:
+  collection: organisation_teams
+  conditions:
+    - name: OnlyForProjectTeams
+      hidden: true
+      readonly: true
+      rule:
+        _and:
+          - category:
+              _neq: project
+  display: labels
+  display_options:
+    choices:
+      - text: Aktiv / Active / Attivo
+        value: active
+        foreground: "#ffffff"
+        background: "#2ecda7"
+      - text: Abgeschlossen / Completed / Concluso
+        value: completed
+        foreground: "#ffffff"
+        background: "#9d9d9c"
+  field: status
+  group: null
+  hidden: false
+  interface: select-dropdown
+  note: Abgeschlossene Projektteams erscheinen im Organigramm grau.
+  options:
+    choices:
+      - text: Aktiv / Active / Attivo
+        value: active
+      - text: Abgeschlossen / Completed / Concluso
+        value: completed
+  readonly: false
+  required: false
+  searchable: true
+  sort: 6
+  special: null
+  translations:
+    - language: de-DE
+      translation: Projektstatus
+    - language: en-GB
+      translation: Project status
+    - language: it-IT
+      translation: Stato del progetto
+  validation:
+    _and:
+      - status:
+          _in:
+            - active
+            - completed
+  validation_message: Bitte einen gültigen Status wählen.
+  width: half
+schema:
+  name: status
+  table: organisation_teams
+  data_type: character varying
+  default_value: active
+  max_length: 20
+  numeric_precision: null
+  numeric_scale: null
+  is_nullable: false
+  is_unique: false
+  is_indexed: false
+  is_primary_key: false
+  is_generated: false
+  generation_expression: null
+  has_auto_increment: false
+  foreign_key_table: null
+  foreign_key_column: null

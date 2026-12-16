@@ -6,6 +6,8 @@ on:
   pull_request:
     paths:
       - "**/package-lock.json"
+      - "src/directus/extensions/**/package.json"
+      - "bin/cli/extension-workspaces.ts"
       - "bin/cli/check-*.ts"
       - "bin/cli/checks.test.ts"
       - "bin/cli/index.ts"

@@ -1,7 +1,7 @@
 #import "utils.typ" as colors
 
 #let measure_block(measure) = [
-  #let color = if(measure.applicable){ 
+  #let color = if measure.applicable and measure.rating != none {
     colors.select_color_from_range(measure.rating, factor: 100)
   }else{
     colors.select_color_from_range(none)
@@ -15,8 +15,8 @@
 ]
 
 #let draw_rating_bars(rated_measures, height) = [
-  #let sorted_measures = rated_measures.filter(it => it.applicable).sorted(key: it => it.rating)
-  #let unapplicable_measures = rated_measures.filter(it => not it.applicable)
+  #let sorted_measures = rated_measures.filter(it => it.applicable and it.rating != none).sorted(key: it => it.rating)
+  #let unapplicable_measures = rated_measures.filter(it => not it.applicable or it.rating == none)
   #let height = 2*height
 
   #box(

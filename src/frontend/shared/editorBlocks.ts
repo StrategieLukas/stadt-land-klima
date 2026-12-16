@@ -25,6 +25,7 @@ export const BLOCK_DEFINITIONS = {
   municipality_search_hero: { text: ["title", "subtitle"], nested: [] },
   landing_page: { text: ["title", "subtitle"], nested: [] },
   newsletter_signup: { text: ["title", "description"], nested: [] },
+  donation_page: { text: ["eyebrow", "title", "description"], nested: [] },
   donation_widget: { text: [], nested: [] },
   form: { text: ["title", "description", "successMessage"], nested: ["fields"] },
   form_field: { text: [], nested: ["label"] },

@@ -38,7 +38,7 @@ below before starting services.
 ### Unsafe development version override
 
 For local development with an older Podman, pass
-`--unsafe-skip-podman-version-check` on each `stack` command:
+`--unsafe-skip-podman-version-check` on each `stack`, `cms` or `cache` command:
 
 ```bash
 ./bin/slk stack doctor --env development --unsafe-skip-podman-version-check
@@ -53,12 +53,14 @@ delegation, Netavark, private environment files and runtime audits still apply.
 An old engine without the required capabilities will still fail. The option is
 rejected outside `--env development` and is not stored in configuration or
 inherited through an environment variable. Omit it to restore the normal check.
-Use `stack compose` for CMS/frontend commands on this development stack, placing
-the option before the forwarding separator:
+Import the code-first CMS configuration on this development stack with:
 
 ```bash
-./bin/slk stack compose --env development --unsafe-skip-podman-version-check -- exec directus /directus/cli/import-all.sh
+./bin/slk cms import --env development --unsafe-skip-podman-version-check
 ```
+
+For other CMS/frontend commands use `stack compose`, placing the option before the
+forwarding separator.
 
 ## Private runtime configuration
 
@@ -135,7 +137,7 @@ file contains conflicting values. Mutable CORS/provider configuration is reloade
 Always use the wrapper for credential-dependent interactive commands:
 
 ```bash
-./bin/slk stack compose --env production -- exec -T directus /directus/cli/import-all.sh
+./bin/slk cms import --env production
 ./bin/slk stack compose --env production -- exec frontend bash
 ```
 
@@ -407,8 +409,12 @@ with the administrator; there is no unconfined/rootful fallback.
 
 ## Application release coordination
 
-For routine production updates use `./bin/slk release update --env production` as
-deploy after the one-time [host setup](docs/PRODUCTION_UPDATE.md). It selects
+Commit changes to `staging` by default. Both staging build modes fetch
+`origin/staging` and use the server's tracking branch `staging`. Prefer
+`./bin/slk deploy staging --local-build` to conserve memory on staging.
+
+For production, merge the reviewed `staging` branch into `main`, push `main` and
+use `./bin/slk release update --env production` as deploy after the one-time [host setup](docs/PRODUCTION_UPDATE.md). It selects
 origin/main, verifies local/cloud recovery evidence and restores a temporary DB,
 then coordinates the existing backup/stage/activate actions. It supports detached
 checkouts and squashed merges while retaining the deployed source checkpoint. The production

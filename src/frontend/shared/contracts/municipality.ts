@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { sectors } from "../domain";
+import { SectorSchema, SectorSlugSchema } from "./sectors";
 import { CatalogSchema } from "./search";
 import { NullableTextSchema, AssetSchema } from "./content";
 
@@ -38,7 +38,8 @@ export const MeasureSchema = z.object({
   measure_id: z.string(),
   name: z.string(),
   slug: z.string(),
-  sector: z.enum(sectors),
+  sector: SectorSlugSchema.nullish().transform((value) => value ?? null),
+  sectorDetails: SectorSchema.nullish(),
   weight: NumericSchema,
   image: AssetSchema.transform((value) => (typeof value === "object" ? (value?.id ?? null) : value)),
   image_credits: NullableTextSchema,
@@ -72,6 +73,10 @@ export const ScoreSchema = z.object({
   score_max: NumericSchema,
   score_points: NumericSchema,
   rank: z.number().nullable(),
+  sector_scores: z
+    .record(z.uuid(), NumericSchema)
+    .nullish()
+    .transform((value) => value ?? {}),
   score_agriculture: NumericSchema,
   score_buildings: NumericSchema,
   score_energy: NumericSchema,
@@ -111,9 +116,8 @@ export const MunicipalityPageSchema = z.object({
       catalog_version: CatalogSchema,
       municipality: MunicipalityDetailSchema,
     }).optional(),
-    ratingsBySector: z
-      .partialRecord(z.enum(sectors), z.array(RatingSchema.extend({ measure: MeasureSchema })))
-      .optional(),
+    sectors: z.array(SectorSchema).default([]).optional(),
+    ratingsBySector: z.record(SectorSlugSchema, z.array(RatingSchema.extend({ measure: MeasureSchema }))).optional(),
   }),
 });
 const StatisticsMunicipalitySchema = MunicipalitySchema.transform((row) => ({

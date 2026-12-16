@@ -1,7 +1,8 @@
 import { spawnSync } from "node:child_process";
-import { appendFileSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { join, resolve } from "node:path";
+import { extensionWorkspaces } from "../../cli/extension-workspaces.ts";
 import {
   auditAnnotation,
   auditExitCode,
@@ -12,6 +13,9 @@ import {
 const root = fileURLToPath(new URL("../../../", import.meta.url));
 const output = resolve(process.argv[2] || join(root, ".reports", "dependency-audit"));
 mkdirSync(output, { recursive: true, mode: 0o700 });
+const extensions = "src/directus/extensions";
+const members = extensionWorkspaces(join(root, extensions));
+console.log(`Auditing the shared lockfile for ${members.length} Directus extensions.`);
 const packages = [
   "src/frontend",
   "src/directus/cli",
@@ -19,17 +23,7 @@ const packages = [
   "bin",
   "podman/directus/security-patches",
   "src/directus/openapi-documentation",
-  ...readdirSync(join(root, "src/directus/extensions"), { withFileTypes: true })
-    .filter((entry) => entry.isDirectory())
-    .map((entry) => "src/directus/extensions/" + entry.name)
-    .filter((path) => {
-      try {
-        readFileSync(join(root, path, "package-lock.json"));
-        return true;
-      } catch {
-        return false;
-      }
-    }),
+  extensions,
 ];
 const reports: AuditReport[] = [];
 for (const directory of packages) {

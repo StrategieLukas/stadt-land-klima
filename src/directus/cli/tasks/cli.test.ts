@@ -27,6 +27,7 @@ type Call = {
   url: URL;
   body: Record<string, unknown>;
   rows: Record<string, unknown>[];
+  deleteKeys?: string[];
 };
 type Reply = {
   status?: number;
@@ -44,12 +45,17 @@ const server = createServer(async (request, response) => {
     const text = Buffer.concat(chunks).toString();
     const url = new URL(request.url ?? "/", "http://fixture");
     const payload: unknown = text ? JSON.parse(text) : {};
+    const deleteKeys =
+      request.method === "DELETE" && Array.isArray(payload) && payload.every((key) => typeof key === "string")
+        ? payload
+        : undefined;
     const call = {
       method: request.method ?? "GET",
       path: url.pathname,
       url,
       body: Array.isArray(payload) ? {} : RecordSchema.parse(payload),
-      rows: Array.isArray(payload) ? RecordSchema.array().parse(payload) : [],
+      rows: Array.isArray(payload) && !deleteKeys ? RecordSchema.array().parse(payload) : [],
+      deleteKeys,
     };
     requests.push(call);
     const result = call.path === "/utils/cache/clear" ? { status: 204 } : await handle(call);
@@ -865,6 +871,37 @@ test("checked-in administrative YAML matches the maintained import contracts", (
     assert.ok(readYamlFiles(join(source, directory), schema).length > 0, directory);
 });
 
+test("translation import matches by language and key for creates, updates and orphan cleanup", async () => {
+  const source = folder("translation-index");
+  for (const [language, value] of [
+    ["de-DE", "Neu"],
+    ["en-US", "Keep"],
+    ["it-IT", "Nuovo"],
+  ] as const) {
+    writeFileSync(join(source, `demo.${language}.yaml`), stringify({ language, key: "demo", value }));
+  }
+  reset((call) => ({
+    data:
+      call.method === "GET"
+        ? [
+            { id: "de", language: "de-DE", key: "demo", value: "Alt" },
+            { id: "en", language: "en-US", key: "demo", value: "Keep" },
+            { id: "orphan", language: "it-IT", key: "old", value: "Vecchio" },
+          ]
+        : [],
+  }));
+  const result = await command("import:translations", source, "--force", "--remove-orphans");
+  assert.equal(result.code, 0, result.output);
+  const writes = requests.filter((call) => call.path === "/translations" && call.method !== "GET");
+  assert.deepEqual(
+    writes.map((call) => call.method),
+    ["POST", "PATCH", "DELETE"],
+  );
+  assert.deepEqual(writes[0]?.rows, [{ language: "it-IT", key: "demo", value: "Nuovo" }]);
+  assert.deepEqual(writes[1]?.rows, [{ id: "de", value: "Neu" }]);
+  assert.deepEqual(writes[2]?.deleteKeys, ["orphan"]);
+});
+
 test("translation export rejects unsafe language path segments before creating files", async () => {
   reset(() => ({ data: [{ id: "fixture", language: "../outside", key: "example", value: "Example" }] }));
   const result = await command("export:translations", join(directory, "safe-translation-export"), "--force");
@@ -942,4 +979,47 @@ test("rating migration uses paged SDK reads and snapshot-filtered updates; faile
     assert.doesNotMatch(result.output, /private provider credential/);
     assert.equal(requests.filter((call) => call.method === "PATCH").length, failure === "none" ? 2 : 1);
   }
+});
+
+test("donation seed is repeatable and protects existing, archived and edited pages", async () => {
+  let page: Record<string, unknown> | undefined;
+  let block: Record<string, unknown> | undefined;
+  let draft = false;
+  reset((call) => {
+    if (call.path === "/items/pages") {
+      if (call.method === "POST") {
+        page = call.body;
+        return { data: page };
+      }
+      return { data: page ? [page] : [] };
+    }
+    if (call.path === "/items/blocks") {
+      if (call.method === "POST") {
+        block = call.body;
+        return { data: { ...block, id: 1 } };
+      }
+      return { data: block ? [block] : [] };
+    }
+    if (call.path === "/items/edit_states") return { data: draft ? [{ id: 1 }] : [] };
+    return { status: 500 };
+  });
+  const seed = async () => {
+    const result = await runCommand([], undefined, join(root, "seedDonationPage.ts"));
+    assert.equal(result.code, 0, result.output);
+  };
+  await seed();
+  assert.equal(page?.slug, "spenden");
+  assert.equal(page?.content_source, "blokkli");
+  assert.equal(block?.entity_uuid, page?.id);
+  assert.equal(block?.bundle, "donation_page");
+  await seed();
+  block = undefined;
+  draft = true;
+  await seed();
+  draft = false;
+  page = { ...page, status: "archived" };
+  await seed();
+  page = { id: "different", slug: "spenden", status: "published", content_source: "blokkli" };
+  await seed();
+  assert.equal(requests.filter((call) => call.method === "POST" && call.path.startsWith("/items/")).length, 2);
 });

@@ -42,7 +42,11 @@ export default defineEventHandler(async (event) => {
   const filter: Record<string, unknown> = { status: { _eq: "published" } };
   const search = queryText(query.search, 200);
   if (search) {
-    filter._or = [{ name: { _contains: search } }, { slug: { _contains: search } }];
+    filter._or = [
+      { name: { _icontains: search } },
+      { slug: { _icontains: search } },
+      { localteam_id: { status: { _eq: "published" }, name: { _icontains: search } } },
+    ];
   }
 
   const limit = queryLimit(query.limit, 50, 200);

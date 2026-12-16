@@ -1,3 +1,7 @@
+import { coalescePublicRead } from "../../utils/coalescePublicRead";
+import { sectorsForMeasures } from "~/shared/contracts/sectors";
+import { readPublicItems } from "../../utils/publicItems";
+import { projectMeasureSector, publicSectorRelationFields } from "../../utils/measureSectors";
 import { cmsRows } from "~/server/utils/cmsValue";
 import { z } from "zod";
 import {
@@ -13,7 +17,7 @@ import { readItems } from "@directus/sdk";
 import { defineEventHandler, setResponseHeader } from "h3";
 import { createDirectusServerClient } from "../../utils/directusServerClient";
 
-export default defineEventHandler(async (event) => {
+const readPublished = coalescePublicRead(async (event) => {
   const client = createDirectusServerClient(event);
   const [news, articles, events, catalogs, visitReports] = await Promise.all([
     client
@@ -108,7 +112,28 @@ export default defineEventHandler(async (event) => {
       )
       .then(cmsRows),
   ]);
-  setResponseHeader(event, "Cache-Control", "public, max-age=60");
+  const visibleCatalogs = parseCms(
+    z.array(z.object({ id: z.string(), name: z.string(), date_created: NullableTextSchema })),
+    catalogs,
+    event,
+    "measure_catalog",
+  );
+  const catalogueMeasures = visibleCatalogs.length
+    ? await readPublicItems(
+        "measures",
+        {
+          fields: ["catalog_version", ...publicSectorRelationFields],
+          filter: {
+            catalog_version: { _in: visibleCatalogs.map(({ id }) => id) },
+            status: { _eq: "published" },
+            sector_id: { _nnull: true },
+          },
+        },
+        5000,
+        event,
+      )
+    : [];
+
   return {
     news: parseCms(z.array(NewsListSchema), news, event, "news_items"),
     articles: parseCms(
@@ -121,12 +146,17 @@ export default defineEventHandler(async (event) => {
         }),
       ),
       articles,
+      event,
+      "articles",
     ),
-    events: parseCms(z.array(EventSchema.extend({ date_created: NullableTextSchema })), events),
-    catalogs: parseCms(
-      z.array(z.object({ id: z.string(), name: z.string(), date_created: NullableTextSchema })),
-      catalogs,
-    ),
+    events: parseCms(z.array(EventSchema.extend({ date_created: NullableTextSchema })), events, event, "events"),
+    catalogs: visibleCatalogs.map((catalog) => ({
+      ...catalog,
+      sectors: sectorsForMeasures(
+        catalogueMeasures.filter((row) => row.catalog_version === catalog.id).map(projectMeasureSector),
+        "catalog_sort",
+      ),
+    })),
     visitReports: parseCms(
       z.array(
         ContentIdentitySchema.extend({
@@ -143,6 +173,14 @@ export default defineEventHandler(async (event) => {
         }),
       ),
       visitReports,
+      event,
+      "success_project_tour_stops",
     ),
   };
+});
+
+export default defineEventHandler(async (event) => {
+  const result = await readPublished(event);
+  setResponseHeader(event, "Cache-Control", "public, max-age=60");
+  return result;
 });

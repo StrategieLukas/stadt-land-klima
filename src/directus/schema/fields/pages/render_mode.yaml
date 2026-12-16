@@ -1,0 +1,55 @@
+collection: pages
+field: render_mode
+type: string
+meta:
+  collection: pages
+  conditions: null
+  display: null
+  display_options: null
+  field: render_mode
+  group: null
+  hidden: false
+  interface: select-dropdown
+  note: $t:pages.mode.note
+  options:
+    choices:
+      - text: $t:pages.mode.standard
+        value: standard
+      - text: $t:pages.mode.replace
+        value: replace
+      - text: $t:pages.mode.prepend
+        value: prepend
+      - text: $t:pages.mode.append
+        value: append
+  readonly: false
+  required: true
+  searchable: true
+  sort: 15
+  special: null
+  translations:
+    - language: de-DE
+      translation: Platzierung
+    - language: en-GB
+      translation: Placement
+    - language: it-IT
+      translation: Posizione
+  validation: null
+  validation_message: null
+  width: half
+schema:
+  name: render_mode
+  table: pages
+  data_type: character varying
+  default_value: standard
+  max_length: 32
+  numeric_precision: null
+  numeric_scale: null
+  is_nullable: false
+  is_unique: false
+  is_indexed: false
+  is_primary_key: false
+  is_generated: false
+  generation_expression: null
+  has_auto_increment: false
+  foreign_key_table: null
+  foreign_key_column: null

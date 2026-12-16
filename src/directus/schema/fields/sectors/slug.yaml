@@ -1,0 +1,52 @@
+collection: sectors
+field: slug
+type: string
+meta:
+  collection: sectors
+  conditions: null
+  display: raw
+  display_options: null
+  field: slug
+  group: null
+  hidden: false
+  interface: input
+  note: null
+  options:
+    trim: true
+  readonly: false
+  required: true
+  searchable: true
+  sort: 5
+  special: null
+  translations:
+  - language: de-DE
+    translation: Kennung
+  - language: en-GB
+    translation: Slug
+  - language: it-IT
+    translation: Identificatore
+  validation:
+    _and:
+    - slug:
+        _regex: ^[a-z0-9]+(?:-[a-z0-9]+)*$
+    - slug:
+        _neq: unassigned
+  validation_message: null
+  width: half
+schema:
+  name: slug
+  table: sectors
+  data_type: character varying
+  default_value: null
+  max_length: 100
+  numeric_precision: null
+  numeric_scale: null
+  is_nullable: false
+  is_unique: true
+  is_indexed: false
+  is_primary_key: false
+  is_generated: false
+  generation_expression: null
+  has_auto_increment: false
+  foreign_key_table: null
+  foreign_key_column: null

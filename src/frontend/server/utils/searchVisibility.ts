@@ -3,7 +3,7 @@ import { resolveSearchElection } from "./wahlcheckRoute";
 import { readItems, readUsers } from "@directus/sdk";
 import type { createDirectusServerClient } from "./directusServerClient";
 import { cmsRows } from "./cmsValue";
-import { STATIC_PAGES } from "./extractContent";
+import { STATIC_PAGES, visibleCmsPage, pagePath, pageSearchId } from "./extractContent";
 
 type Hit = { id: string | number; type: string; url: string; requiresPublishedReport?: boolean | undefined };
 
@@ -37,8 +37,44 @@ export async function publicSearchHits<T extends Hit>(
       const group = hits.filter((hit) => hit.type === type);
       if (!group.length) return;
       if (type === "static_page") {
-        for (const hit of group)
-          if (STATIC_PAGES.some((page) => page.id === hit.id && page.url === hit.url)) allowed.add(key(hit));
+        // Keep static documents in the index so removing a replacement takes effect immediately.
+        const candidates = group.filter((hit) =>
+          STATIC_PAGES.some((page) => page.id === hit.id && page.url === hit.url),
+        );
+        if (!candidates.length) return;
+        const replacements = await rows(
+          "pages",
+          {
+            status: { _eq: "published" },
+            render_mode: { _eq: "replace" },
+            slug: { _in: candidates.map((hit) => hit.url.slice(1)) },
+          },
+          ["id", "slug", "content_source", "markdown", "contents"],
+        );
+        const owners = replacements.filter((page) => page.content_source !== "markdown").map((page) => page.id);
+        const blocks = owners.length
+          ? await rows(
+              "blocks",
+              {
+                status: { _eq: "published" },
+                entity_type: { _eq: "pages" },
+                field_name: { _eq: "content" },
+                entity_uuid: { _in: owners },
+              },
+              ["entity_uuid"],
+            )
+          : [];
+        for (const hit of candidates) {
+          const replaced = replacements.some(
+            (page) =>
+              page.slug === hit.url.slice(1) &&
+              (page.content_source === "markdown"
+                ? typeof page.markdown === "string" && page.markdown.trim()
+                : (!page.content_source && typeof page.contents === "string" && page.contents.trim()) ||
+                  blocks.some((block) => block.entity_uuid === page.id)),
+          );
+          if (!replaced) allowed.add(key(hit));
+        }
         return;
       }
       const ids = group.map((hit) => String(hit.id).slice(`${type}_`.length));
@@ -112,7 +148,9 @@ export async function publicSearchHits<T extends Hit>(
           const parents = await rows(
             collection,
             { status: { _eq: "published" }, _or: [{ id: { _in: uuidEntities } }, { slug: { _in: entities } }] },
-            ["id", "slug", "status"],
+            collection === "pages"
+              ? ["id", "slug", "status", "content_source", "render_mode"]
+              : ["id", "slug", "status"],
           );
           for (const hit of group)
             if (
@@ -122,9 +160,10 @@ export async function publicSearchHits<T extends Hit>(
                   parents.some(
                     (parent) =>
                       parent.status === "published" &&
+                      (collection !== "pages" || (visibleCmsPage(parent) && parent.content_source !== "markdown")) &&
                       (parent.id === block.entity_uuid || parent.slug === block.entity_uuid) &&
                       hit.url ===
-                        `${collection === "news_items" ? "/news" : ""}/${String(parent.slug)}#block-${String(block.uuid)}`,
+                        `${collection === "news_items" ? "/news/" + String(parent.slug) : pagePath(String(parent.slug))}#block-${String(block.uuid)}`,
                   ),
               )
             )
@@ -132,8 +171,27 @@ export async function publicSearchHits<T extends Hit>(
         }
         return;
       }
+      if (type === "page") {
+        const pages = await rows(
+          "pages",
+          { status: { _eq: "published" }, slug: { _in: ids.map((id) => id.replaceAll("__", "/")) } },
+          ["slug", "status", "content_source", "render_mode"],
+        );
+        for (const hit of group)
+          if (
+            pages.some(
+              (page) =>
+                page.status === "published" &&
+                visibleCmsPage(page) &&
+                page.content_source !== "blokkli" &&
+                pageSearchId(String(page.slug)) === hit.id &&
+                pagePath(String(page.slug)) === hit.url,
+            )
+          )
+            allowed.add(key(hit));
+        return;
+      }
       const collection = {
-        page: "pages",
         event: "events",
         article: "articles",
         news_item: "news_items",
@@ -150,7 +208,6 @@ export async function publicSearchHits<T extends Hit>(
           : { status: { _eq: "published" } };
       const published = await rows(collection, { ...filter, slug: { _in: ids } }, ["slug", "status"]);
       const prefix = {
-        page: "",
         event: "/events",
         article: "/projects",
         news_item: "/news",

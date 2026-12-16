@@ -124,6 +124,8 @@ onMounted(async () => {
   try {
     const data = await $fetch<CollectionSummary>(`${props.baseUrl}/api/collections/${props.collectionSlug}/summary/`, {
       params: { area: props.ars },
+      timeout: 10000,
+      retry: 0,
     });
     aggregate.value = (data?.aggregate as Record<string, unknown>) ?? null;
     const kpiValues = data?.kpi_values ?? data?.kpiValues ?? {};

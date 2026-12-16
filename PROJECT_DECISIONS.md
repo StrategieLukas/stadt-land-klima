@@ -222,6 +222,16 @@ old wildcard grants), contained templates/includes/symlinks, validated AI/import
 outbound connections, dangerous deep-path/depth rejection, geometry subtype
 validation and final resolved image-dimension limits. AI remains enabled.
 
+For unmodified local PNG uploads with both stored dimensions missing, the
+pinned asset service may inspect at most 1 MiB with Sharp after file access
+checks. For requested resizes, recover the dimensions before Directus resolves
+the preset and derivative key. Otherwise the preset silently loses the resize
+and shares the full-size cache entry. Other transforms inspect only on a
+cache miss. Skip range requests, nonlocal sources and
+other formats. Require a single PNG image and enforce the existing pixel,
+dimension and concurrency limits. A failed inspection preserves the rejection.
+No metadata write or original-file fallback is permitted.
+
 Compose forces response caching and TUS off, production WebSocket/MCP entrypoints
 off, and limits asset transforms (`SLK_ASSET_TRANSFORM_CONCURRENCY`, default 8).
 Redis is still required for sessions, quotas and synchronization. Retain locked
@@ -251,7 +261,7 @@ is retired; reassess the integrity guard when upgrading the fixed upstream relea
 `audit:directus-image` retains raw findings. The reviewed gate additionally checks
 production controls, vendor regressions and the exact package/version/advisory
 list in `bin/test_suite/src/lib/imageAdvisoryReview.ts`. **The review expires
-2026-12-14.** Unknown findings/versions and expired reviews fail. Current
+2026-12-22.** Unknown findings/versions and expired reviews fail. Current
 dispositions cover disabled Directus response caching, validated unspecified-IP
 fetching, bounded own-property stream-json handling, absent JSONC code, the
 source-verified legacy glob ignore implementation and scoped esbuild/PM2
@@ -297,6 +307,14 @@ Alarm on structured server severity, not all stderr. Group related event/request
 records. Client telemetry accepts fixed codes only (2 KiB, five/minute, duplicate
 suppression); it cannot manufacture error alarms. Development HMR exception
 forwarding is excluded for the same privacy reason.
+
+Client fault categories and CSP directives use separate allowlists. CSP
+reports are counted by fixed directive per worker for one minute and emitted
+as system events. Browser events retain the original rate and severity limits.
+A private Directus image refusal may include the validated asset UUID and
+a fixed reason. The analyser drops the UUID. On a pressure rejection, `count`
+is a snapshot of pending Knex connection requests when available. It cannot
+establish the cause of the rejection.
 
 Directus native HTTP auto-logging is replaced by safe completion logging with
 `LOGGER_HTTP_AUTO_LOGGING=false`, `LOG_STYLE=raw` and source-verified error-printer
@@ -373,6 +391,20 @@ artifact/host review. No remote installation is implied by these checked files.
   municipality point, then a unique normalized published name/state match.
   Ambiguous/invalid locations are not guessed; unlocated projects remain listed.
   Coordinates/place names are public facts, not automatic translation input.
+- Directus owns team categories, project status, assignments and job eligibility.
+  The importer runs team renames, consolidation, missing seeds and verified
+  membership transfer in one PostgreSQL transaction. Conflicting text or
+  unmapped assignments abort it. Only verified `directus_users.slk_team`
+  assignments are cleared, so later imports respect removals. The target
+  keeps its label and offices. Former officers stay linked as members.
+  Composite indexes and database triggers enforce unique links, stable keys
+  and eligibility for new job links. Disabling jobs hides existing links.
+  Recruiters can manage the links and read limited team metadata.
+- Team keys and aliases are shared by the importer and frontend. Legacy
+  `#team-…` links and `NUXT_AUTHENTIK_MAIL_GROUPS` settings remain valid.
+  Only the opt-in `public_email` is exposed on profiles. Sanitized copies
+  clear this field and discard account credentials. Only the exact active
+  website role and address pairs keep their addresses and get new tokens.
 - German UI uses proper umlauts and `:` for gendered terms. Use informal `du`;
   candidate/party correspondence uses formal `Sie`. New UI copy requires DE/EN/IT
   keys. Use shared brand tokens and preserve CanonicalButton styling.
@@ -417,8 +449,11 @@ Its stack, CMS, database, extension, deployment and test groups share the provid
 port. Do not reintroduce another engine/proxy path. Existing private data/backups
 from the old deployment are preserved; source cleanup never deletes them.
 
-Automatic staging deployments fetch `origin/main` through the same tagged
-application release workflow as production. The fixed RAM, swap and disk
+The permanent development and staging branch is `staging`. Changes are
+committed there directly by default. The staging updater follows
+`origin/staging`. Production follows `origin/main` and receives changes
+through a reviewed merge from `staging` followed by a separate deployment.
+Both targets use the tagged application release workflow. The fixed RAM, swap and disk
 preflight and verified recovery checkpoint apply to production. Staging keeps
 revision verification, the staged build, Directus YAML import and application
 rollback. Skipping the backup record during activation requires an explicit
@@ -429,9 +464,9 @@ before building (6 GiB on-host, 1 GiB for prebuilt releases).
 
 Only staging may receive application images and frontend output built on a
 workstation (`deploy staging --local-build`). They come from a temporary clean
-worktree at the fetched `origin/main` revision, using the checked-in Compose
+worktree at the fetched `origin/staging` revision, using the checked-in Compose
 build definitions without private configuration. The host still checks out that
-exact `origin/main`, refuses a different revision, verifies OCI revision labels
+exact `origin/staging`, refuses a different revision, verifies OCI revision labels
 and the frontend output fingerprint, and activates through the guarded workflow.
 Production keeps on-host builds behind verified backups.
 
@@ -671,6 +706,42 @@ The raw image scan still reports nine findings, including the two high-severity
 Directus version matches. The reviewed gate requires the exact dispositions,
 runtime regressions and production controls. The next review expires on
 14 December 2026.
+
+### Image advisory reassessment (2026-12-15)
+
+The pinned Directus image replaces two additional vendor packages.
+
+- [GHSA-2mw9-3rwf-qwcg](https://github.com/advisories/GHSA-2mw9-3rwf-qwcg)
+  affects `tedious@18.6.1`. The upstream fix starts at 20.4.1. The image
+  uses 20.4.4 on Node 22. PostgreSQL remains the supported database.
+- [GHSA-h8xp-g5cq-35xw](https://github.com/advisories/GHSA-h8xp-g5cq-35xw)
+  affects `braintrust@3.3.0`. Replace the previous reachability disposition
+  with 3.44.0, which includes the 3.23.1 fix.
+
+The runtime gate checks both installed versions and loads the Directus
+telemetry processor and SQL driver. The nine remaining GitHub advisory
+records still list the previously reviewed fixes. Directus fixes require
+12.x, above the 11.17.4 cap. The three stream-json findings require 3.x.
+The reviewed source checks and controls for those packages, legacy glob,
+PM2 and the Windows-only esbuild issue remain required. The review expires
+22 December 2026.
+
+The 15 December Linux scan started with 11 version matches in
+`.reports/checks/2026-12-15T11-17-26-515Z-2zfiyq/directus-image-audit/`.
+The rebuilt image has nine. The offline checks in
+[the runtime suite](podman/directus/security-patches/test-runtime.ts) verify
+that Knex resolves the replaced driver, constructs it and compiles SQL
+without a network connection. They also verify that the installed stream-json
+parser rejects comments and has no JSONC parser. The SQL Server check does
+not cover live connections.
+
+### Directus semver replacement (2026-12-16)
+
+The 16 December image audit found [GHSA-rfgr-cjwv-66j6](https://github.com/npm/node-semver/security/advisories/GHSA-rfgr-cjwv-66j6)
+in the vendor copies of `semver` 7.5.4, 7.7.2 and 7.7.3. Replace each copy
+with the locked 7.8.6 fix. The image regression verifies the resolved version
+at every original location and checks range matching across the Directus major
+version boundary. The Directus pin and existing review expiry are unchanged.
 
 ### CSS selector parser replacement (2026-12-10)
 

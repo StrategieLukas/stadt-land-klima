@@ -114,12 +114,18 @@ try {
           await expect
             .poll(() =>
               plainLink.evaluate((element) => {
+                const item = element.closest("li")!;
+                const pill = getComputedStyle(item, "::before");
                 const probe = document.createElement("span");
-                probe.style.backgroundColor = "var(--slk-surface-subdued)";
+                probe.style.backgroundColor = "color-mix(in srgb, var(--slk-accent-green) 18%, var(--slk-surface))";
                 element.append(probe);
                 const expected = getComputedStyle(probe).backgroundColor;
                 probe.remove();
-                return getComputedStyle(element).backgroundColor === expected;
+                return (
+                  pill.backgroundColor === expected &&
+                  parseFloat(pill.borderRadius) >= parseFloat(pill.height) / 2 &&
+                  parseFloat(pill.height) === item.offsetHeight - 8
+                );
               }),
             )
             .toBe(true);
@@ -132,7 +138,11 @@ try {
       await page.goto(`${origin}/news`, { waitUntil: "domcontentloaded" });
       await waitForHydration(page);
       await expect(plainLink).not.toHaveAttribute("aria-current", "page");
-      await expect(plainLink).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+      await expect
+        .poll(() =>
+          plainLink.evaluate((element) => getComputedStyle(element.closest("li")!, "::before").backgroundColor),
+        )
+        .toBe("rgba(0, 0, 0, 0)");
       await page.evaluate(() => window.scrollTo(0, 0));
       const input = page.locator(".slk-header-surface input").first();
       await expect
@@ -219,8 +229,18 @@ try {
       assert(await triggers.count(), "Published navigation must include a dropdown");
       await triggers.first().hover();
       await expect(page.locator(".navigation-panel")).toBeVisible();
+      await expect
+        .poll(() =>
+          page.locator(".navigation-panel").evaluate((panel) => {
+            const strip = document.querySelector(".slk-navigation-strip")!;
+            return panel.getBoundingClientRect().top - strip.getBoundingClientRect().bottom;
+          }),
+        )
+        .toBeGreaterThanOrEqual(0);
       await expect(palette).toBeHidden();
       await expect(backdrop).toBeVisible();
+      const dropdownItem = page.locator(".navigation-panel .nav-destination").first();
+      await dropdownItem.hover();
       // The tint remains at full opacity and below the dropdown in both themes.
       const originalTheme = await page.locator("html").getAttribute("data-theme");
       for (const theme of ["staedteChallemgeTheme", "staedteChallengeDark"]) {
@@ -233,6 +253,20 @@ try {
         });
         assert.match(tint.color, /[,/]\s*0\.5\)$/, `Translucent search tint stays visible during navigation: ${theme}`);
         assert.equal(tint.opacity, "1", "Hovering navigation must not fade the backdrop");
+        const dropdown = await page.locator(".navigation-panel").evaluate((element) => {
+          const style = getComputedStyle(element);
+          return {
+            color: style.backgroundColor,
+            blur: style.backdropFilter || style.getPropertyValue("-webkit-backdrop-filter"),
+          };
+        });
+        assert.match(dropdown.color, /[,/]\s*0\.82\)$/, "Navigation dropdown retains its translucent surface");
+        assert.match(dropdown.blur, /blur\(16px\)/, "Navigation dropdown blurs the underlying content");
+        const edge = await dropdownItem.evaluate((element) => {
+          const style = getComputedStyle(element, "::after");
+          return [style.borderTopStyle, style.borderTopWidth, style.inset, style.pointerEvents];
+        });
+        assert.deepEqual(edge, ["solid", "1px", "0px", "none"], "Hover adds a non-interactive inset border");
       }
       await page.evaluate((theme) => {
         if (theme) document.documentElement.dataset.theme = theme;

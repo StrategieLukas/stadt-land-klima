@@ -169,13 +169,15 @@
                           <template v-if="result.meta">
                             <span class="text-gray-400">·</span>
                             <img
-                              v-if="sectorImages[result.meta as keyof typeof sectorImages]"
-                              :src="sectorImages[result.meta as keyof typeof sectorImages]"
-                              :title="sectorLabels[result.meta] ?? result.meta"
+                              v-if="sectorIcon(sectorsBySlug.get(result.meta))"
+                              :src="sectorIcon(sectorsBySlug.get(result.meta))"
+                              :title="sectorLabel(sectorsBySlug.get(result.meta))"
                               class="palette-sector-icon h-8 w-8 shrink-0 mix-blend-multiply grayscale invert"
-                              :alt="sectorLabels[result.meta] ?? result.meta"
+                              :alt="sectorLabel(sectorsBySlug.get(result.meta))"
                             />
-                            <span v-else>{{ result.meta }}</span>
+                            <span v-else>{{
+                              sectorsBySlug.has(result.meta) ? sectorLabel(sectorsBySlug.get(result.meta)) : result.meta
+                            }}</span>
                           </template>
                         </span>
                       </div>
@@ -222,6 +224,7 @@
 </template>
 
 <script setup lang="ts">
+import type { MeasureSector } from "~/shared/contracts/sectors";
 import { sanitizeHtml } from "~/utils/sanitizeHtml";
 import type { AreaChipAction } from "~/types/components/navigation";
 
@@ -233,7 +236,6 @@ import { useSearchSelection } from "~/composables/useSearchSelection";
 import { useUnifiedSearch } from "~/composables/useUnifiedSearch";
 import { getCurrentFrontendCatalogVersion } from "~/composables/getCatalogVersion";
 import { useHeaderHeight, useNavInputRect } from "~/composables/useHeaderHeight";
-import sectorImages from "~/shared/sectorImages";
 
 const { $t } = useNuxtApp();
 const { isOpen, isVisible, query, embeddedInput, navigationDropdownOpen, open, close, clearQuery } = useSearchPalette();
@@ -399,12 +401,16 @@ function contentTypeLabel(type: string) {
   return key ? $t(`search.content_type.${key}`) : type;
 }
 
-const sectorLabels = Object.fromEntries(
-  (["energy", "transport", "buildings", "industry", "agriculture", "management"] as const).map((sector) => [
-    sector,
-    $t(`measure_sectors.${sector}.title`),
-  ]),
+const { sectorIcon, sectorLabel } = useSectorPresentation();
+const { data: sectors, execute: loadSectors } = useAsyncData(
+  "measure-sector-list",
+  () => $fetch<MeasureSector[]>("/api/public/sectors"),
+  { immediate: false },
 );
+const sectorsBySlug = computed(() => new Map((sectors.value ?? []).map((sector) => [sector.slug, sector])));
+watch(isOpen, (open) => {
+  if (open && !sectors.value) void loadSectors();
+});
 
 // Global Cmd+K / Ctrl+K shortcut — always route to the embedded header search
 // (falls back to opening standalone palette when no header input is registered, e.g. mobile)

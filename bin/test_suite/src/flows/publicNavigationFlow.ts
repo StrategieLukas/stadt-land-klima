@@ -1,3 +1,4 @@
+import { assertPageComposition } from "./pageComposition.js";
 import { solveMathChallenge, solveNativeAltcha } from "../lib/captcha.js";
 import { randomUUID } from "node:crypto";
 import type { Browser, Page } from "playwright";
@@ -29,7 +30,7 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
         : data,
     );
     created.push({ collection, id: row.id });
-    if ((collection === "measures" || collection === "pages") && typeof data.slug === "string") {
+    if (collection === "measures" && typeof data.slug === "string") {
       await admin.updateItem(collection, row.id, { slug: data.slug });
     }
     return row;
@@ -50,7 +51,7 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
       if (!router) throw new Error("Hydrated Nuxt router is required for client navigation");
       await router.push(target);
     }, path);
-    await page.waitForURL((url) => url.pathname + url.search === path);
+    await page.waitForURL((url) => url.pathname + url.search + url.hash === path);
     assert(
       await page.evaluate(() => Boolean((window as unknown as Record<string, unknown>).publicNavigationMarker)),
       "Navigation must preserve the browser document",
@@ -64,6 +65,13 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
   const hidden = `PRIVATE-CONTENT-${config.runId}`;
   const context = await newContext(browser);
   try {
+    const [energySector] = await admin.readItems<{ icon: string | null }>("sectors", {
+      filter: { slug: { _eq: "energy" } },
+      fields: ["icon"],
+      limit: 1,
+    });
+    assert(energySector?.icon, "The seeded energy sector must have its CMS icon");
+    const energyIconSelector = `img[src$="/assets/${energySector.icon}"]`;
     await admin.updateUser(fixture.localteamAdmin.id, { verified: true });
     const climateRegion = "Mittelgebirgsvorland";
     await admin.updateItem("municipalities", fixture.municipality.id, { climate_region_type: climateRegion });
@@ -99,11 +107,17 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
       status: "published",
       catalog_version: catalog.id,
     });
+    const newSector = await create("sectors", {
+      slug: `${slug}-adaptation`,
+      title: "Test climate adaptation",
+      description: "**Test climate adaptation**",
+      sort: 70,
+    });
     await create("measures", {
       slug,
       name: `Second version ${config.runId}`,
       measure_id: "EN-PUBLIC",
-      sector: "energy",
+      sector_id: newSector.id,
       status: "published",
       catalog_version: secondCatalog.id,
       social_impact: 5,
@@ -180,8 +194,10 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
       article_text: "Public regression project content",
     });
     await create("organisation_teams", {
-      team_key: slug,
+      team_key: slug.replace(/-/g, "_"),
       label: `Public team ${config.runId}`,
+      category: "project",
+      status: "active",
       email: "public@example.org",
       tasks: [],
       color: "#505050",
@@ -321,6 +337,10 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
       options: {},
       status: "published",
     });
+
+    await runner.step("CMS pages: nested Markdown and coded page overrides", () =>
+      assertPageComposition(admin, config, browser),
+    );
 
     await runner.step("Public layout: shared gutters, narrow content and full-width dashboards", async () => {
       await assertResponsivePageLayouts(
@@ -471,6 +491,13 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
           "Every visible catalog, including dotted version names, must work",
         );
       }
+      const localSearch = await json(
+        `/api/public/municipalities?search=${encodeURIComponent(fixture.localteamName)}&v=${slug}`,
+      );
+      assert(
+        localSearch.municipalities[0]?.localteam_id === fixture.localteam.id,
+        "Published local team names must lead to their municipality",
+      );
       const search = await json(
         `/api/public/municipalities?search=${encodeURIComponent(fixture.municipalityName)}&v=${slug}`,
       );
@@ -493,6 +520,21 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
         "Public catalogue must distinguish zero social impact from an unset score",
       );
       assertNotIncludes(JSON.stringify(list), hidden, "Draft measures must remain private");
+      const originalMeasure = list.measures.find((row: { id: string }) => row.id === measure.id);
+      assert(originalMeasure?.sectorDetails?.slug === "energy", "Original catalogue must retain its migrated sector");
+      const next = await json(`/api/public/measures?v=${slug}-second&sector=${slug}-adaptation`);
+      assert(
+        next.measures.length === 1 &&
+          next.measures[0].measure_id === "EN-PUBLIC" &&
+          next.measures[0].sectorDetails?.id === newSector.id &&
+          next.measures[0].sector === `${slug}-adaptation`,
+        "The same measure must resolve its own catalogue's sector ID and public slug",
+      );
+      assert(
+        (await json(`/api/public/measures?v=${slug}&sector=${slug}-adaptation`)).measures.length === 0,
+        "A sector from another version must not match this catalogue",
+      );
+
       const detail = await json(`/api/public/measures/${slug}?v=${slug}`);
       assert(
         detail.measure.description_about === "Public regression measure description",
@@ -798,7 +840,7 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
         await page.getByText(secondTitle, { exact: true }).first().waitFor();
         await page
           .locator("button")
-          .filter({ has: page.locator('img[src="/icons/icon_category_energy.svg"]') })
+          .filter({ has: page.locator(energyIconSelector) })
           .click();
         await page
           .waitForURL((url) => url.searchParams.get("sector") === "energy")
@@ -919,7 +961,7 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
           await toggle.getByRole("radio").last().click();
           await page
             .locator("button:visible")
-            .filter({ has: page.locator('img[src="/icons/icon_category_energy.svg"]') })
+            .filter({ has: page.locator(energyIconSelector) })
             .last()
             .click();
           await page.getByText(firstTitle, { exact: false }).filter({ visible: true }).first().click();
@@ -937,6 +979,47 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
       },
     );
 
+    await runner.step("Organisation: retry loads a large team index and follows the requested team link", async () => {
+      const page = await context.newPage();
+      try {
+        const [team] = await json("/api/public/organisation-teams");
+        assert(team, "At least one CMS team is required");
+        let unavailable = true;
+        await page.route(
+          (url) => url.pathname === "/api/public/organisation-teams",
+          (route) =>
+            unavailable
+              ? route.fulfill({ status: 503, json: { statusCode: 503 } })
+              : route.fulfill({
+                  json: Array.from({ length: 205 }, (_, i) => ({
+                    ...team,
+                    category: "local",
+                    team_key: `custom_${i}`,
+                    label: `Group ${i}`,
+                  })),
+                }),
+        );
+        await page.goto(`${config.frontendUrl}/tools`, { waitUntil: "domcontentloaded" });
+        await waitForHydration(page);
+        await page.evaluate(() => {
+          (window as unknown as Record<string, unknown>).publicNavigationMarker = true;
+        });
+        await clientNavigate(page, "/organisation#team-custom_204");
+        const retry = page.locator('[role="alert"] button');
+        await retry.waitFor();
+        unavailable = false;
+        await retry.click();
+        await page.locator("#team-detail-panel h2").filter({ hasText: "Group 204" }).waitFor();
+        assert(
+          (await page.locator(".org-diagram-column nav li button:visible").count()) === 205,
+          "All teams must remain reachable through the list",
+        );
+        assert((await retry.count()) === 0, "Retry must clear the error");
+      } finally {
+        await page.close();
+      }
+    });
+
     await runner.step("Public navigation: map, statistics, organisation, news and CMS blocks", async () => {
       const page = await context.newPage();
       const errors = collectPublicPageErrors(page);
@@ -945,26 +1028,34 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
         if (/\/items\//.test(request.url())) browserCmsReads.push(request.url());
       });
       const teams = await json("/api/public/organisation-teams");
+      const fixtureTeam = teams.find((team: { team_key: string }) => team.team_key === slug.replace(/-/g, "_"));
+      assert(fixtureTeam, "Organisation teams endpoint must return CMS teams");
       assert(
-        teams.some((team: { team_key: string }) => team.team_key === slug),
-        "Organisation teams endpoint must return CMS teams",
+        fixtureTeam.category === "project" && fixtureTeam.status === "active",
+        "Organisation teams must expose their category and status",
       );
-      // Exercise mounted CMS team labels/tasks without overwriting a shared real team.
+      assert(
+        Array.isArray(fixtureTeam.member_ids) && Array.isArray(fixtureTeam.jobs),
+        "Organisation teams must expose checked member and job references",
+      );
+      // Exercise mounted CMS team labels/tasks/jobs without overwriting a shared real team.
       await page.route(
         (url) => url.pathname === "/api/public/organisation-teams",
         (route) =>
           route.fulfill({
             json: [
-              ...teams.filter((team: { team_key: string }) => team.team_key !== "lokalteams"),
+              ...teams.filter((team: { team_key: string }) => team.team_key !== fixtureTeam.team_key).slice(0, 23),
               {
-                team_key: "lokalteams",
-                label: `Public team ${config.runId}`,
+                ...fixtureTeam,
+                accepts_jobs: true,
+                description: "Public team regression description",
                 email: "public@example.org",
                 tasks: ["Public team regression task"],
-                color: "#505050",
                 head: { id: "public-leader", first_name: "Public", last_name: "Leader", avatar: null },
                 deputy: { id: "public-deputy", first_name: "Public", last_name: "Deputy", avatar: null },
                 contacts: [{ type: "phone", value: "+49 (30) 123-456", label: "Office" }],
+                member_ids: [],
+                jobs: [{ slug: "public-regression-job", role_title: "Public regression job", type: "volunteer" }],
               },
             ],
           }),
@@ -975,10 +1066,42 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
         (window as unknown as Record<string, unknown>).publicNavigationMarker = true;
       });
       await clientNavigate(page, "/organisation");
-      await page.locator(".org-svg-wrapper svg circle").first().waitFor();
-      await page.locator('.org-svg-wrapper circle[style*="pointer-events: all"]').first().click();
+      const section = page.locator(
+        `[data-testid="organisation-flower"] svg [role="button"][aria-label="Public team ${config.runId}"]`,
+      );
+      await section.waitFor();
+      assert(
+        (await page.locator('[data-testid="organisation-flower"] svg [role="button"]').count()) >= 5,
+        "The organisation flower must render category and team sections",
+      );
+      await section.focus();
+      await page.keyboard.press("Enter");
+      assert((await section.getAttribute("aria-pressed")) === "true", "Keyboard selection must mark the section");
+      // The diagram is one tab stop; arrow keys move focus between sections and Down leads inward.
+      await page.keyboard.press("ArrowDown");
+      assert(
+        (await page.evaluate(() => document.activeElement?.id ?? "")).startsWith("org-section-category-"),
+        "ArrowDown must move focus from a Team to its category",
+      );
+      await page.keyboard.press("ArrowUp");
+      assert(
+        (await page.evaluate(() => document.activeElement?.id ?? "")).startsWith("org-section-team-"),
+        "ArrowUp must move focus back out to a Team",
+      );
+      assert(
+        (await page.locator('[data-testid="organisation-flower"] svg [tabindex="0"]').count()) === 1,
+        "The diagram must keep a single tab stop",
+      );
       await page.locator("#team-detail-panel").getByText(`Public team ${config.runId}`, { exact: true }).waitFor();
       await page.locator("#team-detail-panel").getByText("Public team regression task", { exact: true }).waitFor();
+      await page
+        .locator("#team-detail-panel")
+        .getByText("Public team regression description", { exact: true })
+        .waitFor();
+      await page
+        .locator('[data-testid="organisation-team-jobs"] a[href="/jobs/public-regression-job"]')
+        .getByText("Public regression job")
+        .waitFor();
       const leadership = page.locator("#team-detail-panel .org-leadership-row");
       await leadership.getByRole("button", { name: "Public Leader" }).waitFor();
       await leadership.getByRole("button", { name: "Public Deputy" }).waitFor();
@@ -992,6 +1115,28 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
       );
       await leadership.getByRole("button", { name: "Public Leader" }).click();
       await page.locator("#member-public-leader.member-highlight").waitFor();
+      // Lokalteams have no Team panel; their category offers founding, joining, the map and search.
+      await page.locator('[data-testid="organisation-flower"] svg [role="button"][aria-label="Lokalteams"]').click();
+      const viewport = page.viewportSize();
+      if (viewport) {
+        await page.setViewportSize({ width: 390, height: 844 });
+        const localButton = page
+          .locator(".org-diagram-column nav")
+          .getByRole("button", { name: "Lokalteams", exact: true });
+        assert(
+          (await localButton.count()) === 1 && (await localButton.getAttribute("aria-pressed")) === "true",
+          "The mobile index must have one selected local team control",
+        );
+        await page.setViewportSize(viewport);
+      }
+      const localteamActions = page.locator('[data-testid="organisation-localteam-actions"]');
+      await localteamActions.locator('a[href="/register_localteam"]').waitFor();
+      await localteamActions.locator('a[href="/contact?type=localteam_join"]').waitFor();
+      await localteamActions.locator('a[href="/municipalities?view=map"]').waitFor();
+      await localteamActions.locator("button").click();
+      await page.getByRole("dialog").waitFor();
+      await page.keyboard.press("Escape");
+      await page.getByRole("dialog").waitFor({ state: "hidden" });
       await page.route("**/api/area-search?*", (route) => route.fulfill({ json: [] }));
       await page.keyboard.press("Control+k");
       await page.keyboard.insertText(fixture.municipalityName);

@@ -33,6 +33,7 @@ permissions:
     fields:
       - name
       - sector
+      - sector_id
       - impact
       - social_impact
       - weight
@@ -102,6 +103,7 @@ permissions:
       - date_created
       - catalog_version
       - published
+      - sector_scores
       - score_total
       - score_points
       - score_max
@@ -185,3 +187,13 @@ permissions:
       - internal_note
       - applicable
       - why_not_applicable
+  - collection: sectors
+    action: read
+    permissions: {}
+    validation: {}
+    presets: null
+    fields:
+      - id
+      - slug
+      - title
+      - icon

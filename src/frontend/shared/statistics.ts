@@ -1,9 +1,9 @@
 import { z } from "zod";
-import { sectors } from "./domain";
+import { SectorSlugSchema } from "./contracts/sectors";
 export const StatisticsDatumSchema = z.object({
   isCenter: z.boolean().optional(),
   measureId: z.string().optional(),
-  sectorKey: z.enum(sectors).optional(),
+  sectorKey: SectorSlugSchema.optional(),
   name: z.string().default(""),
   cluster: z.string().optional(),
   ratingKey: z.string().optional(),

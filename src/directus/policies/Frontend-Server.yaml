@@ -346,7 +346,7 @@ permissions:
       - last_name
       - avatar
       - bio
-      - slk_team
+      - public_email
       - show_on_team_page
   - collection: elections
     action: read
@@ -469,6 +469,32 @@ permissions:
       - application_url
       - contact_notes
       - date_created
+  - collection: job_offers_organisation_teams
+    action: read
+    permissions:
+      _and:
+        - job_offers_id:
+            status:
+              _eq: published
+    validation: null
+    presets: null
+    fields:
+      - id
+      - job_offers_id
+      - organisation_teams_id
+  - collection: junction_directus_users_organisation_teams
+    action: read
+    permissions:
+      _and:
+        - directus_users_id:
+            show_on_team_page:
+              _eq: true
+    validation: null
+    presets: null
+    fields:
+      - id
+      - directus_users_id
+      - organisation_teams_id
   - collection: localteams
     action: read
     permissions: null
@@ -511,6 +537,7 @@ permissions:
       - id
       - name
       - sector
+      - sector_id
       - slug
       - image
       - impact
@@ -678,13 +705,18 @@ permissions:
     fields:
       - team_key
       - label
+      - category
+      - status
+      - description
       - email
-      - color
       - tasks
       - sort
       - head
       - deputy
+      - accepts_jobs
       - contacts
+      - members
+      - jobs
   - collection: organisations
     action: read
     permissions: null
@@ -716,6 +748,9 @@ permissions:
       - slug
       - sort_order
       - page_category
+      - content_source
+      - markdown
+      - render_mode
       - is_dynamic
       - icon_svg
       - status
@@ -735,6 +770,7 @@ permissions:
       - election
       - status
       - sector
+      - sector_id
       - date_created
       - date_updated
   - collection: ratings_measures
@@ -866,6 +902,23 @@ permissions:
       - categories
       - levels
       - status
+  - collection: website_settings
+    action: read
+    permissions: {}
+    validation: null
+    presets: null
+    fields:
+      - footer_address
+      - footer_bank_details
+      - footer_board
+      - footer_board_en
+      - footer_board_it
+      - footer_color
+      - footer_copyright
+      - footer_copyright_url
+      - header_color
+      - logo
+      - logo_dark
   - collection: elections
     action: update
     permissions:
@@ -878,3 +931,24 @@ permissions:
     presets: null
     fields:
       - wahlcheck_completion_count
+  - collection: sectors
+    action: read
+    permissions: {}
+    validation: {}
+    presets: null
+    fields:
+      - id
+      - slug
+      - title
+      - title_en
+      - title_it
+      - description
+      - description_en
+      - description_it
+      - icon
+      - icon_dark
+      - color
+      - sort
+      - catalog_sort
+      - report_sort
+      - report_title

@@ -1,5 +1,5 @@
 <template>
-  <div ref="container" class="flex w-full justify-center" data-testid="municipality-polar-chart">
+  <div v-if="sectors.length" ref="container" class="flex w-full justify-center" data-testid="municipality-polar-chart">
     <div class="relative flex h-96 w-full items-center justify-center">
       <div class="relative flex h-96 w-full cursor-pointer items-center justify-center">
         <div class="z-10 h-58/100 w-58/100">
@@ -9,13 +9,14 @@
         </div>
       </div>
       <div class="absolute h-full w-full items-center justify-center">
-        <ring-polar></ring-polar>
+        <RingPolar :sectors="sectors" />
       </div>
     </div>
   </div>
 </template>
 <script setup lang="ts">
-import { computed, onMounted, onBeforeUnmount, ref, type PropType } from "vue";
+import { computed, onMounted, onBeforeUnmount, watch, ref, type PropType } from "vue";
+import type { MeasureSector } from "~/shared/contracts/sectors";
 import type { SubScores } from "~/types/components/municipality";
 
 /* import resolveConfig from "tailwindcss/resolveConfig";
@@ -37,7 +38,7 @@ import {
   RadialLinearScale,
 } from "chart.js";
 Chart.register(CategoryScale, LinearScale, RadialLinearScale, BarElement, Title, Tooltip, Legend, ArcElement);
-const { $t } = useNuxtApp();
+const { sectorLabel } = useSectorPresentation();
 
 function cssColor(name: string, fallback: string) {
   if (typeof window === "undefined") {
@@ -48,6 +49,7 @@ function cssColor(name: string, fallback: string) {
 }
 
 const props = defineProps({
+  sectors: { type: Array as PropType<MeasureSector[]>, required: true },
   subScores: {
     type: Object as PropType<SubScores>,
     required: true,
@@ -65,23 +67,28 @@ onMounted(() => {
     visible.value = !!container.value && container.value.getBoundingClientRect().width > 0;
   };
   resizeObserver = new ResizeObserver(update);
-  if (container.value) resizeObserver.observe(container.value);
+  watch(
+    container,
+    (current, previous) => {
+      if (previous) resizeObserver?.unobserve(previous);
+      if (current) resizeObserver?.observe(current);
+      update();
+    },
+    { immediate: true },
+  );
   update();
 });
 onBeforeUnmount(() => resizeObserver?.disconnect());
-const subScoresArray = computed(() => createSubScoreArray(props.subScores));
+const subScoresArray = computed(() =>
+  props.sectors.map(({ id }) => {
+    const score = Number(props.subScores[id] ?? 0);
+    return Number.isFinite(score) ? Math.min(100, Math.max(0, Math.round(score * 10) / 10)) : 0;
+  }),
+);
 const colorsArray = computed(() => createColorArray(subScoresArray.value));
 const subScoresArrayScaled = computed(() => scaleToArea(subScoresArray.value));
-const labels = [
-  $t("measure_sectors.energy.title"),
-  $t("measure_sectors.transport.title"),
-  $t("measure_sectors.agriculture.title"),
-  $t("measure_sectors.industry.title"),
-  $t("measure_sectors.buildings.title"),
-  $t("measure_sectors.management.title"),
-];
 const chartData = computed(() => ({
-  labels: labels,
+  labels: props.sectors.map(sectorLabel),
   datasets: [
     {
       label: props.nameMunicipality,
@@ -91,20 +98,14 @@ const chartData = computed(() => ({
     },
   ],
 }));
-// Mapping from chart data index to sector keys
-const sectorKeys = ["energy", "transport", "agriculture", "industry", "buildings", "management"];
-
 const chartOptions: ChartOptions<"polarArea"> = {
   responsive: true,
   maintainAspectRatio: false,
   animation: { animateScale: false },
-  onClick: (event, elements) => {
-    if (elements.length > 0) {
-      const index = elements[0]!.index;
-      const sectorKey = sectorKeys[index];
-      // Navigate to the sector by setting the hash
-      window.location.hash = `sector-${sectorKey}`;
-    }
+  onClick: (_event, elements) => {
+    const index = elements[0]?.index;
+    const sector = index === undefined ? undefined : props.sectors[index];
+    if (sector) window.location.hash = `sector-${sector.slug}`;
   },
   plugins: {
     legend: {
@@ -145,18 +146,6 @@ const chartOptions: ChartOptions<"polarArea"> = {
   },
 };
 
-function createSubScoreArray(subScoreObject: SubScores) {
-  const scoresArray = [];
-  scoresArray.push(subScoreObject.score_energy);
-  scoresArray.push(subScoreObject.score_transport);
-  scoresArray.push(subScoreObject.score_agriculture);
-  scoresArray.push(subScoreObject.score_industry);
-  scoresArray.push(subScoreObject.score_buildings);
-  scoresArray.push(subScoreObject.score_management);
-  return scoresArray.map((value) =>
-    Number.isFinite(Number(value)) ? Math.min(100, Math.max(0, Math.round(Number(value) * 10) / 10)) : 0,
-  );
-}
 function scaleToArea(scoresArray: number[]) {
   return scoresArray.map((value) => Math.sqrt(value / 100) * 100);
 }

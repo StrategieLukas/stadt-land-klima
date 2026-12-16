@@ -1,0 +1,71 @@
+collection: organisation_teams
+field: category
+type: string
+meta:
+  collection: organisation_teams
+  conditions: null
+  display: labels
+  display_options:
+    choices:
+      - text: Lokalteams / Local teams / Team locali
+        value: local
+      - text: Thementeam / Topic team / Team tematico
+        value: topic
+      - text: Projektteam / Project team / Team di progetto
+        value: project
+      - text: Koordination / Coordination / Coordinamento
+        value: coordination
+  field: category
+  group: null
+  hidden: false
+  interface: select-dropdown
+  note: Bestimmt das Blütenblatt im Organigramm, in dem das Team erscheint.
+  options:
+    choices:
+      - text: Lokalteams / Local teams / Team locali
+        value: local
+      - text: Thementeam / Topic team / Team tematico
+        value: topic
+      - text: Projektteam / Project team / Team di progetto
+        value: project
+      - text: Koordination / Coordination / Coordinamento
+        value: coordination
+  readonly: false
+  required: true
+  searchable: true
+  sort: 5
+  special: null
+  translations:
+    - language: de-DE
+      translation: Kategorie
+    - language: en-GB
+      translation: Category
+    - language: it-IT
+      translation: Categoria
+  validation:
+    _and:
+      - category:
+          _in:
+            - local
+            - topic
+            - project
+            - coordination
+  validation_message: Bitte eine gültige Kategorie wählen.
+  width: half
+schema:
+  name: category
+  table: organisation_teams
+  data_type: character varying
+  default_value: topic
+  max_length: 20
+  numeric_precision: null
+  numeric_scale: null
+  is_nullable: false
+  is_unique: false
+  is_indexed: false
+  is_primary_key: false
+  is_generated: false
+  generation_expression: null
+  has_auto_increment: false
+  foreign_key_table: null
+  foreign_key_column: null

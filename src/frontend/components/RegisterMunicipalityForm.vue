@@ -405,7 +405,13 @@
 import { sanitizeHtml } from "~/utils/sanitizeHtml";
 import { RegistrationRequestSchema } from "~/shared/contracts/submissions";
 import type { NewsletterRequest } from "~/shared/contracts/submissions";
-import { captchaEventData, captchaWidgetValue, requestErrorData, requestErrorMessage } from "~/shared/requestError";
+import {
+  captchaEventData,
+  captchaWidgetValue,
+  requestErrorData,
+  requestErrorMessage,
+  newsletterErrorKey,
+} from "~/shared/requestError";
 
 import { z } from "zod";
 const props = defineProps<{
@@ -643,7 +649,7 @@ async function subscribeNewsletter() {
     newsletterState.value = "success";
   } catch (err) {
     newsletterState.value = "idle";
-    newsletterError.value = requestErrorMessage(err, $t("newsletter.subscribe_failed"));
+    newsletterError.value = $t(newsletterErrorKey(err));
   }
 }
 </script>

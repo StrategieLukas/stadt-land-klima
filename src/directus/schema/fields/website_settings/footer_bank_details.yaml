@@ -1,0 +1,47 @@
+collection: website_settings
+field: footer_bank_details
+type: text
+meta:
+  collection: website_settings
+  conditions: null
+  display: null
+  display_options: null
+  field: footer_bank_details
+  group: null
+  hidden: false
+  interface: input-multiline
+  note: Öffentliche Bankverbindung mit Zeilenumbrüchen. Gilt für alle Sprachen.
+  options:
+    trim: true
+  readonly: false
+  required: false
+  searchable: true
+  sort: 3
+  special: null
+  translations:
+    - language: de-DE
+      translation: Bankverbindung
+    - language: en-GB
+      translation: Bank details
+    - language: it-IT
+      translation: Coordinate bancarie
+  validation: null
+  validation_message: null
+  width: half
+schema:
+  name: footer_bank_details
+  table: website_settings
+  data_type: text
+  default_value: null
+  max_length: null
+  numeric_precision: null
+  numeric_scale: null
+  is_nullable: true
+  is_unique: false
+  is_indexed: false
+  is_primary_key: false
+  is_generated: false
+  generation_expression: null
+  has_auto_increment: false
+  foreign_key_table: null
+  foreign_key_column: null

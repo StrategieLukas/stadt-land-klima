@@ -422,6 +422,34 @@ try {
   assert.match(fallback.body, /"method":"GET"/);
   assert.doesNotMatch(fallback.body, /private-auth-canary|private-cookie-canary/);
   assert.equal((await fetch("/backend/unavailable")).status, 200);
+  const checkApiFailures = async () => {
+    for (const code of [500, 502, 503, 504]) {
+      const result = await fetch(`/api/stadtlandzahl/unavailable/${code}`);
+      assert.equal(result.status, code);
+      assert.equal(result.headers["content-type"], "application/json");
+      assert.equal(result.headers["cache-control"], "no-store");
+      assert.equal(result.headers["x-request-id"], "21cd9239-4051-49ad-9c89-87aa88642930");
+      assert.equal(result.headers["x-debug"], undefined);
+      assert.equal(result.headers["set-cookie"], undefined);
+      assert.deepEqual(JSON.parse(result.body), { error: "SERVICE_UNAVAILABLE" });
+    }
+    const disconnected = await fetch("/api/disconnected");
+    assert.equal(disconnected.status, 502);
+    assert.equal(disconnected.headers["cache-control"], "no-store");
+    assert.deepEqual(JSON.parse(disconnected.body), { error: "SERVICE_UNAVAILABLE" });
+  };
+  await checkApiFailures();
+  assert.equal((await fetch("/_test/maintenance-down")).status, 200);
+  try {
+    await checkApiFailures();
+    const unavailable = await fetch("/unavailable");
+    assert.equal(unavailable.status, 503);
+    assert.equal(unavailable.headers["cache-control"], "no-store");
+    assert.equal(unavailable.headers["retry-after"], "60");
+    assert.equal(unavailable.body, "Service Unavailable");
+  } finally {
+    assert.equal((await fetch("/_test/maintenance-up")).status, 200);
+  }
   assert.equal((await fetch("/ai/unavailable")).status, 503, "AI errors retain upstream behavior");
   assert.equal((await fetch("/_nuxt/unavailable.js")).status, 503, "Static errors do not trigger maintenance");
   assert.equal((await fetch("/elections/thesen/unavailable")).status, 503);

@@ -7,6 +7,8 @@ import { readItems } from "@directus/sdk";
 import { defineEventHandler, getRouterParam, createError, setResponseHeader } from "h3";
 import { createDirectusServerClient } from "../../../utils/directusServerClient";
 
+import { projectMeasureSector, publicSectorRelationFields } from "../../../utils/measureSectors";
+
 type Row = Record<string, unknown>;
 
 function pick(row: Row, fields: string[]): Row {
@@ -14,7 +16,7 @@ function pick(row: Row, fields: string[]): Row {
 }
 
 const candidatePublicFields = ["id", "name", "party", "has_answered", "time_first_submitted", "time_last_edited"];
-const questionPublicFields = ["id", "title", "thesis", "background_information", "sector"];
+const questionPublicFields = ["id", "title", "thesis", "background_information", ...publicSectorRelationFields];
 const answerPublicFields = ["response", "explanation"];
 
 async function buildWahlcheckResponse(
@@ -101,7 +103,7 @@ async function buildWahlcheckResponse(
       "custom_logo",
       "response_cutoff_date",
     ]),
-    questions: questions.map((q) => pick(q, questionPublicFields)),
+    questions: questions.map(projectMeasureSector),
     candidates: responseCandidates,
   });
 }

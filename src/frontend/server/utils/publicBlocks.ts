@@ -40,9 +40,16 @@ export async function readPublicBlocks(entityType: string, entityUuid: string, f
         }
       : { id: { _eq: entityUuid }, status: { _eq: "published" } };
   const parents = await client
-    .request(readItems(entityType, { filter: parentFilter, fields: ["id"], limit: 1 }))
+    .request(
+      readItems(entityType, {
+        filter: parentFilter,
+        fields: entityType === "pages" ? ["id", "content_source"] : ["id"],
+        limit: 1,
+      }),
+    )
     .then(cmsRows);
   if (!parents.length) throw createError({ statusCode: 404, statusMessage: "Content not found" });
+  if (entityType === "pages" && parents[0]?.content_source === "markdown") return [];
   const blocks = await client
     .request(
       readItems("blocks", {

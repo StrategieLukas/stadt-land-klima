@@ -19,16 +19,16 @@ meta:
   readonly: false
   required: false
   searchable: true
-  sort: 9
+  sort: 12
   special:
     - m2o
   translations:
     - language: de-DE
-      translation: Stellv. Ressortleitung
+      translation: Stellv. Teamleitung
     - language: en-GB
-      translation: Deputy department head
+      translation: Deputy team lead
     - language: it-IT
-      translation: Vice responsabile di settore
+      translation: Vice responsabile del team
   validation: null
   validation_message: null
   width: half

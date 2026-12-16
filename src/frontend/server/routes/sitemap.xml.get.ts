@@ -1,5 +1,6 @@
 import { defineEventHandler, setResponseHeader } from "h3";
 import { SiteLayoutSchema } from "~/shared/contracts/navigation";
+import { isPageSlug, pagePath } from "~/shared/pageRouting";
 import { PUBLIC_NUXT_ROUTES } from "~/shared/publicRoutes";
 import { canonicalUrl } from "~/shared/seo";
 import { readPublicClimateReferences } from "../utils/publicClimateReferences";
@@ -13,7 +14,7 @@ export default defineEventHandler(async (event) => {
   const paths = new Set([
     ...PUBLIC_NUXT_ROUTES.map((route) => route.url),
     "/ki",
-    ...pages.filter((page) => page.slug && page.slug !== "index").map((page) => `/${encodeURIComponent(page.slug)}`),
+    ...pages.filter((page) => isPageSlug(page.slug)).map((page) => pagePath(page.slug)),
     ...references.municipalities.map((municipality) => municipality.path),
     ...references.measures.map((measure) => measure.path),
   ]);

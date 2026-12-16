@@ -10,6 +10,29 @@ const frontend = createServer((request, response) => {
     cms.closeAllConnections();
     return;
   }
+  if (request.url === "/_test/maintenance-down") {
+    maintenance.close(() => response.end("stopped"));
+    maintenance.closeAllConnections();
+    return;
+  }
+  if (request.url === "/_test/maintenance-up") {
+    maintenance.listen(9090, "0.0.0.0", () => response.end("started"));
+    return;
+  }
+  if (request.url === "/api/disconnected") {
+    request.socket.destroy();
+    return;
+  }
+  if (request.url?.startsWith("/api/stadtlandzahl/unavailable/")) {
+    response.writeHead(Number(request.url.split("/").at(-1)), {
+      "Content-Type": "application/json",
+      "X-Request-ID": "21cd9239-4051-49ad-9c89-87aa88642930",
+      "X-Debug": "private-host",
+      "Set-Cookie": "token=private",
+    });
+    response.end(JSON.stringify({ reason: "verified_distribution_missing" }));
+    return;
+  }
   response.setHeader("X-Powered-By", "synthetic-upstream");
   response.setHeader("Content-Security-Policy", "script-src 'nonce-syntheticNonce'; object-src 'none'");
   if (request.url?.includes("unavailable")) response.statusCode = 503;

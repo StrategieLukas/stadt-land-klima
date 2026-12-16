@@ -53,6 +53,7 @@ function load(name: string, globals: Record<string, unknown> = {}, dependencies:
     ...vue,
     __viteGlob: () => ({}),
     useNuxtApp: () => ({ $t: (key: string) => key, $locale: "de-DE" }),
+    useSectorPresentation: () => ({ sectorLabel: (sector?: { title: string }) => sector?.title ?? "Unassigned" }),
     useRuntimeConfig: () => ({ public: { clientDirectusUrl: "https://cms.example.org" } }),
     require: (id: string) => {
       const logging = loggingModule(id);

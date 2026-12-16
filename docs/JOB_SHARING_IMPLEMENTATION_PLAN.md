@@ -322,7 +322,7 @@ No schema/policy expansion is expected. Apply new translations through the
 code-first importer from the repository root:
 
 ```bash
-./bin/slk stack compose --env development -- exec directus /directus/cli/import-all.sh
+./bin/slk cms import --env development
 ```
 
 Keep Directus pinned at 11.17.4 and leave public-role permissions untouched.

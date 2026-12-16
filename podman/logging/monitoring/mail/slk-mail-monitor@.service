@@ -1,0 +1,9 @@
+[Unit]
+Description=SLK mail monitoring (%i)
+
+[Service]
+Type=oneshot
+UMask=0077
+EnvironmentFile=-%h/.config/slk/mail-monitor.env
+ExecStart=/usr/bin/env PATH=%h/.local/lib/slk:/usr/local/lib/slk:/usr/local/bin:/usr/bin:/bin node %h/.local/lib/slk/mail-monitor.ts %i
+TimeoutStartSec=50s

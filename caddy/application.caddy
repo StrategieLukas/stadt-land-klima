@@ -49,6 +49,7 @@
 }
 
 (slk_maintenance) {
+	vars slk_maintenance_attempted true
 	reverse_proxy {$SLK_CADDY_MAINTENANCE_UPSTREAM:127.0.0.1:9090} {
 		import slk_proxy_headers
 		# A static fallback has no reason to receive credentials or replay a write body.
@@ -221,6 +222,25 @@
 				import slk_short_transport
 			}
 		}
+		# Preserve the status and local request ID. Never substitute maintenance HTML or forward a 5xx body.
+		handle /api/* {
+			request_body {
+				max_size 536870912
+			}
+			reverse_proxy {$SLK_CADDY_FRONTEND_UPSTREAM:127.0.0.1:9000} {
+				import slk_proxy_headers
+				import slk_long_transport
+				@api_failure status 5xx
+				handle_response @api_failure {
+					copy_response_headers {
+						include X-Request-ID
+					}
+					header Content-Type application/json
+					header Cache-Control no-store
+					respond `{"error":"SERVICE_UNAVAILABLE"}` {rp.status_code}
+				}
+			}
+		}
 		handle /_nuxt/* {
 			request_body {
 				max_size 1048576
@@ -247,6 +267,19 @@
 	}
 	handle_errors {
 		import slk_security_headers
+		@api_unavailable expression `path('/api/*') && {err.status_code} in [502, 503, 504]`
+		handle @api_unavailable {
+			header Content-Type application/json
+			header Cache-Control no-store
+			respond `{"error":"SERVICE_UNAVAILABLE"}` {err.status_code}
+		}
+		# A returned 5xx already tried maintenance. Do not retry an offline fallback.
+		@offline expression `{http.vars.slk_maintenance_attempted} == true`
+		handle @offline {
+			header Cache-Control no-store
+			header Retry-After 60
+			respond "Service Unavailable" 503
+		}
 		@fallback expression `{http.vars.slk_maintenance} == true && {err.status_code} in [502, 503, 504]`
 		handle @fallback {
 			import slk_maintenance

@@ -92,54 +92,15 @@
               class="flex w-full items-center justify-between border-b border-gray-100 transition-colors hover:bg-gray-50"
               :class="{ 'bg-(--slk-surface-muted)': anyChildActive(item) }"
             >
-              <component
-                :is="NuxtLink"
-                v-if="item.link_type === 'page'"
-                :to="resolveHref(item)"
+              <NavigationDestination
+                :item="item"
+                :current="isActive(item) ? 'page' : undefined"
                 class="flex min-w-0 flex-1 items-center gap-2 px-5 py-3 text-sm font-semibold"
-                :class="
-                  isActive(item)
-                    ? 'text-(--slk-text-strong)'
-                    : anyChildActive(item)
-                      ? 'text-(--slk-text-strong)'
-                      : 'text-gray-800'
-                "
+                :class="isActive(item) || anyChildActive(item) ? 'text-(--slk-text-strong)' : 'text-gray-800'"
                 @click="closeDrawer"
               >
-                <img
-                  v-if="item.image_id && imageUrlMap[item.image_id ?? '']"
-                  :src="imageUrlMap[item.image_id ?? '']"
-                  class="h-4 w-auto shrink-0 object-contain"
-                  alt=""
-                />
-                <span>{{ navLabel(item) }}</span>
-              </component>
-              <component
-                :is="'a'"
-                v-else-if="item.link_type === 'external'"
-                :href="item.external_url ?? undefined"
-                :target="item.open_new_tab ? '_blank' : '_self'"
-                rel="noopener noreferrer"
-                class="flex min-w-0 flex-1 items-center gap-2 px-5 py-3 text-sm font-semibold text-gray-800"
-                @click="closeDrawer"
-              >
-                <img
-                  v-if="item.image_id && imageUrlMap[item.image_id ?? '']"
-                  :src="imageUrlMap[item.image_id ?? '']"
-                  class="h-4 w-auto shrink-0 object-contain"
-                  alt=""
-                />
-                <span>{{ navLabel(item) }}</span>
-              </component>
-              <span v-else class="flex min-w-0 flex-1 items-center gap-2 px-5 py-3 text-sm font-semibold text-gray-800">
-                <img
-                  v-if="item.image_id && imageUrlMap[item.image_id ?? '']"
-                  :src="imageUrlMap[item.image_id ?? '']"
-                  class="h-4 w-auto shrink-0 object-contain"
-                  alt=""
-                />
-                {{ navLabel(item) }}
-              </span>
+                <NavigationLabel :item="item" :image="navImage(item)" />
+              </NavigationDestination>
               <!-- Chevron toggle -->
               <button
                 class="flex h-full w-12 shrink-0 items-center justify-center py-3 text-gray-400 transition-colors hover:text-gray-600"
@@ -168,14 +129,14 @@
                   @click="closeDrawer"
                 >
                   <img
-                    v-if="child.image_id && imageUrlMap[child.image_id]"
-                    :src="imageUrlMap[child.image_id]"
+                    v-if="navImage(child)"
+                    :src="navImage(child)"
                     class="h-14 w-16 shrink-0 rounded-md object-cover"
                     alt=""
                     loading="lazy"
                   />
                   <span
-                    ><span class="block font-semibold">{{ navLabel(child) }}</span
+                    ><span class="block font-semibold"><NavigationLabel :item="child" /></span
                     ><span v-if="child.description" class="mt-1 block text-xs text-(--slk-text-subtle)">{{
                       navDescription(child)
                     }}</span></span
@@ -186,13 +147,10 @@
           </template>
 
           <!-- Simple link -->
-          <component
-            :is="item.link_type === 'page' ? NuxtLink : 'a'"
+          <NavigationDestination
             v-else-if="item.link_type !== 'none'"
-            :to="item.link_type === 'page' ? resolveHref(item) : undefined"
-            :href="item.link_type === 'external' ? item.external_url : undefined"
-            :target="item.link_type === 'external' ? (item.open_new_tab ? '_blank' : '_self') : undefined"
-            :rel="item.link_type === 'external' ? 'noopener noreferrer' : undefined"
+            :item="item"
+            :current="isActive(item) ? 'page' : undefined"
             class="flex w-full items-center gap-2 border-b border-gray-100 px-5 py-3 text-sm font-semibold transition-colors"
             :class="{
               'bg-(--slk-surface-muted) text-(--slk-text-strong)': item.link_type === 'page' && isActive(item),
@@ -200,12 +158,6 @@
             }"
             @click="closeDrawer"
           >
-            <img
-              v-if="item.image_id && imageUrlMap[item.image_id ?? '']"
-              :src="imageUrlMap[item.image_id ?? '']"
-              class="h-4 w-auto shrink-0 object-contain"
-              alt=""
-            />
             <svg
               v-if="item.link_type === 'external'"
               xmlns="http://www.w3.org/2000/svg"
@@ -221,21 +173,15 @@
                 d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"
               />
             </svg>
-            {{ navLabel(item) }}
-          </component>
+            <NavigationLabel :item="item" :image="navImage(item)" />
+          </NavigationDestination>
 
           <!-- Label-only (no link, no children) -->
           <span
             v-else
             class="flex w-full items-center gap-2 border-b border-gray-100 px-5 py-3 text-sm font-semibold text-gray-400"
           >
-            <img
-              v-if="item.image_id && imageUrlMap[item.image_id ?? '']"
-              :src="imageUrlMap[item.image_id ?? '']"
-              class="h-4 w-auto shrink-0 object-contain"
-              alt=""
-            />
-            {{ navLabel(item) }}
+            <NavigationLabel :item="item" :image="navImage(item)" />
           </span>
         </li>
       </ul>
@@ -243,13 +189,13 @@
       <!-- Fallback: flat pages list -->
       <ul v-else class="py-1">
         <li v-for="page in pages" :key="page.id">
-          <NuxtLink
-            :to="'/' + page.slug"
+          <NavigationDestination
+            :item="{ id: page.id, link_type: 'page', page_slug: page.slug }"
             class="flex items-center gap-2 border-b border-gray-100 px-5 py-3 text-sm font-semibold text-gray-800 transition-colors hover:bg-gray-50"
             @click="closeDrawer"
           >
             <span>→</span> {{ navLabel(page, "name") }}
-          </NuxtLink>
+          </NavigationDestination>
         </li>
       </ul>
     </div>
@@ -260,15 +206,13 @@
 import type { PropType } from "vue";
 import type { NavigationPage, NavigationItem } from "~/types/components/navigation";
 
-import { ref, computed, onMounted, onBeforeUnmount, resolveComponent } from "vue";
-import { useRuntimeConfig } from "#imports";
+import { ref, computed, onBeforeUnmount } from "vue";
+import { useMobileNavigation } from "~/composables/useMobileNavigation";
+import NavigationLabel from "~/components/NavigationLabel.vue";
 import translatedNavigationLabel from "~/shared/translatedNavigationLabel";
 
-const NuxtLink = resolveComponent("NuxtLink");
-
 const { $translateDynamic, $t } = useNuxtApp();
-const route = useRoute();
-const config = useRuntimeConfig();
+const { navImage, isActive, anyChildActive } = useMobileNavigation();
 const { closeDrawer } = useDrawer();
 const navLabel = (item: NavigationItem, field: "label" | "name" | "title" | "description" = "label") =>
   translatedNavigationLabel(item, $translateDynamic, field);
@@ -332,38 +276,7 @@ function toggleExpanded(id: string | number) {
   expandedId.value = expandedId.value === id ? null : id;
 }
 
-// Image URL resolution
-const imageUrlMap = ref<Record<string, string>>({});
-onMounted(() => {
-  const baseUrl = config.public.clientDirectusUrl;
-  safeNavItems.value.forEach((item) => {
-    if (item.image_id) imageUrlMap.value[item.image_id] = `${baseUrl}/assets/${item.image_id}`;
-    (item.children || []).forEach((child) => {
-      if (child.image_id) imageUrlMap.value[child.image_id] = `${baseUrl}/assets/${child.image_id}`;
-    });
-  });
-});
-
-function resolveHref(item: NavigationItem) {
-  if (item.link_type === "page") {
-    const slug = (item.page_slug ?? "").replace(/^\/+/, "");
-    return slug === "" ? "/" : `/${slug}`;
-  }
-  return item.external_url || "#";
-}
-
-function isActive(item: NavigationItem) {
-  if (item.link_type !== "page") return false;
-  const slug = (item.page_slug ?? "").replace(/^\/+/, "").replace(/\/+$/, "");
-  if (!slug) return false;
-  return route.path === `/${slug}` || route.path.startsWith(`/${slug}/`);
-}
-
 function hasChildren(item: NavigationItem) {
   return Array.isArray(item.children) && item.children.length > 0;
-}
-
-function anyChildActive(item: NavigationItem) {
-  return hasChildren(item) && (item.children ?? []).some((child) => isActive(child));
 }
 </script>

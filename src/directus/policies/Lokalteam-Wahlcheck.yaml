@@ -278,6 +278,7 @@ permissions:
       - name
       - slug
       - sector
+      - sector_id
       - impact
       - weight
       - feasibility_political
@@ -315,7 +316,7 @@ permissions:
       - background_information
       - election
       - prefill_trigger
-      - sector
+      - sector_id
   - collection: questions
     action: delete
     permissions:
@@ -358,6 +359,7 @@ permissions:
       - background_information
       - election
       - sector
+      - sector_id
   - collection: questions
     action: update
     permissions:
@@ -377,7 +379,7 @@ permissions:
       - title
       - thesis
       - background_information
-      - sector
+      - sector_id
   - collection: ratings_measures
     action: read
     permissions:
@@ -411,3 +413,13 @@ permissions:
       - current_progress
       - source
       - approved
+  - collection: sectors
+    action: read
+    permissions: {}
+    validation: {}
+    presets: null
+    fields:
+      - id
+      - slug
+      - title
+      - icon

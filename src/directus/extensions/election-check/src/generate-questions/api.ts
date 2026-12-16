@@ -31,7 +31,7 @@ interface Measure {
   measure_id: string;
   name?: string;
   description?: string;
-  sector?: string;
+  sector_id?: string | null;
   weight?: string | number;
   feasibility_political?: string | number;
   feasibility_economical?: string | number;
@@ -49,7 +49,7 @@ interface MeasureTemplate {
   measure_id: string;
   title?: string;
   thesis?: string;
-  sector?: string;
+  sector_id?: string | null;
 }
 
 interface MunicipalityScore {
@@ -322,7 +322,7 @@ export default {
         election: election_id,
         title: template.title ?? measure.name ?? measure.measure_id,
         thesis: template.thesis,
-        sector: template.sector ?? measure.sector ?? null,
+        sector_id: template.sector_id ?? measure.sector_id ?? null,
         status: "published",
         sort: i + 1,
       })),

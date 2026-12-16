@@ -1,0 +1,3 @@
+language: en-GB
+key: directus.interfaces.election_actions.no_eligible_measures
+value: No statements were created. Check whether the selected catalogue contains rated measures with a matching statement template.

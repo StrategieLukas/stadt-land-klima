@@ -1,0 +1,52 @@
+collection: sectors
+field: color
+type: string
+meta:
+  collection: sectors
+  conditions: null
+  display: raw
+  display_options: null
+  field: color
+  group: null
+  hidden: false
+  interface: input
+  note: null
+  options:
+    trim: true
+  readonly: false
+  required: false
+  searchable: true
+  sort: 7
+  special: null
+  translations:
+  - language: de-DE
+    translation: Diagrammfarbe
+  - language: en-GB
+    translation: Chart colour
+  - language: it-IT
+    translation: Colore del grafico
+  validation:
+    _or:
+    - color:
+        _null: true
+    - color:
+        _regex: ^#[0-9A-Fa-f]{6}$
+  validation_message: null
+  width: half
+schema:
+  name: color
+  table: sectors
+  data_type: character varying
+  default_value: null
+  max_length: 255
+  numeric_precision: null
+  numeric_scale: null
+  is_nullable: true
+  is_unique: false
+  is_indexed: false
+  is_primary_key: false
+  is_generated: false
+  generation_expression: null
+  has_auto_increment: false
+  foreign_key_table: null
+  foreign_key_column: null

@@ -12,7 +12,6 @@ meta:
   interface: input
   note: null
   options:
-    max: null
     min: 0
     placeholder: null
     step: 1

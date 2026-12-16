@@ -12,6 +12,28 @@ Deployment uses **rootless Podman and Caddy**. Directus stays **11.17.4**.
 
 Designs: https://www.figma.com/design/xOUA8jmhBBreYvmZRdlFSn/Stadt.Land.Klima!
 
+## Editing website pages
+
+Open **Seiten** in Directus. Edit the existing entry for a path or create one
+with a name and a relative slug such as `kampagne/sommer`. Each published path
+can have one owner. The homepage uses `index`.
+
+1. Choose **Markdown** to write in Directus or **blökkli** to edit blocks on
+   the website. Switching preserves the other source. Existing entries with
+   no source selected keep their blocks and legacy HTML fallback.
+2. Use **Standard** for new standalone pages. For a fixed public page like
+   `map` or `projects/submit`, choose **Prepend**, **Append** or **Replace**.
+   Standard leaves a coded page unchanged. Detail routes, redirects, embeds,
+   private workflows and API paths are reserved.
+3. Publish the page record. For blökkli, sign in on the website, open the
+   page and publish the blocks in the editor. An empty replacement keeps
+   the coded page visible to visitors. Restore the original page by
+   selecting Standard or unpublishing the override.
+
+The CMS import creates `spenden` with an editable donation block. Edit its
+eyebrow, title and description inline. Empty text uses the existing localized
+copy. The Betterplace project is shared with the donation widget.
+
 ## Operations CLI
 
 Use the Node version pinned in `.node-version` before installing or running the
@@ -61,7 +83,7 @@ search configuration from `docker/` to `podman/`):
 ```
 
 For an older development Podman, append
-`--unsafe-skip-podman-version-check` to each `stack` command. This explicit,
+`--unsafe-skip-podman-version-check` to each `stack`, `cms` or `cache` command. This explicit,
 development-only option skips the engine version check and prints a warning;
 all other preflights remain required. See [the override instructions](PODMAN.md#unsafe-development-version-override).
 
@@ -71,7 +93,7 @@ before running custom migrations and reports this requirement on an empty databa
 Import the code-first configuration using:
 
 ```bash
-./bin/slk stack compose --env development -- exec -T directus /directus/cli/import-all.sh
+./bin/slk cms import --env development
 ```
 
 Configure the private CLI administrator token in the host Directus dotenv file.
@@ -266,12 +288,15 @@ onboarding and new-team routes go to `community@stadt-land-klima.de`.
 
 For example, configure the local-team department once in Authentik and route all
 three requests to its primary address. Use the department or project group's
-UUID as the value and the existing Directus `team_key` as the key when linking a
-public team card.
+UUID as the value and the Directus Team's `team_key` as the key when linking a
+public Team on `/organisation`. Keys written for the former organisation chart
+(`lokalteams`, `technik`, `kommunikation`, `massnahmen`, `finance`, `steuerkreis`,
+`vorstand`, `kassenwart`) are still accepted for the renamed Teams, so existing
+settings keep working until they are updated.
 
 ```dotenv
-NUXT_MAIL_RECIPIENTS='{"localteam_join":"lokalteams","onboarding":"lokalteams","localteam_registration":"lokalteams","press":"presse@example.org"}'
-NUXT_AUTHENTIK_MAIL_GROUPS='{"lokalteams":"6a4135c0-a7f2-428a-bca3-408e26ca3709"}'
+NUXT_MAIL_RECIPIENTS='{"localteam_join":"localteams","onboarding":"localteams","localteam_registration":"localteams","press":"presse@example.org"}'
+NUXT_AUTHENTIK_MAIL_GROUPS='{"localteams":"6a4135c0-a7f2-428a-bca3-408e26ca3709"}'
 NUXT_AUTHENTIK_URL=https://identity.example.org
 NUXT_AUTHENTIK_TOKEN=
 ```
@@ -399,35 +424,50 @@ see [the recovery guide](bin/PORTABLE_BACKUP.md). Production application release
 coordination and private CMS-origin checkpoints are described in
 [PODMAN.md](PODMAN.md#application-release-coordination).
 
-Run `./bin/slk deploy staging` from the repository root to update staging.
-The command uses the `staging` SSH alias by default; pass `--remote <alias>` for
-another alias, such as `slk-staging`. The alias may log in as `root` or `deploy`;
-the command always continues in the `deploy` login environment. It uses
-`~/stadt-land-klima` and the private `~/.config/slk/staging.env` configuration;
-`--remote-dir` and `--config` select other absolute paths on the host. The tagged
-release fetches `origin/main`, imports the Directus YAML, and verifies the updated
-application. Staging retains application rollback and skips the production RAM
-preflight and verified release checkpoint. Before building, it removes images and
-staged outputs of abandoned release attempts and requires 6 GiB free in the
-Podman image store; when less is available, the error suggests `--local-build`.
-A failed update prints the last lines of its remote systemd unit journal. Before
-the first run, fast-forward the host checkout to the current `origin/main` and
-install the locked CLI dependencies.
+## Staging releases
 
-Add `--local-build` to build on the workstation instead. The command fetches
-`origin/main`, builds the Directus and frontend images and the frontend output in
-a temporary clean worktree, and streams them over SSH to the `deploy` account.
-The host then fetches the same `origin/main` revision, verifies the image labels
-and output fingerprint, and activates without building the application. It needs
-rootless Podman and `podman-compose` on the workstation, no private configuration,
-and about 5 GiB free on the host, because `podman load` holds the archive and
-the extracted layers at the same time. The workstation's runtime base images
+Commit changes directly to the permanent `staging` branch unless another branch
+is explicitly requested. Push the verified changes to `origin/staging` before
+deploying. To keep the application builds off the staging host, run this from
+the repository root on the workstation.
+
+```bash
+./bin/slk deploy staging --local-build
+```
+
+The command fetches `origin/staging` and builds the Directus and frontend images
+and frontend output in a temporary clean worktree. It streams them over SSH to
+the `deploy` account. The host checks out `staging`, verifies the same revision,
+image labels and output fingerprint, then imports Directus YAML and verifies the
+running application. If the branch advances during the transfer, rerun the command.
+
+The workstation needs rootless Podman and `podman-compose`. Builds use the
+checked-in inputs without private configuration. The runtime base images
 (`slk-runtime-env`, `slk-podman-{directus,frontend}-runtime:local`) are rebuilt
-from `origin/main` when their inputs differ. A changed `origin/main` between
-transfer and update is refused; rerun the command. Production never accepts
-workstation-built images. The host imports through its own checkout, so that
-checkout must already contain `slk prebuilt`: fast-forward it to `origin/main`
-once, as for the first run, before the first `--local-build`.
+when their inputs differ. The staging image import requires at least 3 GiB
+free after retention. Podman buffers the archive and then extracts new layers
+on the same disk. A previous import exhausted 3.3 GiB, so allow extra space
+when many layers change. Omitting `--local-build` builds on the server and requires
+6 GiB free. Both paths prune abandoned releases, retain application rollback and
+skip the production RAM preflight and verified release checkpoint. A failed
+update prints the last lines of its remote systemd unit journal.
+
+The command uses the `staging` SSH alias by default. Use `--remote <alias>` to
+select another alias. Root and deploy logins both use the `deploy` login
+environment. The default checkout is `~/stadt-land-klima` and the private
+configuration is `~/.config/slk/staging.env`. Use `--remote-dir` and `--config`
+for other absolute host paths.
+
+Before the first release, the clean server checkout must contain the updater
+that uses `origin/staging`. As `deploy`, add `staging` to the remote's tracked
+branches if the clone has a restricted fetch list, fetch it, switch to the
+tracking branch and install the locked CLI dependencies. Verify the checkout
+against the reviewed revision before running the updater.
+
+## Production releases
+
+Promote a reviewed release by merging `staging` into `main` and pushing `main`.
+Production builds on the server from `origin/main` and refuses prebuilt imports.
 
 After the one-time [production updater installation](docs/PRODUCTION_UPDATE.md),
 run as deploy from the repository root:

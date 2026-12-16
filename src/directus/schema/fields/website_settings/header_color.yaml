@@ -1,0 +1,64 @@
+collection: website_settings
+field: header_color
+type: string
+meta:
+  collection: website_settings
+  conditions: null
+  display: null
+  display_options: null
+  field: header_color
+  group: null
+  hidden: false
+  interface: select-dropdown
+  note: Die Tönung passt sich dem hellen und dunklen Design an. Ohne Auswahl bleibt die Kopfzeile neutral.
+  options:
+    choices:
+      - text: Neutral / Neutral / Neutro
+        value: neutral
+      - text: Grün / Green / Verde
+        value: green
+      - text: Blau / Blue / Blu
+        value: blue
+      - text: Orange / Orange / Arancione
+        value: orange
+  readonly: false
+  required: false
+  searchable: true
+  sort: 11
+  special: null
+  translations:
+    - language: de-DE
+      translation: Farbe der Kopfzeile
+    - language: en-GB
+      translation: Header background
+    - language: it-IT
+      translation: Sfondo dell’intestazione
+  validation:
+    _or:
+      - header_color:
+          _null: true
+      - header_color:
+          _in:
+            - neutral
+            - green
+            - blue
+            - orange
+  validation_message: Bitte wähle eine Farbe aus der Liste.
+  width: half
+schema:
+  name: header_color
+  table: website_settings
+  data_type: character varying
+  default_value: null
+  max_length: 20
+  numeric_precision: null
+  numeric_scale: null
+  is_nullable: true
+  is_unique: false
+  is_indexed: false
+  is_primary_key: false
+  is_generated: false
+  generation_expression: null
+  has_auto_increment: false
+  foreign_key_table: null
+  foreign_key_column: null

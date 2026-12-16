@@ -1,32 +1,32 @@
+import { coalescePublicRead } from "../../utils/coalescePublicRead";
 import { cmsRows } from "~/server/utils/cmsValue";
-import { queryChoice, queryText } from "~/server/utils/publicQuery";
-import { sectors } from "~/shared/domain";
+import { queryText } from "~/server/utils/publicQuery";
+import { SectorSlugSchema } from "~/shared/contracts/sectors";
+import { projectMeasureSector } from "../../utils/measureSectors";
 import { z } from "zod";
 import { MeasureSchema } from "~/shared/contracts/municipality";
 
 import { parseCms } from "~/server/utils/parseCms";
 import { readItems } from "@directus/sdk";
-import { createError, defineEventHandler, getQuery, setResponseHeader } from "h3";
+import { createError, defineEventHandler, getQuery, setResponseHeader, type H3Event } from "h3";
 import { createDirectusServerClient } from "../../utils/directusServerClient";
-import { readMunicipalityCatalogs, catalogForRequest, publicMeasureFields } from "../../utils/municipalityPageData";
+import { readPublicCatalogs, catalogForRequest, publicMeasureFields } from "../../utils/municipalityPageData";
 
 const measureFields = publicMeasureFields;
 
-export default defineEventHandler(async (event) => {
-  setResponseHeader(event, "Cache-Control", "public, max-age=60");
+async function readMeasures(event: H3Event, query: Record<string, unknown>) {
   const client = createDirectusServerClient(event);
-  const query = getQuery(event);
 
-  const catalogs = await readMunicipalityCatalogs(client, event);
+  const catalogs = await readPublicCatalogs(event);
   const selectedCatalog = catalogForRequest(catalogs, query.v, false);
 
   const filter: Record<string, unknown> = {
     catalog_version: { _eq: selectedCatalog.id },
     status: { _eq: "published" },
   };
-  const sector = queryChoice(query.sector, sectors);
-  if (sector) {
-    filter.sector = { _eq: sector };
+  const sector = SectorSlugSchema.safeParse(query.sector);
+  if (sector.success) {
+    filter.sector_id = { slug: { _eq: sector.data } };
   }
   const search = queryText(query.search, 200);
   if (search) {
@@ -47,5 +47,20 @@ export default defineEventHandler(async (event) => {
     .then(cmsRows);
 
   if (measures.length > 500) throw createError({ statusCode: 502, statusMessage: "Measure limit exceeded" });
-  return { measures: parseCms(z.array(MeasureSchema), measures, event, "measures"), catalogVersion: selectedCatalog };
+  return {
+    measures: parseCms(z.array(MeasureSchema), measures.map(projectMeasureSector), event, "measures"),
+    catalogVersion: selectedCatalog,
+  };
+}
+
+const readCurrent = coalescePublicRead((event) => readMeasures(event, {}));
+
+export default defineEventHandler(async (event) => {
+  const query = getQuery(event);
+  const result =
+    query.v === undefined && query.sector === undefined && query.search === undefined
+      ? await readCurrent(event)
+      : await readMeasures(event, query);
+  setResponseHeader(event, "Cache-Control", "public, max-age=60");
+  return result;
 });

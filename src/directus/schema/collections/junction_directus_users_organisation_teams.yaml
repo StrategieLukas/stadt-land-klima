@@ -1,0 +1,30 @@
+collection: junction_directus_users_organisation_teams
+meta:
+  accountability: all
+  archive_app_filter: true
+  archive_field: null
+  archive_value: null
+  collapse: open
+  collection: junction_directus_users_organisation_teams
+  color: null
+  display_template: null
+  group: admin_tools
+  hidden: true
+  icon: link
+  item_duplication_fields: null
+  note: null
+  preview_url: null
+  singleton: false
+  sort: 6
+  sort_field: null
+  translations:
+    - language: de-DE
+      translation: Team-Mitgliedschaften
+    - language: en-GB
+      translation: Team memberships
+    - language: it-IT
+      translation: Appartenenze ai team
+  unarchive_value: null
+  versioning: false
+schema:
+  name: junction_directus_users_organisation_teams

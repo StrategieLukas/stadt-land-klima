@@ -1,0 +1,48 @@
+collection: website_settings
+field: logo
+type: uuid
+meta:
+  collection: website_settings
+  conditions: null
+  display: image
+  display_options: null
+  field: logo
+  group: null
+  hidden: false
+  interface: file
+  note: Logo für Kopf- und Fußzeile aus dem Ordner „public“ (SVG, PNG, WebP oder JPEG). Empfohlenes Seitenverhältnis 3:1.
+  options:
+    folder: 93b050e4-c731-44f9-8b5e-8b7d8e3faea6
+  readonly: false
+  required: false
+  searchable: true
+  sort: 9
+  special:
+    - file
+  translations:
+    - language: de-DE
+      translation: Logo
+    - language: en-GB
+      translation: Logo
+    - language: it-IT
+      translation: Logo
+  validation: null
+  validation_message: null
+  width: half
+schema:
+  name: logo
+  table: website_settings
+  data_type: uuid
+  default_value: null
+  max_length: null
+  numeric_precision: null
+  numeric_scale: null
+  is_nullable: true
+  is_unique: false
+  is_indexed: false
+  is_primary_key: false
+  is_generated: false
+  generation_expression: null
+  has_auto_increment: false
+  foreign_key_table: directus_files
+  foreign_key_column: id

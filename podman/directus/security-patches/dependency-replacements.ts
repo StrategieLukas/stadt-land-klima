@@ -1,6 +1,12 @@
 /** Reviewed runtime replacements, original versions must match the pinned image. */
 export const dependencyReplacements = [
   {
+    name: "@ai-sdk/openai-compatible",
+    original: "2.0.35",
+    replacement: "@ai-sdk/openai-compatible",
+    version: "2.0.96",
+  },
+  {
     name: "@ai-sdk/provider-utils",
     original: "4.0.19",
     replacement: "slk-ai-sdk-provider-utils-4",
@@ -95,6 +101,12 @@ export const dependencyReplacements = [
     original: "5.0.5",
     replacement: "slk-brace-expansion-5",
     version: "5.0.13",
+  },
+  {
+    name: "braintrust",
+    original: "3.3.0",
+    replacement: "slk-braintrust-3",
+    version: "3.44.0",
   },
   {
     name: "browserslist",
@@ -258,6 +270,9 @@ export const dependencyReplacements = [
     replacement: "slk-sanitize-html-2",
     version: "2.18.2",
   },
+  { name: "semver", original: "7.5.4", replacement: "semver", version: "7.8.6" },
+  { name: "semver", original: "7.7.2", replacement: "semver", version: "7.8.6" },
+  { name: "semver", original: "7.7.3", replacement: "semver", version: "7.8.6" },
   {
     name: "serialize-javascript",
     original: "7.0.3",
@@ -293,6 +308,12 @@ export const dependencyReplacements = [
     original: "7.5.13",
     replacement: "tar",
     version: "8.1.2",
+  },
+  {
+    name: "tedious",
+    original: "18.6.1",
+    replacement: "slk-tedious-18",
+    version: "20.4.4",
   },
   {
     name: "terser",

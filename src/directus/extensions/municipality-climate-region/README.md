@@ -40,12 +40,12 @@ limited to 1 MiB. Batches read 100 rows at a time; overlapping jobs and lookups 
 coalesced within the Directus process. Errors are logged without upstream bodies
 or credentials.
 
-Build with `npm install` and `npm run build`, restart Directus, then apply the
+Follow the [workspace installation steps](../../../../docs/CHECKS.md#building-directus-extensions), run `npm --prefix src/directus/extensions run build --workspace municipality-climate-region` from the repository root, restart Directus, then apply the
 checked field, private read policies, translations and manual flow from the
 repository root:
 
 ```bash
-./bin/slk stack compose --env development -- exec directus /directus/cli/import-all.sh
+./bin/slk cms import --env development
 ```
 
 The frontend displays the checked climate-region field in the municipality
