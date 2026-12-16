@@ -1,7 +1,7 @@
 /** Exact, dated dispositions. New advisories/versions never inherit an exception. */
 // Reassessed against current upstream advisories and rebuilt-image controls on
-// 2026-12-07. See PROJECT_DECISIONS.md for evidence and version constraints.
-export const IMAGE_REVIEW_EXPIRES = "2026-12-14";
+// 2026-12-15. See PROJECT_DECISIONS.md for evidence and version constraints.
+export const IMAGE_REVIEW_EXPIRES = "2026-12-22";
 export const IMAGE_ADVISORY_REVIEW = [
   {
     name: "directus",
