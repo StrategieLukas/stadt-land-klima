@@ -231,6 +231,7 @@
 </template>
 
 <script setup lang="ts">
+import { cmsImageUrl } from "~/shared/webImage";
 import type { PropType } from "vue";
 import type { NavigationItem } from "~/types/components/navigation";
 
@@ -333,7 +334,7 @@ onMounted(() => {
   const allItems = [...safeItems.value, ...safeItems.value.flatMap((i) => i.children || [])];
   allItems.forEach((item) => {
     if (item.image_id && !imageUrlMap.value[item.image_id]) {
-      imageUrlMap.value[item.image_id] = `${baseUrl}/assets/${item.image_id}`;
+      imageUrlMap.value[item.image_id] = cmsImageUrl(baseUrl, item.image_id, 720);
     }
   });
   document.addEventListener("click", handleOutsideClick);

@@ -49,18 +49,21 @@
         <i>{{ byline }}</i>
       </p>
 
-      <!-- Image and Image Credits (Passing the expected maxwidth of 960 for mobile to avoid fetching excessively large images)-->
+      <!-- Image and credits -->
       <div class="relative mb-4">
-        <SmartImg
-          v-if="image_id"
-          priority
-          :asset-id="image_id"
-          :is-raster="image_is_raster"
-          :alt="title"
-          :width="960"
-          fit="cover"
-          img-class="object-cover w-full h-full"
-        />
+        <picture v-if="image_id" class="contents">
+          <source media="(width >= 64rem)" :srcset="hiddenImage" />
+          <SmartImg
+            priority
+            :asset-id="image_id"
+            :is-raster="image_is_raster"
+            :alt="title"
+            :width="960"
+            sizes="100vw"
+            fit="cover"
+            img-class="object-cover w-full h-full"
+          />
+        </picture>
         <div
           v-if="organisation && (organisation.logo || organisation.logo_dark)"
           class="clip-triangle absolute top-0 right-0 flex h-32 w-32 items-center justify-center bg-(--slk-surface)"
@@ -150,14 +153,19 @@
         <div>
           <div class="flex h-48 w-full items-center justify-center rounded-lg bg-gray-200">
             <span v-if="!image_id" class="text-gray-500">{{ $t("generic.loading") }}</span>
-            <SmartImg
-              v-if="image_id"
-              :asset-id="image_id"
-              :is-raster="image_is_raster"
-              :alt="title"
-              fit="cover"
-              img-class="w-full h-full object-cover rounded-lg"
-            />
+            <picture v-if="image_id" class="contents">
+              <source media="(width < 64rem)" :srcset="hiddenImage" />
+              <SmartImg
+                priority
+                :asset-id="image_id"
+                :is-raster="image_is_raster"
+                :alt="title"
+                :width="960"
+                sizes="33vw"
+                fit="cover"
+                img-class="w-full h-full object-cover rounded-lg"
+              />
+            </picture>
           </div>
           <p v-if="image_credits" class="text-center text-xs text-gray-500 italic">{{ image_credits }}</p>
         </div>
@@ -287,6 +295,9 @@ import MarkdownIt from "markdown-it";
 import { sanitizeHtml } from "~/utils/sanitizeHtml";
 import { useReferrer } from "~/composables/useReferrer";
 
+// Both layouts are in the server HTML. Resolve the hidden layout locally
+// before the browser preloads an image, even with its cache disabled.
+const hiddenImage = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
 const md = new MarkdownIt();
 const { $t, $locale } = useNuxtApp();
 const { backHref, backLabel } = useReferrer("/projects", $t("navigation.return_to_overview"));

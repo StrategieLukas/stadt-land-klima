@@ -113,10 +113,12 @@
           </div>
 
           <div v-if="measureImageId" class="mb-2 overflow-hidden rounded-xl">
-            <img
-              :src="`${directusUrl}/assets/${encodeURIComponent(measureImageId)}?width=900&quality=80`"
+            <SmartImg
+              priority
+              :asset-id="measureImageId"
+              :width="900"
               :alt="measure.name"
-              class="block h-auto w-full"
+              img-class="block h-auto w-full"
             />
           </div>
           <p v-if="measureImageCredits" class="mb-6 text-center text-xs text-gray-500 italic">
@@ -204,8 +206,6 @@ const route = useRoute();
 const slug = routeSlug(route.params.slug);
 if (!slug) throw createError({ statusCode: 404, statusMessage: "Measure not found" });
 const router = useRouter();
-const config = useRuntimeConfig();
-const directusUrl = config.public.clientDirectusUrl;
 const detailSector = computed(() => {
   return typeof route.query.sector === "string" && route.query.sector
     ? route.query.sector

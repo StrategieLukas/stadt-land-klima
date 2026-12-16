@@ -227,6 +227,12 @@ rollback. Commands are in [the deployment runbook](DEPLOYMENT_CHECKLIST.md).
   folder selections and non-image uploads stay as supplied. Frontend-Public
   reads only the public folder. Native raster upload and import decode and
   re-encode JPEG, PNG and WebP under the pinned runtime before storage.
+  Incoming files up to 5,000,000 bytes keep their resolution. Larger ones
+  have a single stored version capped at 2,560 pixels per side and 5,000,000
+  bytes. A second resize from the input handles dense images that exceed
+  that byte budget. Both passes preserve aspect ratio and format. The existing
+  20 MiB, 40 million pixel, 100 frame and four concurrent upload limits apply.
+  The website requests cached, size-specific WebP images through Directus.
 - Election mail requires an approved input fingerprint and a persistent
   reservation before delivery. Recipient links are never copied to an
   administrative CC. Ordinary visitor result addresses contain no answer
@@ -250,6 +256,15 @@ cache miss. Skip range requests, nonlocal sources and
 other formats. Require a single PNG image and enforce the existing pixel,
 dimension and concurrency limits. A failed inspection preserves the rejection.
 No metadata write or original-file fallback is permitted.
+
+A full-resolution upload can be small in bytes and exceed the 6,000-pixel
+source limit. For these new uploads only, create a bounded web source in the
+same local storage location using the file's UUID prefix and `__slk_web`
+suffix. Directus replaces and deletes it with the file. On a transform cache
+miss, after access checks, verify the web source's size, format and dimensions
+and transform only those inspected bytes. A missing or invalid web source
+leaves the original dimension rejection in place. Direct downloads still
+read the full-resolution sanitized file. Existing uploads are unchanged.
 
 Compose forces response caching and TUS off, production WebSocket/MCP entrypoints
 off, and limits asset transforms (`SLK_ASSET_TRANSFORM_CONCURRENCY`, default 8).

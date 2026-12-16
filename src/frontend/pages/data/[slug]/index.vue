@@ -337,6 +337,7 @@
 </template>
 
 <script setup lang="ts">
+import { cmsImageUrl } from "~/shared/webImage";
 import { clientDiagnostic } from "~/shared/securityLog";
 
 import { parseGeoCenter } from "~/shared/contracts/geometry";
@@ -676,7 +677,7 @@ function prepareIconSvg(raw: string) {
 
 const heroBackgroundImage = computed(() => {
   if (municipalityImageId.value) {
-    return `${runtimeConfig.public.clientDirectusUrl}/assets/${municipalityImageId.value}?width=1200&quality=80&fit=cover`;
+    return cmsImageUrl(runtimeConfig.public.clientDirectusUrl, municipalityImageId.value, 1200);
   }
   return findAreaImageUrl(area.value);
 });

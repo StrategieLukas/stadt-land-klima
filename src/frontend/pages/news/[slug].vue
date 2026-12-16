@@ -41,6 +41,7 @@
                 :is-raster="isRaster(item.image.type)"
                 :alt="item.title"
                 :width="900"
+                sizes="(min-width: 768px) 768px, 100vw"
                 img-class="w-full h-auto block"
               />
             </div>

@@ -185,6 +185,15 @@ asset link can work while its page is still a draft. Choose a restricted
 folder at upload time for any image that must stay private. Moving a page
 back to draft does not withdraw its images.
 
+Keep a separate copy before uploading if you need the original for print or
+editing. Directus strips embedded metadata from new JPEG, PNG and WebP files.
+It preserves the resolution through 5 MB (5,000,000 incoming bytes). Above
+that threshold it saves only the reduced image, up to 2,560 pixels on its
+longest side and 5 MB. This also applies to replacements and URL imports.
+Web pages request smaller versions as needed. Retain the `__slk_web` files
+with their corresponding uploads when restoring a backup. They allow web
+display of full-resolution images larger than the transformer's input limit.
+
 When publishing a localteam assessment, record the contributor or organisation,
 assessment date, catalogue and methodology version, sources and review scope.
 Distinguish source checks from independent verification. Record the revision,
