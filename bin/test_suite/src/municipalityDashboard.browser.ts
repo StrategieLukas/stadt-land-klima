@@ -16,7 +16,7 @@ const { fromGeojsonVt } = (await import(
 )) as { fromGeojsonVt: typeof FromGeojsonVt };
 import { overviewFixture, histogramFixture, municipalityFixture } from "./fixtures/municipalityOverview.js";
 import type { MunicipalityOverview } from "../../../src/frontend/shared/contracts/municipalityOverview.js";
-import { launchBrowser, newContext, collectPublicPageErrors } from "./lib/browser.js";
+import { launchBrowser, newContext, collectPublicPageErrors, waitForHydration } from "./lib/browser.js";
 import { waitFor } from "./lib/wait.js";
 
 // Isolated HTTP fixtures exercise the actual Nuxt pages and shared components.
@@ -28,6 +28,14 @@ const appPort = Number(process.env.SLK_DASHBOARD_TEST_PORT ?? "8080");
 const origin = `http://127.0.0.1:${appPort}`;
 let upstream = "";
 let histogramStale = false;
+let manifestRequests = 0;
+function gate() {
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return { pending, release };
+}
 let edition = 1;
 const upstreamUrl = (path: string) => `${upstream}${path.replace(/^\/api\/stadtlandzahl/, "")}`;
 function context(metric = "power", scope = "DE"): MunicipalityOverview {
@@ -106,6 +114,8 @@ const tileIndex = new GeoJSONVT(
   { extent: 4096 },
 );
 const navigation = [
+  { id: "data-link", label: "Daten", link_type: "page", page_slug: "data" },
+  { id: "jobs-link", label: "Jobs", link_type: "page", page_slug: "jobs" },
   {
     id: "explore",
     label: "Entdecken",
@@ -202,7 +212,8 @@ const fixtureServer = createServer((request, response) => {
     );
   }
   if (url.pathname.startsWith("/indexes/")) return json({ message: "Fixture search is unavailable" }, 503);
-  if (url.pathname === "/api/manifests/collections-index")
+  if (url.pathname === "/api/manifests/collections-index") {
+    manifestRequests++;
     return json({
       collections: [
         {
@@ -216,6 +227,7 @@ const fixtureServer = createServer((request, response) => {
         { id: "population-density", title: { "de-DE": "Bevölkerungsdichte" }, description: {}, sector: "general" },
       ],
     });
+  }
   if (url.pathname === "/api/collections/wind-turbines/overview/") {
     const metric = url.searchParams.get("metric") ?? "power";
     if (!["power", "second-metric"].includes(metric)) return json({ code: "invalid_metric" }, 400);
@@ -380,7 +392,15 @@ try {
     { encoding: "utf8" },
   );
   assert.equal(curl.stdout, "200");
-  assert(!readFileSync(new URL("data.html", report), "utf8").includes("fixture-private-token"));
+  const html = readFileSync(new URL("data.html", report), "utf8");
+  assert(!html.includes("fixture-private-token"));
+  assert.equal(manifestRequests, 0, "SSR must not wait for SLZ");
+  const shell = html.split("<main")[1]?.split("</main>")[0] ?? "";
+  assert.match(shell, /Datenanalysen/);
+  assert.match(shell, /id="data-collections"/);
+  assert.match(shell, /id="data-map"/);
+  assert.match(shell, /aria-busy="true"/);
+  assert.doesNotMatch(shell, /Die Übersicht der Datenprodukte ist gerade nicht verfügbar/);
   console.log(`curl ${origin}/data: HTTP 200 with isolated fixtures; private service token absent from HTML.`);
   browser = await launchBrowser(true);
   const errors: string[] = [];
@@ -408,8 +428,18 @@ try {
         });
       `);
     }
+    let catalog = gate();
+    const histogram = gate();
+    const regions = gate();
+    const metadata = gate();
+    const requested = new Set<string>();
     await page.route("**/api/stadtlandzahl/**", async (route) => {
       const url = new URL(route.request().url());
+      requested.add(url.pathname);
+      if (url.pathname.endsWith("/collections-index")) await catalog.pending;
+      if (url.pathname.endsWith("/wind-turbines/")) await metadata.pending;
+      if (url.pathname.endsWith("/regions/")) await regions.pending;
+      if (url.pathname.endsWith("/histogram/")) await histogram.pending;
       const reply = await fetch(`${upstream}${url.pathname.replace(/^\/api\/stadtlandzahl/, "")}${url.search}`);
       const contentType = reply.headers.get("content-type") ?? "application/json";
       const body = Buffer.from(await reply.arrayBuffer());
@@ -421,7 +451,58 @@ try {
     });
     await page.goto(`${origin}/data`, { waitUntil: "domcontentloaded" });
     await page.getByText("Verteilung der Gemeinden", { exact: true }).waitFor({ timeout: 60000 });
-    await page.locator("#data-explorer canvas").first().waitFor({ timeout: 30000 });
+    const frame = page.locator('#data-map [aria-busy="true"]');
+    await frame.waitFor();
+    assert(await page.locator("main h1").isVisible());
+    assert.equal(await page.locator("#data-collections").getAttribute("aria-busy"), "true");
+    if (width === 768)
+      assert.equal(
+        await frame
+          .locator("div")
+          .first()
+          .evaluate((el) => getComputedStyle(el).animationName),
+        "none",
+      );
+    await page.screenshot({ path: fileURLToPath(new URL(`loading-${width}.png`, report)) });
+    catalog.release();
+    await page.locator(".municipality-overview-map").waitFor();
+    await waitFor(
+      "concurrent metadata, regions and histogram",
+      async () =>
+        ["wind-turbines/", "overview/regions/", "histogram/"].every((suffix) =>
+          [...requested].some((path) => path.endsWith(suffix)),
+        ),
+      { intervalMs: 30, timeoutMs: 6000 },
+    );
+    const states = page.getByLabel("Bundesland", { exact: true });
+    assert(await states.isDisabled());
+    assert(await page.getByLabel("Gemeinde suchen", { exact: true }).isEnabled());
+    assert.equal(await page.locator(".data-dashboard-information").getAttribute("aria-busy"), "true");
+    if (width !== 768) await page.locator(".municipality-overview-map canvas").waitFor();
+    regions.release();
+    await states.locator("option[value='080000000000']").waitFor({ state: "attached" });
+    assert(await states.isEnabled());
+    metadata.release();
+    histogram.release();
+    await page.locator("#data-explorer .slk-vega-chart canvas").waitFor({ timeout: 30000 });
+    if (width === 1280) {
+      // Re-enter via Nuxt while the new manifest is unresolved.
+      await page.locator('a[data-nav-destination][href="/jobs"]:visible').first().click();
+      await page.locator("#data-explorer").waitFor({ state: "detached" });
+      catalog = gate();
+      requested.clear();
+      await page.locator('a[data-nav-destination][href="/data"]:visible').first().click();
+      await frame.waitFor();
+      assert(await page.locator("main h1").isVisible());
+      assert.equal(await page.locator("#data-product-picker button").count(), 0);
+      await waitFor(
+        "manifest revalidation on return",
+        async () => requested.has("/api/stadtlandzahl/api/manifests/collections-index"),
+        { intervalMs: 30, timeoutMs: 5000 },
+      );
+      catalog.release();
+      await page.locator("#data-explorer .slk-vega-chart canvas").waitFor();
+    }
     if (width === 768) {
       await page
         .getByText(
@@ -451,7 +532,7 @@ try {
         await canvas.tap({ position });
         return detailLink.isVisible();
       });
-      assert.equal(await detailLink.getAttribute("href"), "/data/stadtkreis_stuttgart/wind-turbines");
+      assert.equal(await detailLink.getAttribute("href"), "/data/stadtkreis_stuttgart#wind-turbines");
       await page
         .getByRole("region", { name: "Karte der kommunalen Kennwerte" })
         .first()
@@ -465,7 +546,7 @@ try {
     await dialog.getByRole("link", { name: /Stuttgart/ }).waitFor();
     assert.equal(
       await dialog.getByRole("link", { name: /Stuttgart/ }).getAttribute("href"),
-      "/data/stadtkreis_stuttgart/wind-turbines",
+      "/data/stadtkreis_stuttgart#wind-turbines",
     );
     await dialog.getByRole("button", { name: "Weitere Gemeinden laden" }).click();
     await dialog.getByRole("link", { name: /Böblingen/ }).waitFor();
@@ -481,7 +562,10 @@ try {
     console.log(width, "selection passed");
     await page.getByRole("combobox", { name: "Kennwert", exact: true }).selectOption("second-metric");
     await page.waitForURL(/metric=second-metric/);
-    await page.getByRole("heading", { name: /Zweiter Kennwert/ }).waitFor();
+    await page
+      .locator('select[aria-label="Kennwert"] option:checked')
+      .filter({ hasText: "Zweiter Kennwert" })
+      .waitFor({ state: "attached" });
     assert.equal(new URL(page.url()).searchParams.get("color"), "continuous");
     console.log(width, "metric passed", page.url());
     await page.goBack();
@@ -572,7 +656,13 @@ try {
         .waitFor();
       await page.locator("#data-explorer .slk-vega-chart canvas").first().waitFor();
       console.log(width, "snapshot recovery passed");
-      await page.goto(`${origin}/data/stadtkreis_stuttgart/wind-turbines`, { waitUntil: "domcontentloaded" });
+      const detail = await page.goto(`${origin}/data/stadtkreis_stuttgart/wind-turbines`, {
+        waitUntil: "domcontentloaded",
+      });
+      assert(detail && detail.ok());
+      assert.match(await detail.text(), /class="chart-ssr-preview/);
+      await page.locator(".slk-vega-chart canvas").first().waitFor({ timeout: 60000 });
+      await waitForHydration(page);
       await page.getByText("Wertebereich auswählen", { exact: true }).waitFor({ timeout: 30000 });
       await page.getByText("Wertebereich auswählen", { exact: true }).click();
       await page.getByRole("button", { name: "0–10 · 2", exact: true }).click();

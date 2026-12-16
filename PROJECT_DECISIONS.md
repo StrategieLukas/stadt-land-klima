@@ -985,10 +985,17 @@ links from the explorer open `/data/{canonicalMunicipalitySlug}#{collectionId}`;
 the municipality resolver retains ARS-disambiguated slug identity. Fragment-only
 navigation does not remount the municipality page or start a route-loading state.
 
-Overview, full selected-product metadata, regions and interactive histogram feeds
-use keyed Nuxt async data and reuse SSR payloads at hydration. The checked collection
-endpoint's existing `metadata_only=true` response loads alongside the overview;
-obsolete requests cancel and collection identity is checked before display.
+Only the CMS visibility check blocks the `/data` dashboard. SSR returns the
+localized introduction and panel frames, or the construction notice. The browser
+loads the manifest after mounting and starts `metadata_only=true` and the overview
+in parallel for the selected visible product. After validating the overview,
+the map, histogram, state list and applicable district list can load independently.
+Changing the selection cancels obsolete reads. Each response must match its
+request or snapshot. A 409 triggers one overview revalidation per stale snapshot
+and clears the affected selection. Navigation relies on normal HTTP cache rules,
+including SLZ's no-store responses. The one-time handoff during URL normalization
+cannot satisfy a later visit.
+
 The product information row renders complete product, ordered narrative-step,
 overview-visual and active-metric descriptions. Whitespace-normalized exact duplicate
 paragraphs and headings are removed; distinct explanations remain. Metadata failure
@@ -998,7 +1005,7 @@ and duplicate attribution are omitted; map attribution remains available even if
 WebGL fails. Municipality product catalogues/anchors and the
 first product's metadata/render/summary arrive through SSR; other sections load
 near the viewport or when targeted by a fragment. Standalone product URLs keep
-working with parallel SSR product reads. Collection charts render sanitized SVG
+working with parallel SSR product reads. Detail charts render sanitized SVG
 previews for both themes during SSR and replace them atomically with an interactive
 client canvas in the reserved frame. MapLibre remains client-rendered. The overview map placeholder uses the same bordered
 frame and explicit full-width sizing as the rendered map, including the portrait

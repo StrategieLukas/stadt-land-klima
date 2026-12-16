@@ -468,7 +468,13 @@ References: [diagram](../src/frontend/components/Organisation/FlowerDiagram.vue)
   smaller screens use `clamp(320px, 60svh, 520px)`. Keep the gray initial loading
   pulse and reduced-motion support. Missing published overview capability has a
   static translated pending screen; errors retain a distinct recovery state.
-- Chart SSR previews exist in both palettes and swap atomically to the live
+- After the CMS visibility check, render the `/data` introduction and dashboard
+  frames without waiting for SLZ. Use the same responsive product matrix and
+  104px card height for placeholders. Show loading, empty and error states
+  separately. Enable state and district selectors independently as their options
+  arrive. The histogram must never hold back the map or the rest of the page.
+  Keep the translated construction notice free of dashboard requests.
+- Detail chart SSR previews exist in both palettes and swap atomically to the live
   chart inside its reserved frame. Theme changes update the existing chart
   without blanking, refetching, recompiling or losing zoom/selection. Histogram
   loading reserves the chart height without an extra visible loading row.

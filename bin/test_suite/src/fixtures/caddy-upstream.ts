@@ -1,6 +1,14 @@
 /** Disposable Caddy integration upstream. Never included in application images. */
 import { createServer } from "node:http";
 const frontend = createServer((request, response) => {
+  if (request.url?.startsWith("/_nuxt/fixture.") || request.url === "/api/fixture.js") {
+    response.setHeader("Content-Type", request.url.endsWith(".css") ? "text/css" : "text/javascript");
+    response.setHeader(
+      "Cache-Control",
+      request.url.startsWith("/_nuxt/") ? "public, max-age=31536000, immutable" : "no-store",
+    );
+    return response.end("/* public bundle */".repeat(256));
+  }
   if (request.url === "/_test/cms-up") {
     cms.listen(9001, "0.0.0.0", () => response.end("started"));
     return;
