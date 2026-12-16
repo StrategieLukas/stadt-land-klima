@@ -971,7 +971,6 @@ export const translationKeys = [
   "pages.page_category.municipality_rating",
   "pages.page_category.outreach_and_network",
   "pages.page_category.structures_and_legal",
-  "privacy.analytics.optional",
   "privacy_policy.title",
   "projects.empty_placeholder",
   "projects.filters.acceptance",

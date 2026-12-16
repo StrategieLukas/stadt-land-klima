@@ -984,11 +984,15 @@ test("pinned analytics retains normal delivery and drops candidate/preview event
     fetch: true,
     localStorage: {},
     navigator: {},
-    history: {},
+    history: {
+      pushState(_state: unknown, _title: string, url: string) {
+        location.href = new URL(url, location).href;
+      },
+    },
     addEventListener() {},
     innerHeight: 100,
   };
-  const browserDocument = { cookie: "" };
+  let referrer = "";
   runInNewContext(script, {
     window,
     location,
@@ -1003,46 +1007,47 @@ test("pinned analytics retains normal delivery and drops candidate/preview event
       return { status: 202 };
     },
     document: {
-      get cookie() {
-        return browserDocument.cookie;
-      },
       currentScript: {
         src: "https://example.org" + plausibleManifest.src,
         getAttribute: (name: string) =>
           name === "data-api" ? "https://analytics.example.org/api/event" : "example.org",
       },
       visibilityState: "visible",
-      referrer: "",
+      get referrer() {
+        return referrer;
+      },
       documentElement: {},
       addEventListener() {},
       hasFocus: () => true,
     },
   });
-  assert.equal(calls.length, 0, "analytics requires an explicit preference");
-  browserDocument.cookie = "slk_analytics=1";
-  window.plausible("pageview");
-  assert.equal(calls.length, 1);
+  assert.equal(calls.length, 1, "the first public pageview needs no preference cookie");
+  assert.equal(calls[0].body.n, "pageview");
+  assert.equal(calls[0].body.u, location.href);
   assert.equal(calls[0].url, "https://analytics.example.org/api/event");
   for (const path of [
     "/elections/thesen/private",
     "/elections/thesen#token=secret",
     "/municipalities/test?preview=secret",
     "/public?blokkliPreview=1",
+    "/public?preview_token=secret",
+    "/public?token=secret",
     "/public#access_token=secret",
     "/elections/wahlcheck/example?share=profile",
     "/elections/wahlcheck/example#share=profile",
     "/embed/wahlcheck/example#share=profile",
   ]) {
-    location.href = "https://example.org" + path;
+    window.history.pushState(null, "", path);
     window.plausible("pageview");
   }
   assert.equal(calls.length, 1);
-  location.href = "https://example.org/public-again";
+  window.history.pushState(null, "", "/public-again");
+  assert.equal(calls.length, 2, "public tracking resumes on navigation without a second tracker");
+  assert.equal(calls[1].body.u, location.href);
+  referrer = "https://example.org/elections/wahlcheck/example?share=profile";
   window.plausible("pageview");
-  assert.equal(calls.length, 2);
-  browserDocument.cookie = "";
-  window.plausible("pageview");
-  assert.equal(calls.length, 2, "withdrawing consent also stops an already loaded tracker");
+  window.plausible("engagement");
+  assert.equal(calls.length, 2, "sensitive referrers suppress pageviews and engagement");
 });
 
 test("pinned Directus runtime guards reject inherited deep paths, SQL geometry and oversized transforms without running a CMS", async () => {

@@ -208,7 +208,9 @@ rollback. Commands are in [the deployment runbook](DEPLOYMENT_CHECKLIST.md).
   `unsafe-inline`/`unsafe-eval`; style attributes remain supported for Vue/maps/
   charts. Vega uses its AST interpreter and browser Zod avoids JIT evaluation.
 - Analytics is a locally pinned Plausible asset with source digest and SHA-384
-  integrity metadata. Repinning requires review. CAPTCHA uses the same-origin
+  integrity metadata. When configured, it runs automatically on public pages.
+  It suppresses events for candidate, preview, token and shared-result URLs
+  and referrers. Repinning requires review. CAPTCHA uses the same-origin
   worker and external CSS. Calendar booking uses a lazy native iframe.
 - PDF execution bounds input, time, termination and output buffers; Typst downloads
   are checksum verified. CSV export escapes spreadsheet formula prefixes.
@@ -226,7 +228,7 @@ rollback. Commands are in [the deployment runbook](DEPLOYMENT_CHECKLIST.md).
 - Election mail requires an approved input fingerprint and a persistent
   reservation before delivery. Recipient links are never copied to an
   administrative CC. Ordinary visitor result addresses contain no answer
-  profile. Analytics is opt-in and third-party video is click-to-load.
+  profile. Third-party video is click-to-load.
 
 ## Pinned Directus and dependency security
 

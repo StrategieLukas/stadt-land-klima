@@ -226,7 +226,7 @@ for each row before approving the register.
 | Elections and Wahlcheck                 | Candidate data and contact, approved mail inputs, public answers and browser-local visitor answers  | Article 6/9 and Article 14 review, secret-link handling, no profile analytics, limited correspondence and evidence retention |
 | Delivery and newsletter                 | SMTP, provider delivery data, Listmonk confirmation and unsubscribe state                           | Separate transactional and marketing purposes, suppression, list ownership and sender checks                                 |
 | Hosting and runtime                     | Logs, Redis, CMS history, uploads, backups, audit and monitoring                                    | Access and retention, trusted traffic sources, test restore, deletion ledger, redacted reports                               |
-| Website preferences and embeds          | Locale, theme, essential session data, optional analytics and externally activated media            | Lifetimes, TDDDG assessment, explicit choice for analytics, deferred third-party requests                                    |
+| Website preferences and embeds          | Locale, theme, essential session data, automatic Plausible analytics and externally activated media | Lifetimes, TDDDG assessment, analytics URL and referrer exclusions, deferred third-party requests                            |
 | Integrations and AI-assisted work       | Hosting, mail, encrypted backups, analytics, Listmonk, Cal.com, YouTube/Vimeo, DeepL and Mistral    | Contracts, locations/subprocessors, support access, transfers, approved input and human publication review                   |
 
 For each provider record role, data, legal/contract basis, subprocessors, location,

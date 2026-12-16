@@ -440,9 +440,9 @@ threshold bar share this direction; missing values retain their neutral state.
 - The contact form keeps its standard controls and anti-abuse flow. Structured
   notices add a labelled location and good-faith declaration, an email
   alternative, and an inline case reference.
-- Optional analytics uses a non-blocking footer preference. External video
-  blocks reserve their existing aspect ratio and wait for an explicit action
-  before loading a provider.
+- Configured Plausible analytics runs automatically on eligible pages without
+  a footer preference. External video blocks reserve their existing aspect
+  ratio and wait for an explicit action before loading a provider.
 
 ## Local climate groups
 
