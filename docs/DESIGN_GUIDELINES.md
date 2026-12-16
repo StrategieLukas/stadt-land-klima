@@ -395,13 +395,14 @@ shapes, glass effects or member dots.
   whole at a smaller size first. Only a label that cannot fit horizontally at
   the minimum size becomes a straight label aligned with the ring, at the same
   size; labels never bend or read upside down.
-  Below 640px the Team labels are hidden, and a wrapping filter-pill index below
-  the diagram offers the same selection. Above 24 teams, show the grouped
+  Keep the Team labels and icons visible at every width. Below 640px a wrapping
+  filter-pill index also offers larger selection targets. Above 24 teams, show the grouped
   index at every width in place of the diagram. A failed request offers a
   translated retry action. Only a successful empty response shows the empty state.
 - The Lokalteams section shows the Germany map with one small neutral
-  `mid-gray` (`#707070`) dot per published Lokalteam with a published municipality, from
-  `/api/public/localteam-locations`, instead of text. It is a link straight to
+  `mid-gray` (`#707070`) dot per draft or published Lokalteam with a geolocated
+  published municipality. Use only rounded municipality coordinates from
+  `/api/public/localteam-locations`. The map links straight to
   `/municipalities?view=map`. The map entry `localteams` shares its category
   control in the index. Its fragment opens the category, including from old
   links. Other teams in this category have their own details. The category
@@ -426,7 +427,8 @@ shapes, glass effects or member dots.
   SSR without the Iconify API. Teams without their own icon, such as new project
   Teams, use their category icon. The Lokalteams map section has no icon.
 - Team pills, filter pills and member-card chips carry no coloured dot markers.
-- The detail panel shows category and project-status badges, description,
+- The detail panel shows category and project-status badges, a Team description
+  rendered with the shared sanitized CMS Markdown and prose styles,
   contacts, tasks, leadership, members and the Team's published jobs (with an
   empty state linking to `/jobs`). Teams that do not accept jobs, such as
   Planungsteam and Vereinsvorstand, omit the jobs section entirely. A category

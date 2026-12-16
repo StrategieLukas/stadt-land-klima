@@ -9,10 +9,9 @@ meta:
   field: description
   group: null
   hidden: false
-  interface: input-multiline
-  note: Kurzer öffentlicher Infotext, der beim Klick auf das Blütenblatt angezeigt wird.
-  options:
-    trim: true
+  interface: input-rich-text-md
+  note: Öffentliche Beschreibung auf der Teamkarte (Markdown).
+  options: null
   readonly: false
   required: false
   searchable: true

@@ -256,7 +256,7 @@ test("Lokalteam locations expose one rounded point per team and nothing else", a
   assert.deepEqual(query.fields, ["localteam_id", "geolocation"]);
   assert.deepEqual(query.filter, {
     status: { _eq: "published" },
-    localteam_id: { _nnull: true, status: { _eq: "published" } },
+    localteam_id: { status: { _in: ["published", "draft"] } },
     geolocation: { _nnull: true },
   });
 });

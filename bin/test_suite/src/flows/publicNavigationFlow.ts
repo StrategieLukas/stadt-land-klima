@@ -198,6 +198,7 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
       label: `Public team ${config.runId}`,
       category: "project",
       status: "active",
+      description: "**Public team regression description**\n\n- [Contact](/contact)",
       email: "public@example.org",
       tasks: [],
       color: "#505050",
@@ -1048,7 +1049,6 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
               {
                 ...fixtureTeam,
                 accepts_jobs: true,
-                description: "Public team regression description",
                 email: "public@example.org",
                 tasks: ["Public team regression task"],
                 head: { id: "public-leader", first_name: "Public", last_name: "Leader", avatar: null },
@@ -1095,9 +1095,10 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
       await page.locator("#team-detail-panel").getByText(`Public team ${config.runId}`, { exact: true }).waitFor();
       await page.locator("#team-detail-panel").getByText("Public team regression task", { exact: true }).waitFor();
       await page
-        .locator("#team-detail-panel")
-        .getByText("Public team regression description", { exact: true })
+        .locator("#team-detail-panel strong")
+        .filter({ hasText: "Public team regression description" })
         .waitFor();
+      await page.locator('#team-detail-panel .prose li a[href="/contact"]').waitFor();
       await page
         .locator('[data-testid="organisation-team-jobs"] a[href="/jobs/public-regression-job"]')
         .getByText("Public regression job")
@@ -1120,6 +1121,12 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
       const viewport = page.viewportSize();
       if (viewport) {
         await page.setViewportSize({ width: 390, height: 844 });
+        const teamSections = page.locator(".org-flower-section--team");
+        assert(
+          (await teamSections.locator(".org-flower-team-label text:visible").count()) === (await teamSections.count()),
+          "Every team section must keep its label on mobile",
+        );
+        await page.locator(".org-flower-map .org-flower-localteam").first().waitFor();
         const localButton = page
           .locator(".org-diagram-column nav")
           .getByRole("button", { name: "Lokalteams", exact: true });

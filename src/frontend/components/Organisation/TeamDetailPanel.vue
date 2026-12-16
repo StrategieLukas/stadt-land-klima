@@ -82,9 +82,11 @@
           </svg>
           <span class="min-w-0">{{ team.label }}</span>
         </h2>
-        <p v-if="team.description" class="mt-3 text-base leading-relaxed whitespace-pre-line text-(--slk-text)">
-          {{ team.description }}
-        </p>
+        <CmsHtml
+          v-if="team.description"
+          class="prose mt-3 max-w-none text-base leading-relaxed wrap-anywhere text-(--slk-text)"
+          :html="renderMarkdown(team.description)"
+        />
         <ul v-if="contacts.length" class="mt-4 flex flex-col gap-2">
           <li v-for="contact in contacts" :key="organisationContactHref(contact)">
             <a
@@ -209,6 +211,7 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ selectTeam: [key: string]; selectMember: [id: string] }>();
 const { $t } = useNuxtApp();
+const renderMarkdown = useCmsMarkdown();
 
 const categoryLabel = computed(() => (props.team ? $t(ORGANISATION_CATEGORY_LABELS[props.team.category]) : ""));
 const contacts = computed(() => (props.team ? organisationContacts(props.team.email, props.team.contacts) : []));

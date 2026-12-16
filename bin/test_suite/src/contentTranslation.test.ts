@@ -294,6 +294,15 @@ test("team contact changes trigger translation of the label alone", async () => 
   assert.deepEqual(result.data, [{ contacts: [{ ...contact, label: "it-IT:Büro" }] }]);
 });
 
+test("team descriptions use Markdown translation while tasks stay plain text", async () => {
+  const description = "**Team** [Kontakt](/contact)";
+  const task = "Austausch";
+  await preparedTranslator()([{ description, tasks: [task] }], "en-GB", policy("/api/public/organisation-teams"));
+  const segments = calls.at(-1);
+  assert.equal(segments?.find((segment) => segment.text === description)?.format, "markdown");
+  assert.equal(segments?.find((segment) => segment.text === task)?.format, "text");
+});
+
 test("all registered public response families select their actual DTO shape", async () => {
   const fixtures: Record<string, unknown> = {
     "/api/public/pages/slug": { page: { name: "Text", contents: "Text" } },
