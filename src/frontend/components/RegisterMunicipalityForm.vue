@@ -538,6 +538,7 @@ function onAltchaStateChange(e: Event) {
 }
 
 onMounted(async () => {
+  if (props.mode === "join") formHeading.value?.scrollIntoView({ block: "center", behavior: "instant" });
   formHeading.value?.focus();
   await loadMathChallenge();
   // In dev, the altcha widget refuses to work over plain HTTP (no isSecureContext).

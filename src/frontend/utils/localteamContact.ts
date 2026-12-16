@@ -1,10 +1,14 @@
+import { RegistrationArsSchema } from "../shared/contracts/submissions";
+
 export function localteamContactHref(municipality: string) {
   return `/contact?${new URLSearchParams({ type: "localteam_join", municipality })}`;
 }
 
-export function localteamRegistrationHref(ars?: string | null, name?: string) {
-  if (!ars || !/^(0[1-9]|1[0-6])\d{10}$/.test(ars)) return "/register_localteam";
-  const query = new URLSearchParams({ ars });
-  if (name) query.set("name", name);
-  return `/register_localteam?${query}`;
+export function localteamRegistrationHref(ars?: string | null, name?: string, mode?: "join") {
+  const query = new URLSearchParams();
+  const code = RegistrationArsSchema.safeParse(ars);
+  if (mode) query.set("mode", mode);
+  if (code.success) query.set("ars", code.data);
+  if (name && (code.success || mode)) query.set("name", name);
+  return query.size ? `/register_localteam?${query}` : "/register_localteam";
 }

@@ -515,6 +515,7 @@ test("public map includes progress metadata but redacts unpublished and incomple
     municipality: {
       name: `City ${i}`,
       slug: `city-${i}`,
+      ars: ["053820012000", "invalid", null][i],
       geolocation: null,
       population: 1080000,
       municipality_type: null,
@@ -541,6 +542,8 @@ test("public map includes progress metadata but redacts unpublished and incomple
   assert.equal(result.scores.length, 3);
   assert.deepEqual(plain(result.scores.map((score: Row) => score.score_total)), [null, null, 75]);
   assert.equal(result.scores[0].municipality.municipality_type, "big_city");
+  assert.ok(reads[0]!.query.fields.includes("municipality.ars"));
+  assert.deepEqual(plain(result.scores.map((score: Row) => score.municipality.ars)), ["053820012000", null, null]);
   assert.ok(!JSON.stringify(result).includes("PRIVATE"));
   const filter = reads[0]!.query.filter;
   assert.equal(filter.catalog_version._eq, "current-id");

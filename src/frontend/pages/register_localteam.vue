@@ -80,7 +80,9 @@
             {{ $t("localteam.register.select.description") }}
           </p>
           <AdministrativeAreaSearchBar
+            :key="initialSearch"
             ref="searchBarRef"
+            :initial-query="initialSearch"
             reasonable-munips-to-rate="include"
             :route-builder="handleAreaSelect"
           />
@@ -115,14 +117,13 @@
 
           <!-- Map -->
           <ClientOnly>
-            <div v-if="areaGeoData" class="h-56">
-              <AdministrativeAreaMap
-                :geo-center="areaGeoData.geo_center"
-                :geo-area="areaGeoData.geo_area"
-                :administrative-area-name="selectedArea.name"
-              />
-            </div>
-            <div v-else-if="geoLoading" class="flex h-56 items-center justify-center bg-gray-100">
+            <AdministrativeAreaMap
+              v-if="areaGeoData"
+              :geo-center="areaGeoData.geo_center"
+              :geo-area="areaGeoData.geo_area"
+              :administrative-area-name="selectedArea.name"
+            />
+            <div v-else-if="geoLoading" class="flex h-64 items-center justify-center bg-gray-100">
               <SlkFlowerSpinner :size="32" />
             </div>
             <div v-else class="flex h-24 items-center justify-center bg-gray-100">
@@ -234,6 +235,10 @@ const TeamInfo = z.object({
 type SelectedArea = Pick<Area, "name" | "ars" | "prefix" | "population" | "state">;
 
 const registrationSuccess = ref(false);
+const joinRequested = computed(() => route.query.mode === "join");
+const initialSearch = computed(() =>
+  joinRequested.value && !route.query.ars ? (singleRouteValue(route.query.name)?.trim().slice(0, 200) ?? "") : "",
+);
 const showForm = ref(false);
 const selectedArea = ref<SelectedArea | null>(null);
 const teamInfo = ref<z.infer<typeof TeamInfo> | null>(null);
@@ -295,7 +300,9 @@ function clearSelection() {
 
 async function resetSelection() {
   clearSelection();
-  if (route.query.ars) await router.replace({ path: route.path });
+  if (route.query.ars || route.query.name) {
+    await router.replace({ path: route.path, query: joinRequested.value ? { mode: "join" } : {} });
+  }
   await nextTick();
   searchBarRef.value?.focus();
 }
@@ -310,6 +317,8 @@ async function refreshTeam() {
     const status = TeamInfo.parse(await $fetch("/api/register-check", { query: { ars: area.ars, name: area.name } }));
     if (request !== teamRequest) return;
     teamInfo.value = status;
+    // The URL expresses intent only. The server decides whether the selected area has a team.
+    showForm.value = joinRequested.value && status.hasTeam;
     teamStatus.value = "ready";
   } catch {
     if (request === teamRequest) teamStatus.value = "error";
@@ -359,7 +368,7 @@ function applyQuery() {
 }
 
 onMounted(applyQuery);
-watch(() => [route.query.ars, route.query.name], applyQuery);
+watch(() => [route.query.ars, route.query.name, route.query.mode], applyQuery);
 
 usePageSeo({ title: $t("localteam.register.title") });
 </script>

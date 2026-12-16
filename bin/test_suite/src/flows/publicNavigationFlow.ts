@@ -584,6 +584,7 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
           progressMarker && !progressMarker.published && progressMarker.score_total === null,
           "The map must retain a progress marker without disclosing unpublished results",
         );
+        assert(progressMarker.municipality.ars === "110000000001", "The map must identify the area for joining a team");
         assert(
           (await json(`/api/public/measure-ratings?measureId=${measure.id}`)).ratings.length === 0,
           "Unpublished municipal assessment must not leak through comparisons",
@@ -1172,7 +1173,7 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
       }
       const localteamActions = page.locator('[data-testid="organisation-localteam-actions"]');
       await localteamActions.locator('a[href="/register_localteam"]').waitFor();
-      await localteamActions.locator('a[href="/contact?type=localteam_join"]').waitFor();
+      await localteamActions.locator('a[href="/register_localteam?mode=join"]').waitFor();
       await localteamActions.locator('a[href="/municipalities?view=map"]').waitFor();
       await localteamActions.locator("button").click();
       await page.getByRole("dialog").waitFor();

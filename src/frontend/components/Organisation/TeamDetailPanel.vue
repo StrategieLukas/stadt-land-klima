@@ -28,7 +28,7 @@
             color="dark-green"
           />
           <CanonicalButton
-            href="/contact?type=localteam_join"
+            href="/register_localteam?mode=join"
             :label="$t('localteam.join')"
             icon-slug="icon_team"
             color="dark-green"

@@ -412,7 +412,7 @@ shapes, glass effects or member dots.
   control in the index. Its fragment opens the category, including from old
   links. Other teams in this category have their own details. The category
   offers CanonicalButtons to the map, to found a Lokalteam
-  (`/register_localteam`), to join one (`/contact?type=localteam_join`) and to
+  (`/register_localteam`), to join one (`/register_localteam?mode=join`) and to
   search. The search button behaves like a click on the header search bar
   (and Ctrl+K): it focuses that bar, and opens the standalone palette only
   where no header bar exists, such as on phones. Searching by published local

@@ -141,10 +141,11 @@
             localteamRegistrationHref(
               directusData.municipalityScore.municipality.ars,
               directusData.municipalityScore.municipality.name,
+              'join',
             )
           "
           :label="$t('localteam.join')"
-          icon-slug="mdi:email-outline"
+          icon-slug="icon_team"
           color="dark-green"
         />
         <CanonicalButton

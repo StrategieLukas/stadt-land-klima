@@ -184,6 +184,7 @@ try {
 }
 
 const props = defineProps({
+  initialQuery: { type: String, default: "" },
   compact: { type: Boolean, default: false },
   placeholder: { type: String, default: undefined },
   basePath: {
@@ -219,7 +220,7 @@ const searchRoot = ref<HTMLElement | null>(null);
 const dropdown = ref<HTMLElement | null>(null);
 const radioGroup = ref<HTMLElement | null>(null);
 const inputRef = ref<HTMLInputElement | null>(null);
-const q = ref("");
+const q = ref(props.initialQuery);
 const searchFocused = ref(false);
 const focusedIndex = ref(-1);
 const filterType = ref(props.reasonableMunipsToRate === "exclude" ? "all" : "reasonable");
@@ -411,6 +412,7 @@ onMounted(() => {
   window.visualViewport?.addEventListener("resize", onVisualViewportResize);
   window.visualViewport?.addEventListener("scroll", calculateDropdownPosition);
   _lastVVHeight = window.visualViewport?.height ?? window.innerHeight;
+  if (props.initialQuery) inputRef.value?.focus();
 });
 
 onBeforeUnmount(() => {
