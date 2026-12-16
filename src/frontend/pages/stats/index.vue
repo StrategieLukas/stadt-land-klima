@@ -330,10 +330,11 @@
                       @click="onChooserSectorClick(sector)"
                     >
                       <img
-                        :src="sectorImages[sector.sectorKey]"
+                        v-if="sectorIcon(sectorsBySlug.get(sector.sectorKey))"
+                        :src="sectorIcon(sectorsBySlug.get(sector.sectorKey))"
                         class="slk-filter-sector-icon h-5 w-5 shrink-0 opacity-70 mix-blend-multiply grayscale invert"
                       />
-                      <span class="flex-1 text-left">{{ shortSectorNames[sector.sectorKey] }}</span>
+                      <span class="flex-1 text-left">{{ shortSectorName(sector.sectorKey) }}</span>
                       <span
                         v-if="sectorMeanScores.get(sector.sectorKey) != null"
                         class="slk-rating-chip shrink-0 rounded-full px-2 py-0.5 text-xs font-bold text-white"
@@ -419,10 +420,11 @@
                       @click="onChooserSectorClick(sector)"
                     >
                       <img
-                        :src="sectorImages[sector.sectorKey]"
+                        v-if="sectorIcon(sectorsBySlug.get(sector.sectorKey))"
+                        :src="sectorIcon(sectorsBySlug.get(sector.sectorKey))"
                         class="slk-filter-sector-icon h-5 w-5 shrink-0 opacity-70 mix-blend-multiply grayscale invert"
                       />
-                      <span class="flex-1 text-left">{{ shortSectorNames[sector.sectorKey] }}</span>
+                      <span class="flex-1 text-left">{{ shortSectorName(sector.sectorKey) }}</span>
                       <span
                         v-if="sectorMeanScores.get(sector.sectorKey) != null"
                         class="slk-rating-chip shrink-0 rounded-full px-2 py-0.5 text-xs font-bold text-white"
@@ -538,7 +540,7 @@
                   <span v-if="!sunburstSelection.type">{{ $t("stats.histogram.total_score_description") }}</span>
                   <span v-else-if="sunburstSelection.type === 'sector'">{{
                     $t("stats.histogram.sector_score_description", {
-                      ":sector": shortSectorNames[sunburstSelection.sectorKey] ?? sunburstSelection.sectorKey,
+                      ":sector": shortSectorName(sunburstSelection.sectorKey) ?? sunburstSelection.sectorKey,
                     })
                   }}</span>
                   <span v-else>{{ $t("stats.histogram.rating_distribution_description") }}</span>
@@ -684,15 +686,17 @@
                 </p>
                 <div class="mb-4 flex flex-col gap-2">
                   <div v-for="sector in sectorOrder" :key="sector" class="flex items-center gap-2">
-                    <span class="w-24 shrink-0 truncate text-right text-xs" :style="{ color: sectorColors[sector] }">{{
-                      shortSectorNames[sector]
-                    }}</span>
+                    <span
+                      class="w-24 shrink-0 truncate text-right text-xs"
+                      :style="{ color: sectorsBySlug.get(sector)?.color ?? '#9D9D9C' }"
+                      >{{ shortSectorName(sector) }}</span
+                    >
                     <div class="h-3 flex-1 overflow-hidden rounded-full bg-gray-100">
                       <div
                         class="h-3 rounded-full transition-all"
                         :style="{
                           width: `${Math.min(100, clusterProfile.sectorMeans[sector] ?? 0)}%`,
-                          background: sectorColors[sector],
+                          background: sectorsBySlug.get(sector)?.color ?? '#9D9D9C',
                         }"
                       ></div>
                     </div>
@@ -789,11 +793,12 @@ import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from "vue"
 import { Chart, BarController, BarElement, CategoryScale, LinearScale, Title, Tooltip, Legend } from "chart.js";
 import { selectCatalogVersion } from "~/composables/getCatalogVersion";
 import { getAllCatalogVersions } from "~/composables/getAllCatalogVersions";
-import sectorImages from "~/shared/sectorImages";
+import { sectorsForMeasures, UNASSIGNED_SECTOR } from "~/shared/contracts/sectors";
 import { isMunicipalityScoreComplete, isMunicipalityScorePublished } from "~/shared/municipality-score-publishing";
 import { municipalityType } from "~/shared/municipalityClassification";
 import { municipalityAssessmentHref } from "~/shared/municipalityLinks";
 const fetchContent = useContentFetch();
+const { sectorIcon, sectorLabel } = useSectorPresentation();
 
 type Measure = Statistics["measures"][number];
 type MunicipalitySummary = { id: string; name: string; slug: string; score_total?: number | null | undefined };
@@ -863,7 +868,7 @@ function themedVegaSpec(spec: VisualizationSpec): VisualizationSpec {
   };
 }
 
-const { $t } = useNuxtApp();
+const { $t, $translateDynamic } = useNuxtApp();
 
 const route = useRoute();
 const router = useRouter();
@@ -925,16 +930,16 @@ const sectorStats = computed(() => {
       localteamToMunicipality[mun.localteam_id?.id] = { id: mun.id, name: mun.name, slug: mun.slug };
   });
 
-  const sectorData: Partial<Record<Sector, SectorStats>> = {};
+  const sectorData = new Map<Sector, SectorStats>();
   measures.forEach((measure) => {
-    if (!sectorData[measure.sector]) {
-      sectorData[measure.sector] = {
-        sectorKey: measure.sector,
-        sectorName: sectorNames[measure.sector] || measure.sector,
-        measures: {},
-      };
-    }
-    sectorData[measure.sector]!.measures[measure.id] = {
+    const key = measure.sector ?? UNASSIGNED_SECTOR;
+    const sector: SectorStats = sectorData.get(key) ?? {
+      sectorKey: key,
+      sectorName: sectorLabel(measure.sectorDetails),
+      measures: {},
+    };
+    sectorData.set(key, sector);
+    sector.measures[measure.id] = {
       id: measure.id,
       measure_id: measure.measure_id,
       name: measure.name,
@@ -946,7 +951,7 @@ const sectorStats = computed(() => {
   ratings.forEach((r) => {
     const measure = measures.find((m) => m.id === r.measure_id);
     if (!measure) return;
-    const sector = sectorData[measure.sector];
+    const sector = sectorData.get(measure.sector ?? UNASSIGNED_SECTOR);
     if (!sector?.measures[measure.id]) return;
     const rk = !r.applicable ? "-1" : r.rating !== null ? String(r.rating) : null;
     if (rk === null) return;
@@ -954,7 +959,7 @@ const sectorStats = computed(() => {
     if (mun) (sector.measures[measure.id]!.ratings[rk] ??= []).push(mun);
   });
 
-  return Object.values(sectorData);
+  return [...sectorData.values()];
 });
 
 const sunburstContainer = ref<HTMLElement | null>(null);
@@ -1002,34 +1007,25 @@ const clusterProfile = ref<{
 const clusterData = ref<ClusterRow[]>([]);
 
 // ── Constants ────────────────────────────────────────────────────────────────
-const sectorOrder = ["energy", "transport", "agriculture", "industry", "buildings", "management"] as const;
+const catalogueSectors = computed(() => sectorsForMeasures(statsData.value?.measures ?? []));
+const sectorsBySlug = computed(() => new Map(catalogueSectors.value.map((sector) => [sector.slug, sector])));
+const sectorOrder = computed(() => catalogueSectors.value.map((sector) => sector.slug));
+const sectorGroupOrder = computed(() =>
+  sectorStats.value.some(({ sectorKey }) => sectorKey === UNASSIGNED_SECTOR)
+    ? [...sectorOrder.value, UNASSIGNED_SECTOR]
+    : sectorOrder.value,
+);
 
-const sectorNames: Record<Sector, string> = {
-  energy: $t("measure_sectors.energy.title"),
-  transport: $t("measure_sectors.transport.title"),
-  agriculture: $t("measure_sectors.agriculture.title"),
-  industry: $t("measure_sectors.industry.title"),
-  buildings: $t("measure_sectors.buildings.title"),
-  management: $t("measure_sectors.management.title"),
-};
+function shortSectorName(key: Sector) {
+  const translationKey = `stats.sector_short.${key}`;
+  const label = $translateDynamic(translationKey);
+  return label === translationKey ? sectorLabel(sectorsBySlug.value.get(key)) : label;
+}
 
-const shortSectorNames: Record<Sector, string> = {
-  energy: $t("measure_sectors.energy.title"),
-  transport: $t("measure_sectors.transport.title"),
-  agriculture: $t("stats.sector_short.agriculture"),
-  industry: $t("stats.sector_short.industry"),
-  buildings: $t("stats.sector_short.buildings"),
-  management: $t("stats.sector_short.management"),
-};
-
-const sectorColors: Record<Sector, string> = {
-  energy: "#F39200",
-  transport: "#16BAE7",
-  agriculture: "#1EA64A",
-  industry: "#6B4C9A",
-  buildings: "#E30613",
-  management: "#AFCA0B",
-};
+function readSectorScore(score: { sector_scores?: Record<string, number | null> }, key: Sector) {
+  const sector = sectorsBySlug.value.get(key);
+  return sector ? (score.sector_scores?.[sector.id] ?? null) : null;
+}
 
 const ratingColors: Record<string, string> = {
   "-1": "#9CA3AF",
@@ -1149,10 +1145,10 @@ const kpi = computed(() => {
 const top10 = computed(() => {
   const sel = sunburstSelection.value;
   if (sel.type === "sector" && sel.sectorKey) {
-    const scoreField = `score_${sel.sectorKey}` as const;
+    const sectorKey = sel.sectorKey;
     return [...filteredMunScores.value]
       .map((ms) => {
-        const v = parseNumber(ms[scoreField]);
+        const v = parseNumber(readSectorScore(ms, sectorKey));
         return {
           id: ms.municipality?.id,
           name: ms.municipality?.name,
@@ -1227,14 +1223,14 @@ const panelMunicipalities = computed(() => {
     const [bin0, bin1] = binRange;
     return filteredMunScores.value
       .filter((ms) => {
-        const s = parseNumber(ms[`score_${sectorKey}`]);
+        const s = parseNumber(readSectorScore(ms, sectorKey));
         return !isNaN(s) && s >= bin0 && s < bin1 + 0.0001;
       })
       .map((ms) => ({
         id: ms.municipality?.id,
         name: ms.municipality?.name,
         slug: ms.municipality?.slug,
-        score_total: parseNumber(ms[`score_${sectorKey}`]),
+        score_total: parseNumber(readSectorScore(ms, sectorKey)),
       }));
   }
   if (type === "global-bin" && binRange) {
@@ -1339,10 +1335,10 @@ async function renderSunburst() {
       measureId: string;
       sectorKey: Sector;
     }[] = [];
-    sectorOrder.forEach((sKey, si) => {
+    sectorGroupOrder.value.forEach((sKey, si) => {
       const sector = sectorStats.value.find((s) => s.sectorKey === sKey);
       if (!sector) return;
-      const sectorMeasures = measures.filter((m) => m.sector === sKey);
+      const sectorMeasures = measures.filter((m) => (m.sector ?? UNASSIGNED_SECTOR) === sKey);
       if (!sectorMeasures.length) return;
       const measureMeans = sectorMeasures.map((m) => mmr.get(m.id)).filter((v) => v != null);
       const sectorMeanRating = measureMeans.length
@@ -1351,7 +1347,7 @@ async function renderSunburst() {
       // inner ring theta = sum of weights for this sector (proportional to total weight)
       const sectorWeight = sectorMeasures.reduce((s, m) => s + parseNumber(m.weight ?? 1), 0);
       innerRows.push({
-        name: shortSectorNames[sKey] ?? sKey,
+        name: shortSectorName(sKey) ?? sKey,
         theta: sectorWeight,
         meanRating: sectorMeanRating ?? -0.05,
         order: si,
@@ -1361,7 +1357,7 @@ async function renderSunburst() {
         const mr = mmr.get(m.id);
         outerRows.push({
           name: m.name,
-          sectorName: sectorNames[sKey] ?? sKey,
+          sectorName: sector.sectorName,
           theta: parseNumber(m.weight ?? 1),
           meanRatingDisplay: mr ?? -0.05,
           meanRating: mr,
@@ -1620,7 +1616,7 @@ async function renderDistPanel() {
     const BIN_STEP = 5;
     const scores = filteredMunScores.value
       .map((ms) => {
-        const s = parseNumber(ms[`score_${sKey}`]);
+        const s = parseNumber(readSectorScore(ms, sKey));
         if (isNaN(s)) return null;
         const bin_start = Math.floor(s / BIN_STEP) * BIN_STEP;
         return {
@@ -1648,7 +1644,7 @@ async function renderDistPanel() {
           field: "bin_start",
           bin: "binned",
           type: "quantitative",
-          title: `Score ${shortSectorNames[sKey]}`,
+          title: `Score ${shortSectorName(sKey)}`,
           scale: { domain: [0, 100] },
         },
         x2: { field: "bin_end" },
@@ -1695,7 +1691,7 @@ async function renderDistPanel() {
       if (bin0 == null) return;
       panelMunFilter.value = {
         active: true,
-        label: `${shortSectorNames[sKey]} ${bin0.toFixed(2)}–${bin1.toFixed(2)}`,
+        label: `${shortSectorName(sKey)} ${bin0.toFixed(2)}–${bin1.toFixed(2)}`,
         type: "sector-bin",
         measureId: null,
         ratingKey: null,
@@ -1782,8 +1778,8 @@ async function renderDistPanel() {
 const orderedMeasures = computed(() => {
   if (!statsData.value?.measures) return [];
   const result: Measure[] = [];
-  sectorOrder.forEach((sKey) => {
-    statsData.value!.measures.filter((m) => m.sector === sKey).forEach((m) => result.push(m));
+  sectorGroupOrder.value.forEach((sKey) => {
+    statsData.value!.measures.filter((m) => (m.sector ?? UNASSIGNED_SECTOR) === sKey).forEach((m) => result.push(m));
   });
   return result;
 });
@@ -1792,15 +1788,15 @@ function navigateSunburstSelection(dir: number) {
   const sel = sunburstSelection.value;
   if (!sel.type) return;
   if (sel.type === "sector") {
-    const idx = sectorOrder.indexOf(sel.sectorKey);
+    const idx = sectorGroupOrder.value.indexOf(sel.sectorKey);
     if (idx === -1) return;
-    const newIdx = (idx + dir + sectorOrder.length) % sectorOrder.length;
-    const newKey = sectorOrder[newIdx]!;
+    const newIdx = (idx + dir + sectorGroupOrder.value.length) % sectorGroupOrder.value.length;
+    const newKey = sectorGroupOrder.value[newIdx]!;
     sunburstSelection.value = {
       type: "sector",
       sectorKey: newKey,
       measureId: null,
-      label: shortSectorNames[newKey] ?? newKey,
+      label: shortSectorName(newKey) ?? newKey,
     };
   } else {
     const measures = orderedMeasures.value;
@@ -1809,7 +1805,12 @@ function navigateSunburstSelection(dir: number) {
     const newIdx = (idx + dir + measures.length) % measures.length;
     const m = measures[newIdx];
     if (!m) return;
-    sunburstSelection.value = { type: "measure", sectorKey: m.sector, measureId: m.id, label: m.name };
+    sunburstSelection.value = {
+      type: "measure",
+      sectorKey: m.sector ?? UNASSIGNED_SECTOR,
+      measureId: m.id,
+      label: m.name,
+    };
   }
   clearPanelMunFilter();
   void nextTick(() => {
@@ -2360,8 +2361,8 @@ async function computeClusteringAndRender() {
       const slugSet = new Set(members.map((m) => m.slug));
       const memberScores = filteredMunScores.value.filter((ms) => slugSet.has(ms.municipality?.slug));
       const sectorMeans: Partial<Record<Sector, number>> = {};
-      sectorOrder.forEach((sk) => {
-        const vals = memberScores.map((ms) => parseNumber(ms[`score_${sk}`])).filter((v) => !isNaN(v));
+      sectorOrder.value.forEach((sk) => {
+        const vals = memberScores.map((ms) => parseNumber(readSectorScore(ms, sk))).filter((v) => !isNaN(v));
         sectorMeans[sk] = vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : 0;
       });
 
@@ -2390,7 +2391,7 @@ const expandedSectorKey = ref<Sector | null>(null);
 const showListView = ref(false);
 
 const allSectorsOrdered = computed(() =>
-  sectorOrder.flatMap((k) => {
+  sectorGroupOrder.value.flatMap((k) => {
     const sector = sectorStats.value.find((s) => s.sectorKey === k);
     return sector ? [sector] : [];
   }),
@@ -2399,16 +2400,11 @@ const allSectorsOrdered = computed(() =>
 const sunburstSelectionLink = computed(() => {
   const sel = sunburstSelection.value;
   if (!sel.type) return null;
-  if (sel.type === "sector") return `/measures?sector=${sel.sectorKey}`;
-  if (sel.type === "measure" && sel.sectorKey) {
-    // Find measure slug from sectorStats
-    const sector = sectorStats.value.find((s) => s.sectorKey === sel.sectorKey);
-    const measure = sector?.measures?.[sel.measureId];
-    if (measure?.slug) return `/measures/${measure.slug}`;
-    // Fallback: link to sector page if no slug
-    return `/measures?sector=${sel.sectorKey}`;
-  }
-  return null;
+  const query = new URLSearchParams({ v: selectedCatalogVersion.value.name });
+  if (sel.sectorKey !== UNASSIGNED_SECTOR) query.set("sector", sel.sectorKey);
+  const sector = sectorStats.value.find((group) => group.sectorKey === sel.sectorKey);
+  const measure = sel.type === "measure" ? sector?.measures[sel.measureId] : undefined;
+  return `${measure?.slug ? `/measures/${measure.slug}` : "/measures"}?${query}`;
 });
 
 const sectorMeanScores = computed(() => {
@@ -2462,7 +2458,7 @@ function onChooserSectorClick(sector: SectorStats) {
   const key = sector.sectorKey;
   // Toggle expand; always update selection
   expandedSectorKey.value = expandedSectorKey.value === key ? null : key;
-  sunburstSelection.value = { type: "sector", sectorKey: key, measureId: null, label: shortSectorNames[key] ?? key };
+  sunburstSelection.value = { type: "sector", sectorKey: key, measureId: null, label: shortSectorName(key) ?? key };
   clearPanelMunFilter();
   if (isSmall.value) {
     mobileMeasuresTab.value = "plot";

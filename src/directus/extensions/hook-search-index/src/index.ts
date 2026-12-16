@@ -1,4 +1,8 @@
 import {
+  pageSearchId,
+  pageSearchDocument,
+  visibleCmsPage,
+  pagePath,
   articleSearchFields,
   measureSearchFields,
   MEASURE_DESC_FIELDS,
@@ -33,7 +37,7 @@ function buildBlockDoc(block: BlockRow, pageName?: string, entitySlug = block.en
     type: "block",
     title: pageName || block.entity_uuid || "",
     text,
-    url: `/${entitySlug}#block-${block.uuid}`,
+    url: `${pagePath(entitySlug)}#block-${block.uuid}`,
     meta: bundleLabel(block.bundle),
   };
 }
@@ -43,22 +47,15 @@ interface Page {
   slug: string;
   name?: string;
   contents?: string;
+  content_source?: string;
+  markdown?: string;
+  render_mode?: string;
   title?: string;
   teaser?: string;
   status?: string;
 }
 
-function buildPageDoc(page: Page): SearchDoc | null {
-  if (page.status !== "published" || !page.contents) return null;
-  return {
-    id: `page_${page.slug}`,
-    type: "page",
-    title: page.name || page.slug,
-    text: stripHtml(page.contents),
-    url: `/${page.slug}`,
-    meta: null,
-  };
-}
+const buildPageDoc = pageSearchDocument;
 
 interface Event {
   slug: string;
@@ -244,7 +241,7 @@ export default (
           articles: "article",
           measures: "measure",
         }[collection];
-        await remove(`${prefix}_${row.slug}`);
+        await remove(collection === "pages" ? pageSearchId(row.slug) : `${prefix}_${row.slug}`);
         if (collection === "pages" || collection === "news_items")
           await removeBlocksForPage(row as Page, database, collection);
       }
@@ -266,7 +263,7 @@ export default (
       if (row.slug === payload.slug) continue;
       if (collection === "measures") await syncMeasureSlug(row.slug, database, keys);
       else {
-        await remove(`${prefixes[collection]}_${row.slug}`);
+        await remove(collection === "pages" ? pageSearchId(row.slug) : `${prefixes[collection]}_${row.slug}`);
         if (collection === "pages" || collection === "news_items")
           await removeBlocksForPage(row as Page, database, collection);
       }
@@ -299,11 +296,19 @@ export default (
           builder.where("slug", row.entity_uuid);
         }
       })
-      .select(row.entity_type === "pages" ? "name" : "title", "slug", "status")
+      .select(
+        row.entity_type === "pages"
+          ? ["name", "content_source", "render_mode", "slug", "status"]
+          : ["title", "slug", "status"],
+      )
       .limit(1);
 
     // Don't index blocks belonging to unpublished pages
-    if (!pageRows[0] || pageRows[0].status !== "published") {
+    if (
+      !pageRows[0] ||
+      pageRows[0].status !== "published" ||
+      (row.entity_type === "pages" && (!visibleCmsPage(pageRows[0]) || pageRows[0].content_source === "markdown"))
+    ) {
       await remove(`block_${row.uuid}`);
       return;
     }
@@ -311,7 +316,7 @@ export default (
     const pageName = pageRows[0]?.name || pageRows[0]?.title || row.entity_uuid;
     const doc = buildBlockDoc(row, pageName, pageRows[0]?.slug || row.entity_uuid);
     if (doc) {
-      if (row.entity_type === "news_items") doc.url = `/news${doc.url}`;
+      if (row.entity_type === "news_items") doc.url = `/news/${pageRows[0].slug}#block-${row.uuid}`;
       await upsert(doc);
     } else await remove(`block_${row.uuid}`);
   }
@@ -437,18 +442,18 @@ export default (
           .where((builder: any) => {
             builder.where("id", key).orWhere("slug", key);
           })
-          .select("id", "slug", "name", "contents", "status")
+          .select("id", "slug", "name", "contents", "status", "content_source", "markdown", "render_mode")
           .limit(1);
         if (!rows[0]) continue;
         const page = rows[0] as Page;
         if (page.status !== "published") {
-          await remove(`page_${page.slug}`);
+          await remove(pageSearchId(page.slug));
           // Remove child blocks when page is unpublished
           await removeBlocksForPage(page, database);
         } else {
           const doc = buildPageDoc(page);
           if (doc) await upsert(doc);
-          else await remove(`page_${page.slug}`);
+          else await remove(pageSearchId(page.slug));
           const blocks = await database("blocks")
             .where("entity_type", "pages")
             .where("field_name", "content")
@@ -473,7 +478,7 @@ export default (
       try {
         const rows = await database("pages").where("id", key).select("slug").limit(1);
         const slug = rows[0]?.slug ?? key;
-        await remove(`page_${slug}`);
+        await remove(pageSearchId(String(slug)));
         // Remove child blocks when page is deleted
         if (rows[0]?.slug) {
           await removeBlocksForPage(rows[0] as Page, database);
@@ -660,13 +665,18 @@ export default (
     }
   });
 
-  action("items.update", async ({ collection, keys = [] }: ActionPayload, { database }: ActionContext) => {
-    if (collection !== "measures" && collection !== "measure_catalog") return;
+  action("items.update", async ({ collection, keys = [], payload }: ActionPayload, { database }: ActionContext) => {
+    if (collection !== "measures" && collection !== "measure_catalog" && collection !== "sectors") return;
+    if (collection === "sectors" && !Object.hasOwn(payload ?? {}, "slug")) return;
     try {
       const measureKeys =
         collection === "measures"
           ? keys
-          : (await database("measures").whereIn("catalog_version", keys).select("id")).map((row) => row.id);
+          : (
+              await database("measures")
+                .whereIn(collection === "sectors" ? "sector_id" : "catalog_version", keys)
+                .select("id")
+            ).map((row) => row.id);
       for (const key of measureKeys) await syncMeasure(key, database);
     } catch (error) {
       extensionError(logger, "app.hook-search-index.index.failed", error);

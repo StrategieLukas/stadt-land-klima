@@ -32,7 +32,7 @@
   </div>
 
   <!-- Main Footer -->
-  <footer class="relative isolate overflow-hidden bg-olive-green px-4 py-10 text-white xl:px-10">
+  <footer class="slk-site-footer relative isolate overflow-hidden bg-olive-green px-4 py-10 text-white xl:px-10">
     <img
       src="~/assets/images/Stadt-Land-Klima-Blume.svg"
       alt=""
@@ -91,19 +91,13 @@
           <h6 class="footer-title mb-2 flex min-h-12 items-start font-bold text-white opacity-100">
             {{ navTitle(col) }}
           </h6>
-          <template v-for="link in col.links" :key="link.id">
-            <NuxtLink v-if="link.link_type === 'page'" :to="'/' + link.page_slug" class="link text-base link-hover">{{
-              navLabel(link)
-            }}</NuxtLink>
-            <a
-              v-else
-              :href="link.external_url ?? undefined"
-              :target="link.open_new_tab ? '_blank' : undefined"
-              rel="noopener noreferrer"
-              class="link text-base link-hover"
-              >{{ navLabel(link) }}</a
-            >
-          </template>
+          <NavigationDestination
+            v-for="link in col.links"
+            :key="link.id"
+            :item="link"
+            class="link text-base link-hover"
+            >{{ navLabel(link) }}</NavigationDestination
+          >
         </nav>
       </div>
     </div>
@@ -119,16 +113,7 @@
         <!-- Logo -->
         <div class="shrink-0">
           <NuxtLink to="/">
-            <img
-              src="~/assets/images/Stadt-Land-Klima-Logo.svg"
-              class="h-24 w-auto dark:hidden"
-              :alt="$t('logo.alt')"
-            />
-            <img
-              src="~/assets/images/Stadt-Land-Klima-Logo-dark.svg"
-              class="hidden h-24 w-auto dark:block"
-              :alt="$t('logo.alt')"
-            />
+            <WebsiteLogo class="h-24" />
           </NuxtLink>
         </div>
 
@@ -140,9 +125,7 @@
 
         <!-- Copyright + internal login -->
         <div class="text-center text-sm text-rating-4-very-light">
-          <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/deed">
-            <div>{{ $t("footer.copyright") }}</div>
-          </a>
+          <FooterCopyright />
           <NuxtLink to="/contact?type=illegal_content" class="mt-1 block underline">
             {{ $t("feedback.type.illegal_content") }}
           </NuxtLink>
@@ -168,7 +151,9 @@
 </template>
 
 <script setup lang="ts">
-import { requestErrorMessage } from "~/shared/requestError";
+import FooterCopyright from "~/components/FooterCopyright.vue";
+import WebsiteLogo from "~/components/WebsiteLogo.vue";
+import { newsletterErrorKey } from "~/shared/requestError";
 import type { PropType } from "vue";
 import type { NavigationItem } from "~/types/components/navigation";
 
@@ -215,7 +200,7 @@ async function subscribeNewsletter() {
     newsletterState.value = "success";
   } catch (err) {
     newsletterState.value = "idle";
-    newsletterError.value = requestErrorMessage(err, $t("newsletter.subscribe_failed"));
+    newsletterError.value = $t(newsletterErrorKey(err));
   }
 }
 

@@ -268,7 +268,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onBeforeUnmount, watch, type Ref } from "vue";
+import { ref, computed, getCurrentInstance, onMounted, onBeforeUnmount, watch, type Ref } from "vue";
 import { useApi } from "@directus/extensions-sdk";
 
 // ---------------------------------------------------------------------------
@@ -285,6 +285,7 @@ const props = defineProps<{
 // ---------------------------------------------------------------------------
 
 const api = useApi();
+const translate: (key: string) => string = getCurrentInstance()!.appContext.config.globalProperties.$t;
 
 const isExistingRecord = computed(() => props.primaryKey != null && props.primaryKey !== "+");
 
@@ -487,7 +488,11 @@ function extractErrorMessage(err: unknown): string {
 async function handleGenerate() {
   loadingGenerate.value = true;
   try {
-    await callEndpoint("generate");
+    const result = await callEndpoint<{ success: boolean; count: number }>("generate");
+    if (result?.success !== true || !Number.isInteger(result.count) || result.count < 1) {
+      showFeedback("danger", translate("directus.interfaces.election_actions.no_eligible_measures"));
+      return;
+    }
     sessionGenerated.value = true;
     showFeedback("success", "Thesen wurden erfolgreich generiert.");
     fetchStatus(); // refresh in background to sync full server state

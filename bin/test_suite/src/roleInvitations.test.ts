@@ -5,7 +5,6 @@ import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
-import type { Accountability } from "../../../src/directus/extensions/erfolgsprojekte-user-manager/node_modules/@directus/types/dist/index.js";
 import {
   AdminInvitationBodySchema,
   InvitationBodySchema,
@@ -16,7 +15,7 @@ import {
 } from "../../../src/directus/extensions/erfolgsprojekte-user-manager/src/shared/invitations.js";
 import { INVITABLE_ROLES } from "../../../src/directus/extensions/erfolgsprojekte-user-manager/src/shared/roles.js";
 
-const admin = { user: randomUUID(), admin: true } as Accountability;
+const admin = { user: randomUUID(), admin: true } as Parameters<typeof listInvitationRoles>[1];
 const role = { ...INVITABLE_ROLES[0], id: randomUUID() };
 const person = { email: "editor@example.test", first_name: "Erika", last_name: "Redaktion", action: "invite" as const };
 type User = { id: string; email: string; first_name: string; last_name: string; role: string; status: string };

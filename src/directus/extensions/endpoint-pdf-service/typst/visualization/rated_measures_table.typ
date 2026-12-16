@@ -35,7 +35,7 @@
     let sector_measures = rating_measures.at(sector)
     for measure in sector_measures{
       measure.insert("sortable_rating", 0)
-      if not measure.applicable{
+      if not measure.applicable or measure.rating == none {
         measure.rating = none
         measure.sortable_rating = 1     // 1 to reverse sorting order
       }else{

@@ -28,6 +28,7 @@ export async function runSearchInteractionFlow(
         page.on("pageerror", (error) => errors.push(error.message));
         let contentMode: "results" | "empty" | "error" = "results";
         let areaMode: "empty" | "region" | "municipality" = "empty";
+        const areaArs = "110000000000";
         let areaGate: Promise<void> = Promise.resolve();
         function holdAreas() {
           areaGate = new Promise<void>((resolve) => {
@@ -98,7 +99,7 @@ export async function runSearchInteractionFlow(
                     ? []
                     : [
                         {
-                          ars: "110000000000",
+                          ars: areaArs,
                           name: `Search area ${term}`,
                           prefix: mode === "region" ? "Land" : "Gemeinde",
                           level: mode === "region" ? 2 : 5,
@@ -291,8 +292,6 @@ export async function runSearchInteractionFlow(
           contents: "",
         });
         filterPageId = filterPage.id;
-        // The CMS derives page slugs from names on creation.
-        await fixture.admin.updateItem("pages", filterPage.id, { slug: filterSlug });
         const filterBlock = await fixture.admin.createItem<{ id: string }>("blocks", {
           uuid: randomUUID(),
           entity_type: "pages",
@@ -380,9 +379,18 @@ export async function runSearchInteractionFlow(
         const areaLink = page.locator(".slk-area-search-result").first();
         await expect(areaLink).toContainText("pointer");
         const areaTarget = await areaLink.getAttribute("href");
-        assert(areaTarget);
-        await areaLink.click();
-        await expect(page).toHaveURL(`${origin}${areaTarget}`);
+        assert.equal(areaTarget, `/municipalities/${areaArs}`);
+        // Resolve the same area as the search fixture even when the regional provider is offline.
+        await page.route(
+          (url) => url.pathname === "/api/area-by-slug" && url.searchParams.get("slug") === areaArs,
+          (route) => route.fulfill({ json: { ars: areaArs, name: "Berlin", prefix: "Gemeinde", level: 5 } }),
+        );
+        await Promise.all([page.waitForURL(`${origin}${areaTarget}`), areaLink.click()]);
+        // The municipality adds the catalogue version on mount. That navigation closes the palette.
+        await expect(page).toHaveURL(
+          (url) => url.origin + url.pathname === origin + areaTarget && !!url.searchParams.get("v"),
+        );
+        await expect(page.getByRole("heading", { name: "Berlin", level: 1 })).toBeVisible();
         await header.click();
         await header.fill("after-area-click");
         await expect(first).toContainText("after-area-click");

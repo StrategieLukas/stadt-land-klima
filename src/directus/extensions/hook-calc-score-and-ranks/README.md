@@ -1,7 +1,7 @@
 # Municipality ratings, publication and preview
 
 Internal Directus 11.17.4 extension for score calculation, catalogue ranks and
-publication state. Build with `npm ci` and `npm run build`, then restart Directus.
+publication state. Follow the [workspace installation steps](../../../../docs/CHECKS.md#building-directus-extensions), run `npm --prefix src/directus/extensions run build --workspace hook-calc-score-and-ranks` from the repository root, then restart Directus.
 Import the matching schema/policy/flow YAML from the repository root.
 
 Publication and preview changes require the acting account's `verified` flag.

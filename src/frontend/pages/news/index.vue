@@ -237,10 +237,10 @@
                 >
                   <div class="grid grid-cols-3 gap-3 px-6">
                     <img
-                      v-for="(src, key) in sectorImages"
-                      :key="key"
-                      :src="src"
-                      :alt="key"
+                      v-for="sector in item.sectors?.filter((entry) => sectorIcon(entry)).slice(0, 6)"
+                      :key="sector.id"
+                      :src="sectorIcon(sector)"
+                      alt=""
                       class="h-10 w-10 opacity-40"
                     />
                   </div>
@@ -426,10 +426,11 @@ import { visitHasEnded } from "~/shared/tour";
 import { computed, ref, watch, resolveComponent, onMounted } from "vue";
 import { requestErrorMessage } from "~/shared/requestError";
 import { useAuth } from "~/composables/useAuth";
-import sectorImages from "~/shared/sectorImages";
+import type { MeasureSector } from "~/shared/contracts/sectors";
 
 import { isRaster } from "~/shared/utils";
 const fetchContent = useContentFetch();
+const { sectorIcon } = useSectorPresentation();
 
 type FeedItem = {
   type: string;
@@ -446,6 +447,7 @@ type FeedItem = {
   eventType?: string | null | undefined;
   location?: string | null | undefined;
   assetBaseUrl?: string | undefined;
+  sectors?: MeasureSector[] | undefined;
 };
 function stripHtml(html: string | null) {
   if (!html) return null;
@@ -574,6 +576,7 @@ const allItems = computed(() => {
       imageId: null,
       imageType: null,
       date: c.date_created,
+      sectors: c.sectors,
       href: `/measures?v=${encodeURIComponent(c.name)}`,
     });
   }

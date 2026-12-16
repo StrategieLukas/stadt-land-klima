@@ -18,15 +18,7 @@
 </template>
 
 <script setup lang="ts">
-import MarkdownIt from "markdown-it";
 import { getBlokkliBlockId } from "~/utils/blokkliLinks";
-
-const md = new MarkdownIt({
-  html: false,
-  linkify: true,
-  typographer: true,
-  breaks: true,
-});
 
 const isEditing = import.meta.blokkliEditing;
 
@@ -72,14 +64,14 @@ const { options, uuid } = defineBlokkli({
   },
 });
 
-const renderCmsHtml = useCmsHtml();
+const renderMarkdown = useCmsMarkdown();
 const props = defineProps<{
   content?: string | undefined;
 }>();
 
 const renderedContent = computed(() => {
   if (!props.content) return "";
-  return renderCmsHtml(md.render(props.content));
+  return renderMarkdown(props.content);
 });
 
 const sizeClass = computed(() => {

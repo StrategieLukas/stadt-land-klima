@@ -21,7 +21,10 @@ describe the intended result; implementation paths identify the current referenc
   media viewers and fullscreen visualizations retain their own treatments.
 - Retain separate dark page, surface, subdued and muted levels (`#101820`,
   `#17212b`, `#1f2b36`, `#2a3947`) and visible border levels (`#344454`,
-  `#526575`). Use the existing `--slk-*` tokens. Green, blue and orange notices
+  `#526575`). Use the existing `--slk-*` tokens. Translucent grey borders
+  (`border-gray/10`–`/60`) map to these dark border levels in dark mode, never
+  to the light-theme solid greys, which read as near-white outlines (for
+  example on the `/measures` list cards). Green, blue and orange notices
   keep their semantic tints and readable theme text instead of becoming identical
   dark panels or bright light-theme boxes.
 - Status/category chips use `.slk-badge` and its warning, success, info and news
@@ -46,9 +49,29 @@ References: [theme tokens and rules](../src/frontend/assets/css/main.css),
 
 ## Header, navigation and search handoff
 
+- The Website settings singleton can tint both header rows with the existing
+  green, blue or orange theme tokens. Neutral and an empty selection both use
+  the untinted theme surface. Carry the selected tint into the teleported
+  desktop navigation panel. Keep the 82% surface opacity and 16px
+  backdrop blur. The main footer defaults to olive with optional blue and gray
+  backgrounds. The social section keeps its own surface.
+- Header and footer share the website logo. Fit uploaded artwork inside the
+  existing logo space without cropping. Use the dark variant when provided,
+  otherwise give a custom light logo a white backing in dark mode. With no
+  uploads, retain the bundled theme artwork and the square tablet header logo.
+- Keep footer details as plain text with authored line breaks. Empty values
+  use the existing localized defaults. A custom copyright notice links only
+  to its own optional HTTPS destination.
 - Logo, search field and action controls share a vertical center in both expanded
   and compact headers. Shrinking the header must not change the search field's
   dimensions or horizontal position.
+- Desktop navigation uses one pill around the label and chevron. Keep separate
+  keyboard and click targets and the full 40px row hit area. Inset the pill by
+  4px vertically and 2px horizontally. The current section, including a match
+  on a child route, keeps its green tint and edge while another menu is open.
+  Hover and open states use neutral fills, with a stronger edge when open.
+  Anchor dropdowns below the last wrapped row and allow the pointer to cross
+  a lower row on its way to the panel.
 - Reveal/collapse the navigation smoothly from accumulated scroll intent,
   including small trackpad deltas, while resisting reversal noise. Keep the
   reveal wrapper clipped throughout the transition, hidden navigation inert,
@@ -56,9 +79,19 @@ References: [theme tokens and rules](../src/frontend/assets/css/main.css),
   geometry rather than introducing jumps or scrollbar feedback.
 - Desktop dropdowns remain compact, themed and viewport-bounded. Switch between
   preview/cards/list layouts through one shell whose position and size animate;
-  crossfade its contents. Hovering a plain link closes the dropdown. Previews
+  crossfade its contents. Use the same 82% surface opacity and 16px backdrop
+  blur as the header, keeping text, icons and images fully opaque at rest.
+  Hovered dropdown items have a 1px inset edge in `--slk-border-strong` without
+  changing their size. The 2px keyboard focus outline takes precedence.
+  Hovering a plain link in the top row closes the dropdown. Previews
   respond to keyboard focus as well as hover; mobile children retain CMS order,
   thumbnails and descriptions.
+- Main navigation and submenu labels can have a decorative icon and a custom
+  text color. A dark-theme color takes precedence in dark mode. With no color
+  selected, inherit the existing theme, hover and active colors. Keep translated
+  labels, focus outlines and active backgrounds. On mobile a selected icon
+  replaces the small top-level image. Keep submenu thumbnails, and show a
+  card's icon only once when it already fills the image area.
 - While search is open, a navigation dropdown temporarily hides and inerts the
   result panel, preserving its query, results and translucent backdrop. Keep the
   dropdown interactive above the backdrop, and restore the result panel when
@@ -130,7 +163,7 @@ artifacts under `.reports/layout-gutters/`.
 | Standard overview/listing                    | `/jobs`, `/organisation`, `/municipalities`, `/news`, `/events`, `/projects`, `/tools`, `/measures`, `/stats`, `/contact`, `/elections/wahlcheck`   | Shared 1280px grid; targeted browser geometry at 960px in both themes. Jobs/news also cover 390, 639, 640, 767, 768, 1024 and 1440px. Contact keeps its inner form cap.                                                                                 |
 | Thesis topics                                | `/abschlussarbeiten`                                                                                                                                | Shared outer gutter, left-aligned list with an explicit 896px cap. Targeted desktop light and narrow dark browser checks cover focus and horizontal fit.                                                                                                |
 | Event-series listing                         | `/events/series/:slug`                                                                                                                              | Shared grid; targeted 960px geometry with the Public Navigation fixture.                                                                                                                                                                                |
-| CMS and homepage                             | `/`, `/:slug`                                                                                                                                       | Shared outer gutter; authored block widths/padding and legacy prose widths remain. Homepage and the Public Navigation CMS fixture have targeted browser geometry; arbitrary authored combinations and editor geometry remain manual-only.               |
+| CMS and homepage                             | `/`, `/:slug`, nested CMS paths                                                                                                                     | Shared outer gutter; authored block widths/padding and legacy prose widths remain. Homepage and the Public Navigation CMS fixture have targeted browser geometry; arbitrary authored combinations and editor geometry remain manual-only.               |
 | Narrow reading/details                       | `/news/:slug`, `/events/:slug`, `/projects/tours/:tourSlug/:stopSlug`, `/measures/:slug`, `/jobs/:slug`, `/municipalities/updates`, `/regions/:ars` | Preserve explicit caps: 768px for news/events/station reports, 1024px for measures, 1152px for jobs, 896px for updates/regions. News/event/measure fixture details and updates have targeted gutter geometry; the other detail caps remain manual-only. |
 | Forms and donations                          | `/register_localteam`, `/projects/submit`, `/spenden`, `/elections/thesen/:access_token?`                                                           | Preserve form/donation layout caps and internal padding. Registration/project forms have targeted 960px geometry; donation and candidate-page geometry remain manual-only.                                                                              |
 | Data                                         | `/data`, `/data/:slug`, `/data/:slug/:collection`                                                                                                   | Overview visual panels are uncapped with one gutter; area and collection details use the standard shell. Overview has targeted geometry at every listed width in both themes; detail gutter geometry remains manual-only.                               |
@@ -145,6 +178,38 @@ actual element bounds, width caps, symmetric gutters, heading alignment, CMS
 wrapper padding and dashboard panel alignment. Existing component regressions
 cover explicit authored zero padding; mixed full-width backgrounds and live
 editor geometry also require visual review.
+
+## CMS page composition
+
+The default layout owns the header, footer and outer gutter. Place an authored
+section before or after the entire coded body. Keep coded forms, maps and
+full-width visualizations outside the blökkli provider. A replacement renders
+only the CMS body. Markdown uses the same sanitized prose styling as other
+CMS text, with a centered reading width.
+
+The seeded donation block owns its vertical padding when it is the only block.
+Keep the original centered two-column grid at desktop widths, stacked layout
+on small screens, orange CanonicalButton and Betterplace iframe with its
+visible fallback link. Preserve the existing translated copy for unset fields.
+
+## Catalogue sectors
+
+Municipality polar charts and their rings display the sectors assigned to published
+measures in the selected catalogue. Sector area retains square-root scaling, the
+existing score colours and neutral radial dividers. Ring labels and click targets
+follow the same sector order. For six sectors, preserve the staggered layout of the
+original ring with large outline icons, inward-facing label alignment and Roboto
+Condensed at 12 units on a 320-unit canvas. Wrap the actual translated titles to
+the available width along the curve. Use the transparent CMS artwork tinted with
+the strong text colour in both themes, falling back to the regular icon when it
+is the only one available. Other counts and longer labels use the slice midpoint.
+Keep the ring opening aligned with the 58% chart diameter. See the [polar ring](../src/frontend/components/RingPolar.client.vue)
+and its [layout](../src/frontend/utils/polarRing.ts).
+
+Sector cards retain the original SVG artwork where
+configured and use the transparent themed mask for dark variants. Incomplete
+assessments retain visible measures without a sector in a separately labeled
+accordion. See [the sector migration inventory](MEASURE_SECTOR_MIGRATION.md).
 
 ## Measure indicators
 
@@ -284,10 +349,7 @@ Reference: [thesis listing](../src/frontend/pages/abschlussarbeiten/index.vue).
   links, readable task lists and separate adjacent leadership/member rows.
   Leadership is not repeated among regular avatars. Preserve the diagram's
   layout stability while switching teams, and the matching `RobotoCondensed`
-  diagram font. Member-card names use the heading face at 20px/24px; the compact
-  avatar labels follow the rules below.
-- Finance uses a full-sized working-group bubble above the diagram divider.
-  The Treasurer remains a separate role below the divider.
+  diagram font. The compact avatar labels follow the rules below.
 
 References: [jobs landing page](../src/frontend/pages/jobs/index.vue),
 [job listings](../src/frontend/components/Jobs/ListingPage.vue),
@@ -297,6 +359,95 @@ References: [jobs landing page](../src/frontend/pages/jobs/index.vue),
 [action box](../src/frontend/components/MunicipalityActionBox.vue),
 [organisation logo](../src/frontend/components/OrganisationLogo.vue),
 [organisation page](../src/frontend/pages/organisation/index.vue).
+
+## Organisation Teams diagram
+
+The `/organisation` main visual is a generated, data-driven donut diagram in SVG,
+not hand-placed artwork. Do not reintroduce fixed bubble coordinates, petal
+shapes, glass effects or member dots.
+
+- Geometry comes from `shared/organisationFlowerLayout.ts`. The centre is a plain
+  surface disc without a border, holding the square SLK logo, using the light and dark theme artwork
+  without inversion. The inner ring has one section per category, in the order
+  Koordinationsteams (centred at the top), Thementeams, Projektteams and Lokalteams. The
+  outer ring has one section per Team and reaches the edge of the diagram. All
+  sections are plain annular segments with even gaps. A category section spans
+  exactly its Teams, and every category keeps at least 46°, so the rings stay
+  aligned for any number of project Teams.
+- Colour builds towards the centre so the eye has a focal point. Only the
+  inner category ring uses the saturated brand tokens in
+  `ORGANISATION_CATEGORY_COLORS`: Koordinationsteams yellow (`#ffd400`),
+  Thementeams dark blue (`stats-dark`), Projektteams orange (`slk-orange`) and
+  Lokalteams dark green (`olive-green`), with dark (`#18222f`) or white text,
+  whichever contrasts more. Initials on photo-less member cards mix the accent
+  with `--slk-text-strong`, so light accents such as yellow stay readable. Every Team section, the Lokalteams map section
+  included, is a tint of its category colour mixed into `--slk-surface` (28% in
+  light, 35% in dark mode) with `--slk-text-strong` labels and icons, so the
+  chart shows four calm colour families rather than one saturated colour per
+  Team. Completed project Teams use the same tint of neutral grey (`#9d9d9c`).
+  The detail panel, member avatars and highlights use the same category
+  colour; the CMS Team colour does not colour the page. In dark mode the map
+  uses a muted surface fill and light-grey Lokalteam dots.
+- Labels are horizontal. Every label of a ring uses exactly the same font size:
+  the largest at which all labels of that ring fit inside their sections. No
+  single label shrinks on its own. Team labels may break at authored soft
+  hyphens or German compound boundaries to raise that size; category names stay
+  whole at a smaller size first. Only a label that cannot fit horizontally at
+  the minimum size becomes a straight label aligned with the ring, at the same
+  size; labels never bend or read upside down.
+  Below 640px the Team labels are hidden, and a wrapping filter-pill index below
+  the diagram offers the same selection. Above 24 teams, show the grouped
+  index at every width in place of the diagram. A failed request offers a
+  translated retry action. Only a successful empty response shows the empty state.
+- The Lokalteams section shows the Germany map with one small neutral
+  `mid-gray` (`#707070`) dot per published Lokalteam with a published municipality, from
+  `/api/public/localteam-locations`, instead of text. It is a link straight to
+  `/municipalities?view=map`. The map entry `localteams` shares its category
+  control in the index. Its fragment opens the category, including from old
+  links. Other teams in this category have their own details. The category
+  offers CanonicalButtons to the map, to found a Lokalteam
+  (`/register_localteam`), to join one (`/contact?type=localteam_join`) and to
+  search. The search button behaves like a click on the header search bar
+  (and Ctrl+K): it focuses that bar, and opens the standalone palette only
+  where no header bar exists, such as on phones. Searching by published local
+  team name leads to the associated municipality.
+- Sections are keyboard buttons (`aria-pressed`, Enter/Space). The diagram is a
+  single tab stop with roving focus (the last focused section, else the
+  selection, else the first category). Left/Right move around the current ring
+  (Right is clockwise), Home/End jump to its ends, Up moves outward from a
+  category to its first Team and Down inward from a Team to its category. The
+  hint under the heading mentions the arrow keys. Hover and the
+  active state darken the fill slightly; nothing moves. The active section keeps
+  the dashed `--slk-text-strong` ring; keyboard focus uses a solid 4px ring.
+  Reduced motion removes the transition and makes fragment and member jumps instant.
+- Every Team label carries an icon above its text, in the label colour, and the
+  detail panel repeats it before the Team name. Icons are Material Design Icons
+  path data embedded in `shared/organisationTeamIcons.ts`, so they render during
+  SSR without the Iconify API. Teams without their own icon, such as new project
+  Teams, use their category icon. The Lokalteams map section has no icon.
+- Team pills, filter pills and member-card chips carry no coloured dot markers.
+- The detail panel shows category and project-status badges, description,
+  contacts, tasks, leadership, members and the Team's published jobs (with an
+  empty state linking to `/jobs`). Teams that do not accept jobs, such as
+  Planungsteam and Vereinsvorstand, omit the jobs section entirely. A category
+  section shows its description and its Teams. The panel always takes its
+  natural height beside the diagram: it never clips or scrolls internally, and
+  the stable page scrollbar gutter keeps the diagram width steady.
+- Member cards are 4:5 photo cards with a medium shadow (`shadow-md`). The photo keeps the blurred fill and
+  uncropped `object-contain` image, or the initials gradient. A bottom frosted
+  overlay (`backdrop-filter` blur on 64% white, or 64% `--slk-surface` in dark
+  mode, more opaque where blur is unsupported) always has room for two name lines
+  (heading face, 28px/32px). A name that fits one line stays on one line, centred
+  vertically; longer names wrap at spaces into at most two lines, with the full
+  name as title. Next to the name, an opt-in public email appears as a round mail-icon button with a thin 1px `--slk-text-strong` ring, so it stays crisp on the frosted overlay,
+  instead of the written-out address. Team chips and the rich-text bio follow below; bio lists
+  render as compact bullets. Cards of the selected Team come first, with its
+  colour as the border.
+
+References: [diagram](../src/frontend/components/Organisation/FlowerDiagram.vue),
+[layout](../src/frontend/shared/organisationFlowerLayout.ts),
+[detail panel](../src/frontend/components/Organisation/TeamDetailPanel.vue),
+[member card](../src/frontend/components/Organisation/MemberCard.vue).
 
 ## Data explorer and visualization details
 
@@ -359,7 +510,7 @@ References: [data overview](../src/frontend/pages/data/index.vue),
 ## Compact organisation avatars
 
 - Use wrapping, left-aligned flex rows with small gaps; do not distribute avatars across equal-width columns.
-- Keep member buttons a consistent compact width (`w-16`) with 40px avatars and small name labels. Allow longer names to wrap within that width, retaining the full name in the button title.
+- Keep member buttons a consistent compact width (`w-20`) with 40px avatars and small name labels: first name and last name each on their own line, truncated rather than broken mid-word, with the full name in the button title.
 - Leadership buttons may use `w-28` to fit their role labels, but remain adjacent in their own wrapping row.
 
 ## Buttons and action audit
@@ -423,7 +574,7 @@ coverage references, not a claim that they have passed in the current session:
 | Canonical buttons                                                         | `bin/test_suite/src/lib/canonicalButtons.ts`, invoked by `cssMigration.ts` and `flows/tourSeriesFlow.ts`; divider assertions in the tour flow | Partial automated coverage of filled styles, wrapping and theme dividers; outline transitions still require visual review.                       |
 | Tour postcard replacement                                                 | `bin/test_suite/src/flows/tourSeriesFlow.ts`                                                                                                  | Targeted delayed-decode/station-switch regressions; artwork and dialog centering still need visual review.                                       |
 | Data explorer and regional navigation                                     | `bin/test_suite/src/municipalityDashboard.browser.ts`; `regionNavigation.browser.ts`                                                          | Partial targeted coverage; newer chart SSR, theme continuity, axes and fullscreen details have manual-only acceptance recorded in `FEATURES.md`. |
-| Election styling, logos, badges and organisation details                  | `bin/test_suite/src/wahlcheckTheme.ts`; `flows/jobsFlow.ts`; `uiFixes.test.ts`                                                                | Partial coverage; many exact visual choices remain manual-only. Consult the individual feature rows rather than assuming complete coverage.      |
+| Election styling, logos, badges and organisation details                  | `bin/test_suite/src/wahlcheckTheme.ts`; `flows/jobsFlow.ts`; `uiFixes.test.ts`; `organisationFlower.test.ts`; `flows/publicNavigationFlow.ts` | Partial coverage; many exact visual choices remain manual-only. Consult the individual feature rows rather than assuming complete coverage.      |
 
 `FEATURES.md` remains the canonical feature/coverage inventory; keep its exact
 flow references and manual-only gaps current when these designs change.

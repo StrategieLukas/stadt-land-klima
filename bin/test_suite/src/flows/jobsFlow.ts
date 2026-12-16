@@ -1,3 +1,6 @@
+import { rejects } from "node:assert/strict";
+import { randomBytes } from "node:crypto";
+import { DirectusClient } from "../lib/directus.js";
 import { JobsListResponseSchema, JobsDetailResponseSchema } from "../../../../src/frontend/shared/contracts/jobs.js";
 import { JOB_SHARE_FORMATS } from "../../../../src/frontend/shared/jobSharing.js";
 import type { Browser } from "playwright";
@@ -133,6 +136,52 @@ export async function runJobsFlow(runner: TestRunner, fixture: TestFixture, brow
         await context.close();
       }
     });
+    await runner.step("Jobs: recruiters manage eligible team links only", async () => {
+      const role = fixture.roles.get("Recruiter");
+      assert(role && ids.job, "Recruiter role and job fixture are required");
+      const token = randomBytes(32).toString("hex");
+      const user = await admin.createUser<{ id: string }>({
+        email: `automated-recruiter-${config.runId}@stadt-land-klima.de`,
+        role: role.id,
+        status: "active",
+        token,
+      });
+      const recruiter = new DirectusClient(config.backendUrl, token);
+      try {
+        await fixture.acceptCurrentAgreements([user.id]);
+        const team = await admin.createItem<RecordId>("organisation_teams", {
+          team_key: `job_${config.runId}`,
+          label: `Recruiting ${config.runId}`,
+          accepts_jobs: true,
+        });
+        try {
+          const collection = "job_offers_organisation_teams";
+          const link = { job_offers_id: ids.job.id, organisation_teams_id: team.id };
+          const visible = await recruiter.readItem<{ accepts_jobs: boolean }>("organisation_teams", team.id, [
+            "id",
+            "label",
+            "accepts_jobs",
+          ]);
+          assert(visible.accepts_jobs, "Recruiter should see eligible teams");
+          const attached = await recruiter.createItem<RecordId>(collection, link);
+          await rejects(recruiter.createItem(collection, link), /failed with 400/);
+          await rejects(recruiter.updateItem("organisation_teams", team.id, { label: "Changed" }), /failed with 403/);
+          await recruiter.deleteItem(collection, attached.id);
+          await admin.updateItem("organisation_teams", team.id, { accepts_jobs: false });
+          await rejects(recruiter.createItem(collection, link), /failed with 400/);
+          await rejects(admin.updateItem("organisation_teams", team.id, { team_key: "renamed" }), /failed with 400/);
+          assert(
+            (await admin.readItems(collection, { filter: { organisation_teams_id: { _eq: team.id } } })).length === 0,
+            "Ineligible job link must not be stored",
+          );
+        } finally {
+          await admin.deleteItem("organisation_teams", team.id);
+        }
+      } finally {
+        await admin.deleteUser(user.id);
+      }
+    });
+
     await runner.step("Jobs: landing page links to each category and theses", async () => {
       const destinations = [
         { path: "/job-market", heading: "Festanstellung" },

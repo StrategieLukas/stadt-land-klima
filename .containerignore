@@ -1,5 +1,10 @@
 # Only application build inputs enter the root build context.
 *
+!bin/
+bin/*
+!bin/cli/
+bin/cli/*
+!bin/cli/extension-workspaces.ts
 !podman/
 !podman/**
 !src/

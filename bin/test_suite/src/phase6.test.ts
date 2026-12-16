@@ -1,5 +1,7 @@
+import { isPageSlug, pageModes, pagePlacement } from "../../../src/frontend/shared/pageRouting.js";
+import { ORGANISATION_TEAM_KEY } from "../../../src/frontend/shared/organisationTeamKeys.js";
+import { newsletterErrorKey } from "../../../src/frontend/shared/requestError.js";
 import * as searchDocumentContent from "../../../src/frontend/shared/searchDocumentContent.js";
-import { ORGANISATION_TEAM_LABELS, isOrganisationTeamKey } from "../../../src/frontend/shared/organisationTeams.js";
 import { PUBLIC_NUXT_ROUTES } from "../../../src/frontend/shared/publicRoutes.js";
 import { staticSearchMessages } from "../../../src/frontend/shared/staticSearchMessages.js";
 import { loggingModule } from "./lib/loggingModules.js";
@@ -346,7 +348,7 @@ test("content contracts project private fields and reject unsafe links and malfo
     last_name: null,
     bio: null,
     avatar: null,
-    slk_team: [],
+    public_email: null,
   });
 });
 
@@ -647,9 +649,9 @@ test("search rejects filter injection before transport and strips HTML except hi
     "../../shared/staticSearchMessages.ts": { staticSearchMessages },
   });
   const sources = load("server/utils/searchSources.ts", {
+    "../../shared/organisationTeamKeys.ts": { ORGANISATION_TEAM_KEY },
     "@directus/sdk": searchSdk,
     "./extractContent": extract,
-    "../../shared/organisationTeams.ts": { ORGANISATION_TEAM_LABELS, isOrganisationTeamKey },
     "../../shared/staticSearchMessages.ts": { staticSearchMessages },
   });
   const wahlcheck = load("server/utils/wahlcheckRoute.ts", { "@directus/sdk": searchSdk });
@@ -915,6 +917,7 @@ test("newsletter normalizes provider URLs, validates acknowledgement and hides p
   // Listmonk 6.2 returns opt-in metadata after it has queued the confirmation.
   let response: unknown = { data: { has_optin: true } };
   let defaultListId = "1";
+  let rejectLookup = false;
   const requests: Row[] = [];
   const handler = load(
     "server/api/newsletter-subscribe.post.ts",
@@ -928,6 +931,7 @@ test("newsletter normalizes provider URLs, validates acknowledgement and hides p
       }),
       readRequestBody: async (event: Row) => event.body,
       $fetch: async (url: string, options: Row) => {
+        if (rejectLookup) throw Object.assign(new Error("private-provider-detail"), { statusCode: 400 });
         assert.ok(!url.includes("example//"));
         assert.equal(options.timeout, 10_000);
         if (url.endsWith("/api/lists")) return { data: { results: [{ id: 1, uuid: "public-id", type: "public" }] } };
@@ -958,6 +962,25 @@ test("newsletter normalizes provider URLs, validates acknowledgement and hides p
       (error: Row) => error.statusCode === 502 && !error.message.includes("private-provider-detail"),
     );
   }
+  for (const status of [400, 422]) {
+    response = Object.assign(new Error("private-provider-detail"), { status });
+    await assert.rejects(
+      handler(event),
+      (error: Row) =>
+        error.statusCode === 422 &&
+        !error.message.includes("private-provider-detail") &&
+        newsletterErrorKey(error) === "newsletter.check_input",
+    );
+  }
+  rejectLookup = true;
+  await assert.rejects(
+    handler(event),
+    (error: Row) =>
+      error.statusCode === 502 &&
+      !error.message.includes("private-provider-detail") &&
+      newsletterErrorKey(error) === "newsletter.subscribe_failed",
+  );
+  rejectLookup = false;
   response = Object.assign(new Error("already subscribed"), { status: 409 });
   assert.equal((await handler(event)).alreadySubscribed, true);
   defaultListId = "invalid";
@@ -1054,4 +1077,44 @@ test("news metadata uses the authenticated editor client and checked draft reads
   authenticated = false;
   await assert.rejects(editor.save("news", metadata), /Not authenticated/);
   assert.equal(commands.length, 2);
+});
+
+test("CMS page paths reserve workflows and details, and allow nested pages and explicit landing overrides", () => {
+  for (const slug of [
+    "spenden",
+    "index",
+    "campaign/summer",
+    "elections/wahlcheck",
+    "register_localteam",
+    "projects/submit",
+  ])
+    assert.ok(isPageSlug(slug), slug);
+  for (const slug of [
+    "",
+    "/jobs",
+    "a//b",
+    "../map",
+    "foo%2Fbar",
+    "data/a",
+    "news/private",
+    "backend",
+    "api/public/pages",
+    "embed/wahlcheck/test",
+    "elections/thesen/secret",
+    "feedback",
+    "tools?x=1",
+    "spenden-statt-schenken",
+  ])
+    assert.ok(!isPageSlug(slug), slug);
+  for (const mode of pageModes) {
+    assert.equal(pagePlacement("new/page", mode, true).showCoded, false);
+    assert.equal(pagePlacement("tools", mode, true).showCms, mode !== "standard");
+    assert.equal(pagePlacement("projects/submit", mode, true).showCoded, mode !== "replace");
+    assert.equal(pagePlacement("tools", mode, true).codedFirst, mode === "append");
+    assert.equal(pagePlacement("map", mode, false).showCoded, true);
+  }
+  assert.ok(
+    !ContentPageSchema.safeParse({ id: "id", slug: "map", name: "Map", status: "published", render_mode: "bogus" })
+      .success,
+  );
 });

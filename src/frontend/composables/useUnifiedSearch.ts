@@ -12,7 +12,7 @@ import {
  *
  * Combines three data sources and returns grouped, reactive results:
  *
- *   municipalities — Directus published municipalities (searched by name) merged
+ *   municipalities — Directus published municipalities (searched by municipality or published local team name) merged
  *                    with StadtLandZahl area search results. Directus entries that
  *                    are not already in the StadtLandZahl response for this query
  *                    are prepended so rated municipalities are always surfaced.

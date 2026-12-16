@@ -55,17 +55,17 @@ The local schema, endpoint extension and private worker identity have been prepa
 new deployment, use the following sequence from the repository root. Directus stays on
 **11.17.4**.
 
-1. Install/build the new extension, or use `./bin/slk extensions check --build` for all:
+1. Install the shared workspace and build the translation extension. Use `./bin/slk extensions build` to build them all.
 
    ```bash
-   npm --prefix src/directus/extensions/content-translations ci
-   npm --prefix src/directus/extensions/content-translations run build
+   npm ci --prefix src/directus/extensions --ignore-scripts
+   npm --prefix src/directus/extensions run build --workspace content-translations
    ```
 
 2. Import the maintained YAML and outbox definition:
 
    ```bash
-   ./bin/slk stack compose --env development -- exec directus /directus/cli/import-all.sh
+   ./bin/slk cms import --env development
    ```
 
 3. Restart Directus to load the compiled endpoint:

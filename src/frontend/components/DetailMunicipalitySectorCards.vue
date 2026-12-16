@@ -8,21 +8,28 @@
     <input v-model="openSectors[sector]" type="checkbox" name="sectors-accordion" autocomplete="off" />
     <div class="collapse-title flex items-start gap-4 px-2 md:px-4">
       <img
-        :src="sectorImages[sector]"
+        v-if="sectorIcon(sectorRatings?.[0]?.measure.sectorDetails)"
+        :src="sectorIcon(sectorRatings?.[0]?.measure.sectorDetails)"
         alt=""
-        class="slk-sector-icon slk-theme-icon--light h-auto w-12 opacity-50 md:w-14 lg:w-18"
+        :class="{ 'slk-theme-icon--light': sectorRatings?.[0]?.measure.sectorDetails?.icon_dark }"
+        class="slk-sector-icon h-auto w-12 opacity-50 md:w-14 lg:w-18"
       />
       <span
-        :style="{ '--sector-icon': `url(${sectorImagesDark[sector]})` }"
+        v-if="sectorRatings?.[0]?.measure.sectorDetails?.icon_dark"
+        :style="{ '--sector-icon': `url(${sectorIcon(sectorRatings?.[0]?.measure.sectorDetails, true)})` }"
         aria-hidden="true"
         class="slk-sector-icon slk-sector-icon--themed slk-theme-icon--dark aspect-square w-12 shrink-0 text-green md:w-14 lg:w-18"
       />
       <div class="grow">
         <h2 class="mb-2 font-heading text-h2 leading-none text-green">
-          {{ $t(`measure_sectors.${sector}.title`) }}
+          {{ sectorLabel(sectorRatings?.[0]?.measure.sectorDetails) }}
         </h2>
         <ProgressBar
-          :score-total="Math.round(Number(municipalityScore[`score_${sector}`]) * 10) / 10"
+          v-if="sectorRatings?.[0]?.measure.sectorDetails"
+          :score-total="
+            Math.round(Number(municipalityScore.sector_scores?.[sectorRatings[0].measure.sectorDetails.id] ?? 0) * 10) /
+            10
+          "
           layout="compact"
         />
       </div>
@@ -110,8 +117,6 @@ import type { MeasureRating, MunicipalityScore, RatingsBySector } from "~/types/
 
 import type { PropType } from "vue";
 
-import sectorImages from "~/shared/sectorImages";
-import sectorImagesDark from "~/shared/sectorImagesDark";
 import ratingIcons, { ratingIndex } from "~/shared/ratingIcons";
 import { getRatingDecimalColor } from "~/shared/utils";
 import ProgressBar from "~/components/ProgressBar.vue";
@@ -129,7 +134,8 @@ function isUnrated(item: MeasureRating) {
 
 // Track which collapses are open
 const openItems = reactive<Record<string, boolean>>({});
-const openSectors = reactive<Record<string, boolean>>({});
+const openSectors = reactive<Record<string, boolean>>(Object.create(null) as Record<string, boolean>);
+const { sectorIcon, sectorLabel } = useSectorPresentation();
 
 const props = defineProps({
   municipalityScore: {
@@ -146,7 +152,7 @@ const _municipality = props.municipalityScore.municipality;
 
 // Create mapping of sectors to measurement IDs
 const sectorToMeasureIDs = computed(() => {
-  const mapping: Record<string, string[]> = {};
+  const mapping: Record<string, string[]> = Object.create(null) as Record<string, string[]>;
   Object.entries(props.ratingsBySector).forEach(([sector, ratings]) => {
     mapping[sector] = (ratings ?? []).map((rating) => rating.measure.measure_id);
   });
@@ -216,7 +222,7 @@ const handleNavigation = async (behavior: ScrollBehavior = "smooth") => {
 
   if (hash.startsWith("sector-")) {
     const sector = hash.replace("sector-", "");
-    if (props.ratingsBySector[sector as keyof RatingsBySector]) {
+    if (Object.hasOwn(props.ratingsBySector, sector)) {
       openSectors[sector] = true;
       await nextTick();
 
@@ -273,7 +279,7 @@ onMounted(() => {
     // separate async steps in sequence.
     if (hash.startsWith("sector-")) {
       const sector = hash.replace("sector-", "");
-      if (props.ratingsBySector[sector as keyof RatingsBySector]) {
+      if (Object.hasOwn(props.ratingsBySector, sector)) {
         openSectors[sector] = true;
       }
     } else if (hash.startsWith("measure-")) {

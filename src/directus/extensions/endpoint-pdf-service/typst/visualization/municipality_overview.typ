@@ -89,7 +89,6 @@
         unit: 0.08*unit,
         area_scale: true,
         auxiliaryCircles: false,
-        background_image: image("/slk_resources/polar-chart-ring.svg", width: 100%),
       )
     )
 

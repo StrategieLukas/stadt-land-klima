@@ -1,0 +1,33 @@
+collection: directus_users
+field: teams
+type: alias
+meta:
+  collection: directus_users
+  conditions: null
+  display: related-values
+  display_options:
+    template: "{{organisation_teams_id.label}}"
+  field: teams
+  group: null
+  hidden: false
+  interface: list-m2m
+  note: Teams für die Teamseite
+  options:
+    enableCreate: false
+    template: "{{organisation_teams_id.label}}"
+  readonly: false
+  required: false
+  searchable: true
+  sort: 999
+  special:
+    - m2m
+  translations:
+    - language: de-DE
+      translation: Teams
+    - language: en-GB
+      translation: Teams
+    - language: it-IT
+      translation: Team
+  validation: null
+  validation_message: null
+  width: full

@@ -1,7 +1,11 @@
 <template>
   <!-- Root is a plain block div — nothing here has overflow/transform/will-change
        so the header's sticky top-0 resolves against the viewport scroll container. -->
-  <div class="flex min-h-screen flex-col font-sans text-neutral">
+  <div
+    class="flex min-h-screen flex-col font-sans text-neutral"
+    :data-header-color="websiteSettings?.header_color"
+    :data-footer-color="websiteSettings?.footer_color"
+  >
     <!-- ── Header: lives ABOVE the DaisyUI drawer so sticky always works ── -->
     <!-- CSS selects the correct header before hydration. Keep only the active one afterwards. -->
     <the-header-desktop
@@ -95,6 +99,7 @@ import { SiteLayoutSchema } from "~/shared/contracts/navigation";
 import type { NuxtApp } from "#app";
 import { ref, onMounted, onUnmounted, nextTick } from "vue";
 import { useHeaderSpacerHeight } from "~/composables/useHeaderHeight";
+import { websiteSettingsKey } from "~/composables/useWebsiteSettings";
 const fetchContent = useContentFetch();
 
 const { $locale } = useNuxtApp();
@@ -205,11 +210,14 @@ const cachedPayload = (key: string, nuxtApp: NuxtApp) => {
 
 const { data: layoutData } = await useAsyncData("site-layout", fetchLayout, {
   getCachedData: cachedPayload,
-  default: () => ({ pages: [], navigationConfig: null }),
+  default: () => ({ pages: [], navigationConfig: null, websiteSettings: null }),
 });
 
 const pages = computed(() => layoutData.value?.pages || []);
 const navigationConfig = computed(() => layoutData.value?.navigationConfig);
+const websiteSettings = computed(() => layoutData.value?.websiteSettings ?? null);
+provide(websiteSettingsKey, websiteSettings);
+
 // With no menu items the navigation strip consists of its 1px border alone.
 // Seed the SSR state before the header starts tracking wrapped rows on resize.
 if (import.meta.server && !navigationConfig.value?.header_items?.length) headerSpacerHeight.value = 106;

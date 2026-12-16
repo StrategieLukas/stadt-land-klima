@@ -1,5 +1,5 @@
-import { readdirSync } from "node:fs";
 import { join } from "node:path";
+import { extensionWorkspaces } from "./extension-workspaces.ts";
 import { root } from "./process.ts";
 
 export const CHECK_PROFILES = ["ready", "quality", "audit", "native", "release"] as const;
@@ -78,14 +78,14 @@ export function checkPlan(options: PlanOptions): Check[] {
       { ...npm("types.tests", "static", "bin/test_suite", "typecheck"), reusable: true },
       { ...npm("unit", "unit", "bin/test_suite", "test:unit"), after: [prepare] },
     );
-    for (const entry of readdirSync(join(root, "src/directus/extensions"), { withFileTypes: true }).sort((a, b) =>
-      a.name.localeCompare(b.name, "en"),
-    )) {
-      if (!entry.isDirectory()) continue;
-      const directory = `src/directus/extensions/${entry.name}`;
-      if (!readdirSync(join(root, directory)).includes("package-lock.json")) continue;
+    const extensions = "src/directus/extensions";
+    for (const { folder, name } of extensionWorkspaces(join(root, extensions))) {
       checks.push({
-        ...npm(`extensions.${entry.name}`, "extensions", directory, options.extensionScript ?? "build"),
+        id: `extensions.${folder}`,
+        group: "extensions",
+        cwd: root,
+        executable: "npm",
+        args: ["--prefix", extensions, "--workspace", name, "run", options.extensionScript ?? "build"],
         reusable: true,
       });
     }

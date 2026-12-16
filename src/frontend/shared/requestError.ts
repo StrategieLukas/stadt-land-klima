@@ -1,3 +1,8 @@
+export function newsletterErrorKey(error: unknown) {
+  const status = requestErrorStatus(error);
+  return status === 400 || status === 422 ? "newsletter.check_input" : "newsletter.subscribe_failed";
+}
+
 /** Browser-safe narrowing of Nuxt/ofetch failures; never reflect request headers or tokens. */
 export function requestErrorData(error: unknown): Record<string, unknown> {
   if (

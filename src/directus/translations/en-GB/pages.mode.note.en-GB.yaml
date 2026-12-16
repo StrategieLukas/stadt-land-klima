@@ -1,0 +1,3 @@
+language: en-GB
+key: pages.mode.note
+value: "Choose where content appears on a coded page. Standard leaves it unchanged. New pages show only the selected content."

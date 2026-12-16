@@ -1,5 +1,5 @@
+import { ORGANISATION_TEAM_KEY } from "../../../src/frontend/shared/organisationTeamKeys.js";
 import * as searchDocumentContent from "../../../src/frontend/shared/searchDocumentContent.js";
-import { ORGANISATION_TEAM_LABELS, isOrganisationTeamKey } from "../../../src/frontend/shared/organisationTeams.js";
 import { PUBLIC_NUXT_ROUTES } from "../../../src/frontend/shared/publicRoutes.js";
 import { staticSearchMessages } from "../../../src/frontend/shared/staticSearchMessages.js";
 import { loggingModule } from "./lib/loggingModules.js";
@@ -45,10 +45,10 @@ const extract = load("server/utils/extractContent.ts", {
 const parseCms = load("server/utils/parseCms.ts");
 const cms = load("server/utils/cmsValue.ts", { "./parseCms": parseCms });
 const sources = load("server/utils/searchSources.ts", {
+  "../../shared/organisationTeamKeys.ts": { ORGANISATION_TEAM_KEY },
   "@directus/sdk": sdk,
   "./parseCms": parseCms,
   "./extractContent": extract,
-  "../../shared/organisationTeams.ts": { ORGANISATION_TEAM_LABELS, isOrganisationTeamKey },
   "../../shared/staticSearchMessages.ts": { staticSearchMessages },
 });
 const wahlcheck = load("server/utils/wahlcheckRoute.ts", {
@@ -70,6 +70,15 @@ const visibility = load("server/utils/searchVisibility.ts", {
   "./extractContent": extract,
   "./searchSources": sources,
   "./wahlcheckRoute": wahlcheck,
+});
+
+test("team search includes translated seed names only while the original label is unchanged", () => {
+  const team = { team_key: "finances", label: "Finanzen" };
+  const doc = sources.buildSourceDoc("team", team);
+  assert.equal(doc.url, "/organisation#team-finances");
+  assert.equal(doc.text, "Finanzen Finances Finanze");
+  assert.equal(sources.buildSourceDoc("team", { ...team, label: "Fundraising" }).text, "Fundraising");
+  assert.equal(sources.buildSourceDoc("team", { ...team, team_key: "bad key" }), null);
 });
 
 test("search reconciliation paginates all types without skipping rows while deleting, then waits for every task", async () => {
@@ -326,4 +335,33 @@ test("snapshot measures explicitly request publication state and exclude nonpubl
   });
   assert.ok(docs.some((doc: Row) => doc.id === "measure_live"));
   assert.ok(!docs.some((doc: Row) => doc.id === "measure_draft"));
+});
+
+test("CMS page search uses the selected source, safe nested IDs and canonical URLs", () => {
+  const page = {
+    slug: "campaign/summer",
+    name: "Summer",
+    status: "published",
+    contents: "Old HTML",
+    markdown: "**New** text",
+    content_source: "markdown",
+  };
+  const doc = extract.buildPageDoc(page);
+  assert.equal(doc.id, "page_campaign__summer");
+  assert.equal(doc.url, "/campaign/summer");
+  assert.equal(doc.text, "New text");
+  assert.equal(extract.buildPageDoc({ ...page, content_source: "blokkli" }), null);
+  assert.equal(extract.buildPageDoc({ ...page, slug: "map", render_mode: "standard" }), null);
+  assert.equal(extract.buildPageDoc({ ...page, slug: "map", render_mode: "append" }).url, "/map");
+  assert.equal(extract.buildPageDoc({ ...page, slug: "elections/thesen/private" }), null);
+  assert.match(searchDocumentContent.extractBlockText("donation_page", {}), /Spenden/);
+});
+
+test("static search hits follow active replacements and recover on empty content", async () => {
+  const hit = { type: "static_page", id: "static_map", url: "/map" };
+  let markdown = "Replacement";
+  const client = { request: async () => [{ id: "uuid", slug: "map", content_source: "markdown", markdown }] };
+  assert.equal((await visibility.publicSearchHits(client, [hit])).length, 0);
+  markdown = " ";
+  assert.equal((await visibility.publicSearchHits(client, [hit])).length, 1);
 });

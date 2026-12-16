@@ -6,6 +6,10 @@ Nuxt 4 frontend + Directus CMS backend, running in rootless Podman with Caddy.
 Code language and variables always favour english language.
 ---
 
+## Overnight log analysis
+
+For “perform overnight log analysis fixes” or similar requests, follow the [overnight log analysis workflow](docs/OVERNIGHT_LOG_ANALYSIS.md) across SLK and `~/IdeaProjects/CampaignManager`. Verify findings on the monitoring server and present proposed fixes for the user's response before implementing them.
+
 ## Design memory
 
 Read [Design guidelines](docs/DESIGN_GUIDELINES.md) before changing frontend appearance or interaction, including shared CSS, themes, overlays, navigation, buttons, cards, charts, spacing and typography. The current design is deliberate; the guidelines record details restored or refined in commits `8ee4e4aa` and `4a62c3e3`. Preserve them during refactors and unrelated fixes. Change a recorded decision only when the user's request calls for that change, and update the guidelines and feature inventory together.
@@ -23,15 +27,15 @@ Preserve already displayed content while its replacement loads. For tour station
 
 ## Directus schema & permissions workflow
 
-All Directus configuration is **code-first**: the source of truth lives in YAML files under `src/directus/`. Changes are applied by running `import-all.sh` inside the Directus container. **Never make manual DB edits to replace what a YAML + import can do.**
+All Directus configuration is **code-first**: the source of truth lives in YAML files under `src/directus/`. Changes are applied with `./bin/slk cms import`, which runs `src/directus/cli/import-all.sh` inside the Directus container. **Never make manual DB edits to replace what a YAML + import can do.**
 
 ### Applying changes
 
 ```bash
-./bin/slk stack compose --env development -- exec directus /directus/cli/import-all.sh
+./bin/slk cms import --env development
 ```
 
-> From the repo root (not from `bin/` — that script uses a relative path that breaks outside its directory).
+> Run it from the repository root. On a development host with Podman older than 5.4, add `--unsafe-skip-podman-version-check` (see [the override instructions](PODMAN.md#unsafe-development-version-override)).
 
 ### Adding a new collection field
 
@@ -49,20 +53,20 @@ alter table "<table>" alter column "id" drop not null — column "id" is in a pr
 
 The frontend reads public website data through Nuxt `/api/public/*` routes. Server-side CMS requests use the **private Frontend-Server identity** (`src/directus/policies/Frontend-Server.yaml`); never serialize that credential into public runtime configuration or use it in browser SDK code. `Frontend-Public` is the minimal asset identity, and `Frontend-Preview` is an isolated server-only preview verifier. Editor requests use personal authorization behind opaque HttpOnly website sessions.
 
-**Never change `src/directus/roles/public.yaml` or public-role permissions.** For a new website collection, add the minimum fields and publication/ownership filters to the private service policy, expose an explicit checked DTO in a Nuxt route, then run `import-all.sh`. Inspect existing routes before adding access; do not blindly grant `*` fields. The legacy Frontend identity exists for coordinated retirement, not new browser integration.
+**Never change `src/directus/roles/public.yaml` or public-role permissions.** For a new website collection, add the minimum fields and publication/ownership filters to the private service policy, expose an explicit checked DTO in a Nuxt route, then run `./bin/slk cms import`. Inspect existing routes before adding access; do not blindly grant `*` fields. The legacy Frontend identity exists for coordinated retirement, not new browser integration.
 
 ### Custom interface extensions
 
 Grouped interfaces live in `src/directus/extensions/custom-slk-interfaces/src/<name>/`.
 
-After editing `src/interface.vue`, rebuild:
+From the repository root, install once after checkout or lockfile changes and rebuild after editing an interface.
 
 ```bash
-cd src/directus/extensions/custom-slk-interfaces
-npm run build
+npm ci --prefix src/directus/extensions --ignore-scripts
+npm --prefix src/directus/extensions run build --workspace custom-slk-interfaces
 ```
 
-Then restart Directus to pick up the new `dist/index.js`:
+Then restart Directus to pick up the rebuilt bundle.
 
 ```bash
 ./bin/slk stack restart --env development directus
@@ -143,15 +147,15 @@ DO NOT update Directus beyond 11.17.4
 3. Check any existing page for how directus requests are done properly in this version
 4. Use DaisyUI components for new designs where possible
 5. For notes on deployment and config, you can see README.md
-6. Extensions must be created in `src/directus/extensions` They are then compiled with `npm install` and `npm run build`.
+6. Register new Directus extensions in the private `src/directus/extensions` npm workspace. Declare dependencies in each member and keep a single lockfile and all overrides in the workspace root. Follow [the extension build instructions](docs/CHECKS.md#building-directus-extensions).
 7. Reuse existing Vue-components where possible (/frontend/components)
 8. IMPORTANT: Always verify if changes to the frontend actually work by doing curl requests to localhost:8080
 9. The frontend automatically hot-reloads when changes are made, no need to restart containers.
 10. Do not edit public-role permissions. Website read permissions belong to `src/directus/policies/Frontend-Server.yaml` and checked Nuxt DTOs.
 11. Extensions and the CLI script are to be written in Typescript only. Avoid nonsense interfaces for only a single primitive field.
 12. Elsewhere prefer typescript for all new implementations, unless it would be significant effort or would cause interop problems.
-13. Push only when authorized by the user, subject to the verification and dependency exception in Checks below. Give meaningful names to Commits. When asked to create a new branch, make sure it is a real new branch and DOES NOT point to origin/main
-14. However, if in a git worktree where the project root dir folder contains the word "agent", always commit and squash commits + push when done.
+13. Commit changes directly to the permanent `staging` branch unless the user explicitly requests a different branch. Fetch `origin/staging` first and fast-forward the local branch before starting work. Preserve unrelated work in other checkouts and use meaningful commit messages.
+14. Push only when authorized by the user, subject to the verification and dependency exception in Checks below. In worktrees whose root folder name contains `agent`, always squash your own unpublished commits and push when done. Never rewrite shared `staging` or `main` history. Pushing a branch and deploying it are separate operations.
 15. DO NOT write plain text into the frontend. Instead, create translation keys and corresponding translations for german, english and italian.
 16. In German user-facing text and translations, use proper German characters (`ä`, `ö`, `ü`, `ß`) instead of ASCII transliterations (`ae`, `oe`, `ue`, `ss`). Keep ASCII transliterations only for stable identifiers, enum values, slugs, emails, URLs, or other machine-facing keys.
 17. Use `CanonicalButton` for prominent action buttons and links in frontend pages. Keep native buttons or existing filter pills for form submission, tabs, filters, map controls, and other compact controls whose interaction needs a different shape. Do not create one-off decorative call-to-action button styles.
@@ -175,7 +179,7 @@ automatically. Include only canonical, public, indexable URLs.
 
 1. src/frontend - contains a NuxtJS/Vue/DaisyUI/Blokkli frontend
 2. src/directus - contains exports of the current directus config in .yaml files using the import/export scripts from src/directus/cli
-3. src/directus/extensions - our custom extensions. Compile with `npm install` and then `npm run build`.
+3. src/directus/extensions - shared npm workspace for the custom extensions. Compile with `./bin/slk extensions build`.
 
 Keep Directus YAML files alphabetically ordered and use the importer command above
 with the correct target Compose profile/host storage overlay.
@@ -253,14 +257,17 @@ permission to push, merge or deploy. Do not open PRs from `main` or `staging`.
 
 ## Deployment
 
-You may deploy to STAGING, but only if ASKED TO.
-Staging: `ssh root@staging`
+Staging requires `staging` at `origin/staging`. Production requires `main` at `origin/main`.
 
-NEVER deploy to PRODUCTION or any other server. Ask user to confirm-verify if you ever think the user intends to deploy to PRODUCTION.
+Fetch both remote branches with `git fetch origin main staging` before each deployment. Apply these rules to the requested environment only.
+
+- **“Deploy to staging”** means deploy the permanent `staging` branch to staging. Ensure it is rebased on the latest `origin/main`. If `git merge-base --is-ancestor origin/main staging` succeeds, the base is already current. Otherwise, rebase unpublished work on the latest main, preserving shared history. If bringing staging up to date would require rewriting published commits, resolve that conflict with the user before proceeding. Never force-push a shared branch.
+- After verification and an authorized push, confirm `git merge-base --is-ancestor origin/main origin/staging` succeeds and the verified revision matches `origin/staging`. Run `./bin/slk deploy staging --local-build` from the repository root. The CLI builds Directus and the frontend locally from a clean checkout of that revision and streams them over SSH. The staging host supports `ssh root@staging` and the CLI runs the release as `deploy`. Leave `main` and production untouched.
+- **“Deploy to prod” or “deploy to production”** means deploy the latest `origin/main` to production using the [production updater](docs/PRODUCTION_UPDATE.md). First run `git rev-list --count origin/main..origin/staging`. If the count is nonzero, warn the user before deploying that main is missing staging commits and a merge may be required to include all desired functionality. Summarize the missing changes. Merge staging into main and push main only when explicitly authorized, then verify the resulting revision.
+- Require explicit user authorization for each deployment. A staging request never authorizes a production deployment or a change to any other server.
 
 ### Rules for deployment
 
-- Every deployment must use a clean `main` branch in the target environment's designated checkout, at the latest fetched `origin/main` commit. Use the deployment CLI as the `deploy` user. Verify that the running application serves the exact commit used for the build.
-- Every build must be reproducible from that commit using the checked-in build instructions, dependency lockfiles, and pinned build inputs. Record the full commit SHA for the release.
-- Merge all deployment source changes into `origin/main` before deployment. Never use Git bundles, source archives, file copies, synced working trees, feature branches, or any other workaround to deploy different source.
+- Use the deployment CLI as `deploy`. The designated server checkout must be clean, on the branch for that environment and at its latest fetched remote commit. Record the full commit SHA and verify that both running application images serve that exact revision.
+- Every build must be reproducible from that commit using the checked-in build instructions, dependency lockfiles and pinned build inputs. Never deploy from a feature branch, Git bundle, source archive, file copy or synced working tree.
 - Never edit files or application state directly on a deployed environment. Make tracked changes in the repository and deploy them through the standard workflow. Change an environment's configuration directly only when the user explicitly requests that configuration change.

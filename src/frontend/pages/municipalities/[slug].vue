@@ -119,6 +119,7 @@
       <detail-municipality
         :municipality-score="directusData.municipalityScore"
         :ratings-by-sector="directusData.ratingsBySector ?? {}"
+        :sectors="directusData.sectors ?? []"
         :local-groups="localGroups"
       ></detail-municipality>
     </article>

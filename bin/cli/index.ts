@@ -11,6 +11,19 @@ import { gatewayTargets } from "./gateway.ts";
 
 process.umask(0o077);
 const passthrough = (args: unknown): string[] => (Array.isArray(args) ? args.map(String) : []);
+const podmanOverride = {
+  type: "boolean",
+  default: false,
+  description: "Development only: skip the Podman version check; retain all other checks",
+} as const;
+function checkPodmanOverride(argv: { "unsafe-skip-podman-version-check": boolean; env: string }) {
+  return (
+    !argv["unsafe-skip-podman-version-check"] ||
+    argv.env === "development" ||
+    "--unsafe-skip-podman-version-check is only allowed with --env development"
+  );
+}
+
 let failureHelpShown = false;
 const parser = yargs(hideBin(process.argv))
   .scriptName("slk")
@@ -128,17 +141,8 @@ const parser = yargs(hideBin(process.argv))
         .option("prepare-only", { type: "boolean", default: false })
         .option("no-directus-build", { type: "boolean", default: false })
         .option("no-frontend-build", { type: "boolean", default: false })
-        .option("unsafe-skip-podman-version-check", {
-          type: "boolean",
-          default: false,
-          description: "Development only: skip the Podman version check; retain all other checks",
-        })
-        .check(
-          (argv) =>
-            !argv.unsafeSkipPodmanVersionCheck ||
-            argv.env === "development" ||
-            "--unsafe-skip-podman-version-check is only allowed with --env development",
-        ),
+        .option("unsafe-skip-podman-version-check", podmanOverride)
+        .check(checkPodmanOverride),
     async (argv) => {
       const { performStack } = await import("./stack.ts");
       const args = [...(argv.services ?? []), ...passthrough(argv["--"])];
@@ -158,17 +162,8 @@ const parser = yargs(hideBin(process.argv))
       p
         .positional("action", { choices: ["flush"] as const })
         .option("dry-run", { type: "boolean", default: false, description: "Show the plan without changing services" })
-        .option("unsafe-skip-podman-version-check", {
-          type: "boolean",
-          default: false,
-          description: "Development only: skip the Podman version check; retain all other checks",
-        })
-        .check(
-          (argv) =>
-            !argv.unsafeSkipPodmanVersionCheck ||
-            argv.env === "development" ||
-            "--unsafe-skip-podman-version-check is only allowed with --env development",
-        )
+        .option("unsafe-skip-podman-version-check", podmanOverride)
+        .check(checkPodmanOverride)
         .check((argv) => !passthrough(argv["--"]).length || "Cache flush does not accept forwarded arguments"),
     async (argv) => {
       if (argv.dryRun) {
@@ -229,11 +224,15 @@ const parser = yargs(hideBin(process.argv))
   .command(
     "cms <action>",
     "Import/export YAML, open a shell or apply registered migrations",
-    (p) => p.positional("action", { choices: ["import", "export", "shell", "migrate", "cli"] as const }),
+    (p) =>
+      p
+        .positional("action", { choices: ["import", "export", "shell", "migrate", "cli"] as const })
+        .option("unsafe-skip-podman-version-check", podmanOverride)
+        .check(checkPodmanOverride),
     async (argv) => {
       const { runtime } = await import("./stack.ts");
       const { migrate } = await import("./operations.ts");
-      const rt = await runtime(argv.env),
+      const rt = await runtime(argv.env, "runtime", argv.unsafeSkipPodmanVersionCheck),
         args = passthrough(argv["--"]);
       if (argv.action === "migrate") await migrate(rt);
       else
@@ -452,7 +451,7 @@ const parser = yargs(hideBin(process.argv))
   )
   .command(
     "release <action> [config] [tag] [previous]",
-    "Update main automatically, or back up, stage, activate and roll back an application release",
+    "Update the deployment branch automatically, or back up, stage, activate and roll back an application release",
     (p) =>
       p
         .positional("action", {
@@ -466,7 +465,7 @@ const parser = yargs(hideBin(process.argv))
         .option("prebuilt", {
           type: "string",
           requiresArg: true,
-          description: "Staging only: origin/main revision whose images and frontend output were imported",
+          description: "Staging only: origin/staging revision whose images and frontend output were imported",
         })
         .check((argv) => argv.env === "production" || "Release operations require explicit --env production")
         .check((argv) => argv.target === undefined || argv.action === "update" || "--target requires release update")
@@ -530,7 +529,7 @@ const parser = yargs(hideBin(process.argv))
       p
         .positional("action", { choices: ["import-images", "import-output"] as const })
         .positional("config", { type: "string", description: "Private staging host config" })
-        .positional("revision", { type: "string", description: "Full origin/main revision of the transfer" })
+        .positional("revision", { type: "string", description: "Full origin/staging revision of the transfer" })
         .check((argv) => argv.env === "production" || "Prebuilt imports require explicit --env production"),
     async (argv) => {
       const { lockedPrebuiltImport } = await import("./release-prebuilt.ts");
@@ -551,7 +550,7 @@ const parser = yargs(hideBin(process.argv))
         .option("local-build", {
           type: "boolean",
           default: false,
-          description: "Staging: build images and frontend output locally from origin/main and stream them over SSH",
+          description: "Staging: build images and frontend output locally from origin/staging and stream them over SSH",
         })
         .option("no-backup", { type: "boolean", default: false })
         .option("no-restart", { type: "boolean", default: false })
@@ -598,8 +597,8 @@ const parser = yargs(hideBin(process.argv))
   .example("$0 stack build --env production", "Build application/data/maintenance images")
   .example("$0 release update --env production", "Fetch main, verify backups, stage and activate an application update")
   .example("$0 release update --env production --remote prod", "Run the guarded release updater over SSH as deploy")
-  .example("$0 deploy staging --remote slk-staging", "Update staging from origin/main over an SSH alias")
-  .example("$0 deploy staging --local-build", "Build staging locally from origin/main and stream it over SSH")
+  .example("$0 deploy staging --remote slk-staging", "Update staging from origin/staging over an SSH alias")
+  .example("$0 deploy staging --local-build", "Build staging locally from origin/staging and stream it over SSH")
   .example("$0 stack start --env production --import", "Start and import YAML")
   .example("$0 stack restart frontend --env production", "Reload edited runtime settings")
   .example("$0 cache flush", "Flush development application caches and restart CMS/frontend")

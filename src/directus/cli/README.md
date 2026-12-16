@@ -11,7 +11,7 @@ For normal code-first application configuration use the repository launcher from
 the root (include the actual environment/storage overrides when necessary):
 
 ```bash
-./bin/slk stack compose --env development -- exec directus /directus/cli/import-all.sh
+./bin/slk cms import --env development
 ```
 
 That launcher checks types, preserves/transfers supported legacy tour data before
@@ -89,6 +89,34 @@ gate. Tests cover commands, failure propagation and negative compiler/build prob
 `test:integration`, `test:tour-migration` and `test:database-role` require disposable
 CMS/database environments. Run writable fixture profiles serially. Container
 startup/import orchestration refuses compiler failures before administrative work.
+
+## Organisation teams
+
+The configuration importer runs `migrateOrganisationTeams.ts` after the YAML
+schema and translation triggers. It renames legacy teams, consolidates duplicate
+records and creates missing teams from `contents/organisation_teams.yaml`
+before moving memberships. It verifies all target links before clearing each
+legacy assignment. It retains existing jobs even when the target hides jobs.
+New links require an eligible team. Re-imports respect edited memberships.
+
+When the board and treasurer have different public email addresses, the board
+keeps its primary address. The treasurer address becomes a contact labeled
+with the former team name. Existing labels are preserved.
+
+Back up before import. Pause edits during the upgrade. Other email conflicts,
+invalid addresses during that merge, conflicting descriptions, more than 20
+merged contacts, malformed membership lists or missing targets roll back the
+team transaction. Reconcile the reported records with the original content and
+rerun the importer. Earlier schema steps are separate. If an earlier importer
+already discarded assignments, recover those values from a pre-upgrade backup.
+
+For database regressions, set `SLK_TEAM_TEST_DATABASE_URL` to a disposable
+PostgreSQL database with schema creation privileges. Run from `src/directus/cli`
+in a checkout that includes the export SQL. Each test uses a unique schema.
+
+```bash
+node_modules/.bin/tsx --test --test-concurrency=1 integration/organisationTeams.test.ts integration/teamExport.test.ts
+```
 
 ## Migrating rating catalogues
 

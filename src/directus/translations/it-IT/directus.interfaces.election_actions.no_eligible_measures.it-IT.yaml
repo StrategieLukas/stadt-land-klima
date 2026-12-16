@@ -1,0 +1,3 @@
+language: it-IT
+key: directus.interfaces.election_actions.no_eligible_measures
+value: Non è stata creata alcuna tesi. Verifica che il catalogo selezionato contenga misure valutate con un modello di tesi corrispondente.

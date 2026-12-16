@@ -18,9 +18,8 @@ interface Context {
 
 interface Measure {
   id: number | string;
-  sector: string;
+  sector_id: string | null;
   weight?: number | string | null;
-  status?: string;
 }
 
 interface RatingMeasure {
@@ -37,31 +36,19 @@ interface Municipality {
 
 interface MunicipalityScore {
   id: number | string;
-  municipality: number | string;
-  catalog_version: number | string;
-  score_total?: number;
-  score_points?: number;
-  score_max?: number;
-  percentage_rated?: number;
-  score_agriculture?: number;
-  score_buildings?: number;
-  score_management?: number;
-  score_energy?: number;
-  score_industry?: number;
-  score_transport?: number;
+  sector_scores?: Record<string, number | null> | null;
 }
 
-interface SectorScores {
-  numerator_rated: number;
-  denominator_rated: number;
-}
+type SectorScores = { numerator: number; denominator: number };
 
-interface Totals {
-  numerator_rated_sum: number;
-  denominator_rated: number;
-}
-
-const scoreSectors = ["agriculture", "buildings", "management", "energy", "industry", "transport"] as const;
+const legacyScoreFields = [
+  "score_agriculture",
+  "score_buildings",
+  "score_management",
+  "score_energy",
+  "score_industry",
+  "score_transport",
+] as const;
 
 function parseFiniteNumber(value: number | string | null | undefined): number {
   const number = typeof value === "number" ? value : Number.parseFloat(String(value ?? ""));
@@ -76,6 +63,54 @@ function parseOptionalNumber(value: number | string | null | undefined): number 
 
 export function ratingCompletesMeasure(rating: Pick<RatingMeasure, "rating" | "applicable">): boolean {
   return rating.applicable === false || !Number.isNaN(parseOptionalNumber(rating.rating));
+}
+
+export function calculateMunicipalityScores(measures: Measure[], ratings: RatingMeasure[]) {
+  const measureById = new Map(measures.map((measure) => [measure.id, measure]));
+  const totalCatalogWeight = measures.reduce((sum, measure) => sum + Math.max(0, parseFiniteNumber(measure.weight)), 0);
+  const completedMeasureIds = new Set<number | string>();
+  const sectors = new Map<string, SectorScores>();
+  for (const { sector_id } of measures) {
+    if (sector_id) sectors.set(sector_id, { numerator: 0, denominator: 0 });
+  }
+  let numerator = 0;
+  let denominator = 0;
+  for (const rating of ratings) {
+    const measureId = typeof rating.measure_id === "object" ? rating.measure_id?.id : rating.measure_id;
+    const measure = measureById.get(measureId);
+    if (!measure) continue;
+    if (ratingCompletesMeasure(rating)) completedMeasureIds.add(measureId);
+    const value = parseOptionalNumber(rating.rating);
+    const weight = parseFiniteNumber(measure.weight);
+    if (rating.applicable !== true || Number.isNaN(value) || weight <= 0) continue;
+    numerator += value * weight;
+    denominator += weight;
+    const sector = measure.sector_id ? sectors.get(measure.sector_id) : undefined;
+    if (sector) {
+      sector.numerator += value * weight;
+      sector.denominator += weight;
+    }
+  }
+  return {
+    percentage_rated: measures.length ? (completedMeasureIds.size / measures.length) * 100 : 0,
+    score_points: totalCatalogWeight > 0 ? (numerator / totalCatalogWeight) * 100 : 0,
+    score_max: totalCatalogWeight > 0 ? (denominator / totalCatalogWeight) * 100 : 0,
+    score_total: denominator > 0 ? (numerator / denominator) * 100 : 0,
+    sector_scores: Object.fromEntries(
+      [...sectors].map(([id, sector]) => [
+        id,
+        sector.denominator > 0 ? (sector.numerator / sector.denominator) * 100 : 0,
+      ]),
+    ),
+  };
+}
+
+function sectorScoresChanged(next: Record<string, number>, current: MunicipalityScore["sector_scores"]): boolean {
+  return (
+    !current ||
+    Object.keys(next).length !== Object.keys(current).length ||
+    Object.entries(next).some(([id, value]) => current[id] == null || Math.abs(Number(current[id]) - value) > 0.000005)
+  );
 }
 
 export async function calculateScores(
@@ -112,15 +147,19 @@ export async function calculateScores(
         catalog_version: { _eq: catalogVersionId },
         status: { _eq: "published" },
       },
-      fields: ["id", "sector", "weight"],
+      fields: ["id", "sector_id", "weight"],
     })) as Measure[];
 
-    // Map measures for O(1) lookup
-    const measureById = new Map<number | string, Measure>(measures.map((m) => [m.id, m]));
-    const totalCatalogWeight = measures.reduce((sum, measure) => {
-      const weight = parseFiniteNumber(measure.weight);
-      return weight > 0 ? sum + weight : sum;
-    }, 0);
+    const sectorsService = new services.ItemsService("sectors", {
+      schema,
+      accountability: { admin: true, role: null, roles: [], user: null, app: false, ip: null },
+    });
+    const legacySectors = (await sectorsService.readByQuery({
+      fields: ["id", "legacy_key"],
+      filter: { legacy_key: { _nnull: true } },
+      limit: legacyScoreFields.length,
+    })) as Array<{ id: string; legacy_key: string }>;
+    const idByLegacyField = new Map(legacySectors.map(({ id, legacy_key }) => [`score_${legacy_key}`, id]));
 
     // Load municipalities (optionally filtered)
     const municipalities = (await municipalitiesService.readByQuery({
@@ -155,77 +194,11 @@ export async function calculateScores(
         fields: ["applicable", "rating", "measure_id"],
       })) as RatingMeasure[];
 
-      // Score accumulators
-      const totals: Totals = {
-        numerator_rated_sum: 0, // sum(rating * weight) for rated entries
-        denominator_rated: 0, // sum(weight) for rated applicable entries
-      };
-
-      // Per-sector accumulators
-      const sectors: Record<string, SectorScores> = Object.fromEntries(
-        scoreSectors.map((sector) => [sector, { numerator_rated: 0, denominator_rated: 0 }]),
-      );
-      for (const m of measures) {
-        if (!sectors[m.sector]) {
-          sectors[m.sector] = { numerator_rated: 0, denominator_rated: 0 };
-        }
-      }
-
-      const completedMeasureIds = new Set<number | string>();
-
-      for (const r of allRatings) {
-        const measureId = typeof r.measure_id === "object" ? r.measure_id.id : r.measure_id;
-        const measure = measureById.get(measureId);
-        if (!measure) {
-          // Rating references a measure not in the current published set — skip
-          continue;
-        }
-
-        const weight = parseFiniteNumber(measure.weight);
-        const numeric = parseOptionalNumber(r.rating);
-
-        if (ratingCompletesMeasure(r)) {
-          completedMeasureIds.add(measureId);
-        }
-
-        if (r.applicable !== true || Number.isNaN(numeric)) {
-          continue;
-        }
-
-        if (weight <= 0) {
-          // Zero-weight measures contribute nothing to score percentages.
-          continue;
-        }
-
-        const sector = measure.sector ?? "total";
-
-        totals.numerator_rated_sum += numeric * weight;
-        totals.denominator_rated += weight;
-
-        if (!sectors[sector]) {
-          sectors[sector] = { numerator_rated: 0, denominator_rated: 0 };
-        }
-        sectors[sector].numerator_rated += numeric * weight;
-        sectors[sector].denominator_rated += weight;
-      }
-
-      // Build the scores payload
-      const scoresToPush: Record<string, number> = {};
-
-      // percentage_rated: unweighted share of published measures that are rated or not applicable.
-      scoresToPush.percentage_rated = measures.length > 0 ? (completedMeasureIds.size / measures.length) * 100 : 0;
-
-      scoresToPush.score_points = totalCatalogWeight > 0 ? (totals.numerator_rated_sum / totalCatalogWeight) * 100 : 0;
-      scoresToPush.score_max = totalCatalogWeight > 0 ? (totals.denominator_rated / totalCatalogWeight) * 100 : 0;
-
-      // score_total: weighted-average rating expressed as a percentage (0–100)
-      scoresToPush.score_total =
-        totals.denominator_rated > 0 ? (totals.numerator_rated_sum / totals.denominator_rated) * 100 : 0;
-
-      // Per-sector scores
-      for (const [sector, entry] of Object.entries(sectors)) {
-        scoresToPush[`score_${sector}`] =
-          entry.denominator_rated > 0 ? (entry.numerator_rated / entry.denominator_rated) * 100 : 0;
+      const { sector_scores, ...totals } = calculateMunicipalityScores(measures, allRatings);
+      const scoresToPush: Record<string, number> = { ...totals };
+      for (const field of legacyScoreFields) {
+        const id = idByLegacyField.get(field);
+        scoresToPush[field] = (id ? sector_scores[id] : undefined) ?? 0;
       }
 
       // Persist: find the existing municipality_scores record and update it
@@ -235,18 +208,19 @@ export async function calculateScores(
           municipality: { _eq: municipality.id },
           catalog_version: { _eq: catalogVersionId },
         },
-        fields: ["id", ...Object.keys(scoresToPush)],
+        fields: ["id", "sector_scores", ...Object.keys(scoresToPush)],
       })) as MunicipalityScore[];
 
       if (scoreRecord?.id) {
         // Database decimals have five places; avoid rewriting identical scores and dates.
         const existing = scoreRecord as unknown as Record<string, unknown>;
         if (
+          sectorScoresChanged(sector_scores, scoreRecord.sector_scores) ||
           Object.entries(scoresToPush).some(
             ([field, value]) => existing[field] == null || Math.abs(Number(existing[field]) - value) > 0.000005,
           )
         ) {
-          await municipalityScoresService.updateOne(scoreRecord.id, scoresToPush);
+          await municipalityScoresService.updateOne(scoreRecord.id, { ...scoresToPush, sector_scores });
         }
       } else {
         extensionLog(logger, "warn", "directus.scores.record_missing", {

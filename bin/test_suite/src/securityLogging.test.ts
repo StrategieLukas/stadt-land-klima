@@ -12,6 +12,7 @@ import {
   userAgentInfo,
   configureServerDiagnostics,
   clientDiagnostic,
+  clientFailureCategory,
 } from "../../../src/frontend/shared/securityLog.ts";
 import {
   withLogContext,
@@ -19,6 +20,8 @@ import {
   extensionError,
   setExtensionLogActor,
 } from "../../../src/directus/extensions/shared/securityLogger.ts";
+import liveness from "../../../src/frontend/server/api/liveness.get.ts";
+import { stadtlandzahlRouteFamily } from "../../../src/frontend/server/utils/stadtlandzahlAvailability.ts";
 import { observeCmsFetch } from "../../../src/frontend/server/utils/publicCmsObservation.ts";
 import { safeRequestRoute } from "../../../src/frontend/server/utils/securityLogging.ts";
 import { loggingPatches } from "../../../podman/directus/security-patches/logging-patches.ts";
@@ -26,6 +29,25 @@ const userA = "11111111-1111-4111-8111-111111111111";
 const userB = "22222222-2222-4222-8222-222222222222";
 const secret = "PRIVATE-CREDENTIAL-DO-NOT-LOG";
 const ua = `Mozilla/5.0 (Linux) Chrome/140.0 HeadlessChrome/140.0 email=private@example.org ip=203.0.113.42 token=${secret}\r\nforged`;
+
+test("frontend liveness needs no render, CMS or request context", async () => {
+  assert.equal(await liveness.default({} as Parameters<typeof liveness.default>[0]), "ok");
+  const compose = readFileSync(new URL("../../../podman-compose.yaml", import.meta.url), "utf8");
+  assert.ok(compose.includes("http://127.0.0.1:3000/api/liveness"));
+});
+
+test("SLZ errors distinguish reviewed chart operations without logging arbitrary product labels or areas", () => {
+  assert.equal(
+    stadtlandzahlRouteFamily("/api/collections/town-greenness/timeseries/?area=123"),
+    "town-greenness.timeseries",
+  );
+  assert.equal(
+    stadtlandzahlRouteFamily("/api/collections/traffic-calmed-downtown/summary/"),
+    "traffic-calmed-downtown.summary",
+  );
+  assert.equal(stadtlandzahlRouteFamily(`/api/collections/${secret}/summary/`), "collections");
+  assert.equal(stadtlandzahlRouteFamily(`/api/collections/town-greenness/summary/${secret}`), "collections");
+});
 
 test("the Directus application image copies shared audit and extension modules", () => {
   const containerfile = readFileSync(new URL("../../../podman/directus/Containerfile", import.meta.url), "utf8");
@@ -144,7 +166,7 @@ test("Nuxt route labels never contain credentials, editor targets, slugs or quer
   assert.equal(safeRequestRoute(`/api/unknown/${secret}`), "/api/unmatched");
   assert.equal(safeRequestRoute(`/elections/thesen/${secret}`), "/page");
 });
-function loadHook(upstreamFetch: typeof fetch = fetch) {
+function loadHook(writeFile?: (path: string, value: string, options: { mode: number }) => Promise<void>) {
   const file = new URL(
     "../../../src/directus/extensions/custom-slk-interfaces/src/security-audit/index.ts",
     import.meta.url,
@@ -157,14 +179,46 @@ function loadHook(upstreamFetch: typeof fetch = fetch) {
     {
       module,
       exports: module.exports,
-      require: createRequire(file),
+      require: (id: string) => (id === "node:fs/promises" ? { writeFile } : createRequire(file)(id)),
       performance,
-      AbortSignal,
-      fetch: upstreamFetch,
+      setTimeout,
+      clearTimeout,
     },
   );
   return module.exports.default!;
 }
+test("Directus pressure rejections before audit middleware log only a fixed signal", () => {
+  const f = sink();
+  const pool = { numPendingAcquires: () => 3 };
+  let observe: ((errors: unknown) => unknown) | undefined;
+  loadHook()(
+    {
+      action() {},
+      init() {},
+      schedule() {},
+      filter(name: string, handler: (errors: unknown) => unknown) {
+        if (name === "request.error") observe = handler;
+      },
+    },
+    { logger: f.logger, database: { client: { pool } } },
+  );
+  const errors = [
+    { message: secret, extensions: { code: "SERVICE_UNAVAILABLE", service: "api", reason: "Under pressure" } },
+  ];
+  observe!([{ extensions: { ...errors[0]!.extensions, service: "smtp" } }]);
+  assert.equal(f.rows.length, 0);
+  assert.equal(observe!(errors), errors);
+  assert.equal(f.rows[0]?.record.event, "directus.pressure.rejected");
+  assert.equal(f.rows[0]?.record.status, 503);
+  assert.equal(f.rows[0]?.record.count, 3);
+  pool.numPendingAcquires = () => {
+    throw new Error(secret);
+  };
+  assert.equal(observe!(errors), errors);
+  assert.equal(f.rows[1]?.record.count, undefined);
+  assert.ok(!JSON.stringify(f.rows).includes(secret));
+});
+
 test("Directus mutation/login/logout hooks exclude payloads and preserve HTTP actor identity", () => {
   const f = sink();
   const actions = new Map<string, (...args: any[]) => void>();
@@ -214,7 +268,7 @@ test("Directus mutation/login/logout hooks exclude payloads and preserve HTTP ac
 test("Public CMS diagnostics retain only the collection, status and server-generated correlation ID", async (t) => {
   const consoleError = t.mock.method(console, "error", () => {});
   const event = {
-    context: { securityLogRequestId: userA },
+    context: { securityLogRequestId: userA, parentRequestId: userB },
     path: "/api/public/catalogs",
     method: "GET",
     node: { req: { headers: {} } },
@@ -243,36 +297,103 @@ test("Public CMS diagnostics retain only the collection, status and server-gener
     },
   );
   assert.ok(!output.includes(secret));
+  assert.equal(JSON.parse(output).parentRequestId, userB);
+  assert.equal(event.context.publicCmsUnavailable, undefined);
   await cmsFetch(`https://cms.example.org/items/${secret}`);
   assert.equal(consoleError.mock.callCount(), 1);
+  const malformed = await observeCmsFetch(
+    event,
+    async () =>
+      new Response(`{"private":"${secret}"`, {
+        headers: { "content-type": "application/json", "x-request-id": userB },
+      }),
+  )("https://cms.example.org/items/measure_catalog");
+  await assert.rejects(malformed.json(), SyntaxError);
+  const diagnostic = String(consoleError.mock.calls[1]?.arguments[0]);
+  assert.ok(!diagnostic.includes(secret));
+  const decoded = JSON.parse(diagnostic);
+  assert.equal(decoded.event, "nuxt.cms.decode_failed");
+  assert.equal(decoded.failureKind, "validation");
+  assert.equal(decoded.resource, "measure_catalog");
+  assert.equal(decoded.requestId, userA);
+  assert.equal(decoded.upstreamRequestId, userB);
+  const valid = await observeCmsFetch(event, async () => Response.json({ data: [] }))(
+    "https://cms.example.org/items/measure_catalog",
+  );
+  assert.deepEqual(await valid.json(), { data: [] });
+  assert.equal(consoleError.mock.callCount(), 2);
+  await observeCmsFetch(
+    event,
+    async () => new Response(null, { status: 503 }),
+  )("https://cms.example.org/items/measures");
+  assert.equal(event.context.publicCmsUnavailable, true);
 });
 
-test("Directus separately probes dependencies and emits only a safe failure summary", async () => {
-  const f = sink();
-  let probe: (() => Promise<void>) | undefined;
-  loadHook(async (input, init) => {
-    assert.equal(input, "http://127.0.0.1:8055/server/health");
-    assert.ok(init?.signal);
-    return new Response(secret, { status: 503, headers: { "x-request-id": userB } });
-  })(
-    {
-      action() {},
-      filter() {},
-      init() {},
-      schedule: (cron: string, callback: () => Promise<void>) => {
-        assert.equal(cron, "*/5 * * * *");
-        probe = callback;
+test("the five-minute dependency check records one private SMTP result without a second login or mail", async () => {
+  const valid = {
+    EMAIL_TRANSPORT: "smtp",
+    EMAIL_SMTP_HOST: "smtp.invalid",
+    EMAIL_SMTP_PORT: 2465,
+    EMAIL_SMTP_SECURE: true,
+    EMAIL_SMTP_USER: "fixture",
+    EMAIL_SMTP_PASSWORD: secret,
+  };
+  const failed = { status: "error", output: { code: "EAUTH", message: secret } };
+  const healthy = { status: "ok" };
+  for (const [email, settings, expected] of [
+    [healthy, {}, "ok"],
+    [failed, {}, "authentication"],
+    [{ status: "error", output: { responseCode: 535 } }, {}, "authentication"],
+    [{ status: "error", output: { code: "ECONNREFUSED" } }, {}, "connection"],
+    [healthy, { EMAIL_TRANSPORT: "sendmail" }, "configuration"],
+    [healthy, { EMAIL_SMTP_SECURE: false }, "configuration"],
+    [healthy, { EMAIL_SMTP_TLS_REJECT_UNAUTHORIZED: false }, "configuration"],
+    [healthy, { EMAIL_SMTP_PASSWORD: "" }, "configuration"],
+    [undefined, {}, "configuration"],
+  ] as const) {
+    const f = sink();
+    let probe: (() => Promise<void>) | undefined;
+    let calls = 0;
+    const samples: string[] = [];
+    loadHook(async (path, value, options) => {
+      assert.equal(path, "/directus/.tmp/slk-smtp-check");
+      assert.equal(options.mode, 0o600);
+      samples.push(value);
+    })(
+      {
+        action() {},
+        filter() {},
+        init() {},
+        schedule: (cron: string, callback: () => Promise<void>) => {
+          assert.equal(cron, "*/5 * * * *");
+          probe = callback;
+        },
       },
-    },
-    { logger: f.logger },
-  );
-  assert.ok(probe);
-  await probe();
-  const record = f.rows[0]?.record;
-  assert.equal(record?.event, "directus.dependencies.degraded");
-  assert.equal(record?.status, 503);
-  assert.equal(record?.upstreamRequestId, userB);
-  assert.doesNotMatch(JSON.stringify(f.rows), new RegExp(secret));
+      {
+        logger: f.logger,
+        getSchema: async () => ({}),
+        env: { ...valid, ...settings },
+        services: {
+          ServerService: class {
+            async health() {
+              calls++;
+              // Another dependency can fail while SMTP is healthy.
+              return { status: "error", serviceId: secret, checks: { "email:connection": [email] } };
+            }
+          },
+        },
+      },
+    );
+    assert.ok(probe);
+    await probe();
+    assert.equal(calls, 1);
+    assert.equal(samples.length, 1);
+    assert.match(samples[0]!, /^\d{13} (ok|authentication|configuration|connection)\n$/);
+    assert.equal(samples[0]!.trim().split(" ")[1], expected);
+    assert.equal(f.rows[0]?.record.event, "directus.dependencies.degraded");
+    assert.equal(f.rows[0]?.record.status, 503);
+    assert.doesNotMatch(JSON.stringify([f.rows, samples]), new RegExp(secret));
+  }
 });
 
 test("pinned native error patches remove exception serialization while retaining user identity", () => {
@@ -311,6 +432,29 @@ test("maintained runtime sources cannot reintroduce raw console or native logger
   }
 });
 
+test("browser categories distinguish runtime and HTTP errors without inspecting exception text", () => {
+  assert.equal(clientFailureCategory(new TypeError(secret)), "type");
+  assert.equal(clientFailureCategory({ name: "FetchError", response: { status: 503 } }), "http_5xx");
+  assert.equal(clientFailureCategory({ statusCode: 404 }), "http_4xx");
+  assert.equal(clientFailureCategory({ name: "AbortError" }), "abort");
+  assert.equal(clientFailureCategory(null, "Script error."), "opaque");
+  assert.equal(clientFailureCategory(undefined, "ResizeObserver loop limit exceeded"), "resize_observer");
+  assert.equal(clientFailureCategory({ name: secret }, secret), "other");
+  assert.equal(
+    clientFailureCategory(
+      new Proxy(
+        {},
+        {
+          get() {
+            throw new Error(secret);
+          },
+        },
+      ),
+    ),
+    "other",
+  );
+});
+
 test("client diagnostics only accept fixed codes, reject extra metadata and honor the strict write budget", async () => {
   const file = new URL("../../../src/frontend/server/api/security/client-event.post.ts", import.meta.url);
   const require = createRequire(file);
@@ -336,7 +480,8 @@ test("client diagnostics only accept fixed codes, reject extra metadata and hono
       },
     },
     "../../utils/securityLogging": {
-      requestLog: (_event: unknown, level: string, code: string) => logged.push({ level, code }),
+      requestLog: (_event: unknown, level: string, code: string, details: { resource?: string }) =>
+        logged.push({ level, code, resource: details.resource }),
     },
   };
   runInNewContext(
@@ -351,17 +496,22 @@ test("client diagnostics only accept fixed codes, reject extra metadata and hono
   );
   const handler = module.exports.default!;
   await handler({ body: { event: "client.runtime_failed" } });
-  assert.deepEqual(logged, [{ level: "warn", code: "client.runtime_failed" }]);
+  await handler({ body: { event: "client.runtime_failed", category: "type" } });
+  assert.deepEqual(logged, [
+    { level: "warn", code: "client.runtime_failed", resource: undefined },
+    { level: "warn", code: "client.runtime_failed", resource: "type" },
+  ]);
   for (const body of [
     { event: secret },
     { event: "client.runtime_failed", userId: userA },
     { event: "client.runtime_failed", stack: secret },
+    { event: "client.runtime_failed", category: secret },
   ]) {
     await assert.rejects(handler({ body }), { statusCode: 400 });
   }
   allowed = false;
   await assert.rejects(handler({ body: { event: "client.runtime_failed" } }), { statusCode: 429 });
-  assert.equal(logged.length, 1);
+  assert.equal(logged.length, 2);
 });
 
 test("malformed candidate credentials are rejected before reaching UUID database queries", async () => {
@@ -516,6 +666,20 @@ test("safe Nuxt errors preserve API validation data and the HTML error page with
     responseHeaders: {} as Record<string, string>,
     status: 0,
   });
+  for (const [path, original, expected] of [
+    ["/api/public/news", 500, 503],
+    ["/api/public/catalogs", 502, 503],
+    ["/api/public/news", 404, 404],
+    ["/api/editor/session", 500, 500],
+  ] as const) {
+    const read = event(path);
+    read.context = { publicCmsUnavailable: true };
+    await module.exports.default!({ statusCode: original }, read);
+    assert.equal(read.status, expected);
+  }
+  const unchanged = event("/api/public/news");
+  await module.exports.default!({ statusCode: 502 }, unchanged);
+  assert.equal(unchanged.status, 502);
   const api = event("/api/candidate/" + secret);
   const rejected = JSON.parse(
     await module.exports.default!({ statusCode: 422, message: "Validation failed", data: { field: "answer" } }, api),

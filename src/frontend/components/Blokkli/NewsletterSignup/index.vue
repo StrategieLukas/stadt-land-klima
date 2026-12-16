@@ -78,7 +78,7 @@
 
 <script setup lang="ts">
 import type { NewsletterRequest } from "~/shared/contracts/submissions";
-import { requestErrorMessage } from "~/shared/requestError";
+import { newsletterErrorKey } from "~/shared/requestError";
 interface NewsletterList {
   id: number;
   name: string;
@@ -220,7 +220,7 @@ async function subscribe() {
     subscribeState.value = "success";
   } catch (err) {
     subscribeState.value = "idle";
-    subscribeError.value = requestErrorMessage(err, $t("newsletter.subscribe_failed"));
+    subscribeError.value = $t(newsletterErrorKey(err));
   }
 }
 </script>

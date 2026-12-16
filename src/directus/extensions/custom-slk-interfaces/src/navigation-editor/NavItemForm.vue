@@ -47,6 +47,32 @@
         </div>
       </template>
 
+      <div class="form-field full">
+        <label>Symbol <span class="hint">(optional)</span></label>
+        <interface-select-icon :value="buffer.icon" width="full" @input="buffer.icon = $event" />
+      </div>
+      <div class="form-field">
+        <label>Textfarbe <span class="hint">(optional)</span></label>
+        <interface-select-color
+          :value="buffer.text_color"
+          :presets="colorPresets"
+          width="half"
+          @input="buffer.text_color = $event"
+        />
+      </div>
+      <div class="form-field">
+        <label>Textfarbe im dunklen Design <span class="hint">(optional)</span></label>
+        <interface-select-color
+          :value="buffer.text_color_dark"
+          :presets="colorPresets"
+          width="half"
+          @input="buffer.text_color_dark = $event"
+        />
+      </div>
+      <p class="color-hint">
+        Ohne eigene Textfarbe im dunklen Design gilt die gewählte Textfarbe für beide Designs. Prüfe den Kontrast auch
+        auf Bildern.
+      </p>
       <div class="form-field">
         <label>Bild-ID <span class="hint">(Directus Datei-UUID, optional)</span></label>
         <input v-model="buffer.image_id" type="text" placeholder="uuid der Bilddatei" />
@@ -73,18 +99,14 @@
 </template>
 
 <script setup lang="ts">
+import { BRAND_COLORS } from "../../../../../frontend/utils/blokkliColors";
 import type { Page } from "../types";
+import type { EditBuffer } from "./types";
 
-interface EditBuffer {
-  label: string;
-  link_type: "page" | "external" | "none";
-  page_slug: string;
-  external_url: string;
-  open_new_tab: boolean;
-  image_id: string | null;
-  description: string;
-  dropdown_layout: "" | "preview" | "cards" | "list";
-}
+// Clearing a picker restores the theme. Blökkli's default swatch is only a preview.
+const colorPresets = Object.entries(BRAND_COLORS)
+  .filter(([key]) => key !== "default")
+  .map(([, { label, hex }]) => ({ name: label, color: hex }));
 
 defineProps<{
   buffer: EditBuffer;
@@ -120,8 +142,15 @@ defineEmits<{
   gap: 4px;
 }
 
-.form-field.full {
+.form-field.full,
+.color-hint {
   grid-column: 1 / -1;
+}
+
+.color-hint {
+  margin: 0;
+  color: var(--theme--foreground-subdued);
+  font-size: 12px;
 }
 
 .form-field.checkbox-field {

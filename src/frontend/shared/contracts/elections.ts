@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { sectors } from "../domain";
+import { SectorSchema, SectorSlugSchema } from "./sectors";
 import { NullableTextSchema } from "./content";
 import { AnswerValueSchema } from "./candidateAnswers";
 export const ElectionMunicipalitySchema = z.object({
@@ -33,7 +33,8 @@ export const ElectionQuestionSchema = z.object({
   title: NullableTextSchema,
   thesis: NullableTextSchema,
   background_information: NullableTextSchema,
-  sector: z.enum(sectors).nullable().optional(),
+  sector: SectorSlugSchema.nullish(),
+  sectorDetails: SectorSchema.nullish(),
   status: z.string().optional(),
 });
 export const ElectionCandidateSchema = z.object({

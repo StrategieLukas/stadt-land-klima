@@ -1,6 +1,12 @@
 /** Reviewed runtime replacements, original versions must match the pinned image. */
 export const dependencyReplacements = [
   {
+    name: "@ai-sdk/openai-compatible",
+    original: "2.0.35",
+    replacement: "@ai-sdk/openai-compatible",
+    version: "2.0.96",
+  },
+  {
     name: "@ai-sdk/provider-utils",
     original: "4.0.19",
     replacement: "slk-ai-sdk-provider-utils-4",

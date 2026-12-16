@@ -5,7 +5,7 @@ meta:
   collection: pages
   conditions:
     - hidden: true
-      name: Hide content-field if page is dynamic (as it will be ignored anyways)
+      name: Hide legacy HTML when using a content source or coded page
       options:
         font: sans-serif
         toolbar:
@@ -26,7 +26,9 @@ meta:
           - code
           - fullscreen
       rule:
-        _and:
+        _or:
+          - content_source:
+              _nnull: true
           - is_dynamic:
               _eq: true
   display: null
@@ -40,7 +42,7 @@ meta:
   readonly: false
   required: false
   searchable: true
-  sort: 14
+  sort: 17
   special: null
   translations:
     - language: de-DE

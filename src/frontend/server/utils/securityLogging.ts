@@ -9,6 +9,7 @@ import {
   type LogDetails,
   type LogLevel,
 } from "~/shared/securityLog";
+import { upstreamReason } from "./upstreamFailure";
 import { SECURITY_LOG_ROUTES } from "~/shared/securityLogRoutes";
 
 export function safeRequestRoute(path: string): string {
@@ -32,7 +33,12 @@ export function setLogActor(event: H3Event, userId: string, actorType: ActorType
   event.context ??= {};
   event.context.securityLogActor = { userId, actorType };
 }
-export function requestLog(event: H3Event, level: LogLevel, action: string, details: LogDetails = {}): void {
+export function requestLog(
+  event: H3Event,
+  level: LogLevel,
+  action: string,
+  details: LogDetails & { reason?: unknown } = {},
+): void {
   try {
     const actor = event.context.securityLogActor as { userId?: string; actorType?: ActorType } | undefined;
     event.context.securityLogRequestId ??= randomUUID();
@@ -41,10 +47,15 @@ export function requestLog(event: H3Event, level: LogLevel, action: string, deta
       userId: actor?.userId,
       actorType: actor?.actorType ?? "anonymous",
       requestId: event.context.securityLogRequestId,
+      parentRequestId: event.context.parentRequestId,
       route: safeRequestRoute(event.path),
       method: event.method,
       userAgent: getHeader(event, "user-agent") ?? "",
     });
+    if (action === "nuxt.stadtlandzahl.upstream_failed") {
+      const reason = upstreamReason(details.reason);
+      if (reason) record.reason = reason;
+    }
     record.severity = level;
     console[level](JSON.stringify(record));
   } catch {

@@ -1,3 +1,4 @@
+import { CONTENT_TRANSLATION_SOURCE_FIELDS } from "../../../src/directus/cli/shared/contentTranslationSources.js";
 import { requestErrorStatus } from "../../../src/frontend/shared/requestError.js";
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -282,6 +283,17 @@ test("navigation respects translation keys and recursively translates fallback l
   assert.equal(result.data.navigationConfig.header_items[1]?.label, "Unchanged");
 });
 
+test("team contact changes trigger translation of the label alone", async () => {
+  assert.ok(CONTENT_TRANSLATION_SOURCE_FIELDS.organisation_teams?.includes("contacts"));
+  const contact = { label: "Büro", value: "office@example.org", type: "email" };
+  const result = await preparedTranslator()(
+    [{ contacts: [contact] }],
+    "it-IT",
+    policy("/api/public/organisation-teams"),
+  );
+  assert.deepEqual(result.data, [{ contacts: [{ ...contact, label: "it-IT:Büro" }] }]);
+});
+
 test("all registered public response families select their actual DTO shape", async () => {
   const fixtures: Record<string, unknown> = {
     "/api/public/pages/slug": { page: { name: "Text", contents: "Text" } },
@@ -304,7 +316,9 @@ test("all registered public response families select their actual DTO shape", as
       directusData: { ratingsBySector: { energy: [{ current_progress: "Text", measure: { name: "Text" } }] } },
     },
     "/api/public/ratings": { ratings: [{ measure_id: { name: "Text" }, measure: { name: "Text" } }] },
-    "/api/public/organisation-teams": [{ label: "Text", tasks: ["Text"] }],
+    "/api/public/organisation-teams": [
+      { label: "Text", description: "Text", tasks: ["Text"], jobs: [{ role_title: "Text" }] },
+    ],
     "/api/org-members": [{ bio: "Text" }],
     "/api/public/data-page-config": { config: { under_construction_explanation: "Text" } },
     "/api/public/tours": { tours: [{ title: "Text" }] },
@@ -464,13 +478,60 @@ function load(path: string, dependencies: Record<string, unknown>, globals: Reco
   return module.exports;
 }
 
+test("catalog reads share only the current SSR render, reuse hydration state and discard failures", async () => {
+  let ssrContext: object | undefined = {};
+  let isHydrating = false;
+  let snapshot: { value?: { id: string }[] } = {};
+  let calls = 0;
+  const { getAllCatalogVersions } = load(
+    "composables/getAllCatalogVersions.ts",
+    {
+      "#app": { tryUseNuxtApp: () => ({ ssrContext, isHydrating }) },
+      zod: frontend("zod"),
+      "~/shared/contracts/search": { CatalogSchema: frontend("zod").z.object({ id: frontend("zod").z.string() }) },
+    },
+    {
+      useState(key: string) {
+        assert.equal(key, "public-catalogs");
+        return snapshot;
+      },
+      $fetch: async (url: string, options: { retry: number }) => {
+        assert.equal(url, "/api/public/catalogs");
+        assert.equal(options.retry, 0);
+        if (++calls === 2) throw new Error("offline");
+        return [{ id: String(calls) }];
+      },
+    },
+  );
+  const [a, b] = await Promise.all([getAllCatalogVersions(), getAllCatalogVersions()]);
+  a[0].id = "changed";
+  assert.equal(b[0].id, "1");
+  assert.equal((await getAllCatalogVersions())[0].id, "1");
+  ssrContext = {};
+  snapshot = {};
+  await assert.rejects(getAllCatalogVersions(), /offline/);
+  assert.equal((await getAllCatalogVersions())[0].id, "3");
+  ssrContext = undefined;
+  isHydrating = true;
+  const hydrated = await getAllCatalogVersions();
+  assert.equal(hydrated[0].id, "3");
+  hydrated[0].id = "changed";
+  assert.equal((await getAllCatalogVersions())[0].id, "3");
+  assert.equal(calls, 3);
+  isHydrating = false;
+  await getAllCatalogVersions();
+  await getAllCatalogVersions();
+  assert.equal(calls, 5);
+});
+
 test("typed frontend fetch captures SSR/client locale, preserves query/options and excludes external/private requests", () => {
   for (const locale of ["de-DE", "en-GB", "it-IT"]) {
     let hook: any;
+    const app: Record<string, any> = { $locale: locale };
     const { useContentFetch } = load(
       "composables/useContentFetch.ts",
       {
-        "#app": { useNuxtApp: () => ({ $locale: locale }) },
+        "#app": { useNuxtApp: () => app },
         "~/shared/requestError": { requestErrorStatus },
         "~/shared/contentTranslation": { CONTENT_LOCALE_QUERY: "contentLocale", contentTranslationPolicy },
       },
@@ -490,6 +551,15 @@ test("typed frontend fetch captures SSR/client locale, preserves query/options a
     assert.equal(options.query.v, "2026");
     assert.equal(options.timeout, 500);
     assert.equal(options.headers.custom, "value");
+    assert.ok(!("context" in options));
+    app.ssrContext = { event: { context: { securityLogRequestId: "render-id" } } };
+    useContentFetch();
+    const local: Record<string, any> = {};
+    hook({ request: "/api/public/news", options: local });
+    assert.equal(local.retry, 0);
+    assert.equal(local.context._platform.parentRequestId, "render-id");
+    delete app.ssrContext;
+    useContentFetch();
     for (const path of [
       "https://example.org/api/public/articles",
       "/api/editor/cms",

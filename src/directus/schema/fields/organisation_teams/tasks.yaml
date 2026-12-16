@@ -10,7 +10,7 @@ meta:
   group: null
   hidden: false
   interface: tags
-  note: Aufgaben/Tätigkeitsbereiche des Ressorts (Enter zum Hinzufügen)
+  note: Aufgaben/Tätigkeitsbereiche des Teams (Enter zum Hinzufügen)
   options:
     allowCustom: true
     iconRight: add
@@ -18,7 +18,7 @@ meta:
   readonly: false
   required: false
   searchable: true
-  sort: 7
+  sort: 10
   special:
     - cast-json
   translations:

@@ -6,11 +6,7 @@
         <svg class="h-4 w-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5">
           <path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7" />
         </svg>
-        {{
-          detailSector
-            ? $t("measure.back_label", { ":sector": $translateDynamic(`measure_sectors.${detailSector}.title`) })
-            : $t("measures.back_label")
-        }}
+        {{ detailSectorLabel ? $t("measure.back_label", { ":sector": detailSectorLabel }) : $t("measures.back_label") }}
       </NuxtLink>
 
       <div v-if="prevMeasure || nextMeasure" class="ml-2 flex items-center gap-1">
@@ -194,6 +190,7 @@
   </div>
 </template>
 <script setup lang="ts">
+import type { MeasureSector } from "~/shared/contracts/sectors";
 import { ref, computed, watch, onMounted, onUnmounted } from "vue";
 import { useHeaderHeight } from "~/composables/useHeaderHeight";
 import { useMobileHeaderHidden } from "~/composables/useMobileHeaderHidden";
@@ -201,7 +198,8 @@ import { requestErrorStatus } from "~/shared/requestError";
 import { routeSlug } from "~/shared/routeValues";
 const fetchContent = useContentFetch();
 
-const { $t, $translateDynamic } = useNuxtApp();
+const { $t } = useNuxtApp();
+const { sectorLabel } = useSectorPresentation();
 const route = useRoute();
 const slug = routeSlug(route.params.slug);
 if (!slug) throw createError({ statusCode: 404, statusMessage: "Measure not found" });
@@ -276,6 +274,13 @@ watch(measureError, (error) => {
   if (error) showError(measurePageError(error));
 });
 const measure = computed(() => measureData.value?.measure ?? null);
+const { data: knownSectors } = await useAsyncData("measure-sector-list", () =>
+  $fetch<MeasureSector[]>("/api/public/sectors"),
+);
+const detailSectorLabel = computed(() => {
+  const sector = knownSectors.value?.find(({ slug }) => slug === detailSector.value) ?? measure.value?.sectorDetails;
+  return sector ? sectorLabel(sector) : null;
+});
 const measureVersions = computed(() => measureData.value?.versions ?? []);
 const measureImageId = computed(() => {
   const image = measure.value?.image;

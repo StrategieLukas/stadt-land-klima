@@ -57,7 +57,9 @@ const rating = (prefix: string) => markdown(prefix, "why_not_applicable", "curre
 
 /** Exact public DTO paths. Names, credits, enums, URLs, identifiers and source code are intentionally excluded. */
 export const CONTENT_TRANSLATION_POLICIES: Record<string, ContentTranslationPolicy> = {
-  "/api/public/pages/:slug": { fields: [...text("page", "name"), ...html("page", "contents")] },
+  "/api/public/pages/:slug": {
+    fields: [...text("page", "name"), ...html("page", "contents"), ...markdown("page", "markdown")],
+  },
   "/api/public/blocks": { fields: [], blocks: true },
   "/api/public/site-layout": {
     fields: text("pages.*", "name"),
@@ -101,7 +103,9 @@ export const CONTENT_TRANSLATION_POLICIES: Record<string, ContentTranslationPoli
     ],
   },
   "/api/public/ratings": { fields: [...text("ratings.*.measure_id", "name"), ...text("ratings.*.measure", "name")] },
-  "/api/public/organisation-teams": { fields: text("*", "label", "tasks.*", "contacts.*.label") },
+  "/api/public/organisation-teams": {
+    fields: [...text("*", "label", "description", "tasks.*", "contacts.*.label"), ...text("*.jobs.*", "role_title")],
+  },
   "/api/org-members": { fields: html("*", "bio") },
   "/api/public/data-page-config": { fields: markdown("config", "under_construction_explanation") },
   "/api/public/tours": { fields: tour("tours.*") },

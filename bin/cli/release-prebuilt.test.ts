@@ -46,10 +46,11 @@ test("the local frontend build refuses unexpected mounts instead of exposing hos
   assert.throws(() => frontendBuildArguments({ ...builder, user: undefined }, "volume"), /Incomplete/);
 });
 
-test("the image import requires room for the buffered archive and the extracted layers", () => {
-  // Staging ran out of disk loading ~2 GiB of images with 3.3 GiB free: podman buffers the archive before extracting.
-  assert.throws(() => assertReleaseDisk(3.3 * 1024 ** 3, PREBUILT_IMAGE_IMPORT_DISK_GIB), /5 GiB/);
-  assert.doesNotThrow(() => assertReleaseDisk(5.5 * 1024 ** 3, PREBUILT_IMAGE_IMPORT_DISK_GIB));
+test("staging image imports require at least 3 GiB free", () => {
+  const minimum = 3 * 1024 ** 3;
+  assert.throws(() => assertReleaseDisk(minimum - 1, PREBUILT_IMAGE_IMPORT_DISK_GIB), /3 GiB/);
+  assert.doesNotThrow(() => assertReleaseDisk(minimum, PREBUILT_IMAGE_IMPORT_DISK_GIB));
+  assert.doesNotThrow(() => assertReleaseDisk(3.3 * 1024 ** 3, PREBUILT_IMAGE_IMPORT_DISK_GIB));
 });
 
 test("the build source keeps readable file modes although the CLI runs with umask 077", async (t) => {

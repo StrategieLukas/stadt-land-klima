@@ -1,3 +1,4 @@
+import { createPublicTranslations } from "../../../src/frontend/server/utils/publicTranslations.js";
 import { areaSearchPresentation } from "../../../src/frontend/shared/areaSearchPresentation.js";
 import { loggingModule } from "./lib/loggingModules.js";
 import { test } from "node:test";
@@ -295,6 +296,34 @@ test("cookie-session initialization is coalesced and an in-flight lookup cannot 
   assert.equal(harness.store.isAuthenticated.value, false);
 });
 
+test("public dictionaries share pending reads, isolate locales and expire stale fallback", async () => {
+  let now = 0;
+  let calls = 0;
+  let failures = 0;
+  const get = createPublicTranslations(() => now);
+  const dictionary = [{ key: "generic.back", language: "de-DE", value: "Zurück" }];
+  const read = async () => {
+    calls++;
+    return dictionary;
+  };
+  const failed = () => {
+    failures++;
+  };
+  const unavailable = async () => {
+    throw new Error("offline");
+  };
+  await Promise.all([get("de-DE", read, failed), get("de-DE", read, failed)]);
+  assert.deepEqual(await get("de-DE", read, failed), dictionary);
+  assert.equal(calls, 1);
+  now = 16_000;
+  assert.deepEqual(await get("de-DE", unavailable, failed), dictionary);
+  assert.deepEqual(await get("it-IT", read, failed), []);
+  assert.deepEqual(await get("en-GB", unavailable, failed), []);
+  now = 600_000;
+  assert.deepEqual(await get("de-DE", async () => [], failed), []);
+  assert.equal(failures, 4);
+});
+
 test("server and client plugins share the request locale and translations without exposing SDK credentials", async () => {
   for (const embedded of [false, true])
     for (const language of i18n.locales) {
@@ -323,17 +352,27 @@ test("server and client plugins share the request locale and translations withou
       const sdkClient: Row = { with: () => sdkClient, request: async () => translations };
       const dependencies = {
         "#app": app,
+        "../server/utils/publicTranslations": { publicTranslations: createPublicTranslations() },
         "../server/utils/publicCmsObservation": { observeCmsFetch: () => {} },
         "~/shared/resolveFullLocaleCode": { __esModule: true, default: resolveLocale },
         "~/shared/createTranslator": { __esModule: true, default: createTranslator },
         "~/shared/i18n": i18n,
         "~/shared/serviceUrl": urlHelpers,
-        "@directus/sdk": { createDirectus: () => sdkClient, rest() {}, staticToken() {}, readTranslations() {} },
+        "@directus/sdk": {
+          createDirectus: () => sdkClient,
+          rest() {},
+          staticToken() {},
+          readTranslations() {},
+          withOptions(command: unknown, options: RequestInit) {
+            assert.ok(options.signal instanceof AbortSignal);
+            return command;
+          },
+        },
       };
       const server = await load(
         "plugins/directus.server.ts",
         dependencies,
-        { Map, useState: state, useHead() {} },
+        { Map, useState: state, useHead() {}, AbortSignal },
         false,
       ).default();
       app.useCookie = () => {
@@ -364,7 +403,7 @@ test("SSR coalesces public translations per locale, isolates each payload and re
     with: () => sdk,
     async request({ filter, fields }: Row) {
       calls++;
-      assert.deepEqual(plain(fields), ["key", "value"]);
+      assert.deepEqual(plain(fields), ["language", "key", "value"]);
       if (failure === "network") throw new Error("unavailable");
       if (failure === "invalid") return [{ key: "generic.back", value: 42 }];
       if (failure === "empty") return [];
@@ -387,6 +426,7 @@ test("SSR coalesces public translations per locale, isolates each payload and re
         useRuntimeConfig: () => ({ public: {}, directusServerUrl: "http://cms.test" }),
       },
       "../server/utils/publicCmsObservation": {},
+      "../server/utils/publicTranslations": { publicTranslations: createPublicTranslations(() => now) },
       "~/shared/resolveFullLocaleCode": { __esModule: true, default: resolveLocale },
       "~/shared/createTranslator": { __esModule: true, default: createTranslator },
       "~/shared/i18n": i18n,
@@ -396,9 +436,13 @@ test("SSR coalesces public translations per locale, isolates each payload and re
         staticToken() {},
         rest() {},
         readTranslations: (query: Row) => query,
+        withOptions(query: Row, options: RequestInit) {
+          assert.ok(options.signal instanceof AbortSignal);
+          return query;
+        },
       },
     },
-    { Map, Date: { now: () => now }, useHead() {} },
+    { Map, AbortSignal, useHead() {} },
     false,
   ).default;
   async function render() {
@@ -416,14 +460,18 @@ test("SSR coalesces public translations per locale, isolates each payload and re
   language = "it-IT";
   assert.equal((await render()).label, "it-IT");
   assert.equal(calls, 2);
-  now = 60000;
+  now = 15_000;
+  failure = "network";
+  assert.equal((await render()).label, "it-IT");
+  assert.equal(calls, 3);
+  now = 600_000;
   for (const kind of ["empty", "invalid", "network"] as const) {
     failure = kind;
     assert.equal((await render()).label, "generic.back");
   }
   failure = null;
   assert.equal((await render()).label, "it-IT");
-  assert.equal(calls, 6);
+  assert.equal(calls, 7);
 });
 
 test("service configuration rejects credentials and unsafe URLs without echoing their values", () => {

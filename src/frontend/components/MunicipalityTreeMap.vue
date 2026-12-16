@@ -18,7 +18,8 @@ import { ref, onMounted, onBeforeUnmount, computed } from "vue";
 import { Chart, LinearScale } from "chart.js";
 import { TreemapController, TreemapElement } from "chartjs-chart-treemap";
 Chart.register(TreemapController, TreemapElement, LinearScale);
-const { $t, $translateDynamic } = useNuxtApp();
+const { $t } = useNuxtApp();
+const { sectorLabel } = useSectorPresentation();
 
 const props = defineProps({
   ratingsBySector: {
@@ -42,17 +43,12 @@ function cssColor(name: string, fallback: string) {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
 }
 
-function sectorName(sector: string) {
-  const translated = $translateDynamic(`measure_sectors.${sector}.title`);
-  return translated === `measure_sectors.${sector}.title` ? sector : translated;
-}
-
 // Transform data for treemap - use computed to ensure reactivity
 const treeData = computed(() => {
   const data: TreemapItem[] = [];
 
   Object.entries(props.ratingsBySector).forEach(([sector, ratings]) => {
-    ratings.forEach((item) => {
+    ratings?.forEach((item) => {
       // Only include applicable measures with weight
       if (item.applicable && Number(item.measure?.weight) > 0) {
         const rating = Number(item.rating) || 0;
@@ -60,7 +56,7 @@ const treeData = computed(() => {
 
         data.push({
           sector: sector,
-          sectorName: sectorName(sector),
+          sectorName: sectorLabel(item.measure.sectorDetails),
           measure_id: item.measure.measure_id,
           measure_name: item.measure.name,
           rating: rating,
@@ -128,7 +124,7 @@ const chartData = computed<ChartData<"treemap">>(() => ({
       label: props.nameMunicipality,
       tree: treeData.value,
       key: "value",
-      groups: ["sectorName", "measure_name"],
+      groups: ["sector", "measure_name"],
       displayMode: "container_boxes",
       spacing: 0.5,
       borderWidth: 2,
@@ -141,7 +137,7 @@ const chartData = computed<ChartData<"treemap">>(() => ({
 
           if (treemapDatum(ctx.raw).children.length > 1) {
             // it's a group
-            return treemapDatum(ctx.raw).sectorName ?? "";
+            return treemapDatum(ctx.raw).children[0]?.sectorName ?? "";
           }
 
           const item = treemapDatum(ctx.raw).children[0];
@@ -204,7 +200,7 @@ const chartOptions: ChartOptions<"treemap"> = {
         title: function (context) {
           if (context.length == 1) {
             // it's a group
-            return treemapDatum(context[0]?.raw).sectorName;
+            return treemapDatum(context[0]?.raw).children[0]?.sectorName;
           }
           const ctx = context[1];
           if (!ctx) return "";

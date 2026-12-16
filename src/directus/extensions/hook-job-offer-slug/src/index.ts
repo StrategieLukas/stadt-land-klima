@@ -1,5 +1,7 @@
 import { defineHook } from "@directus/extensions-sdk";
 import type { ApiExtensionContext } from "@directus/types";
+import { createError } from "@directus/errors";
+import { isPageSlug, pageModes, pageSources } from "../../../../frontend/shared/pageRouting.ts";
 import slugify from "slugify";
 
 type Database = ApiExtensionContext["database"];
@@ -27,7 +29,7 @@ type HookMeta = {
   keys?: Array<string | number>;
 };
 
-const createSlugFromNameCollections = new Set(["pages", "municipalities", "measures"]);
+const createSlugFromNameCollections = new Set(["municipalities", "measures"]);
 const updateSlugFromNameCollections = new Set(["municipalities", "measures"]);
 
 function slugifyText(value: unknown): string {
@@ -68,8 +70,46 @@ async function getExistingJobOffer(
   return existing ?? null;
 }
 
+const InvalidPage = createError("INVALID_PAGE", "Invalid or reserved page path, content source or placement.", 400);
+const DuplicatePage = createError("DUPLICATE_PAGE", "A published page already uses this path.", 409);
+
+async function validatePage(database: Database, payload: Payload, keys?: (string | number)[]) {
+  const page = { ...payload };
+  if (!keys && page.content_source == null && !page.contents) page.content_source = "blokkli";
+  if (
+    (page.content_source != null && !pageSources.some((source) => source === page.content_source)) ||
+    (page.render_mode !== undefined && !pageModes.some((mode) => mode === page.render_mode))
+  )
+    throw new InvalidPage();
+  if (!keys || Object.hasOwn(page, "slug")) {
+    const slug =
+      String(page.slug ?? "")
+        .trim()
+        .replace(/^\/(?!\/)|\/$/g, "") || (!keys ? slugifyText(page.name) : "");
+    if (!isPageSlug(slug)) throw new InvalidPage();
+    page.slug = slug;
+  }
+  if (keys && page.status !== "published" && page.slug === undefined) return page;
+  // Directus invokes item filters inside its write transaction. Serialize publication
+  // checks so two drafts cannot be published at the same path concurrently.
+  await database.raw("select pg_advisory_xact_lock(hashtext('slk:pages:publish'))");
+  const existing = keys ? await database("pages").whereIn("id", keys).select("id", "slug", "status") : [{}];
+  const pending = new Set<string>();
+  for (const row of existing) {
+    if ((page.status ?? row.status) !== "published") continue;
+    const slug = String(page.slug ?? row.slug ?? "");
+    if (!isPageSlug(slug)) throw new InvalidPage();
+    const conflict = database("pages").where({ slug, status: "published" }).select("id");
+    if (row.id) conflict.whereNot("id", row.id);
+    if (pending.has(slug) || (await conflict.first())) throw new DuplicatePage();
+    pending.add(slug);
+  }
+  return page;
+}
+
 export default defineHook(({ filter }) => {
   filter("items.create", async (payload: Payload, meta: HookMeta, { database }) => {
+    if (meta.collection === "pages") return validatePage(database, payload);
     if (meta.collection && createSlugFromNameCollections.has(meta.collection)) {
       return {
         ...payload,
@@ -89,6 +129,7 @@ export default defineHook(({ filter }) => {
   });
 
   filter("items.update", async (payload: Payload, meta: HookMeta, { database }) => {
+    if (meta.collection === "pages") return validatePage(database, payload, meta.keys ?? []);
     if (
       meta.collection &&
       updateSlugFromNameCollections.has(meta.collection) &&

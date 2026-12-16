@@ -1,3 +1,48 @@
+import { isCodedPage, isPageSlug, pagePath } from "./pageRouting.ts";
+import { staticSearchMessages } from "./staticSearchMessages.ts";
+
+export { pagePath };
+
+type SearchPage = {
+  slug?: unknown;
+  content_source?: unknown;
+  render_mode?: unknown;
+  markdown?: unknown;
+  contents?: unknown;
+  status?: unknown;
+  name?: unknown;
+};
+
+// Meilisearch primary keys cannot contain path separators. Double underscores
+// cannot occur in a valid CMS slug.
+export function pageSearchId(slug: string) {
+  return "page_" + slug.replaceAll("/", "__");
+}
+
+export function visibleCmsPage(page: SearchPage) {
+  return (
+    typeof page.slug === "string" &&
+    isPageSlug(page.slug) &&
+    (!isCodedPage(page.slug) || ["replace", "prepend", "append"].includes(String(page.render_mode)))
+  );
+}
+
+export function pageSearchDocument(page: SearchPage) {
+  const slug = page.slug;
+  if (page.status !== "published" || typeof slug !== "string" || !visibleCmsPage(page)) return null;
+  const text =
+    page.content_source === "markdown" ? stripMd(page.markdown) : page.content_source ? "" : stripHtml(page.contents);
+  if (!text) return null;
+  return {
+    id: pageSearchId(slug),
+    type: "page" as const,
+    title: (typeof page.name === "string" && page.name) || slug,
+    text,
+    url: pagePath(slug),
+    meta: null,
+  };
+}
+
 export function stripHtml(input: unknown): string {
   const s = typeof input === "string" ? input : "";
   return (s || "")
@@ -16,6 +61,7 @@ export function stripMd(input: unknown): string {
 }
 
 const BUNDLE_LABELS: Record<string, string> = {
+  donation_page: staticSearchMessages["de-DE"]["donate.page.eyebrow"],
   text: "Text",
   richtext: "Fließtext",
   heading: "Überschrift",
@@ -52,6 +98,15 @@ export function extractBlockText(bundle: string, props: Record<string, unknown>)
       break;
     case "heading":
       add(p.text);
+      break;
+    case "donation_page":
+      for (const messages of Object.values(staticSearchMessages)) {
+        add(
+          p.eyebrow || messages["donate.page.eyebrow"],
+          p.title || messages["donate.page.title"],
+          p.description || messages["donate.page.description"],
+        );
+      }
       break;
     case "hero":
       add(p.title, p.subtitle);

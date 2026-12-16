@@ -11,6 +11,7 @@ import { createRequire } from "node:module";
 import { runInNewContext } from "node:vm";
 import { createServer, Agent as HttpAgent } from "node:http";
 import { isIP } from "node:net";
+import { Readable } from "node:stream";
 
 const require = createRequire("/directus/package.json");
 const root = dirname(require.resolve("@directus/api/package.json"));
@@ -43,6 +44,108 @@ async function check(name: string, run: () => Promise<void> | void) {
   passed++;
   console.info(`PASS ${name}`);
 }
+
+await check("legacy PNGs use the requested resize and derivative cache key after access checks", async () => {
+  const sharp = api("sharp");
+  const png = await sharp({ create: { width: 800, height: 284, channels: 3, background: "white" } })
+    .png()
+    .toBuffer();
+  const messages: unknown[] = [];
+  let reads = 0;
+  let bytes = png;
+  let allowed = true;
+  const file = { type: "image/png", storage: "local", filesize: String(png.length), filename_disk: "PRIVATE.png" };
+  let current = file;
+  const cache = new Map<string, Buffer>();
+  const location = {
+    exists: async (name: string) => name === file.filename_disk || cache.has(name),
+    read: async (name: string, input: { range?: { end: number } }) => {
+      if (name !== file.filename_disk) return Readable.from([cache.get(name)]);
+      if (input.range) {
+        assert.equal(input.range.end, bytes.length - 1);
+        reads++;
+      }
+      return Readable.from([bytes.subarray(0, 10), bytes.subarray(10)]);
+    },
+    write: async (name: string, stream: Readable) => {
+      const chunks = [];
+      for await (const chunk of stream) chunks.push(chunk);
+      cache.set(name, Buffer.concat(chunks));
+    },
+    stat: async () => ({}),
+  };
+  const { AssetsService } = load("dist/services/assets.js", {
+    ...load("dist/utils/transformations.js"),
+    path,
+    sharp,
+    hash: api("object-hash"),
+    contentType: api("mime-types").contentType,
+    getSharpInstance: () => sharp(),
+    getMilliseconds: () => 10000,
+    clamp: (v: number) => v,
+    FilesService: class {
+      async readOne() {
+        return { ...current };
+      }
+    },
+    getStorage: async () => ({ location: () => location }),
+    isValidUuid: () => true,
+    validateItemAccess: async () => ({ allowedRootFields: ["*"], accessAllowed: allowed }),
+    ForbiddenError: Error,
+    IllegalAssetTransformationError: Error,
+    SUPPORTED_IMAGE_TRANSFORM_FORMATS: ["image/png", "image/jpeg"],
+    useLogger: () => ({ warn: (details: unknown) => messages.push(details) }),
+    useEnv: () => ({ ASSETS_TRANSFORM_MAX_CONCURRENT: 8, ASSETS_TRANSFORM_IMAGE_MAX_DIMENSION: 6000 }),
+  });
+  const service = new AssetsService({
+    knex: { select: () => ({ from: () => ({ first: async () => ({}) }) }) },
+    accountability: {},
+  });
+  const inspect = async (params?: Record<string, number>, range?: { start: number }) => {
+    const { stream } = await service.getAsset("id", params && { transformationParams: params }, range);
+    const chunks = [];
+    for await (const chunk of stream) chunks.push(chunk);
+    const { width, height } = await sharp(Buffer.concat(chunks)).metadata();
+    return [width, height];
+  };
+  allowed = false;
+  await assert.rejects(inspect({ width: 240 }));
+  allowed = true;
+  assert.deepEqual(await inspect(), [800, 284]);
+  assert.equal(reads, 0);
+  assert.deepEqual(await inspect({ quality: 80 }), [800, 284]);
+  assert.deepEqual(await inspect({ quality: 80 }), [800, 284]);
+  assert.equal(reads, 1);
+  assert.deepEqual(await inspect({ width: 240, quality: 80 }), [240, 85]);
+  assert.deepEqual(await inspect({ width: 240 }), [240, 85]);
+  assert.deepEqual(await inspect({ height: 142 }), [400, 142]);
+  assert.equal(cache.size, 4);
+  await assert.rejects(inspect({ width: 4097 }));
+  const before = reads;
+  for (const patch of [
+    { width: 6720, height: 4480 },
+    { storage: "remote" },
+    { filesize: "1048577" },
+    { type: "image/jpeg" },
+  ]) {
+    current = { ...file, ...patch };
+    await assert.rejects(inspect({ width: 241, quality: 70 }));
+  }
+  current = file;
+  await assert.rejects(inspect({ width: 240 }, { start: 2 }));
+  assert.equal(reads, before);
+  bytes = Buffer.alloc(png.length);
+  await assert.rejects(inspect({ width: 240 }));
+  assert.equal(reads, before + 1);
+  bytes = await sharp({ create: { width: 6001, height: 1, channels: 3, background: "white" } })
+    .png()
+    .toBuffer();
+  current = { ...file, filesize: String(bytes.length) };
+  await assert.rejects(inspect({ width: 240 }));
+  assert.match(JSON.stringify(messages.at(-1)), /oversized_source/);
+  assert.match(JSON.stringify(messages.at(-2)), /missing_dimensions/);
+  assert.doesNotMatch(JSON.stringify(messages), /PRIVATE/);
+});
 
 await check("mail flows await transport acceptance and sanitize rejected or cancelled sends", async () => {
   let accept!: (value: unknown) => void;
@@ -403,6 +506,32 @@ await check("mail rendering rejects traversal/symlinks and preserves layouts and
   }
 });
 
+await check("Mistral thinking chunks stay separate from the streamed chat answer", async () => {
+  const { createOpenAICompatible } = api("@ai-sdk/openai-compatible");
+  const { streamText } = api("ai");
+  const model = "mistral-large-latest";
+  const chunks = [[{ type: "thinking", thinking: [{ type: "text", text: "Der" }] }], "Hallo", null].map((content) => ({
+    object: "chat.completion.chunk",
+    model,
+    choices: [{ index: 0, delta: { content }, finish_reason: content === null ? "stop" : null }],
+  }));
+  const stream = chunks.map((chunk) => `data: ${JSON.stringify(chunk)}\n\n`).join("") + "data: [DONE]\n\n";
+  const mistral = createOpenAICompatible({
+    name: "Mistral",
+    baseURL: "https://mistral.invalid/v1",
+    apiKey: "fixture",
+    fetch: async () => new Response(stream, { headers: { "Content-Type": "text/event-stream" } }),
+  });
+  const result = streamText({ model: mistral(model), prompt: "Hallo", maxRetries: 0 });
+  // A rejected thinking chunk can still be followed by a successful text delta and finish.
+  for await (const event of result.fullStream) {
+    if (event.type === "error") throw event.error;
+  }
+  assert.equal(await result.reasoningText, "Der");
+  assert.equal(await result.text, "Hallo");
+  assert.equal(await result.finishReason, "stop");
+});
+
 await check("AI downloads use validated HTTP agents, bounded transfers and no environment proxy", async () => {
   let options: any;
   const calls: any[] = [];
@@ -553,6 +682,20 @@ await check("streamed JSON preserves hostile property names as data and bounds n
   const { Readable, Writable } = await import("node:stream");
   const assemblerRequire = createRequire(join(root, "package.json"));
   const streamJson = assemblerRequire("stream-json");
+  assert.throws(() => assemblerRequire.resolve("stream-json/jsonc/Parser.js"), { code: "MODULE_NOT_FOUND" });
+  await assert.rejects(
+    pipeline(
+      Readable.from(['{/* comment */"value":1}']),
+      streamJson.parser(),
+      new Writable({
+        objectMode: true,
+        write(_chunk, _encoding, done) {
+          done();
+        },
+      }),
+    ),
+    /Parser/,
+  );
   const Assembler = assemblerRequire("stream-json/Assembler.js");
   const assembler = new Assembler();
   const parser = streamJson.parser();
@@ -654,6 +797,21 @@ await check("the fixed CSS selector parser works with legacy css-select and the 
   assert.match(optimize(input).data, /<svg/);
 });
 
+await check("Knex constructs the patched SQL Server driver and compiles a query offline", async () => {
+  // Exercise driver construction and SQL compilation only. Never open a connection.
+  const knex = api("knex")({ client: "mssql" });
+  try {
+    const driver = knex.client._driver();
+    assert.equal(driver, api("tedious"));
+    assert.equal(typeof driver.Request, "function");
+    const connection = new driver.Connection({ server: "localhost", options: { encrypt: true } });
+    connection.close();
+    assert.equal(knex("probe").select("id").toSQL().sql, "select [id] from [probe]");
+  } finally {
+    await knex.destroy();
+  }
+});
+
 await check("every bundled vulnerable-library location resolves to the reviewed replacement", async () => {
   const { readdirSync } = await import("node:fs");
   for (const { name, original, version } of dependencyReplacements) {
@@ -674,7 +832,9 @@ await check("every bundled vulnerable-library location resolves to the reviewed 
   const proxy = api("proxy-addr");
   assert.equal(proxy.compile("::ffff:10.0.0.0/8")("203.0.113.1"), false);
   const replacement = createRequire("/opt/slk-directus-runtime-security/package.json");
-  assert.equal(replacement("semver").satisfies("11.17.4", "^11.0.0"), true);
+  const semver = replacement("semver");
+  assert.equal(semver.satisfies("11.17.4", "^11.0.0"), true);
+  assert.equal(semver.satisfies("12.0.0", "^11.0.0"), false);
   const git = replacement("simple-git").simpleGit();
   assert.equal(typeof (await git.version()).installed, "boolean");
   const unsafeVisual = replacement("simple-git")

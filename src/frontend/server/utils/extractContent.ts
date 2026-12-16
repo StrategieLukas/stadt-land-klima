@@ -1,4 +1,8 @@
 import {
+  pageSearchDocument,
+  pagePath,
+  visibleCmsPage,
+  pageSearchId,
   articleSearchFields,
   measureSearchFields,
   stripHtml,
@@ -10,7 +14,7 @@ import { PUBLIC_NUXT_ROUTES } from "../../shared/publicRoutes.ts";
 import { staticSearchMessages } from "../../shared/staticSearchMessages.ts";
 import { z } from "zod";
 
-export { stripHtml, stripMd, bundleLabel, extractBlockText };
+export { pagePath, visibleCmsPage, pageSearchId, stripHtml, stripMd, bundleLabel, extractBlockText };
 const text = z
   .string()
   .nullish()
@@ -27,6 +31,9 @@ const content = z.object({
   show_on_team_page: z.boolean().optional(),
   teaser: text,
   contents: text,
+  markdown: text,
+  content_source: text,
+  render_mode: text,
   description: text,
   event_type: text,
   subtitle: text,
@@ -130,16 +137,7 @@ export function buildNewsItemDoc(input: unknown): SiteContentDoc | null {
 export function buildPageDoc(input: unknown): SiteContentDoc | null {
   const parsed = content.safeParse(input);
   if (!parsed.success) return null;
-  const page = parsed.data;
-  if (page.status !== "published" || !page.contents) return null;
-  return {
-    id: `page_${page.slug}`,
-    type: "page",
-    title: page.name || page.slug,
-    text: stripHtml(page.contents),
-    url: `/${page.slug}`,
-    meta: null,
-  };
+  return pageSearchDocument(parsed.data);
 }
 
 export function buildEventDoc(input: unknown): SiteContentDoc | null {
@@ -189,7 +187,7 @@ export function buildBlockDoc(
     type: "block",
     title: pageName || block.entity_uuid,
     text,
-    url: `${baseUrl}/${entitySlug ?? block.entity_uuid}#block-${block.uuid}`,
+    url: `${baseUrl ? baseUrl + "/" + (entitySlug ?? block.entity_uuid) : pagePath(entitySlug ?? block.entity_uuid)}#block-${block.uuid}`,
     meta: bundleLabel(block.bundle),
   };
 }

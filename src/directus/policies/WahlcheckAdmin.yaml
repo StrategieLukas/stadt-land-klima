@@ -258,7 +258,7 @@ permissions:
       - title
       - thesis
       - background_information
-      - sector
+      - sector_id
       - status
       - election
       - prefill_trigger
@@ -297,7 +297,7 @@ permissions:
       - title
       - thesis
       - background_information
-      - sector
+      - sector_id
       - status
   - collection: user_agreements
     action: create
@@ -347,3 +347,13 @@ permissions:
       - user_id
       - date_updated
       - date_created
+  - collection: sectors
+    action: read
+    permissions: {}
+    validation: {}
+    presets: null
+    fields:
+      - id
+      - slug
+      - title
+      - icon

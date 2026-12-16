@@ -180,11 +180,36 @@ package discovery, worker limit, and private reports as readiness. Use
 `--jobs 1` on a constrained machine. With `--env production`, both default to
 one worker.
 
-The Directus application image builds packages independently. For each
-package, it installs locked dependencies, builds, then prunes development
-dependencies. The base Containerfile and production Compose use one worker
-by default. Development Compose defaults to eight, with
-`SLK_DIRECTUS_EXTENSION_JOBS` accepting values from 1 to 8.
+Run these commands from the repository root. The first installs the shared
+workspace once per checkout or lockfile change.
+
+```bash
+npm ci --prefix src/directus/extensions --ignore-scripts
+./bin/slk extensions check
+./bin/slk extensions build
+npm --prefix src/directus/extensions run build --workspace content-translations
+```
+
+The last command rebuilds one package by its npm name. Check IDs use the folder
+name, so `extensions.endpoint-pdf-service` builds the `pdf-service` package.
+Each extension keeps its own manifest, direct dependencies and scripts. Register
+each new folder in `src/directus/extensions/package.json`. Keep overrides and the
+only extension lockfile there. To update a member dependency, run
+`npm install <package> --workspace <member>` in that root and review the shared
+lockfile. Include it with any changed manifests. Audit the entire workspace with
+`./bin/slk check audit`.
+
+When upgrading an old checkout, first stop processes using its dependency
+directories. Check for cross-checkout symlinks before the clean install, and
+remove obsolete links without changing their targets. Keep each checkout's
+installation private. Compatible libraries share the root `node_modules` and
+npm may still install conflicting versions under individual members.
+
+The application image installs the workspace once, builds individual extensions
+with bounded workers and prunes development dependencies once after all builds
+succeed. The pinned CMS then discovers all manifests, checks the emitted files
+and imports each server entry point. Production defaults to one worker.
+Development Compose defaults to eight. `SLK_DIRECTUS_EXTENSION_JOBS` accepts 1–8.
 
 ## Codex follow-ups
 
@@ -217,9 +242,7 @@ npm ci --prefix src/frontend
 npm ci --prefix src/directus/cli
 npm ci --prefix bin/test_suite
 npm ci --prefix podman/directus/security-patches --ignore-scripts
-for package in src/directus/extensions/*/package-lock.json; do
-  npm ci --prefix "$(dirname "$package")" --ignore-scripts
-done
+npm ci --prefix src/directus/extensions --ignore-scripts
 npm --prefix bin/test_suite exec -- playwright install --with-deps chromium
 ```
 

@@ -14,28 +14,7 @@
         class="header-logo flex h-12 shrink-0 items-center overflow-hidden transition-[height] duration-300 ease-in-out sm:w-20 lg:w-[228px]"
         :class="scrolled ? 'sm:h-14' : 'sm:h-20'"
       >
-        <!-- SVG logotype: shown on mobile (<sm, matches TheHeaderMobile) and large desktop (≥lg) -->
-        <img
-          src="~/assets/images/Stadt-Land-Klima-Logo.svg"
-          class="block h-full w-auto sm:hidden lg:block dark:hidden"
-          :alt="$t('logo.alt')"
-        />
-        <img
-          src="~/assets/images/Stadt-Land-Klima-Logo-dark.svg"
-          class="hidden h-full w-auto dark:block dark:sm:hidden dark:lg:block"
-          :alt="$t('logo.alt')"
-        />
-        <!-- Quad logo: only shown on sm–lg range where the header is narrow but ≥640px -->
-        <img
-          src="~/assets/images/Stadt-Land-Kima-Logo_quad.png"
-          class="hidden h-full w-auto sm:block lg:hidden dark:hidden"
-          :alt="$t('logo.alt')"
-        />
-        <img
-          src="~/assets/images/Stadt-Land-Kima-Logo_quad-dark.png"
-          class="hidden h-full w-auto dark:sm:block dark:lg:hidden"
-          :alt="$t('logo.alt')"
-        />
+        <WebsiteLogo responsive class="h-full" />
       </NuxtLink>
 
       <!-- Persistent Search Bar — always visible in the middle grid column. -->
@@ -161,6 +140,7 @@
 </template>
 
 <script setup lang="ts">
+import WebsiteLogo from "~/components/WebsiteLogo.vue";
 import type { PropType } from "vue";
 import type { NavigationItem } from "~/types/components/navigation";
 

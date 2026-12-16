@@ -34,16 +34,5 @@
     "@directus/types": "^18.1.0",
     "esbuild": "^0.28.2",
     "typescript": "^6.0.3"
-  },
-  "overrides": {
-    "esbuild": "^0.28.2",
-    "vite": "^8.3.8",
-    "svgo": "^4.1.0",
-    "browserslist": "^4.29.5",
-    "baseline-browser-mapping": "^2.11.36",
-    "immutable": "^5.1.10",
-    "decode-uri-component": "0.5.1",
-    "postcss-selector-parser": "^7.2.0",
-    "zod": "4.6.7"
   }
 }

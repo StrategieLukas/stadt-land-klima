@@ -606,13 +606,13 @@ async function completePublicWahlcheck(
     for (const question of displayedQuestions) {
       const radio = page.locator(`input[name="question-${question.id}"]`).first();
       await radio.waitFor({ state: "visible", timeout: 30_000 });
-      await radio.click({ force: true });
+      await radio.click();
     }
 
     const weightCheckbox = page.locator('input[type="checkbox"].checkbox-primary').first();
     await weightCheckbox.waitFor({ state: "visible", timeout: 30_000 });
     await assertWahlcheckLogoLayout(page, "Summary step", customLogoId);
-    await weightCheckbox.check({ force: true });
+    await weightCheckbox.check();
     await page.getByTestId("wahlcheck-summary-next").click();
 
     for (const name of candidateNames) {
@@ -943,7 +943,7 @@ async function completeWahlcheckForCounterRegression(
   for (const question of questions) {
     const radio = page.locator(`input[name="question-${question.id}"]`).first();
     await radio.waitFor({ state: "visible", timeout: 30_000 });
-    await radio.click({ force: true });
+    await radio.click();
   }
 
   await page.locator('input[type="checkbox"].checkbox-primary').first().waitFor({ state: "visible", timeout: 30_000 });
@@ -1273,6 +1273,22 @@ export async function runRatingWahlcheckFlow(
       assertIncludes(text, "Review der Thesen anfragen", "Election action interface must expose review request");
       assertNotIncludes(text, "E-Mails versenden", "Candidate email action must be hidden before approval");
 
+      // No eligible measures is an HTTP 200 response. Only intercept the first attempt so the retry is live.
+      await page.route(
+        "**/election-actions/generate",
+        (route) => route.fulfill({ json: { success: false, count: 0, message: "No valid measures found." } }),
+        { times: 1 },
+      );
+      await clickDirectusAction(page, "Thesen generieren");
+      await page.getByText("Es wurden keine Thesen erstellt.", { exact: false }).waitFor({ state: "visible" });
+      const reviewButton = page.locator("button").filter({ hasText: "Review der Thesen anfragen" });
+      assert(await reviewButton.isDisabled(), "An empty generation result must not unlock review");
+      assertNotIncludes(
+        await visibleText(page),
+        "Thesen generiert",
+        "Empty generation must not mark the election as ready",
+      );
+
       await clickDirectusAction(page, "Thesen generieren");
       await page.getByText("Thesen wurden erfolgreich generiert.").waitFor({ state: "visible", timeout: 60_000 });
       await waitFor(
@@ -1300,11 +1316,17 @@ export async function runRatingWahlcheckFlow(
   });
 
   await runner.step("Wahlcheck: add an extra thesis and verify question visibility", async () => {
+    const [sector] = await fixture.admin.readItems<{ id: string }>("sectors", {
+      filter: { slug: { _eq: "energy" } },
+      fields: ["id"],
+      limit: 1,
+    });
+    assert(sector, "Seeded energy sector must be available");
     extraQuestion = await fixture.localteamMember.client.createItem<Question>("questions", {
       election: election.id,
       title: `Automated Extra Thesis ${fixture.config.runId}`,
       thesis: `Automated extra thesis body ${fixture.config.runId}`,
-      sector: "energy",
+      sector_id: sector.id,
       status: "published",
     });
     generatedQuestions = await readQuestions(fixture, election.id);

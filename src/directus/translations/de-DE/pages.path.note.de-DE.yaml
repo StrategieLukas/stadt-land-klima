@@ -1,0 +1,3 @@
+language: de-DE
+key: pages.path.note
+value: "Gib den Pfad ohne führenden Schrägstrich ein, z. B. projects/submit. Bearbeite bei bestehenden Seiten den vorhandenen Eintrag."

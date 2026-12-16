@@ -1,0 +1,53 @@
+collection: website_settings
+field: footer_copyright_url
+type: string
+meta:
+  collection: website_settings
+  conditions: null
+  display: raw
+  display_options: null
+  field: footer_copyright_url
+  group: null
+  hidden: false
+  interface: input
+  note: Optionaler HTTPS-Link zum eigenen Copyright-Hinweis.
+  options:
+    trim: true
+    placeholder: https://…
+  readonly: false
+  required: false
+  searchable: true
+  sort: 8
+  special: null
+  translations:
+    - language: de-DE
+      translation: Copyright-Link
+    - language: en-GB
+      translation: Copyright link
+    - language: it-IT
+      translation: Link al copyright
+  validation:
+    _or:
+      - footer_copyright_url:
+          _null: true
+      - footer_copyright_url:
+          _regex: '^https://[^\s\\@/?#]+([/?#][^\s\\]*)?$'
+  validation_message: Bitte gib eine HTTPS-Adresse ohne Zugangsdaten ein.
+  width: half
+schema:
+  name: footer_copyright_url
+  table: website_settings
+  data_type: character varying
+  default_value: null
+  max_length: 2048
+  numeric_precision: null
+  numeric_scale: null
+  is_nullable: true
+  is_unique: false
+  is_indexed: false
+  is_primary_key: false
+  is_generated: false
+  generation_expression: null
+  has_auto_increment: false
+  foreign_key_table: null
+  foreign_key_column: null

@@ -85,6 +85,9 @@ for_each(["event", "severity", "userId", "actorType", "requestId", "upstreamRequ
     details = set!(details, [key], value)
   }
 }
+if service == "nuxt" && parsed.event == "nuxt.stadtlandzahl.upstream_failed" && includes(["verified_distribution_missing", "verified_greenness_timeseries_missing", "verified_downtown_timeseries_missing"], parsed.reason) {
+  details.reason = parsed.reason
+}
 . = merge(details, {
   "timestamp": record_time,
   "message": message,
