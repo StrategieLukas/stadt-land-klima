@@ -70,7 +70,7 @@
                 <DataProductsComingSoonTile compact :collection-count="visibleCollections.length" />
               </DataProductMatrix>
               <p v-else role="status">
-                {{ $t(manifestError ? "generic.loading_error" : "data.overview.unavailable") }}
+                {{ $t(manifestResult.failed ? "generic.loading_error" : "data.overview.unavailable") }}
               </p>
             </div>
           </section>
@@ -370,26 +370,23 @@ const router = useRouter();
 const baseUrl = useRuntimeConfig().public.stadtlandzahlBaseUrl;
 const { data: dataPageConfig } = await useDataPageConfig();
 const underConstruction = computed(() => dataPageConfig.value.under_construction);
-const manifestError = ref(false);
-const { data: collections } = await useAsyncData(
+const { data: manifestResult } = await useAsyncData(
   "data-overview-collections",
   async () => {
-    if (underConstruction.value) return [];
+    if (underConstruction.value) return { collections: [], failed: false };
     try {
       const manifest = CollectionsResponseSchema.parse(
         await $fetch(`${baseUrl}/api/manifests/collections-index`, { timeout: 8000 }),
       );
-      manifestError.value = false;
-      return manifest.collections.map(normalizeCollection);
+      return { collections: manifest.collections.map(normalizeCollection), failed: false };
     } catch {
-      manifestError.value = true;
-      return [];
+      return { collections: [], failed: true };
     }
   },
-  { default: () => [], watch: [underConstruction] },
+  { default: () => ({ collections: [], failed: false }), watch: [underConstruction] },
 );
 const visibleCollections = computed(() =>
-  collections.value.filter((collection) => isCollectionVisible(collection.id, dataPageConfig.value)),
+  manifestResult.value.collections.filter((collection) => isCollectionVisible(collection.id, dataPageConfig.value)),
 );
 const selectedCollection = computed(
   () =>

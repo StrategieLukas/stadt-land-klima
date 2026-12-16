@@ -532,15 +532,13 @@ function areaSearchHarness(scores: Row[], upstreamFails = false) {
     {
       "~/shared/contracts/search": searchContracts,
       vue,
-      lodash: {
-        debounce: (callback: (...args: unknown[]) => Promise<void>) =>
-          Object.assign(
-            (...args: unknown[]) => {
-              pending = callback(...args);
-            },
-            { cancel() {} },
-          ),
-      },
+      "lodash/debounce.js": (callback: (...args: unknown[]) => Promise<void>) =>
+        Object.assign(
+          (...args: unknown[]) => {
+            pending = callback(...args);
+          },
+          { cancel() {} },
+        ),
       "~/shared/utils": { getScorePercentageColor: () => "rating-3", getStateFromArs: () => "Berlin" },
       "~/shared/municipality-score-publishing": {
         isMunicipalityScoreComplete: (score: Row) => score.published === true && Number(score.percentage_rated) >= 100,

@@ -8,3 +8,10 @@ export type DynamicTranslator = (key: string, params?: TranslationParams) => str
 export const TranslationEntrySchema = z.object({ key: z.string(), value: z.string(), language: z.string().optional() });
 export const TranslationsSchema = z.array(TranslationEntrySchema);
 export type TranslationEntry = z.infer<typeof TranslationEntrySchema>;
+
+// Nuxt serializes Maps as alternating keys/values, without a separate object and
+// language field for every message in the already locale-specific payload.
+export const TranslationMessagesSchema = z.map(z.string(), z.string());
+export function translationMessages(entries: readonly TranslationEntry[]) {
+  return new Map(entries.map(({ key, value }) => [key, value]));
+}

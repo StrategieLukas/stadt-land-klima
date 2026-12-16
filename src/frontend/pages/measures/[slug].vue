@@ -363,7 +363,7 @@ watch(navItems, () => {
 });
 
 // Fetch ratings for the current measure (for the rating bar chart)
-const { data: measureRatings } = await useAsyncData(
+const ratingsTask = useAsyncData(
   () => `measure-ratings-${measure.value?.id ?? "none"}`,
   () => {
     if (!measure.value?.id) return Promise.resolve([]);
@@ -375,7 +375,7 @@ const { data: measureRatings } = await useAsyncData(
 );
 
 // Fetch all measures in the same sector + version for prev/next navigation
-const { data: siblingMeasuresRaw } = await useAsyncData(
+const siblingsTask = useAsyncData(
   () => `measure-siblings-${slug}-${currentCatalogVersion.value.id}`,
   async () => {
     const result = await fetchContent("/api/public/measures", {
@@ -386,6 +386,7 @@ const { data: siblingMeasuresRaw } = await useAsyncData(
   { watch: [currentCatalogVersion, measure] },
 );
 
+const [{ data: measureRatings }, { data: siblingMeasuresRaw }] = await Promise.all([ratingsTask, siblingsTask]);
 const siblingMeasures = computed(() => siblingMeasuresRaw.value?.measures ?? []);
 const siblingIndex = computed(() => siblingMeasures.value.findIndex((m) => m.slug === route.params.slug));
 const prevMeasure = computed(() => (siblingIndex.value > 0 ? siblingMeasures.value[siblingIndex.value - 1] : null));
@@ -420,7 +421,7 @@ function handleArrowKey(e: KeyboardEvent) {
 watch(
   () => route.query.v,
   async (newV, oldV) => {
-    if (newV === oldV) return;
+    if (newV === oldV || newV === currentCatalogVersion.value.name) return;
     const newVersion = await getCatalogVersion(route, true);
     currentCatalogVersion.value = newVersion;
   },

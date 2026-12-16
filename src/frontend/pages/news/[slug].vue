@@ -36,6 +36,7 @@
             <!-- Header: image, title, teaser -->
             <div v-if="item.image" class="not-prose mb-6 overflow-hidden rounded-xl">
               <SmartImg
+                priority
                 :asset-id="item.image.id"
                 :is-raster="isRaster(item.image.type)"
                 :alt="item.title"

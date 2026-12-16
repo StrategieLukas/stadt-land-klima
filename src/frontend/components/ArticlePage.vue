@@ -53,6 +53,7 @@
       <div class="relative mb-4">
         <SmartImg
           v-if="image_id"
+          priority
           :asset-id="image_id"
           :is-raster="image_is_raster"
           :alt="title"

@@ -394,9 +394,10 @@ const TEAM_LAYOUT = [
 ] as const;
 
 // ── Data fetching ─────────────────────────────────────────────────────────────
-const { data: members } = await useAsyncData("org-members", () => fetchContent("/api/org-members"));
-
-const { data: cmsTeams } = await useAsyncData("org-teams", () => fetchContent("/api/public/organisation-teams"));
+const [{ data: members }, { data: cmsTeams }] = await Promise.all([
+  useAsyncData("org-members", () => fetchContent("/api/org-members")),
+  useAsyncData("org-teams", () => fetchContent("/api/public/organisation-teams")),
+]);
 
 // Merge SVG layout with CMS data; fall back to sensible defaults when CMS is unavailable
 const TEAMS = computed(() =>
