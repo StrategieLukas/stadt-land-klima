@@ -105,10 +105,9 @@ if (!article.value) {
 }
 
 // Tour visits for this article
-const { data: tourVisitsResult } = await useAsyncData(`article-tour-visits-${article.value!.id}`, async () =>
+const visitsTask = useAsyncData(`article-tour-visits-${article.value!.id}`, async () =>
   fetchContent("/api/public/article-tour-visits", { query: { articleId: article.value!.id } }),
 );
-const tourVisits = computed(() => tourVisitsResult.value?.visits ?? []);
 
 const tourNow = useState(`project-tour-now-${slug}`, () => new Date().toISOString());
 onMounted(() => {
@@ -125,7 +124,7 @@ function visitMessage(visit: NonNullable<typeof tourVisits.value>[number]) {
 }
 
 // Municipality slug for the article
-const { data: municipalityResult } = await useAsyncData(
+const municipalityTask = useAsyncData(
   `municipality-by-name-${article.value!.municipality_name}`,
   async () => {
     if (!article.value!.municipality_name) return { municipality: null };
@@ -138,7 +137,12 @@ const { data: municipalityResult } = await useAsyncData(
 );
 
 // Get catalog version for municipality slug resolution
-const selectedCatalogVersion = await getCatalogVersion(route);
+const [{ data: tourVisitsResult }, { data: municipalityResult }, selectedCatalogVersion] = await Promise.all([
+  visitsTask,
+  municipalityTask,
+  getCatalogVersion(route),
+]);
+const tourVisits = computed(() => tourVisitsResult.value?.visits ?? []);
 const municipalitySlug = computed(() => {
   const m = municipalityResult.value?.municipality;
   if (!m) return null;

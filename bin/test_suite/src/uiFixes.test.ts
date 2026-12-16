@@ -120,7 +120,7 @@ test("unified search shows content before slow areas, aborts replaced queries an
   const { useUnifiedSearch } = load(
     "composables/useUnifiedSearch.ts",
     {
-      lodash: { debounce: immediate },
+      "lodash/debounce.js": immediate,
       "~/shared/contracts/search": contracts,
       "~/shared/areaSearchPresentation": { areaSearchPresentation },
       "~/shared/utils": { getStateFromArs: () => null, getScorePercentageColor: () => "" },
@@ -332,7 +332,7 @@ test("area search immediately retires old suggestions and invalidates responses 
   const { useAreaSearch } = load(
     "composables/useAreaSearch.ts",
     {
-      lodash: { debounce: immediate },
+      "lodash/debounce.js": immediate,
       "~/shared/contracts/search": {},
       "~/shared/utils": { getStateFromArs: () => null },
       "~/shared/municipality-score-publishing": {},

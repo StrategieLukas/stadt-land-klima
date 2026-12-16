@@ -1,3 +1,4 @@
+import { PUBLIC_NUXT_ROUTES } from "../../../src/frontend/shared/publicRoutes.js";
 import { olderAreaRatingLabel } from "../../../src/frontend/shared/areaSearchPresentation.js";
 import { isRaster } from "../../../src/frontend/shared/utils.js";
 import { jobCompensation } from "../../../src/frontend/shared/jobCompensation.js";
@@ -59,6 +60,8 @@ function load(name: string, globals: Record<string, unknown> = {}, dependencies:
       if (logging && !(id in dependencies)) return logging;
       if (id === "vue") return dependencies.vue ?? vue;
       if (id === "~/utils/buttonIcons") return { prepareButtonIcons };
+      if (id === "~/shared/publicRoutes") return { PUBLIC_NUXT_ROUTES };
+      if (id === "#components") return { NuxtLink: "NuxtLink" };
       assert.ok(id in dependencies, `Unexpected import ${id}`);
       return dependencies[id];
     },
@@ -542,6 +545,36 @@ test("CanonicalButton forwards a typed native click exactly once with disabled a
   assert.equal(vnode.props["data-test"], "action");
   (vnode.props.onClick as (event: MouseEvent) => void)(event);
   assert.equal(clicks, 1);
+});
+
+test("CanonicalButton routes plain public landing links on interaction and preserves native link semantics", () => {
+  const component = load(
+    "CanonicalButton.vue",
+    {},
+    {
+      vue: { ...vue, useAttrs: () => ({}) },
+      "@iconify/vue": { Icon: {} },
+    },
+  ) as {
+    setup: (
+      props: unknown,
+      context: unknown,
+    ) => (context: unknown, cache: unknown[]) => { type: string; props: Record<string, unknown> };
+  };
+  const button = (href: string, extra = {}) => {
+    const props = { label: "Action", href, ...extra };
+    return component.setup(props, {})(props, []);
+  };
+  const link = button("/job-market");
+  assert.equal(link.type, "NuxtLink");
+  assert.equal(link.props.to, "/job-market");
+  assert.equal(link.props.prefetchOn, "interaction");
+  assert.equal(button("/jobs", { onClick() {} }).type, "a");
+  assert.equal(button("/jobs", { external: true }).type, "a");
+  for (const href of ["/backend", "//example.org", "/contact?title=Test", "/stats#section", "#section", "/api/file"]) {
+    assert.equal(button(href).type, "a");
+    assert.equal(button(href).props.href, href);
+  }
 });
 
 test("translation legal note is a small non-German footer component with no content alert", async () => {

@@ -31,10 +31,9 @@ import {
  *   Optional catalog version name to prefer when resolving stadtlandklimaDataAll.
  */
 import { ref, computed, isRef, getCurrentScope, onScopeDispose } from "vue";
-import lodash from "lodash";
+import debounce from "lodash/debounce.js";
 import { getStateFromArs } from "~/shared/utils";
 import { areaSearchPresentation } from "~/shared/areaSearchPresentation";
-const debounce = lodash.debounce.bind(lodash);
 
 export function useUnifiedSearch({ catalogVersionName = null }: { catalogVersionName?: MaybeRef<string | null> } = {}) {
   const fetchContent = useContentFetch();

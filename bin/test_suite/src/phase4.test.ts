@@ -333,7 +333,7 @@ test("server and client plugins share the request locale and translations withou
       const server = await load(
         "plugins/directus.server.ts",
         dependencies,
-        { useState: state, useHead() {} },
+        { Map, useState: state, useHead() {} },
         false,
       ).default();
       app.useCookie = () => {
@@ -352,6 +352,78 @@ test("server and client plugins share the request locale and translations withou
       assert.ok(!JSON.stringify([...states]).includes("private-canary"));
       assert.ok(!("directus" in server.provide) && !("directus" in client.provide));
     }
+});
+
+test("SSR coalesces public translations per locale, isolates each payload and retries failed refreshes", async () => {
+  let now = 0;
+  let language = "de-DE";
+  let calls = 0;
+  let failure: "empty" | "invalid" | "network" | null = null;
+  let state = new Map<string, Row>();
+  const sdk: Row = {
+    with: () => sdk,
+    async request({ filter, fields }: Row) {
+      calls++;
+      assert.deepEqual(plain(fields), ["key", "value"]);
+      if (failure === "network") throw new Error("unavailable");
+      if (failure === "invalid") return [{ key: "generic.back", value: 42 }];
+      if (failure === "empty") return [];
+      return [{ key: "generic.back", value: filter.language._eq }];
+    },
+  };
+  const plugin = load(
+    "plugins/directus.server.ts",
+    {
+      "#app": {
+        defineNuxtPlugin: (factory: unknown) => factory,
+        useRequestURL: () => new URL("http://site.test/jobs"),
+        useCookie: () => ({ value: language }),
+        useRequestEvent: () => undefined,
+        useState: (key: string, init: () => unknown) => {
+          const ref = vue.ref(init());
+          state.set(key, ref);
+          return ref;
+        },
+        useRuntimeConfig: () => ({ public: {}, directusServerUrl: "http://cms.test" }),
+      },
+      "../server/utils/publicCmsObservation": {},
+      "~/shared/resolveFullLocaleCode": { __esModule: true, default: resolveLocale },
+      "~/shared/createTranslator": { __esModule: true, default: createTranslator },
+      "~/shared/i18n": i18n,
+      "~/shared/serviceUrl": urlHelpers,
+      "@directus/sdk": {
+        createDirectus: () => sdk,
+        staticToken() {},
+        rest() {},
+        readTranslations: (query: Row) => query,
+      },
+    },
+    { Map, Date: { now: () => now }, useHead() {} },
+    false,
+  ).default;
+  async function render() {
+    state = new Map();
+    const snapshot = state;
+    const { provide } = await plugin();
+    return { label: provide.t("generic.back"), messages: snapshot.get("directus-translations")!.value };
+  }
+  const [first, second] = await Promise.all([render(), render()]);
+  assert.equal(calls, 1);
+  first.messages.clear();
+  assert.equal(second.messages.size, 1);
+  assert.equal((await render()).label, "de-DE");
+  assert.equal(calls, 1);
+  language = "it-IT";
+  assert.equal((await render()).label, "it-IT");
+  assert.equal(calls, 2);
+  now = 60000;
+  for (const kind of ["empty", "invalid", "network"] as const) {
+    failure = kind;
+    assert.equal((await render()).label, "generic.back");
+  }
+  failure = null;
+  assert.equal((await render()).label, "it-IT");
+  assert.equal(calls, 6);
 });
 
 test("service configuration rejects credentials and unsafe URLs without echoing their values", () => {
@@ -401,7 +473,7 @@ test("clearing or replacing a search prevents a late response from restoring sta
     "composables/useUnifiedSearch.ts",
     {
       vue,
-      lodash: { debounce },
+      "lodash/debounce.js": debounce,
       "~/shared/contracts/search": searchContracts,
       "~/shared/areaSearchPresentation": { areaSearchPresentation },
       "~/shared/utils": { getScorePercentageColor, getStateFromArs: () => "State" },
@@ -576,7 +648,11 @@ test("StadtLandZahl plugin validates real REST/GraphQL replies, exact region pre
   const queries: Row[] = [];
   const replies: unknown[] = [];
   let json: unknown = null;
+  let clients = 0;
   class ApolloClient {
+    constructor() {
+      clients++;
+    }
     async query(query: Row) {
       queries.push(query);
       return { data: replies.shift() };
@@ -603,6 +679,13 @@ test("StadtLandZahl plugin validates real REST/GraphQL replies, exact region pre
     },
   ).default();
   const api = plugin.provide.stadtlandzahlAPI;
+  assert.equal(clients, 0, "Hydration must not construct Apollo");
+  json = [];
+  await api.searchAdministrativeAreas("Berlin");
+  assert.equal(clients, 0, "REST search does not need Apollo");
+  const [a, b] = await Promise.all([plugin.provide.getGraphql(), plugin.provide.getGraphql()]);
+  assert.equal(a.apolloClient, b.apolloClient);
+  assert.equal(clients, 1);
   const area = { ars: "110000000000", prefix: "Stadt", name: "Berlin", population: 1 };
   const page = (nodes: unknown[], hasNextPage: boolean, endCursor: string | null) => ({
     allAdministrativeAreas: { edges: nodes.map((node) => ({ node })), pageInfo: { hasNextPage, endCursor } },

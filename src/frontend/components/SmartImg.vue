@@ -3,7 +3,8 @@
     v-if="src"
     :src="src"
     :alt="alt || ''"
-    loading="lazy"
+    :loading="priority ? 'eager' : 'lazy'"
+    :fetchpriority="priority ? 'high' : undefined"
     :class="imgClass"
     :width="width || undefined"
     :height="height || undefined"
@@ -19,6 +20,7 @@ import { inject, ref, watchEffect } from "vue";
 import { TOUR_REPORT_MEDIA } from "~/shared/successProjectTour";
 
 const props = defineProps({
+  priority: { type: Boolean, default: false },
   assetId: { type: String as PropType<string | null | undefined>, required: false, default: null },
   isRaster: { type: Boolean as PropType<boolean | undefined>, required: false, default: true },
   alt: { type: String as PropType<string | undefined>, default: "" },

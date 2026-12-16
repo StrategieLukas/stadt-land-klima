@@ -50,6 +50,7 @@
 </template>
 
 <script setup lang="ts">
+import "maplibre-gl/dist/maplibre-gl.css";
 import { fetchCollectionItems, isCollectionItemsUrl, type CollectionItems } from "~/utils/collectionItems";
 import mapLibreWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import { clientDiagnostic } from "~/shared/securityLog";

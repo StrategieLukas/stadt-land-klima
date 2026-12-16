@@ -234,6 +234,23 @@ or access to an unavailable environment or credential.
 7. Settle changes before starting the final gate. Launch each long check once with brief output and keep one job handle. Let that tool invocation wait for completion using the longest responsive yields supported by the client. Avoid separate model calls to poll status or reread logs. Inspect interim output only for actionable failures, timeouts, or a user status request. Review each result once unless new evidence warrants another look. Inspect failed IDs, exit statuses and relevant excerpts from the private logs in `.reports/checks/`. Use `--output summary --tail 12` for inline excerpts and JSON for programmatic parsing. For commands outside the runner, save verbose output to a file and preserve the command's exit status. Report the actual validation scope and blockers.
 8. Handle routine edits, lookups and checks directly. Reserve subagents for substantial independent work when delegation is authorized.
 
+## Pull requests after pushing
+
+After each authorized push to a working branch, verify the remote commit and
+automatically open a GitHub pull request. First check for an open PR from that
+branch. Reuse it and update its description for the new changes, preserving
+reviewer notes and other contributors' edits. Never create duplicates. Use the
+requested base, otherwise the parent branch for dependent work or the repository
+default branch for independent work. Check the full diff against that base.
+
+Give the PR a specific title and explain the problem, user-visible changes,
+important implementation choices, verification results and remaining risks.
+Include relevant measurements, rollout requirements and dependencies on other
+PRs. Omit secrets and machine-local links. Verify the PR base, head commit and
+published description, then report its URL and any outstanding checks or conflicts.
+Respect explicit instructions to skip or defer a PR. This step grants no new
+permission to push, merge or deploy. Do not open PRs from `main` or `staging`.
+
 ## Deployment
 
 You may deploy to STAGING, but only if ASKED TO.

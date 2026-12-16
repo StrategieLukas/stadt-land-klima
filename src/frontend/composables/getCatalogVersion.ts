@@ -4,8 +4,10 @@ type CatalogRoute = Pick<RouteLocationNormalizedLoaded, "query">;
 const fetchCatalogs = getAllCatalogVersions;
 
 export async function getCatalogVersion(route: CatalogRoute, showCurrentBackend = false) {
-  const versions = await fetchCatalogs();
+  return selectCatalogVersion(await fetchCatalogs(), route, showCurrentBackend);
+}
 
+export function selectCatalogVersion(versions: readonly Catalog[], route: CatalogRoute, showCurrentBackend = false) {
   if (!versions.length) throw new Error("No catalog versions available");
 
   const param = route.query.v;

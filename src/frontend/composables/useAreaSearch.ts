@@ -25,7 +25,7 @@ import {
  *   resolved from Directus for exactly this catalog.
  */
 import { ref, computed, isRef, getCurrentScope, onScopeDispose } from "vue";
-import lodash from "lodash";
+import debounce from "lodash/debounce.js";
 import { getScorePercentageColor, getStateFromArs } from "~/shared/utils";
 import { isMunicipalityScoreComplete } from "~/shared/municipality-score-publishing";
 interface AreaSearchOptions {
@@ -33,7 +33,6 @@ interface AreaSearchOptions {
   catalogVersionName?: MaybeRef<string | null>;
   statusCatalogVersionId?: MaybeRef<string | null>;
 }
-const debounce = lodash.debounce.bind(lodash);
 
 export function useAreaSearch({
   mode = "reasonable",

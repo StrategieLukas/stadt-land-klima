@@ -3,12 +3,13 @@
        so the header's sticky top-0 resolves against the viewport scroll container. -->
   <div class="flex min-h-screen flex-col font-sans text-neutral">
     <!-- ── Header: lives ABOVE the DaisyUI drawer so sticky always works ── -->
-    <!-- Desktop header: rendered immediately in SSR (isDesktop defaults to true via useState).
-         This eliminates the post-hydration lag where main content appeared before the nav bar.
-         Mobile header: client-only, appears after hydration (mobile users see a brief swap,
-         but desktop users — the majority — get instant, SSR-rendered navigation). -->
-    <the-header-desktop v-if="!hydrated || isDesktop" :nav-items="navigationConfig?.header_items || []" />
-    <the-header-mobile v-if="hydrated && !isDesktop" />
+    <!-- CSS selects the correct header before hydration. Keep only the active one afterwards. -->
+    <the-header-desktop
+      v-if="!hydrated || isDesktop"
+      class="hidden sm:block"
+      :nav-items="navigationConfig?.header_items || []"
+    />
+    <the-header-mobile v-if="!hydrated || !isDesktop" class="sm:hidden" />
     <!-- Spacer that reserves the height of the fixed header.
          Split into two CSS-driven divs so the correct height is applied even
          pre-hydration, when isDesktop JS defaults to true on every device. -->
@@ -209,12 +210,25 @@ const { data: layoutData } = await useAsyncData("site-layout", fetchLayout, {
 
 const pages = computed(() => layoutData.value?.pages || []);
 const navigationConfig = computed(() => layoutData.value?.navigationConfig);
+// With no menu items the navigation strip consists of its 1px border alone.
+// Seed the SSR state before the header starts tracking wrapped rows on resize.
+if (import.meta.server && !navigationConfig.value?.header_items?.length) headerSpacerHeight.value = 106;
 
 useHead({
   htmlAttrs: {
     lang: $locale,
   },
-  link: [{ rel: "icon", type: "image/png", href: "/favicon.png" }],
+  link: [
+    { rel: "icon", type: "image/png", href: "/favicon.png" },
+    { rel: "preload", as: "font", type: "font/woff2", href: "/fonts/Inter-Regular.woff2", crossorigin: "anonymous" },
+    {
+      rel: "preload",
+      as: "font",
+      type: "font/woff2",
+      href: "/fonts/RobotoCondensed-Bold.woff2",
+      crossorigin: "anonymous",
+    },
+  ],
   script:
     plausibleAnalyticsUrl &&
     plausibleAnalyticsDomain &&
