@@ -14,6 +14,11 @@ COPY --chown=1000:1000 \
     src/frontend/shared/contentTranslationProtocol.ts \
     src/frontend/shared/municipalityClassification.ts \
     src/frontend/shared/organisationTeamKeys.ts \
+    src/frontend/shared/jobListings.ts \
+    src/frontend/shared/pageRouting.ts \
+    src/frontend/shared/publicRoutes.ts \
+    src/frontend/shared/staticSearchMessages.ts \
+    src/frontend/shared/translationKeys.ts \
     src/frontend/shared/publicCmsLog.ts \
     src/frontend/shared/routeValues.ts \
     src/frontend/shared/searchDocumentContent.ts \
@@ -21,6 +26,7 @@ COPY --chown=1000:1000 \
     src/frontend/shared/stalwartMailingLists.ts \
     src/frontend/shared/thesisCategories.ts \
     /frontend/shared/
+COPY --chown=1000:1000 src/frontend/shared/contracts/jobs.ts /frontend/shared/contracts/
 COPY --chown=1000:1000 src/frontend/utils/blokkliColors.ts /frontend/utils/
 USER root
 RUN mkdir -p /frontend/node_modules && ln -s /directus/cli/node_modules/zod /frontend/node_modules/zod

@@ -291,8 +291,6 @@ export async function runSearchInteractionFlow(
           contents: "",
         });
         filterPageId = filterPage.id;
-        // The CMS derives page slugs from names on creation.
-        await fixture.admin.updateItem("pages", filterPage.id, { slug: filterSlug });
         const filterBlock = await fixture.admin.createItem<{ id: string }>("blocks", {
           uuid: randomUUID(),
           entity_type: "pages",
@@ -383,6 +381,10 @@ export async function runSearchInteractionFlow(
         assert(areaTarget);
         await areaLink.click();
         await expect(page).toHaveURL(`${origin}${areaTarget}`);
+        // The municipality adds the catalogue version on mount. That navigation closes the palette.
+        await expect(page).toHaveURL(
+          (url) => url.origin + url.pathname === origin + areaTarget && !!url.searchParams.get("v"),
+        );
         await header.click();
         await header.fill("after-area-click");
         await expect(first).toContainText("after-area-click");

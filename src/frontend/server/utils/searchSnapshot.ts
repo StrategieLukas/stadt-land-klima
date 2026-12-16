@@ -7,6 +7,7 @@ import { createDirectus, rest, readItems, readUsers, staticToken } from "@direct
 import {
   buildBlockDoc,
   buildPageDoc,
+  visibleCmsPage,
   buildEventDoc,
   buildJobDoc,
   buildArticleDoc,
@@ -40,12 +41,15 @@ export async function collectSearchSnapshot(directus: ReturnType<typeof createSe
       readItems("pages", {
         limit: -1,
         filter: { status: { _eq: "published" } },
-        fields: ["id", "slug", "name", "contents", "status"],
+        fields: ["id", "slug", "name", "contents", "status", "content_source", "render_mode", "markdown"],
       }),
     )
     .then(cmsRows);
   const pageByEntity = Object.fromEntries(
-    parseCms(z.array(identity), pages).flatMap((page) => [
+    parseCms(
+      z.array(identity),
+      pages.filter((page) => visibleCmsPage(page) && page.content_source !== "markdown"),
+    ).flatMap((page) => [
       [page.id, page],
       // Transitional fallback for deliberately unmigrated legacy blocks.
       [page.slug, page],
@@ -118,7 +122,7 @@ export async function collectSearchSnapshot(directus: ReturnType<typeof createSe
   docs.push(...newsBlockDocs);
   counts.news_blocks = newsBlockDocs.length;
 
-  // --- Pages (legacy HTML content only) ---
+  // --- Directus Markdown and legacy HTML ---
   const pageDocs = (pages || [])
     .filter((p) => p.status === "published")
     .map((p) => buildPageDoc(p))

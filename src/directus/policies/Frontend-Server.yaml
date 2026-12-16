@@ -748,6 +748,9 @@ permissions:
       - slug
       - sort_order
       - page_category
+      - content_source
+      - markdown
+      - render_mode
       - is_dynamic
       - icon_svg
       - status

@@ -336,3 +336,32 @@ test("snapshot measures explicitly request publication state and exclude nonpubl
   assert.ok(docs.some((doc: Row) => doc.id === "measure_live"));
   assert.ok(!docs.some((doc: Row) => doc.id === "measure_draft"));
 });
+
+test("CMS page search uses the selected source, safe nested IDs and canonical URLs", () => {
+  const page = {
+    slug: "campaign/summer",
+    name: "Summer",
+    status: "published",
+    contents: "Old HTML",
+    markdown: "**New** text",
+    content_source: "markdown",
+  };
+  const doc = extract.buildPageDoc(page);
+  assert.equal(doc.id, "page_campaign__summer");
+  assert.equal(doc.url, "/campaign/summer");
+  assert.equal(doc.text, "New text");
+  assert.equal(extract.buildPageDoc({ ...page, content_source: "blokkli" }), null);
+  assert.equal(extract.buildPageDoc({ ...page, slug: "map", render_mode: "standard" }), null);
+  assert.equal(extract.buildPageDoc({ ...page, slug: "map", render_mode: "append" }).url, "/map");
+  assert.equal(extract.buildPageDoc({ ...page, slug: "elections/thesen/private" }), null);
+  assert.match(searchDocumentContent.extractBlockText("donation_page", {}), /Spenden/);
+});
+
+test("static search hits follow active replacements and recover on empty content", async () => {
+  const hit = { type: "static_page", id: "static_map", url: "/map" };
+  let markdown = "Replacement";
+  const client = { request: async () => [{ id: "uuid", slug: "map", content_source: "markdown", markdown }] };
+  assert.equal((await visibility.publicSearchHits(client, [hit])).length, 0);
+  markdown = " ";
+  assert.equal((await visibility.publicSearchHits(client, [hit])).length, 1);
+});

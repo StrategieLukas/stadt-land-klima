@@ -1,3 +1,4 @@
+import { assertPageComposition } from "./pageComposition.js";
 import { solveMathChallenge, solveNativeAltcha } from "../lib/captcha.js";
 import { randomUUID } from "node:crypto";
 import type { Browser, Page } from "playwright";
@@ -29,7 +30,7 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
         : data,
     );
     created.push({ collection, id: row.id });
-    if ((collection === "measures" || collection === "pages") && typeof data.slug === "string") {
+    if (collection === "measures" && typeof data.slug === "string") {
       await admin.updateItem(collection, row.id, { slug: data.slug });
     }
     return row;
@@ -336,6 +337,10 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
       options: {},
       status: "published",
     });
+
+    await runner.step("CMS pages: nested Markdown and coded page overrides", () =>
+      assertPageComposition(admin, config, browser),
+    );
 
     await runner.step("Public layout: shared gutters, narrow content and full-width dashboards", async () => {
       await assertResponsivePageLayouts(

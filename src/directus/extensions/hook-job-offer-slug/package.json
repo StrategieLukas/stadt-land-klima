@@ -27,6 +27,7 @@
     "prebuild": "npm run typecheck"
   },
   "dependencies": {
+    "@directus/errors": "3.0.0",
     "slugify": "^1.6.9"
   },
   "devDependencies": {

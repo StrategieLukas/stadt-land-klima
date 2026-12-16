@@ -980,3 +980,46 @@ test("rating migration uses paged SDK reads and snapshot-filtered updates; faile
     assert.equal(requests.filter((call) => call.method === "PATCH").length, failure === "none" ? 2 : 1);
   }
 });
+
+test("donation seed is repeatable and protects existing, archived and edited pages", async () => {
+  let page: Record<string, unknown> | undefined;
+  let block: Record<string, unknown> | undefined;
+  let draft = false;
+  reset((call) => {
+    if (call.path === "/items/pages") {
+      if (call.method === "POST") {
+        page = call.body;
+        return { data: page };
+      }
+      return { data: page ? [page] : [] };
+    }
+    if (call.path === "/items/blocks") {
+      if (call.method === "POST") {
+        block = call.body;
+        return { data: { ...block, id: 1 } };
+      }
+      return { data: block ? [block] : [] };
+    }
+    if (call.path === "/items/edit_states") return { data: draft ? [{ id: 1 }] : [] };
+    return { status: 500 };
+  });
+  const seed = async () => {
+    const result = await runCommand([], undefined, join(root, "seedDonationPage.ts"));
+    assert.equal(result.code, 0, result.output);
+  };
+  await seed();
+  assert.equal(page?.slug, "spenden");
+  assert.equal(page?.content_source, "blokkli");
+  assert.equal(block?.entity_uuid, page?.id);
+  assert.equal(block?.bundle, "donation_page");
+  await seed();
+  block = undefined;
+  draft = true;
+  await seed();
+  draft = false;
+  page = { ...page, status: "archived" };
+  await seed();
+  page = { id: "different", slug: "spenden", status: "published", content_source: "blokkli" };
+  await seed();
+  assert.equal(requests.filter((call) => call.method === "POST" && call.path.startsWith("/items/")).length, 2);
+});

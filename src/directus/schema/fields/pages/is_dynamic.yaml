@@ -10,7 +10,7 @@ meta:
     labelOn: null
   field: is_dynamic
   group: null
-  hidden: false
+  hidden: true
   interface: boolean
   note: null
   options:

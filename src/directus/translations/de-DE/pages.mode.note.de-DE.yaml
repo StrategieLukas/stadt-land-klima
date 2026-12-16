@@ -1,0 +1,3 @@
+language: de-DE
+key: pages.mode.note
+value: "Wähle die Position auf einer programmierten Seite. Standard lässt sie unverändert. Neue Seiten zeigen nur den gewählten Inhalt."

@@ -8,6 +8,7 @@
 <script setup lang="ts">
 const fetchContent = useContentFetch();
 const renderCmsHtml = useCmsHtml();
+const renderMarkdown = useCmsMarkdown();
 
 const { uuid } = defineBlokkli({
   bundle: "directus_page",
@@ -34,7 +35,9 @@ const { data: pageHtml } = await useAsyncData<string>(
     if (!props.pageSlug) return "";
     try {
       const result = await fetchContent(`/api/public/pages/${encodeURIComponent(props.pageSlug)}`);
-      return renderCmsHtml(result.page.contents);
+      return result.page.content_source === "markdown"
+        ? renderMarkdown(result.page.markdown)
+        : renderCmsHtml(result.page.contents);
     } catch {
       return "";
     }

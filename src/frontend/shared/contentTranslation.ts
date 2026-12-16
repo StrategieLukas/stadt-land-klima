@@ -57,7 +57,9 @@ const rating = (prefix: string) => markdown(prefix, "why_not_applicable", "curre
 
 /** Exact public DTO paths. Names, credits, enums, URLs, identifiers and source code are intentionally excluded. */
 export const CONTENT_TRANSLATION_POLICIES: Record<string, ContentTranslationPolicy> = {
-  "/api/public/pages/:slug": { fields: [...text("page", "name"), ...html("page", "contents")] },
+  "/api/public/pages/:slug": {
+    fields: [...text("page", "name"), ...html("page", "contents"), ...markdown("page", "markdown")],
+  },
   "/api/public/blocks": { fields: [], blocks: true },
   "/api/public/site-layout": {
     fields: text("pages.*", "name"),

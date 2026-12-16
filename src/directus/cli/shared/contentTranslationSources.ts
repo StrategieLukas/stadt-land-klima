@@ -1,6 +1,6 @@
 /** Only these columns wake the worker. Source bodies never enter the outbox. */
 export const CONTENT_TRANSLATION_SOURCE_FIELDS: Readonly<Record<string, readonly string[]>> = {
-  pages: ["name", "contents", "slug", "status"],
+  pages: ["name", "contents", "markdown", "content_source", "render_mode", "slug", "status"],
   blocks: ["props", "options", "bundle", "entity_type", "entity_uuid", "field_name", "status"],
   articles: ["title", "subtitle", "abstract", "article_text", "slug", "status", "measures"],
   articles_measures: ["articles_id", "measures_id"],

@@ -10,7 +10,7 @@ meta:
   group: null
   hidden: false
   interface: auto-slug
-  note: null
+  note: $t:pages.path.note
   options:
     slug: true
     source_field: name

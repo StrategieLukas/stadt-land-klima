@@ -38,7 +38,12 @@ const sets = languages.map((language) => {
     keys.add(entry.key);
     if (entry.key.startsWith("seo.")) seo[entry.key] = entry.value;
     if (entry.key.startsWith("jobs.")) jobs[entry.key] = entry.value;
-    if (staticSearchKeys.has(entry.key) || entry.key.startsWith("organisation.seed.")) search[entry.key] = entry.value;
+    if (
+      entry.key.startsWith("donate.page.") ||
+      staticSearchKeys.has(entry.key) ||
+      entry.key.startsWith("organisation.seed.")
+    )
+      search[entry.key] = entry.value;
   }
   return keys;
 });

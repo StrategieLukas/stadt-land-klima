@@ -1,0 +1,3 @@
+language: de-DE
+key: pages.source.note
+value: "Ohne Auswahl bleiben bestehende Blöcke und ältere HTML-Inhalte erhalten. Neue Seiten verwenden standardmäßig blökkli."

@@ -1,3 +1,4 @@
+import { pageModes } from "../pageRouting";
 import { z } from "zod";
 import type { NavigationItem } from "~/types/components/navigation";
 
@@ -69,6 +70,10 @@ export const SiteLayoutSchema = z.object({
       slug: z.string(),
       name: z.string(),
       sort_order: z.number().nullable(),
+      render_mode: z
+        .enum(pageModes)
+        .nullish()
+        .transform((mode) => mode ?? "standard"),
       menus: z.array(z.string()).nullish(),
       icon_svg: z.string().nullish(),
     }),

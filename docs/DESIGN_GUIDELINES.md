@@ -163,7 +163,7 @@ artifacts under `.reports/layout-gutters/`.
 | Standard overview/listing                    | `/jobs`, `/organisation`, `/municipalities`, `/news`, `/events`, `/projects`, `/tools`, `/measures`, `/stats`, `/contact`, `/elections/wahlcheck`   | Shared 1280px grid; targeted browser geometry at 960px in both themes. Jobs/news also cover 390, 639, 640, 767, 768, 1024 and 1440px. Contact keeps its inner form cap.                                                                                 |
 | Thesis topics                                | `/abschlussarbeiten`                                                                                                                                | Shared outer gutter, left-aligned list with an explicit 896px cap. Targeted desktop light and narrow dark browser checks cover focus and horizontal fit.                                                                                                |
 | Event-series listing                         | `/events/series/:slug`                                                                                                                              | Shared grid; targeted 960px geometry with the Public Navigation fixture.                                                                                                                                                                                |
-| CMS and homepage                             | `/`, `/:slug`                                                                                                                                       | Shared outer gutter; authored block widths/padding and legacy prose widths remain. Homepage and the Public Navigation CMS fixture have targeted browser geometry; arbitrary authored combinations and editor geometry remain manual-only.               |
+| CMS and homepage                             | `/`, `/:slug`, nested CMS paths                                                                                                                     | Shared outer gutter; authored block widths/padding and legacy prose widths remain. Homepage and the Public Navigation CMS fixture have targeted browser geometry; arbitrary authored combinations and editor geometry remain manual-only.               |
 | Narrow reading/details                       | `/news/:slug`, `/events/:slug`, `/projects/tours/:tourSlug/:stopSlug`, `/measures/:slug`, `/jobs/:slug`, `/municipalities/updates`, `/regions/:ars` | Preserve explicit caps: 768px for news/events/station reports, 1024px for measures, 1152px for jobs, 896px for updates/regions. News/event/measure fixture details and updates have targeted gutter geometry; the other detail caps remain manual-only. |
 | Forms and donations                          | `/register_localteam`, `/projects/submit`, `/spenden`, `/elections/thesen/:access_token?`                                                           | Preserve form/donation layout caps and internal padding. Registration/project forms have targeted 960px geometry; donation and candidate-page geometry remain manual-only.                                                                              |
 | Data                                         | `/data`, `/data/:slug`, `/data/:slug/:collection`                                                                                                   | Overview visual panels are uncapped with one gutter; area and collection details use the standard shell. Overview has targeted geometry at every listed width in both themes; detail gutter geometry remains manual-only.                               |
@@ -178,6 +178,19 @@ actual element bounds, width caps, symmetric gutters, heading alignment, CMS
 wrapper padding and dashboard panel alignment. Existing component regressions
 cover explicit authored zero padding; mixed full-width backgrounds and live
 editor geometry also require visual review.
+
+## CMS page composition
+
+The default layout owns the header, footer and outer gutter. Place an authored
+section before or after the entire coded body. Keep coded forms, maps and
+full-width visualizations outside the blökkli provider. A replacement renders
+only the CMS body. Markdown uses the same sanitized prose styling as other
+CMS text, with a centered reading width.
+
+The seeded donation block owns its vertical padding when it is the only block.
+Keep the original centered two-column grid at desktop widths, stacked layout
+on small screens, orange CanonicalButton and Betterplace iframe with its
+visible fallback link. Preserve the existing translated copy for unset fields.
 
 ## Catalogue sectors
 

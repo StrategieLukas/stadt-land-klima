@@ -1,3 +1,4 @@
+import { pageModes, pageSources } from "../pageRouting";
 import { z } from "zod";
 import { ProjectPointSchema, ProjectMunicipalitySchema, ProjectMapLocationSchema } from "../projectMap";
 import { ORGANISATION_TEAM_CATEGORIES, ORGANISATION_TEAM_STATUSES } from "../organisationTeams";
@@ -34,6 +35,9 @@ export const ContentPageSchema = z.object({
   slug: z.string(),
   name: z.string(),
   contents: NullableTextSchema,
+  content_source: z.enum(pageSources).nullish(),
+  render_mode: z.enum(pageModes).default("standard"),
+  markdown: NullableTextSchema,
   status: z.literal("published"),
 });
 export const OrganisationSchema = z.object({

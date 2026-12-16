@@ -1,3 +1,4 @@
+import { isPageSlug, pageModes, pagePlacement } from "../../../src/frontend/shared/pageRouting.js";
 import { ORGANISATION_TEAM_KEY } from "../../../src/frontend/shared/organisationTeamKeys.js";
 import { newsletterErrorKey } from "../../../src/frontend/shared/requestError.js";
 import * as searchDocumentContent from "../../../src/frontend/shared/searchDocumentContent.js";
@@ -1045,4 +1046,44 @@ test("news metadata uses the authenticated editor client and checked draft reads
   authenticated = false;
   await assert.rejects(editor.save("news", metadata), /Not authenticated/);
   assert.equal(commands.length, 2);
+});
+
+test("CMS page paths reserve workflows and details, and allow nested pages and explicit landing overrides", () => {
+  for (const slug of [
+    "spenden",
+    "index",
+    "campaign/summer",
+    "elections/wahlcheck",
+    "register_localteam",
+    "projects/submit",
+  ])
+    assert.ok(isPageSlug(slug), slug);
+  for (const slug of [
+    "",
+    "/jobs",
+    "a//b",
+    "../map",
+    "foo%2Fbar",
+    "data/a",
+    "news/private",
+    "backend",
+    "api/public/pages",
+    "embed/wahlcheck/test",
+    "elections/thesen/secret",
+    "feedback",
+    "tools?x=1",
+    "spenden-statt-schenken",
+  ])
+    assert.ok(!isPageSlug(slug), slug);
+  for (const mode of pageModes) {
+    assert.equal(pagePlacement("new/page", mode, true).showCoded, false);
+    assert.equal(pagePlacement("tools", mode, true).showCms, mode !== "standard");
+    assert.equal(pagePlacement("projects/submit", mode, true).showCoded, mode !== "replace");
+    assert.equal(pagePlacement("tools", mode, true).codedFirst, mode === "append");
+    assert.equal(pagePlacement("map", mode, false).showCoded, true);
+  }
+  assert.ok(
+    !ContentPageSchema.safeParse({ id: "id", slug: "map", name: "Map", status: "published", render_mode: "bogus" })
+      .success,
+  );
 });

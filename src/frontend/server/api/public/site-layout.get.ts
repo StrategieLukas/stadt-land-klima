@@ -13,7 +13,7 @@ function pick(row: Row, fields: string[]): Row {
   return Object.fromEntries(fields.map((field) => [field, row[field] ?? null]));
 }
 
-const pageFields = ["id", "slug", "name", "sort_order", "menus", "icon_svg"];
+const pageFields = ["id", "slug", "name", "sort_order", "menus", "icon_svg", "render_mode"];
 
 // The server identity can see more files than anonymous visitors can load.
 const publicLogo = z
@@ -42,7 +42,8 @@ const readPublished = coalescePublicRead(async (event) => {
         readItems("pages", {
           fields: pageFields,
           sort: ["sort_order"],
-          limit: 100,
+          filter: { status: { _eq: "published" } },
+          limit: -1,
         }),
       )
       .then(cmsRows),

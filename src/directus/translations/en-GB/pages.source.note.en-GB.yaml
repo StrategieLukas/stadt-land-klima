@@ -1,0 +1,3 @@
+language: en-GB
+key: pages.source.note
+value: "Leave unset to retain existing blocks and legacy HTML. New pages default to blökkli."

@@ -12,6 +12,28 @@ Deployment uses **rootless Podman and Caddy**. Directus stays **11.17.4**.
 
 Designs: https://www.figma.com/design/xOUA8jmhBBreYvmZRdlFSn/Stadt.Land.Klima!
 
+## Editing website pages
+
+Open **Seiten** in Directus. Edit the existing entry for a path or create one
+with a name and a relative slug such as `kampagne/sommer`. Each published path
+can have one owner. The homepage uses `index`.
+
+1. Choose **Markdown** to write in Directus or **blökkli** to edit blocks on
+   the website. Switching preserves the other source. Existing entries with
+   no source selected keep their blocks and legacy HTML fallback.
+2. Use **Standard** for new standalone pages. For a fixed public page like
+   `map` or `projects/submit`, choose **Prepend**, **Append** or **Replace**.
+   Standard leaves a coded page unchanged. Detail routes, redirects, embeds,
+   private workflows and API paths are reserved.
+3. Publish the page record. For blökkli, sign in on the website, open the
+   page and publish the blocks in the editor. An empty replacement keeps
+   the coded page visible to visitors. Restore the original page by
+   selecting Standard or unpublishing the override.
+
+The CMS import creates `spenden` with an editable donation block. Edit its
+eyebrow, title and description inline. Empty text uses the existing localized
+copy. The Betterplace project is shared with the donation widget.
+
 ## Operations CLI
 
 Use the Node version pinned in `.node-version` before installing or running the
