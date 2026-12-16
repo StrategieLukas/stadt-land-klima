@@ -266,7 +266,7 @@ is retired; reassess the integrity guard when upgrading the fixed upstream relea
 `audit:directus-image` retains raw findings. The reviewed gate additionally checks
 production controls, vendor regressions and the exact package/version/advisory
 list in `bin/test_suite/src/lib/imageAdvisoryReview.ts`. **The review expires
-2026-12-14.** Unknown findings/versions and expired reviews fail. Current
+2026-12-22.** Unknown findings/versions and expired reviews fail. Current
 dispositions cover disabled Directus response caching, validated unspecified-IP
 fetching, bounded own-property stream-json handling, absent JSONC code, the
 source-verified legacy glob ignore implementation and scoped esbuild/PM2
@@ -686,6 +686,32 @@ The raw image scan still reports nine findings, including the two high-severity
 Directus version matches. The reviewed gate requires the exact dispositions,
 runtime regressions and production controls. The next review expires on
 14 December 2026.
+
+### Image range parser update (2026-12-16)
+
+The pinned Directus image replaces `semver` 7.5.4, 7.7.2 and 7.7.3 with
+7.8.6 to address [GHSA-rfgr-cjwv-66j6](https://github.com/advisories/GHSA-rfgr-cjwv-66j6).
+The image regression checks each installed copy and verifies that the patched
+parser accepts the Directus 11.17.4 host for the extensions’ `^11.0.0` range.
+
+### Image advisory reassessment (2026-12-15)
+
+The pinned Directus image replaces two additional vendor packages.
+
+- [GHSA-2mw9-3rwf-qwcg](https://github.com/advisories/GHSA-2mw9-3rwf-qwcg)
+  affects `tedious@18.6.1`. The upstream fix starts at 20.4.1. The image
+  uses 20.4.4 on Node 22. PostgreSQL remains the supported database.
+- [GHSA-h8xp-g5cq-35xw](https://github.com/advisories/GHSA-h8xp-g5cq-35xw)
+  affects `braintrust@3.3.0`. Replace the previous reachability disposition
+  with 3.44.0, which includes the 3.23.1 fix.
+
+The runtime gate checks both installed versions and loads the Directus
+telemetry processor and SQL driver. The nine remaining GitHub advisory
+records still list the previously reviewed fixes. Directus fixes require
+12.x, above the 11.17.4 cap. The three stream-json findings require 3.x.
+The reviewed source checks and controls for those packages, legacy glob,
+PM2 and the Windows-only esbuild issue remain required. The review expires
+22 December 2026.
 
 ### CSS selector parser replacement (2026-12-10)
 

@@ -669,9 +669,12 @@ await check("every bundled vulnerable-library location resolves to the reviewed 
         version,
       );
   }
+  assert.equal(typeof api("@braintrust/otel").BraintrustSpanProcessor, "function");
+  assert.equal(typeof api("tedious").Connection, "function");
   const proxy = api("proxy-addr");
   assert.equal(proxy.compile("::ffff:10.0.0.0/8")("203.0.113.1"), false);
   const replacement = createRequire("/opt/slk-directus-runtime-security/package.json");
+  assert.equal(replacement("semver").satisfies("11.17.4", "^11.0.0"), true);
   const git = replacement("simple-git").simpleGit();
   assert.equal(typeof (await git.version()).installed, "boolean");
   const unsafeVisual = replacement("simple-git")
