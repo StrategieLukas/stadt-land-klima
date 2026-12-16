@@ -2,7 +2,10 @@ import { isSquareSectorSvg } from "../../../src/directus/extensions/shared/secto
 import { calculateWahlcheckSectorScores } from "../../../src/frontend/shared/wahlcheckSectorScores.js";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { calculateMunicipalityScores } from "../../../src/directus/extensions/hook-calc-score-and-ranks/src/calculateScores.ts";
+import {
+  calculateMunicipalityScores,
+  calculateScores,
+} from "../../../src/directus/extensions/hook-calc-score-and-ranks/src/calculateScores.ts";
 import { polarRingLayout } from "../../../src/frontend/utils/polarRing.js";
 import { sectorsForMeasures } from "../../../src/frontend/shared/contracts/sectors.js";
 
@@ -24,6 +27,25 @@ const ratings = [
   { measure_id: "unrated", applicable: true, rating: null },
   { measure_id: "zero-weight", applicable: true, rating: 1 },
 ];
+
+test("score sync preserves stored scores until legacy sector slugs are linked", async () => {
+  const reads: string[] = [];
+  class ItemsService {
+    constructor(readonly collection: string) {}
+    async readByQuery(query: { fields: string[] }) {
+      reads.push(this.collection);
+      if (this.collection !== "measures") return [];
+      assert.ok(query.fields.includes("sector") && query.fields.includes("sector_id"));
+      return [{ id: "legacy", sector: "energy", sector_id: null, weight: 1 }];
+    }
+  }
+  await calculateScores({ catalogVersionId: "legacy" }, {
+    services: { ItemsService },
+    getSchema: async () => ({}),
+    logger: {},
+  } as unknown as Parameters<typeof calculateScores>[1]);
+  assert.deepEqual(reads, ["measures"]);
+});
 
 test("sector aggregation preserves weighted scores and unweighted completion", () => {
   const score = calculateMunicipalityScores(measures, ratings);

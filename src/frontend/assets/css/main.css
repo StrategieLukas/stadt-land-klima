@@ -1005,11 +1005,6 @@ html[data-theme="staedteChallengeDark"] .slk-municipality-cta--history:hover {
   display: none;
 }
 
-.slk-sector-icon--themed {
-  background-color: currentColor;
-  mask: var(--sector-icon) center / contain no-repeat;
-}
-
 html[data-theme="staedteChallengeDark"] .slk-theme-icon--light {
   display: none !important;
 }
@@ -1108,7 +1103,7 @@ html[data-theme="staedteChallengeDark"]
   :where(p, li, blockquote, td, dd, figcaption):not(:where(.not-prose, .not-prose *)),
 html[data-theme="staedteChallengeDark"]
   :where(.project-page, article)
-  :where(p, li, span, dd, figcaption):not(:where(.canonical-button, .canonical-button *)) {
+  :where(p, li, span, dd, figcaption):not(:where(.canonical-button, .canonical-button *, .canonical-toggle-group *)) {
   color: var(--slk-text) !important;
 }
 

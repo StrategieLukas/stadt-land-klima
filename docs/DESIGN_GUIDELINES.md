@@ -41,7 +41,9 @@ describe the intended result; implementation paths identify the current referenc
   SVG masks colored by the heading token, without an opaque image background.
 - Keep the municipality filter panel neutral and raised, reserving brand lime
   for selected controls with dark selected text. Unselected controls retain
-  readable text/borders and a distinct hover surface.
+  readable text/borders and a distinct hover surface. Article text rules must
+  preserve the switcher's label and icon colors, including dark text on the
+  selected lime background for both the polar chart and treemap.
 
 References: [theme tokens and rules](../src/frontend/assets/css/main.css),
 [area result chips](../src/frontend/components/AreaSearchResult.vue),
@@ -206,8 +208,11 @@ is the only one available. Other counts and longer labels use the slice midpoint
 Keep the ring opening aligned with the 58% chart diameter. See the [polar ring](../src/frontend/components/RingPolar.client.vue)
 and its [layout](../src/frontend/utils/polarRing.ts).
 
-Sector cards retain the original SVG artwork where
-configured and use the transparent themed mask for dark variants. Incomplete
+Sector cards retain the original SVG artwork where configured and use the
+transparent themed mask for dark variants. The ring and cards share a
+[local SVG mask](../src/frontend/components/ThemedSectorIcon.vue) with the CMS
+artwork loaded as an image. External CSS masks require CORS headers that the
+production asset host does not provide. Incomplete
 assessments retain visible measures without a sector in a separately labeled
 accordion. See [the sector migration inventory](MEASURE_SECTOR_MIGRATION.md).
 
@@ -428,7 +433,7 @@ shapes, glass effects or member dots.
   Teams, use their category icon. The Lokalteams map section has no icon.
 - Team pills, filter pills and member-card chips carry no coloured dot markers.
 - The detail panel shows category and project-status badges, a Team description
-  rendered with the shared sanitized CMS Markdown and prose styles,
+  rendered with the shared sanitized CMS rich text and prose styles,
   contacts, tasks, leadership, members and the Team's published jobs (with an
   empty state linking to `/jobs`). Teams that do not accept jobs, such as
   Planungsteam and Vereinsvorstand, omit the jobs section entirely. A category

@@ -106,7 +106,7 @@ export const CONTENT_TRANSLATION_POLICIES: Record<string, ContentTranslationPoli
   "/api/public/organisation-teams": {
     fields: [
       ...text("*", "label", "tasks.*", "contacts.*.label"),
-      ...markdown("*", "description"),
+      ...html("*", "description"),
       ...text("*.jobs.*", "role_title"),
     ],
   },

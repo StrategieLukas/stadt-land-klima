@@ -4,15 +4,14 @@
       <circle cx="160" cy="160" r="126.4" fill="none" stroke-width="67.2" class="slk-polar-ring__surface" />
       <g v-for="entry in entries" :key="entry.id">
         <title>{{ entry.label }}</title>
-        <foreignObject
+        <ThemedSectorIcon
           v-if="entry.mask"
+          :src="entry.mask"
           :x="entry.icon.x"
           :y="entry.icon.y"
           :width="entry.icon.size"
           :height="entry.icon.size"
-        >
-          <div class="slk-sector-icon--themed h-full w-full" :style="{ '--sector-icon': `url(${entry.mask})` }"></div>
-        </foreignObject>
+        />
         <image
           v-else-if="entry.image"
           :href="entry.image"
