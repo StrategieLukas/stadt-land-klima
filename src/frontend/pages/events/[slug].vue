@@ -17,6 +17,7 @@
     </header>
     <figure v-if="cover" class="event-detail__cover mb-8">
       <SmartImg
+        priority
         :asset-base-url="undefined"
         :asset-id="relationId(cover)"
         :is-raster="isRaster(typeof cover === 'string' ? 'image/jpeg' : cover.type || 'image/jpeg')"

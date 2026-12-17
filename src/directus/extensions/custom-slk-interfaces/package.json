@@ -103,6 +103,11 @@
       },
       {
         "type": "hook",
+        "name": "moderation-case",
+        "source": "./src/moderation-case/index.ts"
+      },
+      {
+        "type": "hook",
         "name": "organisation-team-validation",
         "source": "./src/organisation-team-validation/index.ts"
       },

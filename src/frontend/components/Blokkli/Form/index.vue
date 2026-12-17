@@ -72,7 +72,10 @@
         <p v-if="submitError" class="text-sm text-red-600">{{ submitError }}</p>
 
         <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <p class="text-xs text-gray-400">{{ $t("generic.privacy.disclaimer") }}</p>
+          <p class="text-xs text-(--slk-text-muted)">
+            {{ $t("generic.privacy.disclaimer") }}
+            <NuxtLink to="/datenschutz" class="underline">{{ $t("privacy_policy.title") }}</NuxtLink>
+          </p>
           <button
             type="submit"
             class="btn bg-green px-6 font-semibold text-white hover:bg-green hover:opacity-90"

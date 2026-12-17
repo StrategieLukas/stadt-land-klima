@@ -8,10 +8,11 @@ const fetchContent = useContentFetch();
 const route = useRoute();
 const slug = routeSlug(route.params.slug);
 if (!slug) throw createError({ statusCode: 404, statusMessage: "Municipality not found" });
-const { $t } = useNuxtApp();
+const { $t, $locale } = useNuxtApp();
 const catalogs = await getAllCatalogVersions();
-const currentCatalogVersion = await getCurrentFrontendCatalogVersion();
+const currentCatalogVersion = catalogs.find((catalog) => catalog.isCurrentFrontend);
 if (!currentCatalogVersion) throw createError({ statusCode: 502, statusMessage: "Catalog unavailable" });
+const currentId = currentCatalogVersion.id;
 const usingFallbackCatalog = ref(false);
 type PageData = z.output<typeof MunicipalityPageSchema>["directusData"];
 const directusData = ref<
@@ -20,24 +21,29 @@ const directusData = ref<
     })
   | null
 >(null);
-const results = await Promise.all(
-  catalogs.map((catalog) =>
-    fetchContent(`/api/public/municipalities/${encodeURIComponent(slug)}`, { query: { v: catalog.name } }),
-  ),
-);
-const municipalityMissing = results.every((result) => !result.municipality);
-const eligible = results.filter((result) => Number(result.directusData?.municipalityScore?.percentage_rated) > 80);
-const selected =
-  eligible.find((result) => result.selectedCatalogVersion.id === currentCatalogVersion!.id) ??
-  eligible
-    .slice()
-    .sort(
+// Keep only the selected public result in the payload. The browser does not
+// need a second round of municipality lookups for every catalogue.
+const { data: guide, error } = await useAsyncData(`election-guide:${slug}:${$locale}`, async () => {
+  const results = await Promise.all(
+    catalogs.map((catalog) =>
+      fetchContent(`/api/public/municipalities/${encodeURIComponent(slug)}`, { query: { v: catalog.name } }),
+    ),
+  );
+  const eligible = results.filter((result) => Number(result.directusData?.municipalityScore?.percentage_rated) > 80);
+  const selected =
+    eligible.find((result) => result.selectedCatalogVersion.id === currentId) ??
+    eligible.sort(
       (a, b) =>
         new Date(b.selectedCatalogVersion.date_created ?? 0).getTime() -
         new Date(a.selectedCatalogVersion.date_created ?? 0).getTime(),
     )[0];
+  return { missing: results.every((result) => !result.municipality), selected: selected ?? null };
+});
+if (error.value) throw error.value;
+const municipalityMissing = guide.value?.missing;
+const selected = guide.value?.selected;
 if (selected?.directusData) {
-  usingFallbackCatalog.value = selected.selectedCatalogVersion.id !== currentCatalogVersion!.id;
+  usingFallbackCatalog.value = selected.selectedCatalogVersion.id !== currentId;
   directusData.value = {
     ...selected.directusData,
     ratingsMeasures: Object.values(selected.directusData.ratingsBySector ?? {}).flat(),

@@ -38,6 +38,7 @@
 </template>
 
 <script setup lang="ts">
+import { cmsImageUrl } from "~/shared/webImage";
 import { Icon } from "@iconify/vue";
 
 const isEditing = import.meta.blokkliEditing;
@@ -136,7 +137,7 @@ const borderColor = computed(() => darkenHex(hexColor.value, 0.28));
 
 const imageUrl = computed(() => {
   if (!props.imageId) return "";
-  return `${config.public.clientDirectusUrl}/assets/${props.imageId}?width=400&quality=80`;
+  return cmsImageUrl(config.public.clientDirectusUrl, props.imageId, 400);
 });
 
 // Pre-resolve all local icon SVGs at build time so dynamic icon_* slugs work.

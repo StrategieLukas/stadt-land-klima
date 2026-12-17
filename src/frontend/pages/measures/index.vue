@@ -371,7 +371,8 @@ const measureCatalogDownloadUrl = (fileName: string) => {
   const directusUrl = config.public.clientDirectusUrl || "http://127.0.0.1:8081";
   return `${directusUrl.replace(/\/+$/, "")}/assets/${encodeURIComponent(fileName)}`;
 };
-const selectedCatalogVersion = await getCatalogVersion(route, true);
+const versions = await getAllCatalogVersions();
+const selectedCatalogVersion = selectCatalogVersion(versions, route, true);
 const currentCatalogVersion = ref(selectedCatalogVersion);
 
 onMounted(() => {
@@ -382,9 +383,7 @@ const title = ref($t("measures.nav_label"));
 usePageSeo({ title });
 
 // Public contracts work during SSR and subsequent client navigation.
-const { data: allVersions } = await useAsyncData("measure-catalog-versions", async () =>
-  (await fetchContent("/api/public/catalogs")).slice().sort((a, b) => b.name.localeCompare(a.name)),
-);
+const allVersions = versions.slice().sort((a, b) => b.name.localeCompare(a.name));
 const { data: measuresData } = await useAsyncData(
   () => `measures-index-${currentCatalogVersion.value.name}`,
   () => fetchContent("/api/public/measures", { query: { v: currentCatalogVersion.value.name } }),
@@ -393,7 +392,7 @@ const measureList = computed(() => measuresData.value?.measures ?? []);
 watch(
   () => route.query.v,
   async (newV, oldV) => {
-    if (newV === oldV) return;
+    if (newV === oldV || newV === currentCatalogVersion.value.name) return;
     currentCatalogVersion.value = await getCatalogVersion(route, true);
   },
 );

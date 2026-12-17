@@ -487,17 +487,23 @@ function load(path: string, dependencies: Record<string, unknown>, globals: Reco
   return module.exports;
 }
 
-test("catalog reads share only the current SSR render and discard failures", async () => {
+test("catalog reads share only the current SSR render, reuse hydration state and discard failures", async () => {
   let ssrContext: object | undefined = {};
+  let isHydrating = false;
+  let snapshot: { value?: { id: string }[] } = {};
   let calls = 0;
   const { getAllCatalogVersions } = load(
     "composables/getAllCatalogVersions.ts",
     {
-      "#app": { tryUseNuxtApp: () => ({ ssrContext }) },
+      "#app": { tryUseNuxtApp: () => ({ ssrContext, isHydrating }) },
       zod: frontend("zod"),
       "~/shared/contracts/search": { CatalogSchema: frontend("zod").z.object({ id: frontend("zod").z.string() }) },
     },
     {
+      useState(key: string) {
+        assert.equal(key, "public-catalogs");
+        return snapshot;
+      },
       $fetch: async (url: string, options: { retry: number }) => {
         assert.equal(url, "/api/public/catalogs");
         assert.equal(options.retry, 0);
@@ -511,9 +517,17 @@ test("catalog reads share only the current SSR render and discard failures", asy
   assert.equal(b[0].id, "1");
   assert.equal((await getAllCatalogVersions())[0].id, "1");
   ssrContext = {};
+  snapshot = {};
   await assert.rejects(getAllCatalogVersions(), /offline/);
   assert.equal((await getAllCatalogVersions())[0].id, "3");
   ssrContext = undefined;
+  isHydrating = true;
+  const hydrated = await getAllCatalogVersions();
+  assert.equal(hydrated[0].id, "3");
+  hydrated[0].id = "changed";
+  assert.equal((await getAllCatalogVersions())[0].id, "3");
+  assert.equal(calls, 3);
+  isHydrating = false;
   await getAllCatalogVersions();
   await getAllCatalogVersions();
   assert.equal(calls, 5);

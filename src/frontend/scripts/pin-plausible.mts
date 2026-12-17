@@ -12,7 +12,8 @@ const marker = "function a(t,n,e){";
 if (original.split(marker).length !== 2 || !original.includes("window.plausible.v=33"))
   throw new Error("Tracker implementation changed; review the privacy guard before repinning");
 // Pin the reviewed tracker and guard its one delivery function, including SPA transitions.
-const guard = `try{var s=new URL(n.u||location.href),c=new URL(location.href);if([s,c].some(function(u){return /^\\/elections\\/thesen(?:\\/|$)/.test(u.pathname)||['preview','preview_token','blokkliPreview','access_token','token'].some(function(k){return u.searchParams.has(k)||new URLSearchParams(u.hash.slice(1)).has(k)})})){e&&e.callback&&e.callback({status:204});return}}catch(_){return}`;
+// Engagement events omit the referrer in their payload, so check the document for every event.
+const guard = `try{var s=new URL(n.u||location.href),c=new URL(location.href);if([s,c,...(document.referrer?[new URL(document.referrer)]:[])].some(function(u){return /^\\/elections\\/thesen(?:\\/|$)/.test(u.pathname)||['preview','preview_token','blokkliPreview','access_token','token','share'].some(function(k){return u.searchParams.has(k)||new URLSearchParams(u.hash.slice(1)).has(k)})})){e&&e.callback&&e.callback({status:204});return}}catch(_){return}`;
 const script = original.replace(marker, marker + guard);
 const digest = createHash("sha256").update(script).digest("hex");
 const integrity = "sha384-" + createHash("sha384").update(script).digest("base64");

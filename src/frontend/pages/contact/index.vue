@@ -8,7 +8,7 @@
       <h2 class="mb-4 font-heading text-2xl font-bold text-gray">{{ $t("feedback.give") }}</h2>
 
       <!-- Success state -->
-      <div v-if="successMessage" class="py-4">
+      <div v-if="successMessage" class="py-4" role="status">
         <p class="font-semibold text-green">{{ successMessage }}</p>
         <button class="mt-3 text-sm text-light-blue hover:underline" @click="resetForm">
           {{ $t("feedback.form.send_another") }}
@@ -41,6 +41,8 @@
           >
             <option disabled value="">{{ $t("generic.form.please_select") }}</option>
             <option value="legal">{{ $t("feedback.type.legal") }}</option>
+            <option value="illegal_content">{{ $t("feedback.type.illegal_content") }}</option>
+            <option value="privacy_request">{{ $t("feedback.type.privacy_request") }}</option>
             <option value="bug">{{ $t("feedback.type.bug") }}</option>
             <option value="inaccuracy">{{ $t("feedback.type.inaccuracy") }}</option>
             <option value="suggestion">{{ $t("feedback.type.suggestion") }}</option>
@@ -78,9 +80,31 @@
           </div>
         </div>
 
+        <p v-if="isPrivacyRequest" class="mb-4">{{ $t("feedback.privacy.instructions") }}</p>
+
+        <div v-if="isNotice" class="mb-4 space-y-3">
+          <p>{{ $t("feedback.notice.instructions") }}</p>
+          <p>
+            {{ $t("feedback.notice.alternative") }}
+            <a href="mailto:legal@stadt-land-klima.de" class="break-all underline">legal@stadt-land-klima.de</a>
+          </p>
+          <label class="block font-semibold">
+            {{ $t("feedback.notice.location") }}*
+            <input
+              v-model="noticeLocation"
+              type="url"
+              maxlength="2000"
+              class="mt-1 w-full rounded-sm border p-2"
+              required
+            />
+          </label>
+        </div>
+
         <!-- Content -->
         <div class="mb-4">
-          <label for="feedback-content" class="mb-1 block font-semibold">{{ $t("feedback.form.content") }}*</label>
+          <label for="feedback-content" class="mb-1 block font-semibold"
+            >{{ $t(isNotice ? "feedback.notice.explanation" : "feedback.form.content") }}*</label
+          >
           <textarea
             id="feedback-content"
             v-model="form.content"
@@ -90,8 +114,13 @@
           ></textarea>
         </div>
 
+        <label v-if="isNotice" class="mb-4 flex items-start gap-3 text-sm">
+          <input v-model="contactException" type="checkbox" class="checkbox mt-0.5 checkbox-sm" />
+          <span>{{ $t("feedback.notice.contact_exception") }}</span>
+        </label>
+
         <!-- Name -->
-        <div class="mb-4">
+        <div v-if="!isNotice || !contactException" class="mb-4">
           <label for="feedback-name" class="mb-1 block font-semibold">{{ $t("feedback.form.sender.name") }}*</label>
           <input
             id="feedback-name"
@@ -104,7 +133,7 @@
         </div>
 
         <!-- Contact -->
-        <div class="mb-4">
+        <div v-if="!isNotice || !contactException" class="mb-4">
           <label for="feedback-email" class="mb-1 block font-semibold">{{ $t("feedback.form.sender.contact") }}*</label>
           <input
             id="feedback-email"
@@ -117,7 +146,11 @@
         </div>
 
         <!-- Copy to sender -->
-        <label class="mb-4 flex items-start gap-3 text-sm">
+        <label v-if="isNotice" class="mb-4 flex items-start gap-3 text-sm">
+          <input v-model="goodFaith" type="checkbox" class="checkbox mt-0.5 checkbox-sm" required />
+          <span>{{ $t("feedback.notice.good_faith") }}*</span>
+        </label>
+        <label v-else-if="!isPrivacyRequest" class="mb-4 flex items-start gap-3 text-sm">
           <input v-model="form.sendCopy" type="checkbox" class="checkbox mt-0.5 border-gray-300 checkbox-sm" />
           <span>{{ $t("feedback.form.send_copy") }}</span>
         </label>
@@ -179,14 +212,17 @@
         />
       </form>
 
-      <p class="mt-4 text-xs italic">{{ $t("generic.privacy.disclaimer") }}</p>
+      <p class="mt-4 text-xs italic">
+        {{ $t("generic.privacy.disclaimer") }}
+        <NuxtLink to="/datenschutz" class="underline">{{ $t("privacy_policy.title") }}</NuxtLink>
+      </p>
     </div>
     <OnboardingDialog v-model:open="showOnboarding" />
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref } from "vue";
+import { computed, ref } from "vue";
 import { FeedbackRequestSchema, FeedbackTypeSchema } from "~/shared/contracts/submissions";
 import { routeText } from "~/shared/routeValues";
 import { captchaEventData, captchaWidgetValue, requestErrorMessage } from "~/shared/requestError";
@@ -208,13 +244,26 @@ const joinContent = municipality
   ? $t("localteam.join.contact_content", { ":name": municipality })
   : $t("localteam.join.request");
 const form = ref({
-  title: routeText(route.query.title, 200) || (initialType === "localteam_join" ? joinTitle.slice(0, 200) : ""),
+  title:
+    routeText(route.query.title, 200) ||
+    (initialType === "localteam_join"
+      ? joinTitle.slice(0, 200)
+      : initialType === "illegal_content"
+        ? $t("feedback.type.illegal_content")
+        : initialType === "privacy_request"
+          ? $t("feedback.type.privacy_request")
+          : ""),
   type: initialType,
   content: routeText(route.query.content, 5000) || (initialType === "localteam_join" ? joinContent : ""),
   name: "",
   contact: "",
   sendCopy: false,
 });
+const isNotice = computed(() => form.value.type === "illegal_content");
+const isPrivacyRequest = computed(() => form.value.type === "privacy_request");
+const noticeLocation = ref(routeText(route.query.location, 2000));
+const contactException = ref(false);
+const goodFaith = ref(false);
 
 watch(
   () => form.value.type,
@@ -290,6 +339,19 @@ async function submitFeedback() {
   try {
     const request = FeedbackRequestSchema.safeParse({
       ...form.value,
+      ...(isNotice.value
+        ? {
+            title: form.value.title || $t("feedback.type.illegal_content"),
+            name: contactException.value ? "" : form.value.name,
+            contact: contactException.value ? "" : form.value.contact,
+            sendCopy: false,
+            notice: {
+              location: noticeLocation.value,
+              contactException: contactException.value,
+              goodFaith: goodFaith.value,
+            },
+          }
+        : {}),
       altcha: payload,
       mathChallenge: { token: mathChallenge.value.token, answer: mathChallengeAnswer.value },
     });
@@ -297,13 +359,15 @@ async function submitFeedback() {
       errorMessage.value = $t("generic.technical_error");
       return;
     }
-    await $fetch("/api/submit-feedback", {
+    const result = await $fetch<{ success: true; reference?: string }>("/api/submit-feedback", {
       method: "POST",
       body: request.data,
     });
-    successMessage.value = form.value.sendCopy
-      ? $t("feedback.form.submit.success_with_copy")
-      : $t("feedback.form.submit.success");
+    successMessage.value = result.reference
+      ? $t("feedback.notice.received", { ":reference": result.reference })
+      : form.value.sendCopy
+        ? $t("feedback.form.submit.success_with_copy")
+        : $t("feedback.form.submit.success");
   } catch (err) {
     errorMessage.value = requestErrorMessage(err, $t("generic.technical_error"));
   } finally {
@@ -313,6 +377,9 @@ async function submitFeedback() {
 
 function resetForm() {
   form.value = { title: "", type: "", content: "", name: "", contact: "", sendCopy: false };
+  noticeLocation.value = "";
+  contactException.value = false;
+  goodFaith.value = false;
   altchaPayload.value = "";
   mathChallengeAnswer.value = "";
   mathChallengeError.value = "";

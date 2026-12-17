@@ -49,6 +49,10 @@
       <p v-if="election" class="mt-4 text-sm text-mid-gray">
         <strong>{{ $t("elections.election") }}:</strong> {{ election.descriptor }}
       </p>
+      <details class="mx-auto mt-4 max-w-3xl text-sm text-(--slk-text-muted)">
+        <summary class="cursor-pointer font-semibold">{{ $t("elections.wahlcheck.methodology.title") }}</summary>
+        <p class="mt-2 leading-relaxed">{{ $t("elections.wahlcheck.methodology.distance_v1") }}</p>
+      </details>
     </div>
 
     <div

@@ -255,8 +255,11 @@ export default {
       "/send-mails",
       makeActionHandler(
         "send-mails",
-        (election_id, { accountability, services, getSchema, logger, env }) =>
-          sendCandidateMails.handler({ election_id }, { logger, accountability, services, getSchema, env, data: {} }),
+        (election_id, { accountability, services, getSchema, logger, env, database }) =>
+          sendCandidateMails.handler(
+            { election_id },
+            { logger, accountability, services, getSchema, env, database, data: {} },
+          ),
         ctx,
       ),
     );
@@ -265,10 +268,10 @@ export default {
       "/send-reminders",
       makeActionHandler(
         "send-reminders",
-        (election_id, { accountability, services, getSchema, logger, env }) =>
+        (election_id, { accountability, services, getSchema, logger, env, database }) =>
           sendCandidateMails.handler(
             { election_id, mail_type: "reminder" },
-            { logger, accountability, services, getSchema, env, data: {} },
+            { logger, accountability, services, getSchema, env, database, data: {} },
           ),
         ctx,
       ),
@@ -278,10 +281,10 @@ export default {
       "/send-thank-you-mails",
       makeActionHandler(
         "send-thank-you-mails",
-        (election_id, { accountability, services, getSchema, logger, env }) =>
+        (election_id, { accountability, services, getSchema, logger, env, database }) =>
           sendCandidateMails.handler(
             { election_id, mail_type: "thank_you" },
-            { logger, accountability, services, getSchema, env, data: {} },
+            { logger, accountability, services, getSchema, env, database, data: {} },
           ),
         ctx,
       ),
@@ -291,10 +294,10 @@ export default {
       "/test-mail",
       makeActionHandler(
         "test-mail",
-        (election_id, { accountability, services, getSchema, logger, env }) =>
+        (election_id, { accountability, services, getSchema, logger, env, database }) =>
           sendCandidateMails.handler(
             { election_id, test_mode: true },
-            { logger, accountability, services, getSchema, env, data: {} },
+            { logger, accountability, services, getSchema, env, database, data: {} },
           ),
         ctx,
       ),

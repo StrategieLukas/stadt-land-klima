@@ -113,10 +113,12 @@
           </div>
 
           <div v-if="measureImageId" class="mb-2 overflow-hidden rounded-xl">
-            <img
-              :src="`${directusUrl}/assets/${encodeURIComponent(measureImageId)}?width=900&quality=80`"
+            <SmartImg
+              priority
+              :asset-id="measureImageId"
+              :width="900"
               :alt="measure.name"
-              class="block h-auto w-full"
+              img-class="block h-auto w-full"
             />
           </div>
           <p v-if="measureImageCredits" class="mb-6 text-center text-xs text-gray-500 italic">
@@ -204,8 +206,6 @@ const route = useRoute();
 const slug = routeSlug(route.params.slug);
 if (!slug) throw createError({ statusCode: 404, statusMessage: "Measure not found" });
 const router = useRouter();
-const config = useRuntimeConfig();
-const directusUrl = config.public.clientDirectusUrl;
 const detailSector = computed(() => {
   return typeof route.query.sector === "string" && route.query.sector
     ? route.query.sector
@@ -368,7 +368,7 @@ watch(navItems, () => {
 });
 
 // Fetch ratings for the current measure (for the rating bar chart)
-const { data: measureRatings } = await useAsyncData(
+const ratingsTask = useAsyncData(
   () => `measure-ratings-${measure.value?.id ?? "none"}`,
   () => {
     if (!measure.value?.id) return Promise.resolve([]);
@@ -380,7 +380,7 @@ const { data: measureRatings } = await useAsyncData(
 );
 
 // Fetch all measures in the same sector + version for prev/next navigation
-const { data: siblingMeasuresRaw } = await useAsyncData(
+const siblingsTask = useAsyncData(
   () => `measure-siblings-${slug}-${currentCatalogVersion.value.id}`,
   async () => {
     const result = await fetchContent("/api/public/measures", {
@@ -391,6 +391,7 @@ const { data: siblingMeasuresRaw } = await useAsyncData(
   { watch: [currentCatalogVersion, measure] },
 );
 
+const [{ data: measureRatings }, { data: siblingMeasuresRaw }] = await Promise.all([ratingsTask, siblingsTask]);
 const siblingMeasures = computed(() => siblingMeasuresRaw.value?.measures ?? []);
 const siblingIndex = computed(() => siblingMeasures.value.findIndex((m) => m.slug === route.params.slug));
 const prevMeasure = computed(() => (siblingIndex.value > 0 ? siblingMeasures.value[siblingIndex.value - 1] : null));
@@ -425,7 +426,7 @@ function handleArrowKey(e: KeyboardEvent) {
 watch(
   () => route.query.v,
   async (newV, oldV) => {
-    if (newV === oldV) return;
+    if (newV === oldV || newV === currentCatalogVersion.value.name) return;
     const newVersion = await getCatalogVersion(route, true);
     currentCatalogVersion.value = newVersion;
   },

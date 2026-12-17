@@ -23,6 +23,7 @@
 </template>
 
 <script setup lang="ts">
+import { cmsImageUrl } from "~/shared/webImage";
 import { computed } from "vue";
 import wahlcheckLogo from "~/assets/images/Klima-Wahlcheck-Logo.svg";
 import wahlcheckLogoDark from "~/assets/images/Klima-Wahlcheck-Logo-dark.svg";
@@ -58,7 +59,7 @@ const logoId = computed(() => {
 const customLogoUrl = computed(() => {
   if (!logoId.value) return null;
   const directusUrl = config.public.clientDirectusUrl || "http://127.0.0.1:8081";
-  return `${directusUrl}/assets/${logoId.value}`;
+  return cmsImageUrl(directusUrl, logoId.value, 960);
 });
 
 const resolvedLogoClass = computed(() => props.logoClass || props.fallbackClass);

@@ -8,7 +8,7 @@
     <SmartImg
       :asset-id="lightAsset.id"
       :asset-base-url="assetBaseUrl"
-      :is-raster="!!lightAsset.type && isRaster(lightAsset.type)"
+      :is-raster="!lightAsset.type || isRaster(lightAsset.type)"
       :alt="alt"
       :width="size * 2"
       :height="size * 2"
@@ -20,7 +20,7 @@
       v-if="darkAsset?.id"
       :asset-id="darkAsset.id"
       :asset-base-url="assetBaseUrl"
-      :is-raster="!!darkAsset.type && isRaster(darkAsset.type)"
+      :is-raster="!darkAsset.type || isRaster(darkAsset.type)"
       :alt="alt"
       :width="size * 2"
       :height="size * 2"

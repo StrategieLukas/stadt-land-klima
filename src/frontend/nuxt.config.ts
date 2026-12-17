@@ -10,6 +10,10 @@ if (process.env.NODE_ENV !== "production") Object.assign(process.env, frontendRu
 
 export default defineNuxtConfig({
   telemetry: false,
+  // Long lists and the site logo should not download every linked page on mount.
+  experimental: {
+    defaults: { nuxtLink: { prefetchOn: { visibility: false, interaction: true } } },
+  },
   plugins: ["~/plugins/collection-chart-preview.server"],
   typescript: {
     strict: true,
@@ -97,6 +101,7 @@ export default defineNuxtConfig({
   // Blökkli 2 uses the custom Directus adapter and the existing block bundles.
   blokkli: {
     itemEntityType: "block",
+    chunkNames: ["charts", "richtext"],
     defaultLanguage: "de",
     globalOptions: {
       anchor: {
@@ -175,6 +180,11 @@ export default defineNuxtConfig({
     },
   },
   hooks: {
+    "build:manifest"(manifest) {
+      // Preserve current-page modulepreloads. Speculative prefetch otherwise
+      // downloads unused async dependencies (including Apollo) on every page.
+      for (const resource of Object.values(manifest)) resource.prefetch = false;
+    },
     "app:resolve"(app) {
       // Nuxt's development overlay forwards raw browser messages/stacks over HMR
       // and prints them on the server. Fixed security diagnostics replace it.
@@ -213,12 +223,7 @@ export default defineNuxtConfig({
       ],
     },
   },
-  css: [
-    "maplibre-gl/dist/maplibre-gl.css",
-    "~/assets/css/vega-embed.css",
-    "~/assets/css/vega-tooltip.css",
-    "~/assets/css/main.css",
-  ],
+  css: ["~/assets/css/vega-embed.css", "~/assets/css/vega-tooltip.css", "~/assets/css/main.css"],
   routeRules: {
     "/api/**": { security: { enabled: false } },
     "/embed/wahlcheck/*": {
@@ -303,7 +308,7 @@ export default defineNuxtConfig({
         "htmlparser2",
         "leaflet",
         "linkify-string",
-        "lodash",
+        "lodash/debounce.js",
         "maplibre-gl",
         "markdown-it",
         "ml-pca",
