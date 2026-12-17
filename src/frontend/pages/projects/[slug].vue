@@ -74,6 +74,27 @@
       <div class="animate-pulse">{{ $t("generic.loading") }}</div>
     </div>
   </div>
+  <nav
+    v-if="recommendations?.similar || recommendations?.different"
+    class="mb-10 flex flex-wrap gap-3"
+    :aria-label="$t('projects.explore')"
+  >
+    <CanonicalButton
+      v-if="recommendations.similar"
+      :href="'/projects/' + recommendations.similar"
+      :label="$t('projects.similar')"
+      color="dark-green"
+      icon-slug="mdi:layers-search-outline"
+    />
+    <CanonicalButton
+      v-if="recommendations.different"
+      :href="'/projects/' + recommendations.different"
+      :label="$t('projects.different')"
+      color="dark"
+      variant="outline"
+      icon-slug="mdi:shuffle-variant"
+    />
+  </nav>
 </template>
 
 <script setup lang="ts">
@@ -99,6 +120,7 @@ const { data: articleResult, error: detailError } = await useAsyncData(`article-
 );
 throwContentPageFetchError(detailError.value);
 const article = computed(() => articleResult.value?.article ?? null);
+const recommendations = computed(() => articleResult.value?.recommendations);
 
 if (!article.value) {
   throw createError({ statusCode: 404, statusMessage: $t("page_not_found"), fatal: true });

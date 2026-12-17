@@ -153,6 +153,7 @@ permissions:
     fields:
       - measure_id
       - rating
+      - is_correction
       - approved
       - Source
       - status
@@ -182,6 +183,7 @@ permissions:
     fields:
       - status
       - rating
+      - is_correction
       - current_progress
       - source
       - internal_note

@@ -25,6 +25,8 @@ export interface Municipality {
   localteam_id?: { id: string; date_created?: string | null | undefined } | null | undefined;
 }
 export type MunicipalityScore = {
+  assessedAt?: string | null | undefined;
+  changes?: import("~/shared/contracts/municipality").RatingChange[] | undefined;
   id: string;
   municipality: Municipality;
   catalog_version: Catalog;

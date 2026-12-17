@@ -8,7 +8,7 @@ import {
   logPublication,
   type PublicationEventContext,
 } from "./publication.ts";
-import { recordRatingHistory } from "./history.ts";
+import { markAssessmentEdit, recordRatingHistory } from "./history.ts";
 import { calculateScores } from "./calculateScores.ts";
 
 type Logger = ApiExtensionContext["logger"];
@@ -675,13 +675,16 @@ export default (
   });
 
   filter("items.update", async (payload, meta, eventContext) => {
+    if (meta.collection === "ratings_measures")
+      await markAssessmentEdit(payload, getEventKeys(meta), eventContext, extensionContext);
     await captureMeasureSnapshots(meta, extensionContext);
     return enforcePublication(payload, meta, eventContext, extensionContext);
   });
 
-  filter("items.create", (payload, meta, eventContext) =>
-    enforcePublication(payload, meta, eventContext, extensionContext),
-  );
+  filter("items.create", async (payload, meta, eventContext) => {
+    if (meta.collection === "ratings_measures") await markAssessmentEdit(payload, [], eventContext, extensionContext);
+    return enforcePublication(payload, meta, eventContext, extensionContext);
+  });
 
   filter("items.delete", async (keys, meta) => {
     if (meta.collection === "ratings_measures") {

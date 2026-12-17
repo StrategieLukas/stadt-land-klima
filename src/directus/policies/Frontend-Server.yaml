@@ -503,6 +503,7 @@ permissions:
     fields:
       - id
       - municipality_id
+      - admin_id
       - status
       - municipality_name
       - slug
@@ -642,6 +643,8 @@ permissions:
       - id
       - score
       - occurred_at
+      - assessed_at
+      - measure_changes
       - kind
       - score_total
       - previous_total

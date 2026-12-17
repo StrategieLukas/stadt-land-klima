@@ -149,7 +149,7 @@
               <span class="mt-1 text-xs leading-tight text-gray-500">{{ $t("stats.kpi.fully_rated") }}</span>
             </div>
             <div class="flex flex-col items-center rounded-xs bg-white p-3 text-center shadow-list">
-              <span class="text-2xl leading-none font-bold text-[#1a4a6e]">{{ kpi.totalHalfRatedProgress }}</span>
+              <span class="text-2xl leading-none font-bold text-[#1a4a6e]">{{ kpi.totalInProgress }}</span>
               <span class="mt-1 text-xs leading-tight text-gray-500">{{ $t("stats.kpi.in_progress") }}</span>
             </div>
             <div class="flex flex-col items-center rounded-xs bg-white p-3 text-center shadow-list">
@@ -171,6 +171,7 @@
           </template>
         </div>
 
+        <p class="mb-5 text-sm text-(--slk-text-muted)">{{ $t("stats.kpi.participation") }}</p>
         <!-- Tabs -->
         <div class="mb-4 flex gap-1 overflow-x-auto border-b border-gray-200">
           <button
@@ -1103,8 +1104,8 @@ const filteredMunScores = computed(() => visibleMunicipalityScores.value);
 const availableStates = computed(() => {
   if (!statsData.value) return [];
   const states = new Set<string>();
-  statsData.value.municipalityScores.forEach((ms) => {
-    if (ms.municipality?.state) states.add(ms.municipality.state);
+  statsData.value.participation?.forEach(({ state }) => {
+    if (state) states.add(state);
   });
   return [...states].sort();
 });
@@ -1113,18 +1114,18 @@ const kpi = computed(() => {
   if (!statsData.value) {
     return {
       totalCompleted: 0,
-      totalHalfRatedProgress: 0,
+      totalInProgress: 0,
       totalMunicipalities: 0,
       totalMeasures: 0,
       totalFilledRatings: 0,
     };
   }
-  const { municipalities, measures, ratings } = statsData.value;
+  const { measures, ratings, participation } = statsData.value;
   const completed = filteredMunScores.value;
-  const halfRatedProgress = publishedMunicipalityScores.value.filter((ms) => {
-    const percentage = parseNumber(ms.percentage_rated);
-    return !isNaN(percentage) && percentage >= 1 && percentage < 100;
-  });
+  const groups = (participation ?? []).filter(
+    ({ state, type }) =>
+      (!filterState.value || state === filterState.value) && (!filterType.value || type === filterType.value),
+  );
   // Count ratings that are filled (rating != null OR applicable == false) for completed municipalities
   const ltSet = new Set();
   completed.forEach((ms) => {
@@ -1134,9 +1135,9 @@ const kpi = computed(() => {
     (r) => ltSet.has(r.localteam_id) && (r.rating != null || r.applicable === false),
   ).length;
   return {
-    totalCompleted: completed.length,
-    totalHalfRatedProgress: halfRatedProgress.length,
-    totalMunicipalities: municipalities.length,
+    totalCompleted: groups.reduce((sum, row) => sum + row.completed, 0),
+    totalInProgress: groups.reduce((sum, row) => sum + row.inProgress, 0),
+    totalMunicipalities: groups.reduce((sum, row) => sum + row.total, 0),
     totalMeasures: measures.length,
     totalFilledRatings: filledRatings,
   };
@@ -1285,7 +1286,9 @@ const meanMeasureRatings = computed(() => {
 async function fetchStatsForCatalog(catalogVersionId: string) {
   const catalog = catalogVersions.value.find((version) => version.id === catalogVersionId);
   if (!catalog) throw new Error("Catalog not found");
-  const result = await fetchContent(`/api/public/stats/${encodeURIComponent(catalog.name)}`);
+  const result = await fetchContent(`/api/public/stats/${encodeURIComponent(catalog.name)}`, {
+    query: { view: "statistics" },
+  });
   return { ...result, municipalityScores: result.scores };
 }
 

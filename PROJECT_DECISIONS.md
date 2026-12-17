@@ -433,6 +433,19 @@ artifact/host review. No remote installation is implied by these checked files.
   bulk rating changes and rank across the catalogue. Measure updates/deletes
   capture old publication/catalogue state before mutation. Progress/source/note
   edits do not affect scores. Keep the active trigger reference beside the hook.
+- Track assessment edits per rating and visible municipality/catalogue pair.
+  Technical writes, score recalculation and publication alone must never reset
+  the assessment date. The private snapshot contains rating values, row IDs,
+  reset markers and hashes of assessed fields. It contains no assessment text.
+  Existing publications receive a baseline only when their fingerprints match.
+  Show no date until an edit is known. The public service may read the recorded
+  edit date and numeric changes only under the existing complete publication
+  filter. Only the current published measures can supply labels and links.
+- The statistics view counts draft and published municipalities whose local
+  team has an administrator. A missing score counts as unstarted. Use one
+  catalogue-specific score for progress and keep nonpublic rows server-side.
+  Group the counts by state and municipality size before returning them.
+  Detailed results and the ranking retain their publication requirements.
 - Blökkli content uses immutable owner IDs. Drafts have local/server recovery,
   revision conflict checks and atomic publication; removed blocks are archived.
   Reject unsupported, malformed or cyclic persisted bundles without truncation.

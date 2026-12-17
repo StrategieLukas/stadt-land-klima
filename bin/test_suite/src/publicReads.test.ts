@@ -416,7 +416,10 @@ test("statistics accept dotted catalog names and retain map coordinates through 
   };
   const route = load("server/api/public/stats/[catalog].get.ts", {
     ...transport.dependencies,
+    "../../../utils/rateLimit": { rateLimit: async () => true },
+    "../../../utils/municipalityParticipation": frontend("./server/utils/municipalityParticipation.ts"),
     "../../../utils/municipalityPageData": {
+      latestAssessment: async () => "2026-05-01T10:00:00Z",
       readMunicipalityCatalogs: async () => catalogs,
       publicMeasureFields: ["id", "name"],
     },
@@ -465,6 +468,7 @@ test("statistics accept dotted catalog names and retain map coordinates through 
     ["municipality_scores"],
   );
   assert.deepEqual(plain(ranking.scores), plain(result.scores));
+  assert.equal(ranking.assessedAt, "2026-05-01T10:00:00Z");
   assert.deepEqual(plain(ranking.ratings), []);
   await assert.rejects(() => route.default({ params: { catalog: "../private" } }), { statusCode: 400 });
   await assert.rejects(() => route.default({ params: { catalog: "missing" } }), { statusCode: 404 });
