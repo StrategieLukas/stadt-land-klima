@@ -77,6 +77,8 @@ const props = withDefaults(
     onClick?: ((event: MouseEvent) => void) | undefined;
     disabled?: boolean | undefined;
     busy?: boolean | undefined;
+    expanded?: boolean | undefined;
+    controls?: string | undefined;
     type?: "button" | "submit" | "reset" | undefined;
     label: string;
     href?: string | undefined;
@@ -89,7 +91,7 @@ const props = withDefaults(
     external?: boolean | undefined;
     wrapLabel?: boolean | undefined;
   }>(),
-  { wrapLabel: true, busy: undefined },
+  { wrapLabel: true, busy: undefined, expanded: undefined },
 );
 
 const attrs = useAttrs();
@@ -145,6 +147,8 @@ const linkAttrs = computed(() => {
   if (props.title !== undefined) base.title = props.title;
   if (props.disabled !== undefined) base.disabled = props.disabled;
   if (props.busy !== undefined) base["aria-busy"] = props.busy;
+  if (props.expanded !== undefined) base["aria-expanded"] = props.expanded;
+  if (props.controls) base["aria-controls"] = props.controls;
   if (useRouterLink.value) {
     base.to = props.href;
     base.prefetchOn = "interaction";

@@ -79,6 +79,8 @@ export const RATE_LIMIT_CONFIG: Record<string, RateLimitPreset> = {
   stadtlandzahl: { max: 300, windowSeconds: 60 },
   "municipality-overview": { max: 10, windowSeconds: 60 },
   "region-municipalities": { max: 10, windowSeconds: 60 },
+  "statistics-participation": { max: 10, windowSeconds: 60 },
+  "project-recommendations": { max: 10, windowSeconds: 60 },
   "project-feed": { max: 10, windowSeconds: 60 },
   "municipality-overview-regions": { max: 10, windowSeconds: 60 },
   "municipality-overview-members": { max: 10, windowSeconds: 60 },

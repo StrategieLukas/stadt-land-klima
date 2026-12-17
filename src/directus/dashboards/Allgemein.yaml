@@ -65,7 +65,7 @@ panels:
           - role:
               name:
                 _eq: Administrator
-  - name: Bewertete Maßnahmen (v1.0)
+  - name: Bewertete Maßnahmen (aktuell)
     icon: null
     color: null
     show_header: true
@@ -87,9 +87,9 @@ panels:
               _eq: published
           - measure_id:
               catalog_version:
-                name:
-                  _contains: v1.0
-  - name: Registrierte Lokalteams
+                isCurrentFrontend:
+                  _eq: true
+  - name: Kommunen mit Lokalteam-Admin
     icon: null
     color: null
     show_header: true
@@ -100,14 +100,15 @@ panels:
     width: 19
     height: 5
     options:
-      collection: localteams
+      collection: municipalities
       field: id
       function: countDistinct
       filter:
-        _and:
-          - admin_id:
-              email:
-                _nnull: true
+        status:
+          _in: [draft, published]
+        localteam_id:
+          admin_id:
+            _nnull: true
   - name: Gegründete Lokalteams seit Release
     icon: null
     color: null
@@ -149,9 +150,9 @@ panels:
               _eq: false
           - measure_id:
               catalog_version:
-                name:
-                  _contains: v1.0
-  - name: Davon fertig (v1.0)
+                isCurrentFrontend:
+                  _eq: true
+  - name: Davon fertig (aktuell)
     icon: null
     color: null
     show_header: true
@@ -166,17 +167,15 @@ panels:
       field: id
       function: countDistinct
       filter:
-        _and:
-          - status:
-              _eq: published
-          - _and:
-              - scores:
-                  catalog_version:
-                    name:
-                      _contains: v1.0
-              - scores:
-                  percentage_rated:
-                    _gt: "99.9"
+        status:
+          _in: [draft, published]
+        localteam_id:
+          admin_id:
+            _nnull: true
+        scores:
+          catalog_version:
+            isCurrentFrontend: { _eq: true }
+          percentage_rated: { _gte: 100 }
       sortField: null
   - name: Davon fertig (beta)
     icon: null
@@ -193,17 +192,15 @@ panels:
       field: id
       function: countDistinct
       filter:
-        _and:
-          - status:
-              _eq: published
-          - _and:
-              - scores:
-                  catalog_version:
-                    name:
-                      _contains: beta
-              - scores:
-                  percentage_rated:
-                    _gt: "95"
+        status:
+          _in: [draft, published]
+        localteam_id:
+          admin_id:
+            _nnull: true
+        scores:
+          catalog_version:
+            name: { _eq: beta }
+          percentage_rated: { _gte: 100 }
       sortField: null
   - name: Bewertete Maßnahmen (beta)
     icon: null
@@ -226,10 +223,10 @@ panels:
           - measure_id:
               catalog_version:
                 name:
-                  _contains: beta
+                  _eq: beta
       field: id
       function: count
-  - name: Davon in Arbeit (v1.0)
+  - name: Davon in Arbeit (aktuell)
     icon: null
     color: null
     show_header: true
@@ -244,17 +241,15 @@ panels:
       field: id
       function: countDistinct
       filter:
-        _and:
-          - status:
-              _neq: published
-          - _and:
-              - scores:
-                  percentage_rated:
-                    _gt: "0"
-              - scores:
-                  catalog_version:
-                    name:
-                      _contains: v1.0
+        status:
+          _in: [draft, published]
+        localteam_id:
+          admin_id:
+            _nnull: true
+        scores:
+          catalog_version:
+            isCurrentFrontend: { _eq: true }
+          percentage_rated: { _gt: 0, _lt: 100 }
       sortField: null
   - name: Davon in Arbeit (beta)
     icon: null
@@ -271,19 +266,17 @@ panels:
       field: id
       function: countDistinct
       filter:
-        _and:
-          - status:
-              _neq: published
-          - _and:
-              - scores:
-                  percentage_rated:
-                    _gt: "0"
-              - scores:
-                  catalog_version:
-                    name:
-                      _contains: beta
+        status:
+          _in: [draft, published]
+        localteam_id:
+          admin_id:
+            _nnull: true
+        scores:
+          catalog_version:
+            name: { _eq: beta }
+          percentage_rated: { _gt: 0, _lt: 100 }
       sortField: null
-  - name: Davon noch nicht angefangen (v1.0)
+  - name: Davon noch nicht angefangen (aktuell)
     icon: null
     color: null
     show_header: true
@@ -298,17 +291,25 @@ panels:
       field: id
       function: countDistinct
       filter:
-        _and:
-          - status:
-              _neq: published
-          - _and:
-              - scores:
-                  catalog_version:
-                    name:
-                      _contains: v1.0
-              - scores:
-                  percentage_rated:
-                    _eq: "0"
+        status:
+          _in: [draft, published]
+        localteam_id:
+          admin_id:
+            _nnull: true
+        # Directus 11 ignores multi-field predicates inside _none.
+        _or:
+          - scores:
+              _none:
+                catalog_version:
+                  isCurrentFrontend: { _eq: true }
+          - scores:
+              catalog_version:
+                isCurrentFrontend: { _eq: true }
+              percentage_rated: { _null: true }
+          - scores:
+              catalog_version:
+                isCurrentFrontend: { _eq: true }
+              percentage_rated: { _lte: 0 }
       sortField: null
   - name: Davon noch nicht angefangen (beta)
     icon: null
@@ -325,19 +326,25 @@ panels:
       field: id
       function: countDistinct
       filter:
-        _and:
-          - status:
-              _neq: published
-          - _and:
-              - scores:
-                  catalog_version:
-                    name:
-                      _contains: v1.0
-              - scores:
-                  percentage_rated:
-                    _eq: "0"
-          - date_created:
-              _lt: 2025-10-28T12:00:00+01:00
+        status:
+          _in: [draft, published]
+        localteam_id:
+          admin_id:
+            _nnull: true
+        # Directus 11 ignores multi-field predicates inside _none.
+        _or:
+          - scores:
+              _none:
+                catalog_version:
+                  name: { _eq: beta }
+          - scores:
+              catalog_version:
+                name: { _eq: beta }
+              percentage_rated: { _null: true }
+          - scores:
+              catalog_version:
+                name: { _eq: beta }
+              percentage_rated: { _lte: 0 }
       sortField: null
   - name: Davon gegründet vor ->
     icon: null
@@ -354,19 +361,27 @@ panels:
       field: id
       function: countDistinct
       filter:
-        _and:
-          - status:
-              _neq: published
-          - date_created:
-              _lt: "{{ inactivity_cutoff }}"
-          - _and:
-              - scores:
-                  catalog_version:
-                    name:
-                      _contains: v1.0
-              - scores:
-                  percentage_rated:
-                    _eq: "0"
+        status:
+          _in: [draft, published]
+        localteam_id:
+          admin_id:
+            _nnull: true
+        date_created:
+          _lt: "{{ inactivity_cutoff }}"
+        # Directus 11 ignores multi-field predicates inside _none.
+        _or:
+          - scores:
+              _none:
+                catalog_version:
+                  isCurrentFrontend: { _eq: true }
+          - scores:
+              catalog_version:
+                isCurrentFrontend: { _eq: true }
+              percentage_rated: { _null: true }
+          - scores:
+              catalog_version:
+                isCurrentFrontend: { _eq: true }
+              percentage_rated: { _lte: 0 }
       sortField: null
   - name: Inaktiv seit...
     icon: null

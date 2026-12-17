@@ -228,6 +228,21 @@ zero is a score and displays an empty meter.
 References: [measure details](../src/frontend/components/StaticMeasureDetails.vue),
 [indicator](../src/frontend/components/FeasibilityBarChart.vue).
 
+## Rating history, practice and project discovery
+
+Show the last substantive assessment date only when there is a verified edit
+for the visible catalogue. Place the same compact history above the sector
+accordions on both layouts. Use translated direction labels and the original
+rating markers with text so changes remain understandable without colour.
+Show three entries initially and offer a disclosure for up to ten.
+
+The practice action in the measures header opens an inline example above the
+filters. Keep the exercise separate from real assessments. Use native radio
+controls, visible focus, announced hints and a focusable completion heading.
+On project details, keep the existing return navigation and place the canonical
+similar and contrasting project links after the article. Omit a link when its
+recommendation is unavailable.
+
 ## Standard page heroes
 
 - Do not pair a large heading with a decorative small all-caps eyebrow/overline above it. Start with the heading; put useful context in the introduction instead.

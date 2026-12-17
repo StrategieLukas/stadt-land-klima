@@ -39,9 +39,9 @@
           </p>
         </div>
       </div>
-      <p class="mt-0 mb-4 text-center text-xs">
+      <p v-if="municipalityScore.assessedAt" class="mt-0 mb-4 text-center text-xs">
         <ClientOnly>
-          {{ $t("municipalities.last_updated_at") + formatLastUpdated(municipality.date_updated ?? "", $locale) }}
+          {{ $t("municipalities.assessed_at") + " " + formatLastUpdated(municipalityScore.assessedAt, $locale) }}
         </ClientOnly>
       </p>
 
@@ -78,6 +78,11 @@
 
       <MunicipalityDetailActions :score="municipalityScore" class="mb-4" />
 
+      <MunicipalityRatingChanges
+        v-if="municipalityScore.changes?.length"
+        :changes="municipalityScore.changes"
+        :ratings="ratingsBySector"
+      />
       <DetailMunicipalitySectorCards :municipality-score="municipalityScore" :ratings-by-sector="ratingsBySector" />
 
       <!-- Mobile: Associated Projects Link -->
@@ -170,6 +175,11 @@
           </div>
         </div>
 
+        <MunicipalityRatingChanges
+          v-if="municipalityScore.changes?.length"
+          :changes="municipalityScore.changes"
+          :ratings="ratingsBySector"
+        />
         <DetailMunicipalitySectorCards :municipality-score="municipalityScore" :ratings-by-sector="ratingsBySector" />
       </div>
 
@@ -240,7 +250,7 @@
           </div>
 
           <!-- Last Update Info -->
-          <div v-if="municipality?.date_updated" class="rounded-xs p-2 shadow-list md:px-4">
+          <div v-if="municipalityScore.assessedAt" class="rounded-xs p-2 shadow-list md:px-4">
             <div class="flex items-center gap-2 text-sm text-gray-600">
               <img
                 src="~/assets/icons/icon_info.svg"
@@ -254,7 +264,7 @@
               />
               <ClientOnly>
                 <span>{{
-                  $t("municipalities.last_updated_at") + formatLastUpdated(municipality.date_updated ?? "", $locale)
+                  $t("municipalities.assessed_at") + " " + formatLastUpdated(municipalityScore.assessedAt, $locale)
                 }}</span>
               </ClientOnly>
             </div>

@@ -1,4 +1,10 @@
 import assert from "node:assert/strict";
+import { participationCounts } from "../../../src/frontend/server/utils/municipalityParticipation.ts";
+import {
+  ProjectSignals,
+  recommendProjects,
+  isProjectDestination,
+} from "../../../src/frontend/server/utils/projectRecommendations.ts";
 import { test } from "node:test";
 import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
@@ -11,6 +17,7 @@ import {
 import { municipalityRanks } from "../../../src/directus/extensions/hook-calc-score-and-ranks/src/ranks.ts";
 import {
   historyFingerprint,
+  markAssessmentEdit,
   recordRatingHistory,
 } from "../../../src/directus/extensions/hook-calc-score-and-ranks/src/history.ts";
 import { sectorPreviewSvg } from "../../../src/frontend/server/utils/sectorPreview.ts";
@@ -68,6 +75,112 @@ test("canonical ranks exclude drafts and incomplete assessments, compare numeric
   );
 });
 
+test("participation includes partial percentages below one, counts each municipality once and exposes only grouped totals", () => {
+  const counts = participationCounts(
+    [
+      { id: "first", state: "A", population: 100000 },
+      { id: "second", state: "A", municipality_type: "big_city" },
+      { id: "third", state: "B", population: 99999 },
+      { id: "missing", state: "B", population: 1 },
+    ],
+    [
+      { municipality: "first", percentage_rated: 0.01 },
+      { municipality: "second", percentage_rated: 100 },
+      { municipality: "second", percentage_rated: 75 },
+      { municipality: "third", percentage_rated: null },
+      { municipality: "ineligible", percentage_rated: 100 },
+    ],
+  );
+  assert.deepEqual(counts, [
+    { state: "A", type: "big_city", total: 2, completed: 1, inProgress: 1 },
+    { state: "B", type: "small_city", total: 2, completed: 0, inProgress: 0 },
+  ]);
+});
+
+test("dashboard progress predicates scope each percentage to the same catalogue and require an administrator", () => {
+  const yaml = frontend("yaml");
+  const dashboard = yaml.parse(
+    readFileSync(new URL("../../../src/directus/dashboards/Allgemein.yaml", import.meta.url), "utf8"),
+  );
+  for (const catalog of ["aktuell", "beta"]) {
+    const catalog_version = catalog === "beta" ? { name: { _eq: "beta" } } : { isCurrentFrontend: { _eq: true } };
+    function progressFilter(state: string) {
+      const { filter } = dashboard.panels.find(
+        (p: { name: string }) => p.name === `Davon ${state} (${catalog})`,
+      ).options;
+      assert.deepEqual(filter.localteam_id, { admin_id: { _nnull: true } });
+      assert.deepEqual(filter.status, { _in: ["draft", "published"] });
+      return filter;
+    }
+    assert.deepEqual(progressFilter("fertig").scores, { catalog_version, percentage_rated: { _gte: 100 } });
+    assert.deepEqual(progressFilter("in Arbeit").scores, { catalog_version, percentage_rated: { _gt: 0, _lt: 100 } });
+    assert.deepEqual(progressFilter("noch nicht angefangen")._or, [
+      { scores: { _none: { catalog_version } } },
+      { scores: { catalog_version, percentage_rated: { _null: true } } },
+      { scores: { catalog_version, percentage_rated: { _lte: 0 } } },
+    ]);
+  }
+});
+
+test("project recommendations select distinct published neighbours and alternatives using real metadata", () => {
+  const project = (slug: string, more = {}) => ProjectSignals.parse({ slug, status: "published", ...more });
+  const seed = project("seed", {
+    sectors: ["solar"],
+    state: "A",
+    organisation: 12,
+    public_impact_effects: ["role_model"],
+  });
+  const same = project("same", { sectors: ["solar"] });
+  const impact = project("impact", { public_impact_effects: ["role_model"] });
+  const organisation = project("team", { organisation: 12 });
+  const other = project("other", { sectors: ["mobility"] });
+  const preview = project("preview", { profile_stage: "preview", sectors: ["solar"] });
+  const pool = [seed, seed, same, impact, organisation, other, preview, project("empty")];
+  assert.deepEqual(
+    recommendProjects("seed", pool, () => 0.6),
+    { similar: "same", different: "other" },
+  );
+  assert.equal(recommendProjects("seed", pool, () => 0.99).similar, "team");
+  assert.equal(recommendProjects("seed", [seed, impact]).similar, "impact");
+  assert.deepEqual(recommendProjects("seed", [seed, preview, project("empty")]), { similar: null, different: null });
+  assert.deepEqual(recommendProjects("unknown", pool), { similar: null, different: null });
+  assert.deepEqual(
+    [same, preview, project("submit"), project("tours")].filter(isProjectDestination).map((row) => row.slug),
+    ["same"],
+  );
+  assert(!ProjectSignals.safeParse({ ...seed, status: "draft" }).success);
+  assert(!ProjectSignals.safeParse({ ...seed, slug: "../register" }).success);
+});
+
+test("the assessment filter rejects injected dates and tracks real edits through review", async () => {
+  const context = {
+    getSchema: async () => ({
+      collections: { ratings_measures: { fields: { assessment_edited_at: {}, rating_cleared_at: {} } } },
+    }),
+    services: {
+      ItemsService: class {
+        async readByQuery() {
+          return [{ rating: "0.5", source: "same" }];
+        }
+      },
+    },
+  } as unknown as Parameters<typeof markAssessmentEdit>[3];
+  async function edit(payload: Record<string, unknown>, keys = ["one"]) {
+    await markAssessmentEdit(payload, keys, undefined, context);
+    return payload;
+  }
+  assert.deepEqual(
+    await edit({ internal_note: "hidden", assessment_edited_at: "forged", rating_cleared_at: "forged" }),
+    { internal_note: "hidden" },
+  );
+  assert.equal((await edit({ rating: 0.5, source: "same" })).assessment_edited_at, undefined);
+  assert.ok((await edit({ source: "new" })).assessment_edited_at);
+  assert.ok((await edit({ rating: "0" }, [])).assessment_edited_at);
+  assert.ok((await edit({ rating: null })).rating_cleared_at);
+  assert.equal((await edit({ rating: "1" })).is_correction, false);
+  assert.equal((await edit({ rating: "1", is_correction: true })).is_correction, true);
+});
+
 test("assessment history seeds once, retains future changes and ignores metadata and unpublished assessments", async () => {
   const score = {
     id: "score",
@@ -87,6 +200,7 @@ test("assessment history seeds once, retains future changes and ignores metadata
     source: null,
     why_not_applicable: null,
     date_updated: "2026-01-02T12:00:00Z",
+    assessment_edited_at: null as string | null,
     date_created: null,
     measure_id: { id: "measure", sector: "energy", weight: "1" },
   };
@@ -114,6 +228,8 @@ test("assessment history seeds once, retains future changes and ignores metadata
   assert.equal(entries[0]?.kind, "initial");
   assert.equal(entries[0]?.occurred_at, "2026-01-02T12:00:00.000Z");
   assert.equal(entries[0]?.previous_total, null);
+  assert.equal(entries[0]?.assessed_at, null);
+  assert.equal(entries[0]?.measure_changes, null);
   const fingerprint = historyFingerprint(score, [rating]);
   rating.date_updated = "2026-01-03T12:00:00Z";
   score.date_updated = "2026-01-03T12:00:00Z";
@@ -124,8 +240,12 @@ test("assessment history seeds once, retains future changes and ignores metadata
   await recordRatingHistory(context);
   assert.equal(entries.length, 2);
   assert.equal(entries[1]?.previous_total, 50);
+  assert.equal(entries[1]?.assessed_at, "2026-01-03T12:00:00.000Z");
+  assert.equal(entries[1]?.measure_changes, null);
+  assert(!JSON.stringify(entries).includes("Revised published text"));
   score.score_total = 60;
   rating.rating = "0.6";
+  rating.assessment_edited_at = "2026-01-04T09:00:00Z";
   rating.date_updated = "2026-01-04T12:00:00Z";
   await recordRatingHistory(context);
   score.score_total = 50;
@@ -136,6 +256,12 @@ test("assessment history seeds once, retains future changes and ignores metadata
     entries.map((entry) => entry.score_total),
     [50, 50, 60, 50],
   );
+  assert.deepEqual(entries[2]?.measure_changes, [
+    { measure: "measure", before: 0.5, after: 0.6, at: "2026-01-04T09:00:00.000Z" },
+  ]);
+  assert.deepEqual(entries[3]?.measure_changes, [
+    { measure: "measure", before: 0.6, after: 0.5, at: "2026-01-05T12:00:00.000Z" },
+  ]);
   score.published = false;
   rating.current_progress = "Secret";
   await recordRatingHistory(context);
@@ -145,6 +271,30 @@ test("assessment history seeds once, retains future changes and ignores metadata
   assert.equal(entries[4]?.kind, "published");
   assert.equal(entries[0]?.score_total, 50);
   assert.ok(entries.every((entry) => !JSON.stringify(entry).includes("Secret")));
+  score.date_updated = "2026-01-06T12:00:00Z";
+  await recordRatingHistory(context, {}, "published");
+  assert.equal(entries.at(-1)?.assessed_at, null);
+  assert.equal(entries.at(-1)?.measure_changes, null);
+  Object.assign(rating, { rating: "0", is_correction: true });
+  await recordRatingHistory(context);
+  assert.equal(entries.at(-1)?.measure_changes, null);
+  Object.assign(rating, { rating: "1", is_correction: false });
+  await recordRatingHistory(context);
+  assert.deepEqual(entries.at(-1)?.measure_changes, [
+    { measure: "measure", before: 0, after: 1, at: "2026-01-05T12:00:00.000Z" },
+  ]);
+  Object.assign(rating, { rating: null, applicable: false });
+  await recordRatingHistory(context);
+  assert.equal(entries.at(-1)?.measure_changes, null);
+  Object.assign(rating, { rating: "1", applicable: true });
+  await recordRatingHistory(context);
+  assert.equal(entries.at(-1)?.measure_changes, null);
+  Object.assign(rating, { rating: "0", rating_cleared_at: "2026-01-05T18:00:00Z" });
+  await recordRatingHistory(context);
+  assert.equal(entries.at(-1)?.measure_changes, null, "An unpublished reset breaks the comparison");
+  rating.measure_id.weight = "2";
+  await recordRatingHistory(context);
+  assert.equal(entries.at(-1)?.assessed_at, null);
 });
 
 function publicHistory(rows: unknown[], allowed = true) {

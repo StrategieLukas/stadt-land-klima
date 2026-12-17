@@ -32,7 +32,11 @@
         />
       </div>
       <p class="mt-4 min-h-4 text-xs text-gray-400">
-        <ClientOnly>{{ $t("municipalities.last_updated_at") + lastUpdatedAtStr }}</ClientOnly>
+        <ClientOnly
+          ><span v-if="lastUpdatedAtStr"
+            >{{ $t("municipalities.assessed_at") }} {{ lastUpdatedAtStr }}</span
+          ></ClientOnly
+        >
       </p>
     </header>
 
@@ -571,13 +575,7 @@ function getSublist(condition: (score: NonNullable<typeof municipalityScores.val
 }
 
 const lastUpdatedAtStr = computed(() => {
-  const scores = municipalityScores.value;
-  if (scores.length === 0) return "";
-
-  const latest = scores.reduce((latest, score) => {
-    const updated = score.municipality.date_updated;
-    return updated && updated > latest ? updated : latest;
-  }, "");
+  const latest = rankingData.value?.assessedAt;
   if (!latest) return "";
 
   const lastUpdatedAt = new Date(latest);

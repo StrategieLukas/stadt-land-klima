@@ -842,6 +842,24 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
         await page.locator('a[href="/measures"]').first().click();
         await page.waitForURL((url) => url.pathname === "/measures" && Boolean(url.searchParams.get("v")));
         await waitForHydration(page);
+        const practiceToggle = page.locator('button[aria-controls="rating-practice"]');
+        await practiceToggle.click();
+        await page.locator('button[aria-controls="rating-practice"][aria-expanded="true"]').waitFor();
+        const practice = page.getByTestId("practice");
+        const choices = practice.getByRole("radio");
+        await choices.last().check();
+        await practice.getByRole("button").click();
+        assertIncludes(
+          await practice.getByRole("status").innerText(),
+          "Bewilligtes Geld",
+          "Premature credit gets a hint",
+        );
+        await choices.nth(1).check();
+        await practice.getByRole("button").click();
+        await practice.getByRole("heading", { name: /Geschafft/ }).waitFor();
+        await practice.getByRole("button", { name: "Noch einmal üben" }).click();
+        assert(!(await choices.nth(1).isChecked()), "Replay clears practice answers");
+        await practiceToggle.click();
         await page.evaluate(() => {
           (window as unknown as Record<string, unknown>).publicNavigationMarker = true;
         });

@@ -9,6 +9,7 @@ import {
   MunicipalityPageSchema,
   MeasureSchema,
   RatingSchema,
+  RatingChangeSchema,
   ScoreSchema,
 } from "~/shared/contracts/municipality";
 import { sectorsForMeasures, UNASSIGNED_SECTOR } from "~/shared/contracts/sectors";
@@ -123,6 +124,52 @@ export function catalogForRequest(catalogs: Catalog[], name: unknown, preview: b
   return selected;
 }
 
+function publishedHistoryScope(catalog: string, score?: string) {
+  return {
+    ...(score ? { id: { _eq: score } } : {}),
+    published: { _eq: true },
+    percentage_rated: { _gte: 100 },
+    municipality: { status: { _eq: "published" } },
+    catalog_version: { id: { _eq: catalog }, hidden: { _eq: false } },
+  };
+}
+
+export async function latestAssessment(client: Client, catalog: string, score?: string) {
+  const rows = await client.request(
+    readItems("municipality_rating_updates", {
+      filter: { score: publishedHistoryScope(catalog, score), assessed_at: { _nnull: true } },
+      fields: ["assessed_at"],
+      sort: ["-assessed_at"],
+      limit: 1,
+    }),
+  );
+  return parseCms(z.array(z.object({ assessed_at: z.iso.datetime({ offset: true }) })), rows)[0]?.assessed_at ?? null;
+}
+
+async function recentRatingChanges(client: Client, catalog: string, score: string) {
+  const rows = await client.request(
+    readItems("municipality_rating_updates", {
+      filter: {
+        score: publishedHistoryScope(catalog, score),
+        measure_changes: { _nnull: true },
+        assessed_at: { _nnull: true },
+      },
+      fields: ["measure_changes"],
+      sort: ["-assessed_at", "-id"],
+      limit: 10,
+    }),
+  );
+  const entries = parseCms(
+    z.array(
+      z.object({
+        measure_changes: z.array(RatingChangeSchema).max(500),
+      }),
+    ),
+    rows,
+  );
+  return entries.flatMap((row) => row.measure_changes).sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+}
+
 export async function loadMunicipalityPageData(
   client: Client,
   slug: string,
@@ -180,7 +227,8 @@ export async function loadMunicipalityPageData(
   }
   if (!score) return result;
 
-  const [details, measures, ratings] = await Promise.all([
+  const publicHistory = score.published && Number(score.percentage_rated) >= 100 && municipality.status === "published";
+  const [details, measures, ratings, assessedAt, changes] = await Promise.all([
     client
       .request(
         readItems("municipalities", {
@@ -214,6 +262,8 @@ export async function loadMunicipalityPageData(
           )
           .then(cmsRows)
       : Promise.resolve([]),
+    publicHistory ? latestAssessment(client, selectedCatalogVersion.id, score.id) : null,
+    publicHistory ? recentRatingChanges(client, selectedCatalogVersion.id, score.id) : [],
   ]);
   if (measures.length > 500 || ratings.length > 500) {
     throw createError({ statusCode: 502, statusMessage: "Municipality data limit exceeded" });
@@ -270,6 +320,10 @@ export async function loadMunicipalityPageData(
     directusData: {
       municipalityScore: {
         ...score,
+        assessedAt,
+        changes: changes
+          .filter((change) => ratedIds.has(change.measure) && change.before !== change.after)
+          .slice(0, 10),
         catalog_version: selectedCatalogVersion,
         municipality: {
           ...parseCms(MunicipalityDetailSchema, {

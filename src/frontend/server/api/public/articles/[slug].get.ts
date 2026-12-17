@@ -2,6 +2,8 @@ import { readWithOrganisationDarkLogo } from "~/server/utils/organisationLogos";
 import { cmsRows } from "~/server/utils/cmsValue";
 import { ProjectDetailSchema } from "~/shared/contracts/content";
 import { parseCms } from "~/server/utils/parseCms";
+import { recommendProjects } from "../../../utils/projectRecommendations";
+import { readProjectIndex } from "../../../utils/publicProjectIndex";
 import { readItems } from "@directus/sdk";
 import { defineEventHandler, getRouterParam, createError, setResponseHeader } from "h3";
 import { createDirectusServerClient } from "../../../utils/directusServerClient";
@@ -58,5 +60,8 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 404, statusMessage: "Article not found" });
   }
 
-  return { article: parseCms(ProjectDetailSchema, articles[0]) };
+  const article = parseCms(ProjectDetailSchema, articles[0]);
+  // An unavailable optional index must not hide a readable article.
+  const projects = await readProjectIndex(event).catch(() => []);
+  return { article, recommendations: recommendProjects(slug, projects) };
 });
