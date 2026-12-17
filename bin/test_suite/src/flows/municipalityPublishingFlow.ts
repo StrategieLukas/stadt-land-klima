@@ -153,6 +153,16 @@ export async function runMunicipalityPublishingFlow(runner: TestRunner, fixture:
             { waitUntil: "domcontentloaded" },
           );
           await page.getByText(`Vorschau: „${fixture.municipalityName}“`, { exact: true }).waitFor({ timeout: 20_000 });
+          await waitForHydration(page);
+          const sector = page
+            .locator('[name^="sector-"]:visible')
+            .filter({ has: page.locator('[name="measure-PUB-0"]') })
+            .first();
+          await sector.locator('input[name="sectors-accordion"]').check();
+          await sector.getByText("Noch nicht bewertet", { exact: true }).first().waitFor();
+          const unrated = sector.locator('[name="measure-PUB-0"]');
+          await unrated.locator('input[type="checkbox"]').check();
+          await unrated.getByText("Noch nicht bewertet", { exact: true }).waitFor();
           assert(
             !(await page.locator("body").innerText()).includes(
               "Diese Gemeinde wird aktuell durch ein Lokalteam eingerichtet",

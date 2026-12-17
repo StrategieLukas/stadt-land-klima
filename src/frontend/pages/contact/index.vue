@@ -119,6 +119,8 @@
           <span>{{ $t("feedback.notice.contact_exception") }}</span>
         </label>
 
+        <FeedbackScreenshot v-if="supportsFeedbackScreenshot(form.type)" :key="form.type" v-model="screenshot" />
+
         <!-- Name -->
         <div v-if="!isNotice || !contactException" class="mb-4">
           <label for="feedback-name" class="mb-1 block font-semibold">{{ $t("feedback.form.sender.name") }}*</label>
@@ -223,7 +225,7 @@
 
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import { FeedbackRequestSchema, FeedbackTypeSchema } from "~/shared/contracts/submissions";
+import { FeedbackRequestSchema, FeedbackTypeSchema, supportsFeedbackScreenshot } from "~/shared/contracts/submissions";
 import { routeText } from "~/shared/routeValues";
 import { captchaEventData, captchaWidgetValue, requestErrorMessage } from "~/shared/requestError";
 
@@ -259,6 +261,7 @@ const form = ref({
   contact: "",
   sendCopy: false,
 });
+const screenshot = ref<string>();
 const isNotice = computed(() => form.value.type === "illegal_content");
 const isPrivacyRequest = computed(() => form.value.type === "privacy_request");
 const noticeLocation = ref(routeText(route.query.location, 2000));
@@ -268,6 +271,7 @@ const goodFaith = ref(false);
 watch(
   () => form.value.type,
   (type, previousType) => {
+    screenshot.value = undefined;
     if (type === "localteam_join") {
       if (!form.value.title) form.value.title = joinTitle;
       if (!form.value.content) form.value.content = joinContent;
@@ -339,6 +343,7 @@ async function submitFeedback() {
   try {
     const request = FeedbackRequestSchema.safeParse({
       ...form.value,
+      ...(screenshot.value ? { screenshot: screenshot.value } : {}),
       ...(isNotice.value
         ? {
             title: form.value.title || $t("feedback.type.illegal_content"),
@@ -363,6 +368,7 @@ async function submitFeedback() {
       method: "POST",
       body: request.data,
     });
+    screenshot.value = undefined;
     successMessage.value = result.reference
       ? $t("feedback.notice.received", { ":reference": result.reference })
       : form.value.sendCopy

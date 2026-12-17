@@ -43,6 +43,11 @@
       },
       {
         "type": "interface",
+        "name": "feedback-screenshot",
+        "source": "./src/feedback-screenshot/index.ts"
+      },
+      {
+        "type": "interface",
         "name": "footer-nav-editor",
         "source": "./src/footer-nav-editor/index.ts"
       },

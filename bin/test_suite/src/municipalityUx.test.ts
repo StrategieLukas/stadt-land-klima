@@ -1,3 +1,5 @@
+import { directusUrl } from "../../../src/directus/extensions/custom-slk-interfaces/src/directus-url.ts";
+import { isUnrated } from "../../../src/frontend/shared/ratingIcons.js";
 import assert from "node:assert/strict";
 import { participationCounts } from "../../../src/frontend/server/utils/municipalityParticipation.ts";
 import {
@@ -406,4 +408,14 @@ test("sector social preview is a real 1200×630 PNG with bounded scores and esca
   assert.equal(png.subarray(1, 4).toString(), "PNG");
   assert.equal(png.readUInt32BE(16), 1200);
   assert.equal(png.readUInt32BE(20), 630);
+});
+
+test("municipality previews use the CMS asset origin and distinguish missing ratings from zero and N/A", () => {
+  for (const baseURL of ["/backend", "https://cms.example.org", "https://cms.example.org/backend"]) {
+    assert.equal(directusUrl({ defaults: { baseURL: baseURL + "/" } }, "assets/id"), baseURL + "/assets/id");
+  }
+  assert(isUnrated({ rating: null, applicable: null }));
+  assert(isUnrated({ rating: null, applicable: true }));
+  assert(!isUnrated({ rating: null, applicable: false }));
+  assert(!isUnrated({ rating: 0, applicable: true }));
 });

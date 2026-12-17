@@ -6,6 +6,7 @@
         v-if="municipality?.description"
         type="checkbox"
         name="municipality-description"
+        :aria-label="$t('municipality.municipality_info')"
         autocomplete="off"
         :checked="true"
       />
@@ -41,10 +42,26 @@
       <div v-if="municipality?.description" class="collapse-content px-6 pb-4">
         <div
           class="has-long-links prose prose-sm max-w-none"
-          v-html="sanitizeHtml(renderMarkdown(municipality.description))"
+          v-html="
+            sanitizeHtml(renderMarkdown(municipality.description), { allowedAttributes: markdownAllowedAttributes })
+          "
         ></div>
       </div>
     </div>
+
+    <figure v-if="teaser" class="px-6 pb-4">
+      <img
+        :key="teaser"
+        :src="teaser"
+        alt=""
+        loading="lazy"
+        class="aspect-video w-full rounded-xs object-cover"
+        @error="failedTeaser = ($event.target as HTMLImageElement).getAttribute('src')"
+      />
+      <figcaption v-if="municipality.image_credits" class="mt-1 text-xs wrap-anywhere text-mid-gray">
+        {{ municipality.image_credits }}
+      </figcaption>
+    </figure>
 
     <!-- Info grid (always visible, outside collapse) -->
     <!-- Berlin and Hamburg are the only states which have one municipality (Bremen has Bremen and Bremerhaven) -->
@@ -161,6 +178,7 @@
 <script setup lang="ts">
 import type { Municipality, MunicipalityScore } from "~/types/components/municipality";
 
+import { cmsImageUrl } from "~/shared/webImage";
 import majorCity from "~/assets/images/major-city-dark.svg?raw";
 import minorCity from "~/assets/images/minor-city-dark.svg?raw";
 import MarkdownIt from "markdown-it";
@@ -192,9 +210,7 @@ const markdownAllowedAttributes = {
 };
 
 function renderMarkdown(value: string | null | undefined) {
-  return sanitizeHtml(md.render(value || ""), {
-    allowedAttributes: markdownAllowedAttributes,
-  });
+  return md.render((value || "").replace(/<br\s*\/?>/gi, "\n"));
 }
 
 const props = defineProps<{
@@ -204,6 +220,14 @@ const props = defineProps<{
 }>();
 
 const municipality = computed(() => props.municipality);
+const { clientDirectusUrl } = useRuntimeConfig().public;
+const failedTeaser = ref<string | null>(null);
+const teaser = computed(() => {
+  const id = municipality.value.image;
+  if (!id) return null;
+  const url = cmsImageUrl(clientDirectusUrl, id, 800);
+  return url === failedTeaser.value ? null : url;
+});
 
 onMounted(async () => {
   MunicipalitySvg.value = await overwriteSvgStyles(

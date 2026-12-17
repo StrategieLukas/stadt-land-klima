@@ -48,6 +48,10 @@
             {{ $t(rating === null ? "measure_rating.not_applicable_caption" : `measure_rating.${rating}_caption`) }}
           </div>
         </li>
+        <li v-if="sectorRatings?.some(isUnrated)" class="flex min-h-14 flex-col items-center">
+          <img src="~/assets/icons/icon_location.svg" alt="" class="h-8 w-5 opacity-40" />
+          <span class="text-xs leading-tight sm:text-sm">{{ $t("administrative_areas.not_rated_yet") }}</span>
+        </li>
       </ul>
       <ul class="mb-8">
         <li v-for="item in sectorRatings" :key="item.id">
@@ -75,10 +79,16 @@
               <div class="shrink-0">
                 <img
                   v-if="isUnrated(item)"
+                  :alt="$t('administrative_areas.not_rated_yet')"
                   src="~/assets/icons/icon_location.svg"
                   class="my-auto h-auto w-5 opacity-40"
                 />
-                <img v-else :src="ratingIcons[ratingIndex(item.rating) ?? 'null']" class="my-auto h-auto w-5" />
+                <img
+                  v-else
+                  :src="ratingIcons[ratingIndex(item.rating) ?? 'null']"
+                  :alt="item.applicable === false ? $t('measure_rating.not_applicable_caption') : ''"
+                  class="my-auto h-auto w-5"
+                />
               </div>
 
               <h3
@@ -112,24 +122,15 @@
 </template>
 
 <script setup lang="ts">
-import type { MeasureRating, MunicipalityScore, RatingsBySector } from "~/types/components/municipality";
+import type { MunicipalityScore, RatingsBySector } from "~/types/components/municipality";
 
 import type { PropType } from "vue";
 
-import ratingIcons, { ratingIndex } from "~/shared/ratingIcons";
+import ratingIcons, { ratingIndex, isUnrated } from "~/shared/ratingIcons";
 import { getRatingDecimalColor } from "~/shared/utils";
 import ProgressBar from "~/components/ProgressBar.vue";
 import MeasureDetails from "~/components/MeasureDetails.vue";
 import { reactive, computed, onMounted, nextTick, watch } from "vue";
-
-/**
- * True when a measure has not yet been rated AND is not explicitly marked as not-applicable.
- * Contrast: applicable===false = "nicht anwendbar" (N/A, gray) — a deliberate decision.
- * Unrated items get an inactive/faded look while remaining openable.
- */
-function isUnrated(item: MeasureRating) {
-  return item.rating === null && item.applicable !== false;
-}
 
 // Track which collapses are open
 const openItems = reactive<Record<string, boolean>>({});
