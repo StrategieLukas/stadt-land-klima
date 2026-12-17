@@ -208,6 +208,16 @@ is the only one available. Other counts and longer labels use the slice midpoint
 Keep the ring opening aligned with the 58% chart diameter. See the [polar ring](../src/frontend/components/RingPolar.client.vue)
 and its [layout](../src/frontend/utils/polarRing.ts).
 
+The municipality summary and election checklist PDFs use the same polar ring
+layout, sector order, light-theme colours and square-root scaling. Keep the
+large cover diagram and the compact table diagram aligned. Fit label lines
+inside their slots with the bundled Roboto Condensed font. Use the transparent
+sector artwork in dark ink, with the regular icon as a fallback. The table
+keeps its own report order and regular artwork. Centre the rank inside the pin.
+Reserve a column for the QR code so long municipality URLs wrap beside it.
+See the [PDF sector data](../src/directus/extensions/endpoint-pdf-service/src/polarChart.ts)
+and [Typst chart](../src/directus/extensions/endpoint-pdf-service/typst/visualization/circular_barplot.typ).
+
 Sector cards retain the original SVG artwork where configured and use the
 transparent themed mask for dark variants. The ring and cards share a
 [local SVG mask](../src/frontend/components/ThemedSectorIcon.vue) with the CMS

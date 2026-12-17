@@ -665,7 +665,7 @@ export default (
 
   // Run initial sync at startup — all context variables are in scope here
   syncAllMunicipalityScores({ services, getSchema, logger })
-    .then(() => recordRatingHistory(extensionContext, {}, "initial"))
+    .then(() => recordRatingHistory(extensionContext, {}, "startup"))
     .catch((err: unknown) => {
       extensionError(logger, "directus.score_initialization.failed", err);
     });

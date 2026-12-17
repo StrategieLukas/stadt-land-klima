@@ -5,9 +5,6 @@
 
 #let Pin = read("/slk_resources/Pin.svg")
 
-#let height = 400;
-#let width = height;
-
 #let item_ranking(
     municipalityScore,
     unit,
@@ -58,7 +55,12 @@
             fit: "contain",
           ),
         )
-        *#place(center + top, text(str(ranking), size: heading_size))*
+        // Centre the rank inside the pin even when it has multiple digits.
+        #let digits = str(ranking)
+        #place(center + top, dy: 2.1 * unit,
+          circle(radius: 1.6 * unit, fill: white, inset: 0pt,
+            align(center + horizon, text(digits, weight: "bold", size: calc.min(2.4, 4.8 / digits.len()) * unit))))
+
       ],
       [
       #context[
@@ -79,38 +81,21 @@
     // Spacer
     #v(2*unit)
 
-    // Circular Barplot
-    #align(
-      center,
-      circular_barplot.draw(
-        municipalityScore,
-        img_height: .87*height,
-        img_width: .87*width,
-        unit: 0.08*unit,
-        area_scale: true,
-        auxiliaryCircles: false,
+    #align(center, circular_barplot.draw(municipalityScore, unit: if show_qr_code { 0.1 * unit } else { 0.086 * unit }))
+    #v(unit)
+
+    #let updated = text("Letzte Aktualisierung: " + last_updated, size: 1.2*unit)
+    #if show_qr_code {
+      let url = "https://www.stadt-land-klima.de/municipalities/" + municipalityScore.municipality.slug
+      grid(
+        columns: (1fr, 6*unit),
+        column-gutter: 1.5*unit,
+        align: center + horizon,
+        [#updated #parbreak() #link(url)],
+        qr-code(url, width: 6*unit, height: auto, alt: url, quiet-zone: false),
       )
-    )
-
-    // Last updated
-    #align(center, text("Letzte Aktualisierung: " + last_updated, size: 1.2*unit))
-
-    #let url = "https://www.stadt-land-klima.de/municipalities/" + municipalityScore.municipality.slug
-    // QR Code
-    #if show_qr_code [
-      #place(right + bottom,
-        [
-          #qr-code(
-            url,
-            width: 6*unit,
-            height: auto,
-            alt: url,
-            quiet-zone: false,
-          )
-        ]
-      )
-      #link(url)
-    ]
-
+    } else {
+      align(center, updated)
+    }
   ]
 ]

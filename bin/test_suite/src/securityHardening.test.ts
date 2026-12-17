@@ -1,4 +1,5 @@
 import * as searchDocumentContent from "../../../src/frontend/shared/searchDocumentContent.js";
+import * as polarChart from "../../../src/directus/extensions/endpoint-pdf-service/src/polarChart.ts";
 import * as pdfFilename from "../../../src/directus/extensions/endpoint-pdf-service/src/filename.ts";
 import * as municipalityClassification from "../../../src/frontend/shared/municipalityClassification.ts";
 import { loggingModule } from "./lib/loggingModules.js";
@@ -526,6 +527,7 @@ test("PDF compilation passes a native kill timeout and bounded binary buffers to
     "src/directus/extensions/endpoint-pdf-service/src/index.ts",
     {
       "./filename.ts": pdfFilename,
+      "./polarChart.ts": polarChart,
       "../../shared/sectorIcon.ts": { readSectorIcon: async () => null },
       child_process: {
         execFile: (...args: unknown[]) => {
@@ -1193,6 +1195,7 @@ test("PDF report data refuses unpublished/incomplete assessments and reads only 
     "src/directus/extensions/endpoint-pdf-service/src/index.ts",
     {
       "./filename.ts": pdfFilename,
+      "./polarChart.ts": polarChart,
       "../../shared/sectorIcon.ts": { readSectorIcon: async () => null },
       "html-to-text": { convert: (value: unknown) => value },
     },
@@ -1214,7 +1217,8 @@ test("PDF report data refuses unpublished/incomplete assessments and reads only 
       if (this.collection === "measures")
         return [
           { id: "measure", sector_id: null },
-          { id: "missing-icon", sector_id: { id: "new-sector", title: "Test", sort: null, icon: null } },
+          { id: "another", sector_id: { id: "other-sector", slug: "b", title: "Another", sort: null, icon: null } },
+          { id: "missing-icon", sector_id: { id: "new-sector", slug: "a", title: "Test", sort: null, icon: null } },
         ];
       return [{ measure_id: "measure", rating: 1, applicable: true, date_updated: "2026-01-01" }];
     }
@@ -1226,7 +1230,12 @@ test("PDF report data refuses unpublished/incomplete assessments and reads only 
       ItemsService,
     );
   const [report, groups] = await read();
-  assert.equal(report.sectors.length, 1);
+  assert.equal(report.sectors.length, 2);
+  assert.equal(report.sectors[0].id, "new-sector", "Tied sector positions follow the same slug order as the website");
+  assert.equal(report.sectors[0].outline, null);
+  assert.equal(report.sectors[0].ring.lines[0], "Test");
+  const sectorFields = commands.find((command) => command.collection === "measures")!.query.fields;
+  assert.ok(sectorFields.includes("sector_id.icon_dark.filename_disk"));
   assert.equal(report.sectors[0].score, 0);
   assert.equal(report.sectors[0].icon, null);
   assert.equal(groups.unassigned[0].measure_id, "measure");

@@ -183,7 +183,7 @@ test("the assessment filter rejects injected dates and tracks real edits through
   assert.equal((await edit({ rating: "1", is_correction: true })).is_correction, true);
 });
 
-test("assessment history seeds once, retains future changes and ignores metadata and unpublished assessments", async () => {
+function assessmentFixture() {
   const score = {
     id: "score",
     published: true,
@@ -196,7 +196,8 @@ test("assessment history seeds once, retains future changes and ignores metadata
   };
   const rating = {
     id: "rating",
-    rating: "0.5",
+    rating: "0.5" as string | null,
+    rating_cleared_at: null as string | null,
     applicable: true,
     current_progress: "Published text",
     source: null,
@@ -215,6 +216,15 @@ test("assessment history seeds once, retains future changes and ignores metadata
       if (query.filter.event_key) return entries.filter((entry) => entry.event_key === query.filter.event_key._eq);
       return entries.slice(-1);
     }
+    async updateOne(id: string, patch: Record<string, unknown>, options: { emitEvents: boolean }) {
+      assert.equal(this.collection, "municipality_rating_updates");
+      assert.deepEqual(Object.keys(patch), ["assessment_snapshot"]);
+      assert.equal(options.emitEvents, false);
+      Object.assign(
+        entries.find((entry) => entry.id === id)!,
+        patch,
+      );
+    }
     async createOne(entry: Record<string, any>) {
       entries.push({ ...entry, id: String(entries.length + 1) });
     }
@@ -224,6 +234,59 @@ test("assessment history seeds once, retains future changes and ignores metadata
     services: { ItemsService },
     getSchema: async () => ({ collections: { municipality_rating_updates: {} } }),
   } as unknown as Context;
+  return { score, rating, entries, context };
+}
+
+test("restoring an identical assessment resumes comparisons without a public history entry", async () => {
+  for (const mode of ["update", "startup"] as const) {
+    const { score, rating, entries, context } = assessmentFixture();
+    await recordRatingHistory(context, {}, "initial");
+    const { assessment_snapshot: initial, ...original } = entries[0]!;
+    rating.rating = null;
+    rating.rating_cleared_at = "2026-01-03T09:00:00Z";
+    score.percentage_rated = 50;
+    await recordRatingHistory(context);
+    assert.equal(entries.length, 1);
+    assert.equal(initial.measure.cleared, null);
+
+    rating.rating = "0.5";
+    rating.assessment_edited_at = "2026-01-04T09:00:00Z";
+    score.percentage_rated = 100;
+    await recordRatingHistory(context, {}, mode);
+    await recordRatingHistory(context, {}, mode);
+    assert.equal(entries.length, 1);
+    const { assessment_snapshot: restored, ...unchanged } = entries[0]!;
+    assert.deepEqual(unchanged, original);
+    assert.equal(restored.measure.cleared, rating.rating_cleared_at);
+
+    rating.rating = "0.75";
+    rating.assessment_edited_at = "2026-01-05T09:00:00Z";
+    score.score_total = 75;
+    await recordRatingHistory(context);
+    await recordRatingHistory(context);
+    assert.equal(entries.length, 2);
+    assert.deepEqual(entries[1]?.measure_changes, [
+      { measure: "measure", before: 0.5, after: 0.75, at: "2026-01-05T09:00:00.000Z" },
+    ]);
+  }
+});
+
+test("startup never substitutes a changed assessment for a stored baseline", async () => {
+  const { score, rating, entries, context } = assessmentFixture();
+  await recordRatingHistory(context, {}, "initial");
+  const original = JSON.stringify(entries);
+  rating.rating = "0.75";
+  rating.rating_cleared_at = "2026-01-03T09:00:00Z";
+  score.score_total = 75;
+  await recordRatingHistory(context, {}, "startup");
+  assert.equal(JSON.stringify(entries), original);
+  await recordRatingHistory(context);
+  assert.equal(entries.length, 2);
+  assert.equal(entries[1]?.measure_changes, null, "A different first value after a reset is not a movement");
+});
+
+test("assessment history seeds once, retains future changes and ignores metadata and unpublished assessments", async () => {
+  const { score, rating, entries, context } = assessmentFixture();
   await recordRatingHistory(context, {}, "initial");
   await recordRatingHistory(context, {}, "initial");
   assert.equal(entries.length, 1);

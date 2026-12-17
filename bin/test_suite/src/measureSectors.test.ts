@@ -1,3 +1,5 @@
+import { reportSectors } from "../../../src/directus/extensions/endpoint-pdf-service/src/polarChart.ts";
+import { readFileSync } from "node:fs";
 import { isSquareSectorSvg } from "../../../src/directus/extensions/shared/sectorIcon.ts";
 import { calculateWahlcheckSectorScores } from "../../../src/frontend/shared/wahlcheckSectorScores.js";
 import assert from "node:assert/strict";
@@ -124,6 +126,48 @@ test("the polar ring keeps its large outline artwork and wraps complete labels a
     const angle = Math.atan2(icon.x + icon.size / 2 - 160, 160 - icon.y - icon.size / 2);
     assert.equal(Math.floor(((angle + 2 * Math.PI) % (2 * Math.PI)) / (Math.PI / 3)), index);
   }
+});
+
+test("PDF sector rings reuse the website layout and print outlines without changing the table artwork", () => {
+  const sectors = ["energy", "transport", "agriculture", "industry", "buildings", "management"].map((id, i) => {
+    const load = (suffix: string) =>
+      readFileSync(new URL(`../../../src/frontend/public/icons/icon_category_${id}${suffix}.svg`, import.meta.url));
+    return {
+      id,
+      title: id,
+      report_title: "Table " + id,
+      report_sort: 6 - i,
+      score: i * 25,
+      icon: load(""),
+      icon_dark: load("-dark"),
+    };
+  });
+  const report = reportSectors(sectors);
+  const slots = polarRingLayout(
+    sectors.map(({ title }) => ({ label: title, mask: "outline.svg" })),
+    (text) => text.length * 5,
+  );
+  assert.deepEqual(
+    report.map(({ ring }) => ring),
+    slots,
+  );
+  assert.deepEqual(
+    report.map(({ score }) => score),
+    [0, 25, 50, 75, 100, 100],
+  );
+  for (const [i, sector] of report.entries()) {
+    assert.equal(sector.id, sectors[i]!.id);
+    assert.equal(sector.report_title, "Table " + sector.id);
+    assert.deepEqual(Buffer.from(sector.icon!), sectors[i]!.icon);
+    assert.ok(isSquareSectorSvg(sector.outline!));
+    assert.match(sector.outline!, /fill: #101820/);
+    assert.match(sector.outline!, /fill: none/);
+  }
+  assert.deepEqual(reportSectors([]), []);
+  const [regular] = reportSectors([{ ...sectors[0]!, icon_dark: null }]);
+  assert.equal(regular!.outline, null);
+  assert.ok(regular!.icon);
+  assert.ok(regular!.ring.icon.size < 60);
 });
 
 test("polar labels follow the selected order, including new sectors, long translations and empty catalogues", () => {

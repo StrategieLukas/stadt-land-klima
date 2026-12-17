@@ -335,6 +335,26 @@ export async function runMunicipalityPublishingFlow(runner: TestRunner, fixture:
         changed.some((entry) => entry.id === first[0]!.id),
         "Existing entries must remain immutable",
       );
+      await admin.updateItem("ratings_measures", ratings[0]!.id, { rating: null });
+      await waitFor(
+        "incomplete assessment after clearing",
+        async () => Number((await score()).percentage_rated) === 50,
+      );
+      await admin.updateItem("ratings_measures", ratings[0]!.id, { rating: "1" });
+      await waitFor("restored private assessment baseline", async () => {
+        const [latest] = await admin.readItems<{
+          assessment_snapshot: Record<string, { row: string; cleared: string | null }>;
+        }>("municipality_rating_updates", {
+          filter: { score: { _eq: scoreId } },
+          fields: ["assessment_snapshot"],
+          sort: ["-occurred_at", "-id"],
+          limit: 1,
+        });
+        return Object.values(latest?.assessment_snapshot ?? {}).some(
+          (item) => item.row === ratings[0]!.id && !!item.cleared,
+        );
+      });
+      assertEqual((await readHistory()).length, 2, "Restoring the same rating must not create a public event");
       await admin.updateItem("ratings_measures", ratings[0]!.id, { rating: "0" });
       await waitForEntries(3);
       const movement = await detail();
