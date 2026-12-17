@@ -1,27 +1,11 @@
 #import "utils.typ" as colors
 
-/// 100²*pi = a
-/// x²*pi = a*(val/100)
-/// => x = sqrt(100*val)
-#let scale(value, area_scale: false) = (
-  if area_scale {
-    calc.sqrt(100 * value)
-  } else {
-    value
-  }
-)
-
-#let draw_slice(value,
-                position,
-                num_slices,
-                img_height,
-                img_width,
-                unit,
-                area_scale: true
-               ) = [
-  #let value = float(value);
-  #let color = colors.select_color_from_range(value);
-  #let radius = scale(value, area_scale: area_scale);
+// The chart occupies the middle 58% of the same 320-unit canvas as RingPolar.
+#let chart-radius = 92.8
+#let draw_slice(score, position, num_slices, unit) = [
+  #let value = calc.round(float(score), digits: 1)
+  #let color = colors.select_color_from_range(value)
+  #let radius = chart-radius * calc.sqrt(value / 100)
   // Split wide angles so the same cubic approximation works for one or two sectors.
   #let segments = int(calc.ceil(4 / num_slices));
   #let segment_count = num_slices * segments;
@@ -40,10 +24,10 @@
     #let p2_x = p3_x - dist * calc.sin(arc_3 + calc.pi / 2) * unit;
     #let p2_y = p3_y + dist * calc.cos(arc_3 + calc.pi / 2) * unit;
 
-    #place(dx: img_width * 0.5 * unit, dy: img_height * 0.5 * unit,
+    #place(top + left, dx: 160 * unit, dy: 160 * unit,
       curve(
         fill: color,
-        stroke: color,
+        stroke: none,
         curve.move((0 * unit, 0 * unit), relative: false),
         curve.line((p0_x, p0_y), relative: false),
         curve.cubic((p1_x, p1_y), (p2_x, p2_y), (p3_x, p3_y), relative: false),
@@ -53,51 +37,47 @@
   ]
 ]
 
-#let lines = 1pt + gray
-/// `municipalityScore`: A municipalityScore object containing `float` values for scores in the range [0.0;100.0]
-#let draw(municipalityScore,
-          img_height: 300,
-          img_width: 300,
-          unit: 1em,
-          area_scale: true,
-          auxiliaryCircles: true
-         ) = block[
-  #box(height: img_height * unit, width: img_width * unit)[
+#let draw-label(sector, unit) = context {
+  let unit = unit.to-absolute()
+  let slot = sector.ring
+  let icon = slot.icon
+  let artwork = if sector.outline != none { bytes(sector.outline) }
+    else if sector.icon != none { bytes(sector.icon) }
+  if artwork != none {
+    place(top + left, dx: icon.x * unit, dy: icon.y * unit,
+      image(artwork, format: "svg", width: icon.size * unit, height: icon.size * unit, alt: sector.title))
+  }
+  set text(font: "Roboto", fill: rgb("#101820"), size: 12 * slot.scale * unit,
+    hyphenate: false, top-edge: "bounds", bottom-edge: "baseline")
+  for (i, label) in slot.lines.enumerate() {
+    if label.trim() == "" { continue }
+    let line = box(text(label))
+    let size = measure(line)
+    let available = if "widths" in slot { slot.widths.at(i) * unit } else { 60 * unit }
+    let factor = calc.min(1, available / calc.max(0.01pt, size.width))
+    let shift = (start: 0, middle: 0.5, end: 1).at(slot.anchor)
+    place(top + left,
+      dx: (slot.x + i * slot.at("stepX", default: 0)) * unit - shift * size.width * factor,
+      dy: (slot.y + i * 15 * slot.scale) * unit - size.height * factor,
+      scale(x: factor * 100%, y: factor * 100%, origin: top + left, line))
+  }
+}
 
-    #let sectors = municipalityScore.at("sectors", default: ())
-    #let num_slices = sectors.len()
-    #if num_slices > 0 [
-      #place(center + horizon, circle(radius: 125 * unit, stroke: 47 * unit + rgb("#ededed")))
-    ]
-    #for (i, sector) in sectors.enumerate() [
-      #draw_slice(sector.score, i, num_slices, img_height, img_width, unit, area_scale: area_scale)
-      #let angle = (i + 0.5) * 2 * calc.pi / num_slices
-      #place(
-        center + horizon,
-        dx: 120 * calc.sin(angle) * unit,
-        dy: -120 * calc.cos(angle) * unit,
-        block(width: 60 * unit, align(center, text(sector.title, size: 9 * unit))),
-      )
-    ]
-
-    #for i in range(num_slices) [
-      #place(dx: img_width * 0.5 * unit, dy: img_height * 0.5 * unit,
-        line(
-          stroke: lines,
-          start: (0 * unit, 0 * unit),
-          end: (
-            100 *  calc.sin(i * 2 * calc.pi / num_slices) * unit,
-            -100 * calc.cos(i * 2 * calc.pi / num_slices) * unit,
-          ),
-        )
-      )
-    ]
-    #if auxiliaryCircles [
-      #place(center+horizon, circle(stroke: lines, radius: 100 * unit))
-      #place(center+horizon, circle(stroke: lines, radius: 80 * unit))
-      #place(center+horizon, circle(stroke: lines, radius: 60 * unit))
-      #place(center+horizon, circle(stroke: lines, radius: 40 * unit))
-      #place(center+horizon, circle(stroke: lines, radius: 20 * unit))
-    ]
-  ]
-]
+#let draw(municipalityScore, unit: 1pt) = {
+  let sectors = municipalityScore.at("sectors", default: ())
+  let count = sectors.len()
+  if count == 0 { return }
+  box(height: 320 * unit, width: 320 * unit, {
+    place(center + horizon, circle(radius: 126.4 * unit, stroke: 67.2 * unit + rgb("#e5e7eb")))
+    for (i, sector) in sectors.enumerate() {
+      draw_slice(sector.score, i, count, unit)
+    }
+    for (i, sector) in sectors.enumerate() {
+      let angle = i * 2 * calc.pi / count
+      place(top + left, dx: 160 * unit, dy: 160 * unit,
+        line(stroke: 0.85 * unit + rgb("#969696"),
+          end: (chart-radius * calc.sin(angle) * unit, -chart-radius * calc.cos(angle) * unit)))
+      draw-label(sector, unit)
+    }
+  })
+}

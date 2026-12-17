@@ -1,3 +1,4 @@
+import { reportSectors } from "./polarChart.ts";
 import { readSectorIcon } from "../../shared/sectorIcon.ts";
 import { extensionDiagnostic } from "../../shared/securityLogger.ts";
 import { municipalityType } from "../../../../frontend/shared/municipalityClassification.ts";
@@ -32,7 +33,7 @@ interface MunicipalityScore {
   date_updated: string;
   score_total: number;
   sector_scores: Record<string, number | null> | null;
-  sectors?: ReportSector[];
+  sectors?: ReturnType<typeof reportSectors>;
   percentage_rated: number;
   rank: number;
   municipality: {
@@ -50,20 +51,13 @@ interface MunicipalityScore {
 
 interface Sector {
   id: string;
+  slug: string;
   title: string;
   report_title: string | null;
   sort: number | null;
   report_sort: number | null;
   icon: Parameters<typeof readSectorIcon>[0];
-}
-
-interface ReportSector {
-  id: string;
-  title: string;
-  report_title: string;
-  report_sort: number | null;
-  score: number;
-  icon: number[] | null;
+  icon_dark: Parameters<typeof readSectorIcon>[0];
 }
 
 interface Measure {
@@ -254,12 +248,16 @@ async function fetchReportData(
         "name",
         "sector_id.id",
         "sector_id.title",
+        "sector_id.slug",
         "sector_id.report_title",
         "sector_id.sort",
         "sector_id.report_sort",
         "sector_id.icon.type",
         "sector_id.icon.storage",
         "sector_id.icon.filename_disk",
+        "sector_id.icon_dark.type",
+        "sector_id.icon_dark.storage",
+        "sector_id.icon_dark.filename_disk",
         "weight",
         "impact",
         "feasibility_political",
@@ -308,21 +306,19 @@ async function fetchReportData(
     if (sector_id) sectors.set(sector_id.id, sector_id);
   }
   const ordered = [...sectors.values()].sort(
-    (a, b) => (a.sort ?? Infinity) - (b.sort ?? Infinity) || a.title.localeCompare(b.title),
+    (a, b) => (a.sort ?? Infinity) - (b.sort ?? Infinity) || a.slug.localeCompare(b.slug),
   );
-  municipalityScore.sectors = [];
+  const uploads = process.env.STORAGE_LOCAL_ROOT || "/directus/uploads";
+  const report = [];
   for (const sector of ordered) {
-    const score = Number(municipalityScore.sector_scores?.[sector.id] ?? 0);
-    const icon = await readSectorIcon(sector.icon, process.env.STORAGE_LOCAL_ROOT || "/directus/uploads");
-    municipalityScore.sectors.push({
-      id: sector.id,
-      title: sector.title,
-      report_title: sector.report_title || sector.title,
-      report_sort: sector.report_sort,
-      score: Number.isFinite(score) ? Math.min(100, Math.max(0, score)) : 0,
-      icon: icon ? Array.from(icon) : null,
+    report.push({
+      ...sector,
+      score: Number(municipalityScore.sector_scores?.[sector.id] ?? 0),
+      icon: await readSectorIcon(sector.icon, uploads),
+      icon_dark: await readSectorIcon(sector.icon_dark, uploads),
     });
   }
+  municipalityScore.sectors = reportSectors(report);
   return [municipalityScore, sortMeasuresBySector(ratingMeasures, measures)];
 }
 

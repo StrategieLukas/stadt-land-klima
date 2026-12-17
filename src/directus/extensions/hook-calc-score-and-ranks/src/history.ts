@@ -156,13 +156,15 @@ function assessmentDelta(previous: Snapshot | null | undefined, ratings: Rating[
   return { snapshot, changes, assessedAt: latest ? new Date(latest).toISOString() : null };
 }
 
-/** Append immutable snapshots. Drafts and metadata-only changes never create events. */
+/** Append immutable public events and maintain the private comparison baseline.
+ * Drafts and metadata-only changes never create events. */
 export async function recordRatingHistory(
   context: Context,
   filter: Filter = {},
-  mode: "initial" | "update" | "published" = "update",
+  mode: "initial" | "startup" | "update" | "published" = "update",
 ): Promise<void> {
   const schema: SchemaOverview = await context.getSchema();
+  const seeding = mode === "startup" || mode === "initial";
   // During the first deployment, the importer creates the collection after startup.
   const collection = schema.collections?.municipality_rating_updates;
   if (
@@ -225,6 +227,7 @@ export async function recordRatingHistory(
         sort: ["-occurred_at", "-id"],
         limit: 1,
       });
+      // Only startup revisits existing baselines. Keep the five-minute seed pass cheap.
       if (mode === "initial" && previous?.assessment_snapshot) continue;
       const ratings: Rating[] = await ratingsService.readByQuery({
         filter: {
@@ -254,20 +257,23 @@ export async function recordRatingHistory(
       });
       const fingerprint = historyFingerprint(score, ratings);
       const { snapshot, changes, assessedAt } = assessmentDelta(previous?.assessment_snapshot, ratings);
-      if (previous && mode === "initial") {
-        // Attach a private baseline only when it exactly matches the historic event.
-        // Never reconstruct past values or dates from technical modification times.
-        if (previous.source_hash === fingerprint)
+      if (previous?.source_hash === fingerprint && mode !== "published") {
+        // Clearing an assessment can hide an incomplete score. Restoring identical
+        // content must acknowledge that reset before comparing the next real edit.
+        // Leave the public event, dates and content fingerprint untouched.
+        const baseline = previous.assessment_snapshot;
+        if (!baseline || Object.entries(snapshot).some(([id, value]) => value.cleared !== baseline[id]?.cleared))
           await history.updateOne(previous.id, { assessment_snapshot: snapshot }, { emitEvents: false });
         continue;
       }
-      if (previous?.source_hash === fingerprint && mode !== "published") continue;
+      // Never reconstruct past values or dates from a different current assessment.
+      if (previous && seeding) continue;
       const latestRating = Math.max(
         0,
         ...ratings.map((rating) => Date.parse(rating.date_updated || rating.date_created || "") || 0),
       );
       const initialDate = latestRating || Date.parse(score.date_updated || score.date_created || "") || Date.now();
-      const kind = mode === "initial" ? "initial" : mode === "published" || !previous ? "published" : "update";
+      const kind = seeding ? "initial" : mode === "published" || !previous ? "published" : "update";
       const eventKey = hash([
         score.id,
         fingerprint,
@@ -290,7 +296,7 @@ export async function recordRatingHistory(
             measure_changes: changes.length ? changes : null,
             assessed_at: assessedAt,
             kind,
-            occurred_at: new Date(mode === "initial" ? initialDate : Date.now()).toISOString(),
+            occurred_at: new Date(seeding ? initialDate : Date.now()).toISOString(),
             score_total: Number(score.score_total),
             previous_total: kind === "initial" ? null : (previous?.score_total ?? null),
             source_hash: fingerprint,
