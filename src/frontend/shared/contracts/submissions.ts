@@ -21,10 +21,13 @@ export const FeedbackTypeSchema = z.enum([
   "other",
 ]);
 export type FeedbackType = z.infer<typeof FeedbackTypeSchema>;
+export const screenshotMaxLength = 700_000;
+export const supportsFeedbackScreenshot = (type: string) => type === "bug" || type === "suggestion";
 export const FeedbackRequestSchema = z
   .strictObject({
     title: requiredText(200),
     type: FeedbackTypeSchema,
+    screenshot: z.string().min(4).max(screenshotMaxLength).optional(),
     content: requiredText(5000),
     name: z.string().trim().max(200),
     contact: z.union([email, z.literal("")]),
@@ -46,6 +49,7 @@ export const FeedbackRequestSchema = z
     altcha: captcha,
     mathChallenge,
   })
+  .refine(({ type, screenshot }) => screenshot === undefined || supportsFeedbackScreenshot(type))
   .refine(({ type, notice, name, contact }) =>
     type === "illegal_content"
       ? Boolean(notice && (notice.contactException ? !name && !contact : name && contact))

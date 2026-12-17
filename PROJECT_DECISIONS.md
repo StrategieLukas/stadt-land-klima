@@ -228,6 +228,12 @@ rollback. Commands are in [the deployment runbook](DEPLOYMENT_CHECKLIST.md).
   role. Routine notification email carries a case reference and does not carry
   the evidence. See [compliance operations](docs/COMPLIANCE_OPERATIONS.md) for
   decisions, reversible restrictions and response workflows.
+- Optional bug and suggestion screenshots stay on the restricted feedback
+  record as a read-only JPEG. The frontend scales the selected image before
+  submission. After CAPTCHA, the server verifies and re-encodes the bounded
+  image with Sharp. It never uploads the image to the asset library. The
+  general read policy lists the previous feedback fields explicitly so that
+  only feedback reviewers and administrators can access the screenshot.
 - Directus automatically assigns images uploaded without a folder to `public`.
   Their asset URLs work even before the referring content is published. Explicit
   folder selections and non-image uploads stay as supplied. Frontend-Public

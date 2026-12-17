@@ -861,9 +861,11 @@ test("contact notifications use checked server routing, keep legacy defaults and
           sender_contact: "person@example.org",
           title: "<b>Subject</b>",
           content: "<script>bad()</script>&",
+          screenshot: "screenshot-canary",
         },
       },
     });
+    assert.doesNotMatch(JSON.stringify(prepared), /screenshot-canary/);
     assert.equal(prepared.recipient, `${mailbox}@stadt-land-klima.de`, type);
     if (type === "illegal_content" || type === "privacy_request") {
       assert.match(prepared.content, /Vorgang in Directus/);
@@ -882,7 +884,27 @@ test("contact notifications use checked server routing, keep legacy defaults and
   assert.equal(condition.resolve_key, copy.key);
   assert.deepEqual(copy.options.to, ["{{$trigger.payload.sender_contact}}"]);
   for (const mail of [notification, copy]) {
+    assert.doesNotMatch(JSON.stringify(mail.options), /screenshot/);
     assert.ok(mail.options.body.includes("{{prepare_feedback_email.content}}"));
     assert.ok(!mail.options.body.includes("{{$trigger.payload."));
   }
+});
+
+test("feedback screenshots stay on private feedback records and outside general read permissions", () => {
+  const yaml = frontend("yaml");
+  const read = (file: string) => yaml.parse(readFileSync(new URL("../" + file + ".yaml", extensions), "utf8"));
+  const field = read("schema/fields/feedback/screenshot");
+  assert.equal(field.type, "text");
+  assert.equal(field.meta.interface, "feedback-screenshot");
+  assert.equal(field.meta.readonly, true);
+  assert.equal(field.meta.searchable, false);
+  const permissions = (name: string) =>
+    read("policies/" + name).permissions.filter(
+      (entry: { collection: string; action: string }) => entry.collection === "feedback" && entry.action === "read",
+    );
+  for (const policy of ["Read-Everything", "Frontend-Server", "Frontend-Public"]) {
+    for (const entry of permissions(policy))
+      assert(!entry.fields.some((key: string) => key === "*" || key === "screenshot"));
+  }
+  assert.deepEqual(permissions("Feedback-Manager")[0].permissions.type._nin, ["illegal_content", "privacy_request"]);
 });

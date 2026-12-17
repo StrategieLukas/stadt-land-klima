@@ -1,3 +1,9 @@
+import type { MeasureRating } from "../types/components/municipality.js";
+
+export function isUnrated(item: Pick<MeasureRating, "rating" | "applicable">) {
+  return item.rating === null && item.applicable !== false;
+}
+
 export default {
   4: "/icons/icon_rating_4.svg",
   3: "/icons/icon_rating_3.svg",

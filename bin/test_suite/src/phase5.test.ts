@@ -817,3 +817,36 @@ test("collection chart axes preprocessing retains visible axes without mutating 
   assert.equal(input.layer.length, 2);
   assert.equal(input.encoding.x.axis.labels, false);
 });
+
+test("municipality facts show the CMS teaser with escaped credits and preserve legacy breaks without enabling HTML", async () => {
+  const facts = (image: string | null) =>
+    render(
+      "DetailMunicipalityQuickInfoDesktop.vue",
+      {
+        municipality: {
+          image,
+          image_credits: "Photo <Credit>",
+          description: "First<br><br />Second\nThird<script>alert(1)</script>",
+        },
+      },
+      {},
+      {
+        ...Object.fromEntries(
+          readdirSync(new URL("../assets/icons/", componentRoot)).map((file) => ["assets/icons/" + file, file]),
+        ),
+        "~/assets/images/major-city-dark.svg?raw": "",
+        "~/assets/images/minor-city-dark.svg?raw": "",
+        "markdown-it": frontend("markdown-it"),
+        "sanitize-html": frontend("sanitize-html"),
+        "~/shared/utils": {},
+        "~/shared/svg-logic": {},
+      },
+      { GermanyMapIndicator: vue.defineComponent({ render: () => null }) },
+    );
+  const html = await facts("picture");
+  assert.match(html, /cms\.example\.org\/assets\/picture\?width=800.*format=webp/);
+  assert.match(html, /Photo &lt;Credit&gt;/);
+  assert.match(html, /First<\/p>\s*<p>Second<br\s*\/?>(?:\s*)Third/);
+  assert.doesNotMatch(html, /<script>/);
+  assert.doesNotMatch(await facts(null), /<figure|Photo/);
+});

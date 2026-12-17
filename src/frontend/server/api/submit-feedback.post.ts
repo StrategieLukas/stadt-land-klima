@@ -1,6 +1,7 @@
 import { requestLog, requestFailure } from "../utils/securityLogging";
 import { abuseProtection } from "../utils/abuseProtection";
-import { FeedbackRequestSchema } from "~/shared/contracts/submissions";
+import { normalizeFeedbackScreenshot } from "../utils/feedbackScreenshot";
+import { FeedbackRequestSchema, screenshotMaxLength } from "~/shared/contracts/submissions";
 import { createDirectus, rest, staticToken, createItem } from "@directus/sdk";
 import { verifyAltcha } from "../utils/verifyAltcha";
 import { verifyMathChallenge } from "../utils/verifyMathChallenge";
@@ -21,7 +22,7 @@ export default defineEventHandler(async (event) => {
   const config = useRuntimeConfig();
   const { hmacKey, devMode } = abuseProtection();
 
-  const parsedBody = FeedbackRequestSchema.safeParse(await readRequestBody(event));
+  const parsedBody = FeedbackRequestSchema.safeParse(await readRequestBody(event, 65_536 + screenshotMaxLength));
   if (!parsedBody.success)
     throw createError({ statusCode: 400, message: "Ungültige Eingaben. Bitte prüfe das Formular." });
   const body = parsedBody.data;
@@ -69,6 +70,9 @@ export default defineEventHandler(async (event) => {
   if (!(await rateLimit(event, "feedback-delivery"))) {
     throw createError({ statusCode: 429, message: "Zu viele Anfragen. Bitte versuche es später erneut." });
   }
+  const screenshot = body.screenshot ? await normalizeFeedbackScreenshot(body.screenshot) : null;
+  if (body.screenshot && !screenshot) throw createError({ statusCode: 400, statusMessage: "Invalid screenshot" });
+
   // Submit to Directus using server-side admin token
   const directusUrl = config.directusServerUrl || "http://directus:8055";
   const adminToken = config.directusAdminToken as string | undefined;
@@ -100,6 +104,7 @@ export default defineEventHandler(async (event) => {
         type,
         notification_email: notificationEmail,
         content: content.trim(),
+        ...(screenshot ? { screenshot } : {}),
         sender_name: name || null,
         sender_contact: contact || null,
         send_copy: protectedCase ? false : sendCopy,

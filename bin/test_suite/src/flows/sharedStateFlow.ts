@@ -233,7 +233,24 @@ export async function runContactFeedbackFlow(runner: TestRunner, frontendUrl: st
           await dialog.waitFor();
           await dialog.getByRole("button").click();
           await dialog.waitFor({ state: "hidden" });
+          await category.selectOption("bug");
+          const screenshot = page.locator("#feedback-screenshot");
+          await screenshot.focus();
+          assert(await screenshot.evaluate((el) => el === document.activeElement), "Screenshot input accepts focus");
+          await screenshot.setInputFiles({ name: "fake.png", mimeType: "image/png", buffer: Buffer.from("invalid") });
+          await page.locator('#feedback-screenshot[aria-invalid="true"]').waitFor();
+          await screenshot.setInputFiles({
+            name: "sample.png",
+            mimeType: "image/png",
+            buffer: await page.locator("#feedback-title").screenshot(),
+          });
+          const preview = page.locator('form img[src^="data:image/jpeg;base64,"]');
+          await preview.waitFor();
+          await category.selectOption("suggestion");
+          await preview.waitFor({ state: "detached" });
+          assert((await screenshot.inputValue()) === "", "Changing category discards the previous attachment");
           await category.selectOption("press");
+          await screenshot.waitFor({ state: "detached" });
           await hint.waitFor({ state: "hidden" });
           assert((await category.inputValue()) === "press", "Press selection hides localteam-only guidance");
           await category.selectOption("localteam_join");

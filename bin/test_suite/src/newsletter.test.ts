@@ -136,8 +136,12 @@ test("Directus newsletter binds the account, limits resends and logs failed sync
   };
   type Handler = (req: unknown, res: typeof reply) => Promise<unknown>;
   let post: Handler;
+  let get: Handler;
+  let accountEmail = email;
   const router = {
-    get() {},
+    get(_path: string, fn: Handler) {
+      get = fn;
+    },
     delete() {},
     post(_path: string, fn: Handler) {
       post = fn;
@@ -159,7 +163,7 @@ test("Directus newsletter binds the account, limits resends and logs failed sync
         delete: () => 0,
         first: () =>
           table === "directus_users"
-            ? { email: email.toUpperCase() }
+            ? { email: accountEmail.toUpperCase() }
             : { count: reservations.filter((s) => s === subject).length },
         insert: (row: { subject: string }) => reservations.push(row.subject),
       };
@@ -197,4 +201,23 @@ test("Directus newsletter binds the account, limits resends and logs failed sync
   assert.equal(headers.get("retry-after"), "60");
   assert.equal(events[1]!.event, "directus.newsletter.rejected");
   assert.equal(fetch.mock.callCount(), 1);
+
+  // The account changes address after an explicit request. A status refresh
+  // must look up the new address without carrying over the old membership.
+  const calls: Request[] = [];
+  accountEmail = "new@example.org";
+  fetch.mock.mockImplementation(async (url: RequestInfo | URL, init?: RequestInit) => {
+    const request = new Request(url, init);
+    calls.push(request);
+    return Response.json({ data: calls.length === 1 ? results({ ...subscriber, lists: [confirmed] }) : list });
+  });
+  reply.code = 200;
+  await get!({ accountability: { user } }, reply);
+  assert.equal(reply.code, 200);
+  assert.deepEqual(reply.body, { state: "not_subscribed", canRequest: true });
+  assert.deepEqual(
+    calls.map((request) => request.method),
+    ["GET", "GET"],
+  );
+  assert.equal(new URL(calls[0]!.url).searchParams.get("search"), "^new@example\\.org$");
 });

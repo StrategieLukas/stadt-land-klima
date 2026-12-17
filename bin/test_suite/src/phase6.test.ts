@@ -1138,3 +1138,48 @@ test("collection summaries require explicit no-data evidence and keep partial ag
     assert.equal(SummarySchema.safeParse(invalid).success, false);
   assert.equal(SummarySchema.parse({ aggregate: { count: 0 }, child_distribution: null }).aggregate?.count, 0);
 });
+
+test("feedback accepts screenshots only for bugs and suggestions and stores only re-encoded JPEG pixels", async () => {
+  const { normalizeFeedbackScreenshot } = await import("../../../src/frontend/server/utils/feedbackScreenshot.js");
+  const sharp = frontend("sharp") as typeof import("../../../src/frontend/node_modules/sharp/dist/index.cjs");
+  const pixels = { create: { width: 2, height: 2, channels: 3 as const, background: "red" } };
+  const jpeg = await sharp(pixels)
+    .withExif({ IFD0: { Artist: "private-name" } })
+    .jpeg()
+    .toBuffer();
+  const screenshot = Buffer.concat([jpeg, Buffer.from("private-trailer")]).toString("base64");
+  const submission = {
+    screenshot,
+    title: "Test",
+    name: "Test",
+    contact: "test@example.org",
+    content: "Details",
+    altcha: "proof",
+    mathChallenge: { token: "challenge", answer: "1" },
+  };
+  for (const type of ["bug", "suggestion", "privacy_request", "localteam_join", "press"]) {
+    assert.equal(
+      FeedbackRequestSchema.safeParse({ ...submission, type }).success,
+      ["bug", "suggestion"].includes(type),
+    );
+  }
+  assert(!FeedbackRequestSchema.safeParse({ ...submission, type: "bug", screenshot: "a".repeat(700001) }).success);
+  const normalized = await normalizeFeedbackScreenshot(screenshot);
+  assert(normalized);
+  const bytes = Buffer.from(normalized, "base64");
+  assert.equal((await sharp(bytes).metadata()).exif, undefined);
+  assert(!bytes.includes("private-trailer"));
+  for (const invalid of [
+    "",
+    "/9j/AAAA",
+    screenshot + "!",
+    Buffer.from("<svg/>").toString("base64"),
+    (
+      await sharp({ create: { ...pixels.create, width: 1601 } })
+        .jpeg()
+        .toBuffer()
+    ).toString("base64"),
+  ]) {
+    assert.equal(await normalizeFeedbackScreenshot(invalid), null);
+  }
+});

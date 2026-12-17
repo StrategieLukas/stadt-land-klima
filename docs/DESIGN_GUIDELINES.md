@@ -346,6 +346,13 @@ separate loading-error state.
   catalogue version, rank marker, full-width rating progress and compact native
   PDF control on rated pages. Desktop keeps two-thirds content/one-third sticky
   sidebar; mobile stacks the same information.
+- Show the municipality teaser between the collapsible description and facts.
+  Keep its credit visible and wrapping in both themes. Omit the figure and
+  credit together when the image is missing or fails. Keep the existing
+  Markdown sanitization and interpret simple legacy line breaks as newlines.
+- In an incomplete preview, match the faded unrated icon to a translated
+  legend entry and label the expanded assessment. Explicitly inapplicable
+  measures keep their neutral surface and explanation.
 - Municipality notices and lower actions remain compact bordered orange/green
   tinted boxes with small semantic icons and canonical actions. Reuse
   `MunicipalityActionBox`; keep older-catalogue notices pale blue with text links
@@ -612,6 +619,9 @@ threshold bar share this direction; missing values retain their neutral state.
 - The contact form keeps its standard controls and anti-abuse flow. Structured
   notices add a labelled location and good-faith declaration, an email
   alternative, and an inline case reference.
+- Offer a single optional screenshot only for bugs and suggestions. Show the
+  preview and a keyboard-accessible removal action, and clear the image
+  whenever the category changes.
 - Configured Plausible analytics runs automatically on eligible pages without
   a footer preference. External video blocks reserve their existing aspect
   ratio and wait for an explicit action before loading a provider.

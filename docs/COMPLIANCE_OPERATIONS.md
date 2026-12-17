@@ -117,6 +117,12 @@ For each verified request, copy the following worklist into the restricted case:
 | Backups                     | Affected records and deletion instructions to reapply before restoring access                                        |
 
 Use filtered private exports of the affected records and preserve provenance.
+For bugs and suggestions, open the matching feedback record with a feedback
+reviewer to check for a screenshot. The routine email and privacy inventory
+omit the image itself. Treat it as part of the feedback when reviewing access,
+retention and erasure, including any revision history. Check for other people’s
+details before sharing it.
+
 Review the export for unrelated people’s data, security secrets and privileged
 evidence before transfer. Respond through a verified channel. Distinguish access,
 portability where applicable, rectification, restriction, objection, erasure and
@@ -252,7 +258,7 @@ for each row before approving the register.
 | --------------------------------------- | --------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
 | Account, registration and contributions | Contact and authentication data, localteam relationship, content, timestamps and editor history     | Scoped identities, TOTP, permissions, session revocation, retention for active and closed accounts                           |
 | Publications, files and search          | Contributor/author credits, source and file metadata, published ratings, articles, feeds and search | Automatic image publication, restricted folders, attributable licences, unpublish and index/cache verification               |
-| Public forms, feedback and cases        | Contact details, message, related content, security proof and a case timeline                       | Purpose limits, restricted case recipients and retention, proportionate protection                                           |
+| Public forms, feedback and cases        | Contact details, message, optional screenshot, related content, security proof and a case timeline  | Purpose limits, restricted case recipients and retention, proportionate protection                                           |
 | Elections and Wahlcheck                 | Candidate data and contact, approved mail inputs, public answers and browser-local visitor answers  | Article 6/9 and Article 14 review, secret-link handling, no profile analytics, limited correspondence and evidence retention |
 | Delivery and newsletter                 | SMTP, provider delivery data, Listmonk confirmation and unsubscribe state                           | Separate transactional and marketing purposes, suppression, list ownership and sender checks                                 |
 | Hosting and runtime                     | Logs, Redis, CMS history, uploads, backups, audit and monitoring                                    | Access and retention, trusted traffic sources, test restore, deletion ledger, redacted reports                               |
