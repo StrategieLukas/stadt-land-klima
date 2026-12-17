@@ -180,7 +180,7 @@ export async function runContactFeedbackFlow(runner: TestRunner, frontendUrl: st
           const category = page.locator("#feedback-type");
           const hint = page.locator("#feedback-onboarding-hint");
           await hint.waitFor();
-          assert((await category.inputValue()) === "onboarding", "New category supports direct links");
+          assert((await category.inputValue()) === "localteam", "Legacy onboarding link opens the combined category");
           const options = await category
             .locator("option")
             .evaluateAll((nodes) => nodes.map((node) => (node as HTMLOptionElement).value));
@@ -208,7 +208,7 @@ export async function runContactFeedbackFlow(runner: TestRunner, frontendUrl: st
           };
           assert(
             text.includes(expected[scenario.locale as keyof typeof expected]),
-            "Warning limits contact to registration problems in the selected language",
+            "Guidance covers registration problems in the selected language",
           );
           assert(calendarRequests === 0, "Calendar stays unloaded before choosing personal onboarding");
           const appointment = hint.getByRole("button");
@@ -263,15 +263,50 @@ export async function runContactFeedbackFlow(runner: TestRunner, frontendUrl: st
           await screenshot.waitFor({ state: "detached" });
           await hint.waitFor({ state: "hidden" });
           assert((await category.inputValue()) === "press", "Press selection hides localteam-only guidance");
-          await category.selectOption("localteam_join");
-          await hint.waitFor({ state: "hidden" });
-          const joinTitle = await page.locator("#feedback-title").inputValue();
-          const joinMessage = await page.locator("#feedback-content").inputValue();
-          assert(joinTitle && joinTitle !== "localteam.join", "Join subject is translated and prefilled");
-          assert(joinMessage && joinMessage !== "localteam.join.request", "Join message is translated and prefilled");
+          await category.selectOption("localteam");
+          await hint.waitFor();
+          assert(
+            (await category.locator('option[value="localteam_join"],option[value="onboarding"]').count()) === 0,
+            "Only one localteam category is offered",
+          );
+          await category.selectOption("bug");
+          const body = page.locator("#feedback-content");
+          await body.fill("ordinary draft");
+          const reportLink = page.locator('a[href="/contact?type=illegal_content"]:visible').first();
+          await reportLink.click();
+          const location = page.locator('form input[type="url"]');
+          await location.waitFor();
+          assert(
+            (await category.inputValue()) === "illegal_content" && !(await body.inputValue()),
+            "Footer activates a separate protected draft",
+          );
+          await location.fill("https://example.invalid/test");
+          await body.fill("confidential draft");
+          const declaration = page.locator("form input.checkbox[required]");
+          await declaration.check();
+          await category.selectOption("bug");
+          assert((await body.inputValue()) === "ordinary draft", "A protected message stays out of ordinary email");
+          await page.waitForURL(/type=bug/);
+          await reportLink.click();
+          await location.waitFor();
+          assert(
+            (await body.inputValue()) === "confidential draft" &&
+              !(await declaration.isChecked()) &&
+              !(await location.inputValue()),
+            "Reopening a notice requires a fresh declaration and location",
+          );
+          await category.selectOption("privacy_request");
+          assert(!(await body.inputValue()), "Privacy requests use their own draft");
+          await visitPage(page, frontendUrl + "/contact?type=localteam_join&municipality=Berlin", {
+            waitUntil: "domcontentloaded",
+          });
+          await waitForHydration(page);
+          assert(
+            (await category.inputValue()) === "localteam" && (await body.inputValue()).includes("Berlin"),
+            "Legacy join links retain the municipality",
+          );
           await category.selectOption("other");
-          assert((await page.locator("#feedback-title").inputValue()) === "", "Switching clears the join subject");
-          assert((await page.locator("#feedback-content").inputValue()) === "", "Switching clears the join message");
+          assert(!(await body.inputValue()), "Join details stay in the localteam draft");
           assert(
             await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
             "Contact form fits narrow and desktop layouts",

@@ -108,6 +108,8 @@
           :localteam="electionData.localteam"
           :user-answers="userAnswers"
           :initial-question-index="initialQuestionIndex"
+          :initial-skipped="skipped"
+          @progress="recordProgress"
           @next="handleQuestionsNext"
           @prev="handlePrev"
         />
@@ -151,11 +153,11 @@
 import { clientDiagnostic, clientFailure } from "~/shared/securityLog";
 
 import type { WahlcheckCompletionRequest } from "~/shared/contracts/submissions";
-import { computed, ref, onMounted, watch } from "vue";
+import { computed, ref, onMounted } from "vue";
 import { useRoute, useRouter } from "vue-router";
 
 import { routeSlug } from "~/shared/routeValues";
-import { checkedWahlcheckState } from "~/shared/contracts/elections";
+import { checkedWahlcheckState, checkedWahlcheckSession } from "~/shared/contracts/elections";
 import type { z } from "zod";
 import type { WahlcheckSchema } from "~/shared/contracts/elections";
 import type { UserAnswers } from "~/types/components/elections";
@@ -175,6 +177,7 @@ if (!municipalitySlug) throw createError({ statusCode: 404, statusMessage: "Not 
 // Step management
 const currentStep = ref(1);
 const initialQuestionIndex = ref(0);
+const skipped = ref<string[]>([]);
 const steps = [
   { id: 1, label: $t("elections.wahlcheck.steps.questions") },
   { id: 2, label: $t("elections.wahlcheck.steps.summary") },
@@ -242,12 +245,15 @@ function loadFromSessionStorage() {
   try {
     const savedData = sessionStorage.getItem(sessionStorageKey);
     if (savedData) {
-      const parsed = checkedWahlcheckState(
+      const parsed = checkedWahlcheckSession(
         JSON.parse(savedData),
         electionData.value?.election.id ?? "",
         electionData.value?.questions.map((q) => q.id) ?? [],
       );
       if (parsed) {
+        currentStep.value = parsed.step;
+        initialQuestionIndex.value = parsed.questionIndex;
+        skipped.value = parsed.skipped;
         userAnswers.value = parsed.answers;
         doubleWeightedQuestions.value = new Set(parsed.doubleWeighted);
       }
@@ -280,8 +286,10 @@ function checkForSharedResults(encoded: string | null) {
     if (!shared || !Object.keys(shared.answers).length) return;
     userAnswers.value = shared.answers;
     doubleWeightedQuestions.value = new Set(shared.doubleWeighted);
-    saveToSessionStorage();
     currentStep.value = 3;
+    initialQuestionIndex.value = 0;
+    skipped.value = [];
+    saveToSessionStorage();
   } catch (error) {
     clientFailure("app.pages.elections.wahlcheck._municipalitySlug_.checkForSharedResults.failed", error);
   }
@@ -293,6 +301,10 @@ function saveToSessionStorage() {
     const dataToSave = {
       electionId: electionData.value?.election.id,
       answers: userAnswers.value,
+      step: currentStep.value,
+      questions: electionData.value?.questions.map((question) => question.id),
+      questionId: electionData.value?.questions[initialQuestionIndex.value]?.id,
+      skipped: skipped.value,
       doubleWeighted: Array.from(doubleWeightedQuestions.value),
     };
     sessionStorage.setItem(sessionStorageKey, JSON.stringify(dataToSave));
@@ -381,15 +393,28 @@ function scrollToProgress() {
   }
 }
 
+function recordProgress(answers: UserAnswers, index: number, skippedIds: string[]) {
+  if (currentStep.value !== 1) return;
+  userAnswers.value = answers;
+  initialQuestionIndex.value = index;
+  skipped.value = skippedIds;
+  for (const id of doubleWeightedQuestions.value) {
+    if (answers[id] == null) doubleWeightedQuestions.value.delete(id);
+  }
+  saveToSessionStorage();
+}
+
 // Handle step navigation
 function handleQuestionsNext(answers: UserAnswers) {
   userAnswers.value = { ...answers };
   currentStep.value = 2;
+  saveToSessionStorage();
   scrollToProgress();
 }
 
 function handleSummaryNext() {
   currentStep.value = 3;
+  saveToSessionStorage();
   scrollToProgress();
   void trackWahlcheckCompletion();
 }
@@ -402,6 +427,7 @@ function handlePrev() {
       initialQuestionIndex.value = Math.max(0, totalQuestions - 1);
     }
     currentStep.value--;
+    saveToSessionStorage();
     scrollToProgress();
   }
 }
@@ -411,6 +437,7 @@ function handleRestart() {
   doubleWeightedQuestions.value = new Set();
   initialQuestionIndex.value = 0;
   currentStep.value = 1;
+  skipped.value = [];
   clearSessionStorage();
   scrollToProgress();
 }
@@ -423,6 +450,7 @@ function toggleDoubleWeight(questionId: string) {
     newSet.add(questionId);
   }
   doubleWeightedQuestions.value = newSet;
+  saveToSessionStorage();
 }
 
 // Both the embedded and standalone pages remount the flow for each route path.
@@ -430,15 +458,6 @@ onMounted(() => {
   sharedResult = takeSharedResult();
   void loadElectionData();
 });
-
-// Keep answers local to the browser session.
-watch(
-  [userAnswers, doubleWeightedQuestions],
-  () => {
-    saveToSessionStorage();
-  },
-  { deep: true },
-);
 
 usePageSeo({
   title: computed(() =>

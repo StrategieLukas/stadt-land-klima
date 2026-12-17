@@ -585,10 +585,10 @@ In dark mode, canonical fills mix 65% accent with the theme surface. Their 1px i
 
 ## Contact form onboarding guidance
 
-When the localteam founding-help category is selected on `/contact`, show a translated warning
+When the combined localteam category is selected on `/contact`, show a translated warning
 immediately below the category selector. Offer the existing `/register_localteam`
-route and a dark-green CanonicalButton calendar action, then explain that contact
-messages are reserved for technical registration problems. Other categories hide
+route and a dark-green CanonicalButton calendar action, then invite joining inquiries
+and technical registration questions. Other categories hide
 this guidance. Keep the existing form layout and shared button styling.
 
 The registration page keeps the centered form width, municipality search, selected
@@ -632,6 +632,12 @@ threshold bar share this direction; missing values retain their neutral state.
 - Keep the ordinary Wahlcheck result address free of answers. Copying the result
   link requires an explicit action and a disclosure that recipients can see the
   answers. Link-only social actions retain the general election link.
+- Refresh restores the Wahlcheck stage, active question by ID, answers, skips
+  and weights in the current tab. Restart clears that progress. Keep navigation
+  state out of shared links and never count restoration as a new completion.
+- Contact links update the category even on the contact page. Keep ordinary,
+  localteam, privacy and notice drafts separate in memory. Clear declarations,
+  contact exceptions and notice locations when leaving the notice.
 - The contact form keeps its standard controls and anti-abuse flow. Structured
   notices add a labelled location and good-faith declaration, an email
   alternative, and an inline case reference.

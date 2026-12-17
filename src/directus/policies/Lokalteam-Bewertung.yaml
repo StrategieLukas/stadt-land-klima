@@ -184,6 +184,8 @@ permissions:
       - status
       - rating
       - is_correction
+      - assessment_edited_at
+      - rating_cleared_at
       - current_progress
       - source
       - internal_note

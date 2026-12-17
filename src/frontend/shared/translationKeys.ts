@@ -456,7 +456,7 @@ export const translationKeys = [
   "feedback.type.illegal_content",
   "feedback.type.inaccuracy",
   "feedback.type.legal",
-  "feedback.type.onboarding",
+  "feedback.type.localteam",
   "feedback.type.other",
   "feedback.type.press",
   "feedback.type.privacy_request",

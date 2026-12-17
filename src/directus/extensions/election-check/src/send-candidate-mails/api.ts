@@ -449,32 +449,6 @@ function dispatchReport(
   };
 }
 
-/**
- * Ensures every candidate has a stable access token, persisting any newly
- * generated ones in bulk before any mail is sent. This way, if the send loop
- * is interrupted, candidates already have tokens and a re-run won't generate
- * new ones.
- */
-async function ensureAccessTokens<TCandidate extends Candidate>(
-  candidates: TCandidate[],
-  candidateSvc: InstanceType<Services["ItemsService"]>,
-  __logger: Logger,
-): Promise<TCandidate[]> {
-  const needsToken = candidates.filter((c) => !c.access_token);
-
-  if (needsToken.length > 0) {
-    await Promise.all(
-      needsToken.map(async (c) => {
-        const token = crypto.randomUUID();
-        await candidateSvc.updateOne(c.id, { access_token: token });
-        c.access_token = token; // mutate in-place so the send loop sees it
-      }),
-    );
-  }
-
-  return candidates;
-}
-
 export async function readDispatchInputs(database: Knex, electionId: string | number) {
   const [election, questions, candidates] = await Promise.all([
     database("elections as e")
@@ -577,7 +551,6 @@ export default {
     const { AssetsService, ItemsService, MailService } = services;
 
     const electionSvc = new ItemsService("elections", { schema, accountability: sysAcc });
-    const candidateSvc = new ItemsService("candidate", { schema, accountability: sysAcc });
     const assetsSvc = new AssetsService({ schema, accountability: sysAcc });
     const mailSvc = new MailService({ schema, accountability: sysAcc });
 
@@ -776,6 +749,15 @@ export default {
       kind: mail_type,
       digest: dispatchDigest({ ...snapshot, origin: frontendBaseUrl }),
       test: test_mode,
+      async prepare(trx, pending) {
+        const candidateSvc = new ItemsService("candidate", { schema, accountability: sysAcc, knex: trx });
+        for (const candidate of candidatesToSend) {
+          if (candidate.access_token || !pending.has(String(candidate.id))) continue;
+          const token = crypto.randomUUID();
+          await candidateSvc.updateOne(candidate.id, { access_token: token });
+          candidate.access_token = token;
+        }
+      },
       recipients: candidatesToSend.map((candidate) => ({
         candidate: candidate.id,
         recipient: test_mode ? ALWAYS_CC : normalizeEmail(candidate.email)!,
@@ -786,7 +768,6 @@ export default {
       skipped.push(summarizeCandidate(candidate, "Für diesen Versand bereits berücksichtigt."));
       return false;
     });
-    const withTokens = test_mode ? pending : await ensureAccessTokens(pending, candidateSvc, logger);
 
     // -----------------------------------------------------------------------
     // 4. Send mails
@@ -794,7 +775,7 @@ export default {
 
     const attempts: Array<{ name: string; accepted: boolean }> = [];
     let blockedFrom: number | undefined;
-    for (const [index, candidate] of withTokens.entries()) {
+    for (const [index, candidate] of pending.entries()) {
       const recipient = test_mode ? ALWAYS_CC : normalizeEmail(candidate.email);
       if (!recipient) {
         failed.push(summarizeCandidate(candidate, "Keine E-Mail-Adresse hinterlegt."));
@@ -865,7 +846,7 @@ export default {
     // -----------------------------------------------------------------------
 
     if (blockedFrom !== undefined) {
-      const remaining = withTokens.slice(blockedFrom);
+      const remaining = pending.slice(blockedFrom);
       await blockRemainingDeliveries(
         database,
         remaining.map(({ id }) => reservation.get(String(id))!),
