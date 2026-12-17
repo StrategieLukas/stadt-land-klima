@@ -282,13 +282,17 @@ dimension and concurrency limits. A failed inspection preserves the rejection.
 No metadata write or original-file fallback is permitted.
 
 A full-resolution upload can be small in bytes and exceed the 6,000-pixel
-source limit. For these new uploads only, create a bounded web source in the
+source limit. For these new uploads, create a bounded web source in the
 same local storage location using the file's UUID prefix and `__slk_web`
 suffix. Directus replaces and deletes it with the file. On a transform cache
 miss, after access checks, verify the web source's size, format and dimensions
 and transform only those inspected bytes. A missing or invalid web source
 leaves the original dimension rejection in place. Direct downloads still
-read the full-resolution sanitized file. Existing uploads are unchanged.
+read the full-resolution sanitized file. Existing files are unchanged by the
+importer. The opt-in [pre-deployment image migration](docs/PRODUCTION_UPDATE.md#existing-image-migration)
+repairs local raster records and creates equivalent bounded web sources offline.
+Only inputs over 5 MB are replaced. Keep original IDs, links and folder access.
+Web requests never repair stored files.
 
 Compose forces response caching and TUS off, production WebSocket/MCP entrypoints
 off, and limits asset transforms (`SLK_ASSET_TRANSFORM_CONCURRENCY`, default 8).

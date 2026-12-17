@@ -4,7 +4,7 @@ import type { Request, Response, Router } from "express";
 import { z } from "zod";
 import { RATE_LIMIT_CONFIG } from "../../../../../../frontend/server/utils/rateLimitConfig.ts";
 import { extensionLog } from "../../../../shared/securityLogger.ts";
-import type { NewsletterAction } from "../newsletter.ts";
+import type { NewsletterAction, NewsletterStatus } from "../newsletter.ts";
 import { listmonk, NewsletterFailure } from "./listmonk.ts";
 
 type Context = Pick<ApiExtensionContext, "database" | "env" | "logger">;
@@ -14,22 +14,25 @@ const windows = ["newsletter-status", "newsletter-manage", "newsletter-confirmat
 const maxWindow = Math.max(...windows.map((key) => RATE_LIMIT_CONFIG[key]!.windowSeconds));
 const bodySchema = z.strictObject({ action: z.enum(["subscribe", "resend", "unsubscribe"]) });
 
-// Serialize only the reservation, never a network request. All CMS replicas
-// share this window, including the stricter subscribe/resend cooldown.
-async function reserve(database: Context["database"], user: string, action: Action) {
+// A resend and a cancellation must not interleave across CMS replicas. Lock
+// only newsletter operations for this account, never the Directus user row.
+export async function syncAccountNewsletter(
+  database: Context["database"],
+  user: string,
+  action: Action,
+  sync: (email: string, action: Action) => Promise<NewsletterStatus>,
+) {
   const key = action === "status" ? "newsletter-status" : "newsletter-manage";
   const limits = action === "subscribe" || action === "resend" ? [key, "newsletter-confirmation"] : [key];
-  return database.transaction(async (trx) => {
-    const account = await trx("directus_users").where({ id: user, status: "active" }).forUpdate().first("email");
+  const outcome = await database.transaction(async (trx) => {
+    await trx.raw("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", ["slk-newsletter:" + user]);
+    const account = await trx("directus_users").where({ id: user, status: "active" }).first("email");
     if (!account) throw new NewsletterFailure("inactive", "validation", 401);
     const email = z.email().max(254).safeParse(account.email?.trim().toLowerCase());
     if (!email.success) throw new NewsletterFailure("account_email", "validation", 422);
     const clock = (await trx.raw("SELECT clock_timestamp() AS now")) as { rows: { now: Date }[] };
     const now = clock.rows[0]!.now;
     const table = "newsletter_requests";
-    await trx(table)
-      .where("created_at", "<", new Date(now.getTime() - maxWindow * 1000))
-      .delete();
     for (const limit of limits) {
       const preset = RATE_LIMIT_CONFIG[limit]!;
       const subject = limit + ":" + user;
@@ -41,8 +44,21 @@ async function reserve(database: Context["database"], user: string, action: Acti
       if (Number(row?.count ?? 0) >= preset.max) throw new NewsletterFailure("rate_limit", "validation", 429);
       await trx(table).insert({ id: randomUUID(), subject, created_at: now });
     }
-    return email.data;
+    // Keep the rate-limit debit even if the provider fails. Do not hold
+    // locks on other accounts' expired reservations during network I/O.
+    const result = await Promise.resolve()
+      .then(() => sync(email.data, action))
+      .then(
+        (value) => ({ value }),
+        (error: unknown) => ({ error }),
+      );
+    await trx(table)
+      .where("created_at", "<", new Date(now.getTime() - maxWindow * 1000))
+      .delete();
+    return result;
   });
+  if ("error" in outcome) throw outcome.error;
+  return outcome.value;
 }
 
 export function registerNewsletter(router: Router, { database, env, logger }: Context) {
@@ -58,9 +74,9 @@ export function registerNewsletter(router: Router, { database, env, logger }: Co
     }
     const start = Date.now();
     try {
-      const email = await reserve(database, user, action);
-      const sync = listmonk(env);
-      const result = await sync(email, action);
+      const result = await syncAccountNewsletter(database, user, action, (email, operation) =>
+        listmonk(env)(email, operation),
+      );
       // Older clients also expect their own historical CMS newsletter
       // records to be cleared. Never acknowledge withdrawal on local data alone.
       if (mode === "legacy") {

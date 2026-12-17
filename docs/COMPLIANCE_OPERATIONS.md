@@ -119,7 +119,7 @@ For each verified request, copy the following worklist into the restricted case:
 Use filtered private exports of the affected records and preserve provenance.
 For bugs and suggestions, open the matching feedback record with a feedback
 reviewer to check for a screenshot. The routine email and privacy inventory
-omit the image itself. Treat it as part of the feedback when reviewing access,
+omit the image itself. Sanitised database exports also clear screenshots. Treat it as part of the feedback when reviewing access,
 retention and erasure, including any revision history. Check for other people’s
 details before sharing it.
 
@@ -139,6 +139,11 @@ Present the privacy notice as information. Do not interpret newsletter consent
 or distribution rights from agreement acceptance.
 
 ### Newsletter management
+
+Directus serializes newsletter actions per account through provider verification.
+A cancellation waits for a preceding resend to finish. Provider failures still
+consume the request quota and emit a sanitized failure event. Verify provider
+state after an ambiguous timeout before retrying.
 
 Listmonk owns subscription and withdrawal for the configured list. The CMS
 agreement screen checks the signed-in account's current address. Its optional
@@ -235,10 +240,15 @@ the data, published theses, rendered copy, logo and recipient scope. Reapprove
 after a relevant change. Test messages use a preview link and the controlled test
 mailbox. The sender caps actual deliveries per election, actor, address and the
 whole CMS in a rolling day. Each candidate or party receives an individual
-message. After a live batch, `wahlcheck@stadt-land-klima.de` receives one report
+message. Before first publication, a live batch sends one report to `wahlcheck@stadt-land-klima.de`
 with the parties or candidates attempted and their initial transport outcomes.
 The report omits recipient addresses and access links. Preview emails and runs
 with no new delivery attempts generate no report.
+
+Reservations and missing access tokens commit together. A failed token write
+rolls back before any transport attempt and allows a retry. The 150-recipient
+daily limits remain in force. After publication even a thank-you batch sends
+no internal report.
 
 Monitor the sending mailbox and the mail provider for later mailer-daemon
 rejections and other bounces, including for entries the report marks accepted.

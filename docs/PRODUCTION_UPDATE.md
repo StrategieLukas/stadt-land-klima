@@ -223,3 +223,50 @@ Before accepting a release, record the following checks in its pull request.
    saved import atomically, validate the restored entrypoint, reload and verify
    recovery. Keep acceptance open until the release passes. Application rollback
    does not restore the host gateway.
+
+## Existing image migration
+
+This optional task runs separately before activating the new frontend. It is
+never part of the automatic schema import. Use a built, verified Directus image
+of the intended release and the target's existing database and uploads volume.
+The previous running image may lack the task. As the deployment user in the
+matching checkout, set `NEXT_TAG` to that built image's release tag and
+`HOST_ENV` to the target's absolute private host environment path.
+
+```bash
+run_image_migration() {
+  SLK_PODMAN_TAG="${NEXT_TAG:?}" node bin/cli/host-environment.ts "${HOST_ENV:?}" \
+    ./bin/slk stack compose --env production -- run --rm --no-deps -T \
+    --entrypoint /usr/local/bin/slk-env directus \
+    /directus/cli/node_modules/.bin/tsx /directus/cli/migrateWebImages.ts "$1"
+}
+run_image_migration --dry-run
+```
+
+The dry run decodes local JPEG, PNG and WebP files one by one. Review the
+counts and any failed UUIDs. Missing files, nonlocal storage, malformed data,
+format mismatches and unsupported images require operator review. Failures
+produce a nonzero exit. Other formats are untouched.
+
+Before applying, verify a matched off-host database and uploads backup, stop
+writers and prevent concurrent deployments. Run the following in the same shell
+during an authorized maintenance window.
+
+```bash
+run_image_migration --apply
+run_image_migration --dry-run
+```
+
+Require zero failures and no remaining changes before activation. Repairs retain
+file UUIDs, names, links, folder permissions and references. Through 5,000,000
+bytes originals remain intact. Very wide or tall images get a bounded
+`__slk_web` source. Larger inputs are replaced at the same path with an image
+in the same format, at most 5,000,000 bytes and 2,560 pixels on the longest
+edge. A replacement can require renewed approval for election artwork. The
+task removes cached Directus derivatives for changed files.
+
+Each file commits separately. After an interruption inspect the affected file
+and any `.slk-*.previous` recovery copy, then rerun the dry run. Application
+rollback cannot recover replaced originals. Restore the paired backup if needed.
+After activation check direct downloads, sized WebP requests and restricted
+file access with representative IDs.

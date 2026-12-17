@@ -303,13 +303,20 @@ The contact categories, new local-team notifications and Erfolgsprojekte
 notifications support overrides in the frontend's private dotenv. Each value in
 `NUXT_MAIL_RECIPIENTS` is either a single email address or a key from
 `NUXT_AUTHENTIK_MAIL_GROUPS`. Supported routes are `legal`, `inaccuracy`, `bug`,
-`suggestion`, `cooperation`, `press`, `onboarding`, `localteam_join`, `thesis`,
-`other`, `localteam_registration`, and `erfolgsprojekte`. Unspecified join,
-onboarding and new-team routes go to `community@stadt-land-klima.de`.
+`suggestion`, `cooperation`, `press`, `localteam`, `thesis`,
+`other`, `localteam_registration`, and `erfolgsprojekte`. Unspecified local-team inquiries and registrations go to `community@stadt-land-klima.de`.
 `ERFOLGSPROJEKTE_NOTIFICATION_EMAIL` remains the fallback for article submissions.
 
+The contact form uses one `localteam` category for joining and founding.
+Legacy `localteam_join` and `onboarding` links and submissions map to it.
+Set the `localteam` recipient explicitly if the former routes used different
+addresses. The fallback order is `localteam_join`, then `onboarding`, then the
+community mailbox. The normal YAML import also runs `migrateFeedbackCategories.ts`
+to reclassify existing inquiries without sending notifications. Registration
+continues to use its own route.
+
 For example, configure the local-team department once in Authentik and route all
-three requests to its primary address. Use the department or project group's
+inquiries and registrations to its primary address. Use the department or project group's
 UUID as the value and the Directus Team's `team_key` as the key when linking a
 public Team on `/organisation`. Keys written for the former organisation chart
 (`lokalteams`, `technik`, `kommunikation`, `massnahmen`, `finance`, `steuerkreis`,
@@ -317,7 +324,7 @@ public Team on `/organisation`. Keys written for the former organisation chart
 settings keep working until they are updated.
 
 ```dotenv
-NUXT_MAIL_RECIPIENTS='{"localteam_join":"localteams","onboarding":"localteams","localteam_registration":"localteams","press":"presse@example.org"}'
+NUXT_MAIL_RECIPIENTS='{"localteam":"localteams","localteam_registration":"localteams","press":"presse@example.org"}'
 NUXT_AUTHENTIK_MAIL_GROUPS='{"localteams":"6a4135c0-a7f2-428a-bca3-408e26ca3709"}'
 NUXT_AUTHENTIK_URL=https://identity.example.org
 NUXT_AUTHENTIK_TOKEN=

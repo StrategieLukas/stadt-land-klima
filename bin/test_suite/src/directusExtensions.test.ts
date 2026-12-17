@@ -889,8 +889,7 @@ test("contact notifications use checked server routing, keep legacy defaults and
     other: "info",
     cooperation: "kooperationen",
     press: "presse",
-    onboarding: "community",
-    localteam_join: "community",
+    localteam: "community",
     thesis: "abschlussarbeiten",
   };
   const field = yaml.parse(readFileSync(new URL("../schema/fields/feedback/type.yaml", extensions), "utf8"));
@@ -904,6 +903,8 @@ test("contact notifications use checked server routing, keep legacy defaults and
   );
   for (const [type, mailbox] of [
     ...Object.entries(expected),
+    ["onboarding", "community"],
+    ["localteam_join", "community"],
     ["unknown", "info"],
     ["__proto__", "info"],
     ["constructor", "info"],

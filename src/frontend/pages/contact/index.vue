@@ -10,7 +10,7 @@
       <!-- Success state -->
       <div v-if="successMessage" class="py-4" role="status">
         <p class="font-semibold text-green">{{ successMessage }}</p>
-        <button class="mt-3 text-sm text-light-blue hover:underline" @click="resetForm">
+        <button class="mt-3 text-sm text-light-blue hover:underline" @click="startAnother">
           {{ $t("feedback.form.send_another") }}
         </button>
       </div>
@@ -34,9 +34,10 @@
           <label for="feedback-type" class="mb-1 block font-semibold">{{ $t("feedback.form.type") }}*</label>
           <select
             id="feedback-type"
-            v-model="form.type"
+            v-model="category"
+            :disabled="loading"
             class="w-full rounded-sm border p-2"
-            :aria-describedby="form.type === 'onboarding' ? 'feedback-onboarding-hint' : undefined"
+            :aria-describedby="category === 'localteam' ? 'feedback-onboarding-hint' : undefined"
             required
           >
             <option disabled value="">{{ $t("generic.form.please_select") }}</option>
@@ -48,13 +49,12 @@
             <option value="suggestion">{{ $t("feedback.type.suggestion") }}</option>
             <option value="cooperation">{{ $t("feedback.type.cooperation") }}</option>
             <option value="press">{{ $t("feedback.type.press") }}</option>
-            <option value="onboarding">{{ $t("feedback.type.onboarding") }}</option>
-            <option value="localteam_join">{{ $t("localteam.join") }}</option>
+            <option value="localteam">{{ $t("feedback.type.localteam") }}</option>
             <option value="thesis">{{ $t("feedback.type.thesis") }}</option>
             <option value="other">{{ $t("feedback.type.other") }}</option>
           </select>
           <div
-            v-if="form.type === 'onboarding'"
+            v-if="category === 'localteam'"
             id="feedback-onboarding-hint"
             class="slk-badge slk-badge--warning mt-3 alert block"
             role="status"
@@ -119,7 +119,7 @@
           <span>{{ $t("feedback.notice.contact_exception") }}</span>
         </label>
 
-        <FeedbackScreenshot v-if="supportsFeedbackScreenshot(form.type)" :key="form.type" v-model="screenshot" />
+        <FeedbackScreenshot v-if="supportsFeedbackScreenshot(category)" :key="category" v-model="screenshot" />
 
         <!-- Name -->
         <div v-if="!isNotice || !contactException" class="mb-4">
@@ -225,7 +225,11 @@
 
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import { FeedbackRequestSchema, FeedbackTypeSchema, supportsFeedbackScreenshot } from "~/shared/contracts/submissions";
+import {
+  FeedbackRequestSchema,
+  FeedbackInputTypeSchema,
+  supportsFeedbackScreenshot,
+} from "~/shared/contracts/submissions";
 import { routeText } from "~/shared/routeValues";
 import { captchaEventData, captchaWidgetValue, requestErrorMessage } from "~/shared/requestError";
 
@@ -237,50 +241,76 @@ usePageSeo({ title: ref($t("feedback.nav_label")) });
 
 const showOnboarding = ref(false);
 
-// Form state — pre-fill from query params when arriving from a content page
-const category = FeedbackTypeSchema.safeParse(routeText(route.query.type, 40));
-const initialType: string = category.success ? category.data : "";
-const municipality = initialType === "localteam_join" ? routeText(route.query.municipality, 120) : "";
-const joinTitle = municipality ? `${$t("localteam.join")} – ${municipality}` : $t("localteam.join");
-const joinContent = municipality
-  ? $t("localteam.join.contact_content", { ":name": municipality })
-  : $t("localteam.join.request");
-const form = ref({
-  title:
-    routeText(route.query.title, 200) ||
-    (initialType === "localteam_join"
-      ? joinTitle.slice(0, 200)
-      : initialType === "illegal_content"
-        ? $t("feedback.type.illegal_content")
-        : initialType === "privacy_request"
-          ? $t("feedback.type.privacy_request")
-          : ""),
-  type: initialType,
-  content: routeText(route.query.content, 5000) || (initialType === "localteam_join" ? joinContent : ""),
-  name: "",
-  contact: "",
-  sendCopy: false,
+// Keep each confidential draft in memory under its own category. An ordinary
+// submission must never inherit a notice, its contact details or a declaration.
+const emptyDraft = () => ({ title: "", content: "", name: "", contact: "", sendCopy: false });
+const freshDrafts = () => ({
+  ordinary: emptyDraft(),
+  illegal_content: emptyDraft(),
+  privacy_request: emptyDraft(),
+  localteam: emptyDraft(),
+});
+const drafts = ref(freshDrafts());
+const selected = ref("");
+const isNotice = computed(() => selected.value === "illegal_content");
+const isPrivacyRequest = computed(() => selected.value === "privacy_request");
+const form = computed(() => {
+  const type = selected.value;
+  return drafts.value[
+    type === "illegal_content" || type === "privacy_request" || type === "localteam" ? type : "ordinary"
+  ];
 });
 const screenshot = ref<string>();
-const isNotice = computed(() => form.value.type === "illegal_content");
-const isPrivacyRequest = computed(() => form.value.type === "privacy_request");
-const noticeLocation = ref(routeText(route.query.location, 2000));
+const noticeLocation = ref("");
 const contactException = ref(false);
 const goodFaith = ref(false);
-
-watch(
-  () => form.value.type,
-  (type, previousType) => {
-    screenshot.value = undefined;
-    if (type === "localteam_join") {
-      if (!form.value.title) form.value.title = joinTitle;
-      if (!form.value.content) form.value.content = joinContent;
-    } else if (previousType === "localteam_join") {
-      if (form.value.title === joinTitle) form.value.title = "";
-      if (form.value.content === joinContent) form.value.content = "";
-    }
+const router = useRouter();
+const category = computed({
+  get: () => selected.value,
+  set(type: string) {
+    selectType(type);
+    // Drop old prefill parameters so the footer link also works after
+    // manually leaving the category that was selected by the URL.
+    if (route.query.type !== undefined) void router.replace({ query: type ? { type } : {} });
   },
-);
+});
+
+function selectType(type: string) {
+  if (selected.value !== type) {
+    screenshot.value = undefined;
+    contactException.value = false;
+    goodFaith.value = false;
+    noticeLocation.value = "";
+  }
+  selected.value = type;
+  if (isNotice.value || isPrivacyRequest.value) {
+    form.value.title ||= isNotice.value ? $t("feedback.type.illegal_content") : $t("feedback.type.privacy_request");
+  }
+}
+
+function applyContactLink() {
+  const raw = routeText(route.query.type, 40);
+  const parsed = FeedbackInputTypeSchema.safeParse(raw);
+  selectType(parsed.success ? parsed.data : "");
+  const municipality = routeText(route.query.municipality, 120);
+  const join = raw === "localteam_join" || (selected.value === "localteam" && municipality);
+  const title = routeText(route.query.title, 200);
+  const content = routeText(route.query.content, 5000);
+  if (title) form.value.title = title;
+  if (content) form.value.content = content;
+  if (join) {
+    form.value.title ||= (municipality ? `${$t("localteam.join")} – ${municipality}` : $t("localteam.join")).slice(
+      0,
+      200,
+    );
+    form.value.content ||= municipality
+      ? $t("localteam.join.contact_content", { ":name": municipality })
+      : $t("localteam.join.request");
+  }
+  if (isNotice.value) noticeLocation.value = routeText(route.query.location, 2000);
+}
+
+applyContactLink();
 
 const { mathChallenge, mathChallengeAnswer, mathChallengeError, loadMathChallenge, validateMathChallenge } =
   useMathChallenge("contact");
@@ -326,6 +356,15 @@ const loading = ref(false);
 const successMessage = ref("");
 const errorMessage = ref("");
 
+watch(
+  () => route.query,
+  () => {
+    if (successMessage.value) resetForm();
+    errorMessage.value = "";
+    applyContactLink();
+  },
+);
+
 async function submitFeedback() {
   errorMessage.value = "";
   captchaError.value = "";
@@ -343,6 +382,7 @@ async function submitFeedback() {
   try {
     const request = FeedbackRequestSchema.safeParse({
       ...form.value,
+      type: selected.value,
       ...(screenshot.value ? { screenshot: screenshot.value } : {}),
       ...(isNotice.value
         ? {
@@ -381,8 +421,15 @@ async function submitFeedback() {
   }
 }
 
+function startAnother() {
+  resetForm();
+  if (Object.keys(route.query).length) void router.replace({ query: {} });
+}
+
 function resetForm() {
-  form.value = { title: "", type: "", content: "", name: "", contact: "", sendCopy: false };
+  drafts.value = freshDrafts();
+  selected.value = "";
+  screenshot.value = undefined;
   noticeLocation.value = "";
   contactException.value = false;
   goodFaith.value = false;

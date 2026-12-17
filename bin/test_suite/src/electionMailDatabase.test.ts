@@ -1,4 +1,7 @@
 import { test } from "node:test";
+import { readFileSync } from "node:fs";
+import { syncAccountNewsletter } from "../../../src/directus/extensions/consent-management/src/consent/endpoint/newsletter.js";
+import { migrateFeedbackCategories } from "../../../src/directus/cli/migrateFeedbackCategories.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
@@ -75,6 +78,109 @@ test(
       );
       await installElectionMailGuard(client, schema);
       assert.deepEqual(await database("elections").where({ has_been_public: false }).pluck("id"), [draft]);
+      await client.query(`
+        CREATE TABLE election_mail_approvals(id uuid, election uuid, approval_digest text, approved_at timestamp);
+        CREATE TABLE election_mail_deliveries(id uuid, election uuid, actor uuid, approval uuid,
+          candidate text, recipient text, mail_kind text, delivery_state text, reserved_at timestamp);
+        CREATE TABLE candidate(id int primary key, access_token uuid);
+        INSERT INTO candidate VALUES (1,NULL),(2,NULL);
+        CREATE TABLE directus_users(id uuid PRIMARY KEY,status text,email text);
+        CREATE TABLE newsletter_requests(id uuid, subject text, created_at timestamp);
+        CREATE TABLE feedback(id int PRIMARY KEY,type text,title text,content text, sender_name text,
+          sender_contact text, internal_response_summary text,screenshot text);
+        INSERT INTO feedback(id,type,content,screenshot) VALUES
+          (1,'bug','ordinary','private-one'),(2,'suggestion','ordinary','private-two'),
+          (3,'privacy_request','protected',NULL),(4,'illegal_content','protected',NULL),
+          (5,'onboarding','found',NULL),(6,'localteam_join','join',NULL);
+      `);
+      await database("election_mail_approvals").insert({
+        id: randomUUID(),
+        election: draft,
+        approval_digest: "approved",
+      });
+      const actor = randomUUID();
+      const input = {
+        election: draft,
+        actor,
+        kind: "invitation",
+        digest: "approved",
+        test: false,
+        recipients: [1, 2].map((candidate) => ({ candidate, recipient: candidate + "@example.invalid" })),
+      };
+      await assert.rejects(
+        reserveDispatch(database, {
+          ...input,
+          prepare: async (trx, pending) => {
+            assert.equal(pending.size, 2);
+            await trx("candidate").where({ id: 1 }).update({ access_token: randomUUID() });
+            throw new Error("simulated token write failure");
+          },
+        }),
+        /simulated token/,
+      );
+      assert.equal((await database("election_mail_deliveries")).length, 0);
+      assert.deepEqual(await database("candidate").pluck("access_token"), [null, null]);
+      assert.equal((await reserveDispatch(database, input)).size, 2);
+      assert.equal((await reserveDispatch(database, input)).size, 0);
+
+      await database("directus_users").insert({ id: actor, status: "active", email: "account@example.org" });
+      let signalStarted!: () => void;
+      const started = new Promise<void>((resolve) => (signalStarted = resolve));
+      let signalResume!: () => void;
+      const resume = new Promise<void>((resolve) => (signalResume = resolve));
+      const order: string[] = [];
+      const resend = syncAccountNewsletter(database, actor, "resend", async () => {
+        signalStarted();
+        await resume;
+        order.push("resent");
+        return { state: "pending", canRequest: true };
+      });
+      await Promise.race([started, resend]);
+      const cancellation = syncAccountNewsletter(database, actor, "unsubscribe", async () => {
+        order.push("cancelled");
+        return { state: "unsubscribed", canRequest: true };
+      });
+      try {
+        const {
+          rows: [lock],
+        } = await client.query("SELECT pg_try_advisory_xact_lock(hashtextextended($1, 0)) AS available", [
+          "slk-newsletter:" + actor,
+        ]);
+        assert.equal(lock.available, false);
+      } finally {
+        signalResume();
+      }
+      await Promise.all([resend, cancellation]);
+      assert.deepEqual(order, ["resent", "cancelled"]);
+      await assert.rejects(
+        syncAccountNewsletter(database, actor, "status", async () => {
+          throw new Error("provider unavailable");
+        }),
+        /provider unavailable/,
+      );
+      assert.equal((await database("newsletter_requests").where({ subject: "newsletter-status:" + actor })).length, 1);
+
+      assert.equal(await migrateFeedbackCategories(client), 2);
+      assert.equal(await migrateFeedbackCategories(client), 0);
+      assert.deepEqual(await database("feedback").where({ type: "localteam" }).orderBy("id").pluck("content"), [
+        "found",
+        "join",
+      ]);
+      const script = readFileSync(new URL("../../db_exports/strip_personal_data.sql", import.meta.url), "utf8");
+      const sanitize = script.slice(
+        script.indexOf("UPDATE feedback"),
+        script.indexOf(";", script.indexOf("DELETE FROM feedback")) + 1,
+      );
+      await client.query(sanitize);
+      assert.deepEqual(await database("feedback").orderBy("id").pluck("type"), [
+        "bug",
+        "suggestion",
+        "localteam",
+        "localteam",
+      ]);
+      assert.equal((await database("feedback").whereNotNull("screenshot")).length, 0);
+      await client.query("ALTER TABLE feedback DROP COLUMN screenshot");
+      await client.query(sanitize);
       const publish = () => client.query("UPDATE elections SET is_public = true WHERE id = $1", [draft]);
       let handoffs = 0;
       const allowed = await sendBeforePublication(database, draft, async () => {

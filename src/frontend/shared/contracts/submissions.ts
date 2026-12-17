@@ -15,18 +15,22 @@ export const FeedbackTypeSchema = z.enum([
   "suggestion",
   "cooperation",
   "press",
-  "onboarding",
-  "localteam_join",
+  "localteam",
   "thesis",
   "other",
 ]);
+// Keep old bookmarks and already-open forms usable across the rollout.
+export const FeedbackInputTypeSchema = z.preprocess(
+  (value) => (value === "onboarding" || value === "localteam_join" ? "localteam" : value),
+  FeedbackTypeSchema,
+);
 export type FeedbackType = z.infer<typeof FeedbackTypeSchema>;
 export const screenshotMaxLength = 700_000;
 export const supportsFeedbackScreenshot = (type: string) => type === "bug" || type === "suggestion";
 export const FeedbackRequestSchema = z
   .strictObject({
     title: requiredText(200),
-    type: FeedbackTypeSchema,
+    type: FeedbackInputTypeSchema,
     screenshot: z.string().min(4).max(screenshotMaxLength).optional(),
     content: requiredText(5000),
     name: z.string().trim().max(200),

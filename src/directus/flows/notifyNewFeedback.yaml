@@ -30,6 +30,7 @@ operations:
             case 'inaccuracy': recipient = 'legal@stadt-land-klima.de'; break;
             case 'cooperation': recipient = 'kooperationen@stadt-land-klima.de'; break;
             case 'press': recipient = 'presse@stadt-land-klima.de'; break;
+            case 'localteam':
             case 'localteam_join':
             case 'onboarding': recipient = 'community@stadt-land-klima.de'; break;
             case 'thesis': recipient = 'abschlussarbeiten@stadt-land-klima.de'; break;

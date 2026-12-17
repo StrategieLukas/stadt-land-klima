@@ -308,6 +308,15 @@ SET
   content = 'Anonymisierter Inhalt',
   internal_response_summary = NULL;
 
+-- Older installations may not yet have the private screenshot column.
+DO $$
+BEGIN
+  IF EXISTS (SELECT FROM pg_attribute WHERE attrelid = 'feedback'::regclass
+             AND attname = 'screenshot' AND NOT attisdropped) THEN
+    UPDATE feedback SET screenshot = NULL WHERE screenshot IS NOT NULL;
+  END IF;
+END $$;
+
 -- Reporting evidence may contain user data, third-party details or sensitive URLs.
 DELETE FROM feedback WHERE type IN ('illegal_content', 'privacy_request');
 

@@ -610,6 +610,10 @@ async function completePublicWahlcheck(
     for (const question of displayedQuestions) {
       const radio = page.locator(`input[name="question-${question.id}"]`).first();
       await radio.waitFor({ state: "visible", timeout: 30_000 });
+      if (question === displayedQuestions[1]) {
+        await reloadPage(page, { waitUntil: "domcontentloaded" });
+        await radio.waitFor({ state: "visible" });
+      }
       await radio.click();
     }
 
@@ -617,12 +621,18 @@ async function completePublicWahlcheck(
     await weightCheckbox.waitFor({ state: "visible", timeout: 30_000 });
     await assertWahlcheckLogoLayout(page, "Summary step", customLogoId);
     await weightCheckbox.check();
+    await reloadPage(page, { waitUntil: "domcontentloaded" });
+    await weightCheckbox.waitFor();
+    assert(await weightCheckbox.isChecked(), "Reload restores the summary and weighting");
     await page.getByTestId("wahlcheck-summary-next").click();
 
     for (const name of candidateNames) {
       await page.getByText(name).first().waitFor({ state: "visible", timeout: 30_000 });
     }
     await assertWahlcheckLogoLayout(page, "Results step", customLogoId);
+    await reloadPage(page, { waitUntil: "domcontentloaded" });
+    await page.getByTestId("wahlcheck-results-overview").waitFor();
+    assert(!page.url().includes("share="), "Restoring results keeps answers out of the URL");
     assertEqual(
       await page.getByTestId("wahlcheck-results-overview").count(),
       1,
@@ -1061,7 +1071,21 @@ export async function runRatingWahlcheckFlow(
               source: `https://stadt-land-klima.de/automated-test/${fixture.config.runId}/${i + 1}`,
               status: "published",
             };
+      if (i === 0) {
+        body.assessment_edited_at = "2001-01-01T00:00:00Z";
+        body.rating_cleared_at = "2001-01-01T00:00:00Z";
+      }
       await fixture.localteamMember.client.updateItem("ratings_measures", rating.id, body);
+      if (i === 0) {
+        const dates = await fixture.admin.readItem<{ assessment_edited_at: string; rating_cleared_at: string }>(
+          "ratings_measures",
+          rating.id,
+          ["assessment_edited_at", "rating_cleared_at"],
+        );
+        for (const date of [dates.assessment_edited_at, dates.rating_cleared_at]) {
+          assert(Math.abs(Date.parse(date) - Date.now()) < 120_000, "The scoring hook must replace client timestamps");
+        }
+      }
     }
 
     const updated = await waitForCurrentScore(

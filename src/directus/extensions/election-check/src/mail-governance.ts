@@ -56,6 +56,7 @@ export async function reserveDispatch(
     kind: string;
     digest: string;
     recipients: Recipient[];
+    prepare?: (trx: Knex.Transaction, pending: ReadonlyMap<string, string>) => Promise<void>;
     test: boolean;
   },
 ) {
@@ -125,7 +126,11 @@ export async function reserveDispatch(
       reserved_at: trx.fn.now(),
     }));
     if (rows.length) await trx(DELIVERIES).insert(rows);
-    return new Map(rows.map(({ candidate, id }) => [candidate, id]));
+    const pending = new Map(rows.map(({ candidate, id }) => [candidate, id]));
+    // Token preparation is still pre-transport. Roll back the entire reservation
+    // on a failed write, never release an uncertain transport handoff.
+    if (!input.test && pending.size) await input.prepare?.(trx, pending);
+    return pending;
   });
 }
 

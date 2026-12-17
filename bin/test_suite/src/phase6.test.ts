@@ -27,7 +27,11 @@ import {
   MunicipalityPdfRequestSchema,
   ElectionPdfRequestSchema,
 } from "../../../src/frontend/shared/contracts/submissions.js";
-import { checkedWahlcheckState, ElectionTeamSchema } from "../../../src/frontend/shared/contracts/elections.js";
+import {
+  checkedWahlcheckState,
+  checkedWahlcheckSession,
+  ElectionTeamSchema,
+} from "../../../src/frontend/shared/contracts/elections.js";
 import { WahlcheckEmbedHostMessageSchema } from "../../../src/frontend/shared/wahlcheckEmbed.js";
 import { StatisticsSchema } from "../../../src/frontend/shared/contracts/municipality.js";
 import { SummarySchema, CollectionsResponseSchema } from "../../../src/frontend/shared/contracts/slz.js";
@@ -115,7 +119,7 @@ function load(path: string, dependencies: Row = {}, globals: Row = {}): Row {
 const plain = <T>(value: T): T => JSON.parse(JSON.stringify(value));
 
 test("mail routes resolve explicit recipients and Authentik groups with community defaults", async (t) => {
-  for (const route of ["onboarding", "localteam_join", "localteam_registration"] as const)
+  for (const route of ["localteam", "localteam_registration"] as const)
     assert.equal(await resolveMailRecipient({}, route), "community@stadt-land-klima.de");
   assert.equal(
     await resolveMailRecipient({ mailRecipients: '{"press":"news@example.org"}' }, "press"),
@@ -143,14 +147,14 @@ test("mail routes resolve explicit recipients and Authentik groups with communit
   });
   assert.deepEqual(
     await Promise.all([
-      resolveMailRecipient(config, "localteam_join"),
+      resolveMailRecipient(config, "localteam"),
       resolveMailRecipient(config, "localteam_registration"),
     ]),
     ["community@example.org", "community@example.org"],
   );
   assert.equal(fetchGroup.mock.callCount(), 1);
   await assert.rejects(
-    resolveMailRecipient({ ...config, authentikMailGroups: "{}" }, "localteam_join"),
+    resolveMailRecipient({ ...config, authentikMailGroups: "{}" }, "localteam"),
     /unknown Authentik group/,
   );
 });
@@ -375,6 +379,8 @@ test("contact and registration reject malformed JSON, limits, invalid coordinate
     mathChallenge: { token: "signed", answer: "20" },
   };
   assert.equal(FeedbackRequestSchema.parse(feedback).title, "Subject");
+  for (const type of ["localteam", "localteam_join", "onboarding"])
+    assert.equal(FeedbackRequestSchema.parse({ ...feedback, type }).type, "localteam");
   for (const type of [
     "legal",
     "inaccuracy",
@@ -460,6 +466,29 @@ test("candidate aliases and shared answers preserve election/question ownership,
   for (const answer of [-1, 5, 1.5, "4", true, {}])
     assert.equal(checkedWahlcheckState({ ...state, answers: { [question]: answer } }, "election", [question]), null);
   assert.ok(checkedWahlcheckState({ ...state, answers: { [question]: null } }, "election", [question]));
+});
+
+test("Wahlcheck resumes local steps and skips by question ID without changing the share contract", () => {
+  const first = "b9c68a79-224a-4da2-8580-caa2326e69b4";
+  const second = "ce6424b6-e405-4a05-bf2b-6eaa38d6dd2c";
+  const old = { electionId: "one", answers: { [first]: 0 }, doubleWeighted: [first] };
+  const draft = { ...old, questions: [first, second], skipped: [second], questionId: second, step: 1 };
+  const restore = (value: unknown) => checkedWahlcheckSession(value, "one", [second, first]);
+  assert.equal(restore(old)?.step, 1);
+  assert.equal(restore(draft)?.questionIndex, 0);
+  assert.deepEqual(restore(draft)?.skipped, [second]);
+  assert.equal(restore({ ...draft, step: 2 })?.step, 2);
+  assert.equal(restore({ ...draft, step: 3 })?.step, 3);
+  assert.equal(checkedWahlcheckState(draft, "one", [first, second]), null);
+  for (const patch of [
+    { step: 4 },
+    { step: 2, answers: {} },
+    { electionId: "two" },
+    { questions: [first] },
+    { skipped: [first] },
+    { questionId: "bad" },
+  ])
+    assert.equal(restore({ ...draft, ...patch }), null);
 });
 
 test("statistics normalize decimals and relations, preserve null and strip private fields", () => {
