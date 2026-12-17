@@ -1,0 +1,3 @@
+language: en-GB
+key: directus.interfaces.election_actions.published_mail_lock
+value: This election has been published. You can only send thank-you emails to participants who responded, even if you hide the election again.

@@ -1,3 +1,4 @@
+import { rejects } from "node:assert/strict";
 import { reloadPage, visitPage } from "../lib/browserPacing.js";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
 import { assert, assertEqual, assertIncludes, assertNear, assertNotIncludes } from "../lib/assert.js";
@@ -52,6 +53,7 @@ interface Election {
   is_approved?: boolean | null;
   is_party_election?: boolean | null;
   is_public?: boolean | null;
+  has_been_public?: boolean;
   wahlcheck_completion_count?: number | null;
 }
 
@@ -442,6 +444,7 @@ async function readElection(fixture: TestFixture, electionId: string): Promise<E
     "review_requested",
     "is_approved",
     "is_public",
+    "has_been_public",
     "wahlcheck_completion_count",
   ]);
 }
@@ -1687,6 +1690,31 @@ export async function runRatingWahlcheckFlow(
     );
   });
 
+  await runner.step("Wahlcheck: first publication permanently blocks all mail except thank-yous", async () => {
+    election = await fixture.localteamMember.client.updateItem<Election>("elections", election.id, {
+      is_public: true,
+    });
+    assertEqual(election.is_public, true, "Localteam member must be able to publish an approved Wahlcheck");
+
+    const expectBlocked = async (endpoint: string) => {
+      await rejects(
+        fixture.localteamMember.client.request("POST", `/election-actions/${endpoint}`, {
+          body: { election_id: election.id },
+        }),
+        /failed with 422: Nach der Veröffentlichung/,
+      );
+    };
+    for (const endpoint of ["send-mails", "send-reminders", "test-mail", "request-review"])
+      await expectBlocked(endpoint);
+
+    await fixture.localteamMember.client.updateItem("elections", election.id, { is_public: false });
+    const hidden = await readElection(fixture, election.id);
+    assertEqual(hidden.is_public, false, "Hiding the election must remain possible");
+    assertEqual(hidden.has_been_public, true, "Publication history must survive hiding the election");
+    await expectBlocked("test-mail");
+    await fixture.localteamMember.client.updateItem("elections", election.id, { is_public: true });
+  });
+
   await runner.step("Wahlcheck: send one-time thank-you emails to candidates who answered", async () => {
     const context = await newContext(browser);
     const page = await context.newPage();
@@ -1699,6 +1727,18 @@ export async function runRatingWahlcheckFlow(
         fixture.localteamMember.password,
       );
       await gotoDirectusContent(page, fixture.config.backendUrl, "elections", election.id);
+      const actions = page.locator(".election-actions");
+      await actions.locator(".published-mail-lock").waitFor({ state: "visible", timeout: 30_000 });
+      const actionText = await actions.innerText();
+      assertIncludes(actionText, "Du kannst nur noch Dankes-E-Mails", "Publication restriction must be visible");
+      for (const label of [
+        "Test-E-Mail senden",
+        "Reminder-E-Mails",
+        "Personalisierte E-Mails",
+        "Review der Thesen anfragen",
+      ]) {
+        assertNotIncludes(actionText, label, "Locked mail actions must be hidden");
+      }
       await clickDirectusAction(page, "Dankes-E-Mails versenden");
       await page.getByText("Versandübersicht").waitFor({ state: "visible", timeout: 60_000 });
       const summaryText = await page.locator(".mail-summary-dialog").innerText();
@@ -1717,11 +1757,13 @@ export async function runRatingWahlcheckFlow(
     }
 
     election = await readElection(fixture, election.id);
-    if (!election.already_sent_thank_you_mails) {
-      election = await fixture.admin.updateItem<Election>("elections", election.id, {
-        already_sent_thank_you_mails: true,
-      });
-    }
+    assertEqual(election.already_sent_thank_you_mails, true, "Thank-you delivery must still work after publication");
+    await rejects(
+      fixture.localteamMember.client.request("POST", "/election-actions/send-thank-you-mails", {
+        body: { election_id: election.id },
+      }),
+      /failed with 422: .*wurde bereits versendet/,
+    );
 
     runner.addManualCheck(
       "rating_wahlcheck_flow",
@@ -1730,11 +1772,6 @@ export async function runRatingWahlcheckFlow(
   });
 
   await runner.step("Wahlcheck: public election appears and public wizard produces ranked results", async () => {
-    election = await fixture.localteamMember.client.updateItem<Election>("elections", election.id, {
-      is_public: true,
-    });
-    assertEqual(election.is_public, true, "Localteam member must be able to publish an approved Wahlcheck");
-
     const context = await newContext(browser);
     const page = await context.newPage();
     try {

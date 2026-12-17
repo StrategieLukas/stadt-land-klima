@@ -59,7 +59,17 @@ function response() {
   };
 }
 
+const governance = load<typeof import("../../../src/directus/extensions/election-check/src/mail-governance.js")>(
+  "election-check/src/mail-governance.ts",
+  {},
+  { "./validationError.ts": { ActionValidationError: Error } },
+);
+
 async function dispatchElectionMails(options: {
+  published?: boolean;
+  hiddenAgain?: boolean;
+  publishAfter?: number;
+  kind?: "invitation" | "reminder" | "thank_you";
   testMode?: boolean;
   alreadyReserved?: boolean;
   candidateSendsFail?: boolean;
@@ -68,10 +78,17 @@ async function dispatchElectionMails(options: {
   const reportAddress = "wahlcheck@stadt-land-klima.de";
   const messages: Array<{ to: string; subject: string; html: string; text?: string }> = [];
   const diagnostics: string[] = [];
+  const blocked: string[] = [];
   const election = {
     id: 1,
     descriptor: "Landtagswahl & Klima\r\n2026",
     is_approved: true,
+    is_public: options.published ?? false,
+    has_been_public: !!(options.published || options.hiddenAgain),
+    already_sent_mails: options.kind === "thank_you" || options.kind === "reminder",
+    candidate_thank_you_email_subject: "Vielen Dank",
+    candidate_thank_you_email_template:
+      '<!doctype html><html lang="de"><head><title>Danke</title></head><body><p>Vielen Dank!</p></body></html>',
     is_party_election: true,
     response_cutoff_date: "2026-12-20",
     candidate_email_subject: "Wahlcheck für {{candidate_name}}",
@@ -84,6 +101,7 @@ async function dispatchElectionMails(options: {
       id,
       party: id === 1 ? "Gruene" : `Partei <${id}>`,
       email: id === 42 ? "invalid-address" : `partei-${id}@example.invalid`,
+      has_answered: id === 1,
       access_token: `private-token-${id}`,
     };
   });
@@ -93,12 +111,13 @@ async function dispatchElectionMails(options: {
         leftJoin: () => query,
         where: () => query,
         select: () => query,
+        forShare: () => query,
         first: async () => election,
         orderBy: async () => (table === "questions" ? Array.from({ length: 7 }, (_, id) => ({ id })) : candidates),
       };
       return query;
     },
-    { raw: () => "" },
+    { raw: () => "", transaction: async (run: (trx: unknown) => Promise<unknown>): Promise<unknown> => run(database) },
   );
   const operation = load<{
     default: { handler(input: unknown, context: unknown): Promise<{ sentCount: number; failedCount: number }> };
@@ -108,7 +127,8 @@ async function dispatchElectionMails(options: {
     {
       "../validationError.ts": { ActionValidationError: Error },
       "../mail-governance.ts": {
-        dispatchDigest: () => "approved",
+        ...governance,
+        blockRemainingDeliveries: async (_database: unknown, ids: string[]) => blocked.push(...ids),
         reserveDispatch: async (_database: unknown, { recipients }: { recipients: Array<{ candidate: number }> }) =>
           new Map(
             (options.alreadyReserved ? [] : recipients.filter(({ candidate }) => candidate !== 41)).map(
@@ -123,7 +143,7 @@ async function dispatchElectionMails(options: {
     },
   );
   const result = await operation.default.handler(
-    { election_id: election.id, test_mode: options.testMode },
+    { election_id: election.id, test_mode: options.testMode, mail_type: options.kind },
     {
       database,
       logger: {},
@@ -141,6 +161,7 @@ async function dispatchElectionMails(options: {
         MailService: class {
           async send(message: (typeof messages)[number]) {
             messages.push(message);
+            if (messages.length === options.publishAfter) election.is_public = election.has_been_public = true;
             const fail = message.to === reportAddress ? options.reportFails : options.candidateSendsFail;
             if (fail || message.to === "partei-40@example.invalid") {
               throw new Error("SMTP failure");
@@ -150,8 +171,43 @@ async function dispatchElectionMails(options: {
       },
     },
   );
-  return { messages, report: messages.find(({ to }) => to === reportAddress), diagnostics, result };
+  return { messages, report: messages.find(({ to }) => to === reportAddress), diagnostics, result, blocked };
 }
+
+test("Wahlcheck only sends real responder thank-yous after publication, including after hiding again", async () => {
+  for (const state of [{ published: true }, { hiddenAgain: true }]) {
+    for (const kind of ["invitation", "reminder", "thank_you"] as const) {
+      for (const testMode of [true, false]) {
+        if (kind === "thank_you" && !testMode) continue;
+        await assert.rejects(dispatchElectionMails({ ...state, kind, testMode }), /Nach der Veröffentlichung/);
+      }
+    }
+    const { messages, report } = await dispatchElectionMails({ ...state, kind: "thank_you" });
+    assert.deepEqual(
+      messages.map(({ to }) => to),
+      ["partei-1@example.invalid"],
+    );
+    assert.equal(report, undefined);
+    const duplicate = await dispatchElectionMails({ ...state, kind: "thank_you", alreadyReserved: true });
+    assert.equal(duplicate.messages.length, 0);
+  }
+  assert.throws(() => governance.checkMailPublication(undefined, "invitation", false), /Nach der Veröffentlichung/);
+});
+
+test("Wahlcheck stops an invitation batch between recipients and omits the internal report", async () => {
+  const { messages, result, blocked, diagnostics } = await dispatchElectionMails({ publishAfter: 1 });
+  assert.deepEqual(
+    messages.map(({ to }) => to),
+    ["partei-1@example.invalid"],
+  );
+  assert.equal(result.sentCount, 1);
+  assert.equal(result.failedCount, 1); // The invalid address failed preflight.
+  assert.deepEqual(
+    blocked,
+    Array.from({ length: 39 }, (_, i) => String(i + 2)),
+  );
+  assert.ok(diagnostics.includes("directus.election.mail_batch_stopped"));
+});
 
 test("Wahlcheck reports all 40 attempted deliveries once without sharing addresses or access links", async () => {
   const { messages, report, result } = await dispatchElectionMails({});

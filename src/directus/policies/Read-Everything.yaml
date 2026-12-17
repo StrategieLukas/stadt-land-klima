@@ -159,6 +159,7 @@ permissions:
   - date_created
   - date_updated
   - descriptor
+  - has_been_public
   - id
   - is_approved
   - is_party_election

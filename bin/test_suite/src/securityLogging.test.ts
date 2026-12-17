@@ -580,6 +580,12 @@ test("editorial preconditions produce 422/info while unexpected election failure
   const module = { exports: {} as { default?: { handler: (router: unknown, context: unknown) => void } } };
   const f = sink();
   let fail = false;
+  let published = false;
+  const query = {
+    where: () => query,
+    forUpdate: () => query,
+    first: async () => ({ is_public: false, has_been_public: published }),
+  };
   const routes = new Map<string, (req: unknown, res: unknown) => Promise<unknown>>();
   class ItemsService {
     async readOne() {
@@ -602,6 +608,7 @@ test("editorial preconditions produce 422/info while unexpected election failure
     {
       getSchema: async () => ({}),
       services: { ItemsService, MailService: class {} },
+      database: { transaction: (run: (trx: unknown) => Promise<unknown>) => run(() => query) },
       logger: f.logger,
     },
   );
@@ -611,10 +618,19 @@ test("editorial preconditions produce 422/info while unexpected election failure
       this.code = code;
       return this;
     },
-    json() {},
+    message: "",
+    json(body: { error: string }) {
+      this.message = body.error;
+    },
   };
   await routes.get("/request-review")!({ body: { election_id: userB }, accountability: { user: userA } }, reply);
   assert.equal(reply.code, 422);
+  assert.equal(f.rows.at(-1)!.level, "info");
+  assert.doesNotMatch(reply.message, /Nach der Veröffentlichung/);
+  published = true;
+  await routes.get("/request-review")!({ body: { election_id: userB }, accountability: { user: userA } }, reply);
+  assert.equal(reply.code, 422);
+  assert.match(reply.message, /Nach der Veröffentlichung/);
   assert.equal(f.rows.at(-1)!.level, "info");
   fail = true;
   await routes.get("/request-review")!({ body: { election_id: userB }, accountability: { user: userA } }, reply);

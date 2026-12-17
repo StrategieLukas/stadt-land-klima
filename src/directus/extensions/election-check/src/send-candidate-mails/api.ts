@@ -4,7 +4,17 @@ import crypto from "node:crypto";
 import type { Accountability, ApiExtensionContext } from "@directus/types";
 import { HtmlValidate } from "html-validate";
 import type { Knex } from "knex";
-import { dispatchDigest, recordDispatchOutcome, reserveDispatch } from "../mail-governance.ts";
+import {
+  blockRemainingDeliveries,
+  checkMailPublication,
+  isLiveThankYou,
+  type ElectionPublication,
+  publicationMessage,
+  sendBeforePublication,
+  dispatchDigest,
+  recordDispatchOutcome,
+  reserveDispatch,
+} from "../mail-governance.ts";
 
 type GetSchema = ApiExtensionContext["getSchema"];
 type Logger = ApiExtensionContext["logger"];
@@ -32,7 +42,7 @@ interface HandlerInput {
 
 type CandidateMailType = "invitation" | "reminder" | "thank_you";
 
-interface Election {
+interface Election extends ElectionPublication {
   id: string | number;
   descriptor?: string;
   is_party_election?: boolean | null;
@@ -476,6 +486,8 @@ export async function readDispatchInputs(database: Knex, electionId: string | nu
         "e.descriptor",
         "e.is_party_election",
         "e.is_approved",
+        "e.is_public",
+        "e.has_been_public",
         "e.already_sent_mails",
         "e.already_sent_reminder_mails",
         "e.already_sent_thank_you_mails",
@@ -506,6 +518,9 @@ export async function readDispatchInputs(database: Knex, electionId: string | nu
     already_sent_reminder_mails: _reminders,
     already_sent_thank_you_mails: _thanks,
     is_approved: _approved,
+    // Publishing must not change the approved recipients, templates or questions.
+    is_public: _public,
+    has_been_public: _published,
     ...messageSettings
   } = election;
   const snapshot = {
@@ -555,7 +570,7 @@ export default {
     const actor = accountability?.user;
     if (!actor || env.ELECTION_MAIL_DISABLED === "true")
       throw new ActionValidationError("Der Wahlcheck-Mailversand ist deaktiviert.");
-    if (!["invitation", "reminder", "thank_you"].includes(mail_type))
+    if (typeof test_mode !== "boolean" || !["invitation", "reminder", "thank_you"].includes(mail_type))
       throw new ActionValidationError("Unbekannte Versandart.");
     const schema = await getSchema();
     const sysAcc = { ...accountability, admin: true };
@@ -575,6 +590,7 @@ export default {
     });
     const { election, questions, candidates, snapshot } = await readDispatchInputs(database, election_id);
 
+    checkMailPublication(election, mail_type, test_mode);
     if (!test_mode && election.is_approved !== true) {
       throw new ActionValidationError("Dieser Wahlcheck muss vor dem Versand freigegeben werden.");
     }
@@ -777,7 +793,8 @@ export default {
     // -----------------------------------------------------------------------
 
     const attempts: Array<{ name: string; accepted: boolean }> = [];
-    for (const candidate of withTokens) {
+    let blockedFrom: number | undefined;
+    for (const [index, candidate] of withTokens.entries()) {
       const recipient = test_mode ? ALWAYS_CC : normalizeEmail(candidate.email);
       if (!recipient) {
         failed.push(summarizeCandidate(candidate, "Keine E-Mail-Adresse hinterlegt."));
@@ -799,15 +816,22 @@ export default {
       const candidateEmailHtml = renderTemplate(candidateEmailTemplate, variables);
       const candidateEmailSubject = renderSubject(candidateEmailSubjectTemplate, variables).trim();
 
-      let accepted = false;
-      try {
-        await mailSvc.send({
+      const send = () =>
+        mailSvc.send({
           to: recipient,
           ...(replyTo ? { replyTo } : {}),
           ...(attachments.length > 0 ? { attachments } : {}),
           subject: candidateEmailSubject,
           html: candidateEmailHtml,
         });
+      let accepted = false;
+      try {
+        if (isLiveThankYou(mail_type, test_mode)) {
+          await send();
+        } else if (!(await sendBeforePublication(database, election_id, send))) {
+          blockedFrom = index;
+          break;
+        }
         accepted = true;
         await recordDispatchOutcome(database, reservation.get(String(candidate.id))!, "accepted");
 
@@ -840,6 +864,21 @@ export default {
     // 5. Persist result
     // -----------------------------------------------------------------------
 
+    if (blockedFrom !== undefined) {
+      const remaining = withTokens.slice(blockedFrom);
+      await blockRemainingDeliveries(
+        database,
+        remaining.map(({ id }) => reservation.get(String(id))!),
+      );
+      for (const blocked of remaining) skipped.push(summarizeCandidate(blocked, publicationMessage));
+      extensionLog(logger, "warn", "directus.election.mail_batch_stopped", {
+        resource: "elections",
+        resourceId: election_id,
+        count: remaining.length,
+        outcome: "rejected",
+      });
+    }
+
     // A test email must never mark a mail run as completed.
     if (!test_mode && sent.length > 0) {
       await electionSvc.updateOne(election_id, { [mailConfiguration.sentFlag]: true });
@@ -849,7 +888,10 @@ export default {
 
     if (attempts.length) {
       try {
-        await mailSvc.send(dispatchReport(election, mailConfiguration.label, attempts));
+        // The internal summary is a separate email, including after a thank-you batch.
+        await sendBeforePublication(database, election_id, () =>
+          mailSvc.send(dispatchReport(election, mailConfiguration.label, attempts)),
+        );
       } catch {
         extensionLog(logger, "error", "directus.election.mail_report_failed", {
           resource: "elections",
