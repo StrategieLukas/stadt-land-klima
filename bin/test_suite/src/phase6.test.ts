@@ -1183,3 +1183,50 @@ test("feedback accepts screenshots only for bugs and suggestions and stores only
     assert.equal(await normalizeFeedbackScreenshot(invalid), null);
   }
 });
+
+test("contact screenshots only write the restricted feedback item and never create a file or return an asset URL", async () => {
+  // A folderless Directus upload would automatically publish the image. Observe the SDK's actual HTTP requests.
+  const sdk = frontend("@directus/sdk");
+  const calls: { method: string; path: string; body: Row }[] = [];
+  const fetch = async (url: URL, init: RequestInit) => {
+    calls.push({ method: init.method!, path: new URL(url).pathname, body: JSON.parse(String(init.body)) });
+    return Response.json({ data: { id: 123 } });
+  };
+  const submit = load(
+    "server/api/submit-feedback.post.ts",
+    {
+      "@directus/sdk": { ...sdk, createDirectus: (url: string) => sdk.createDirectus(url, { globals: { fetch } }) },
+      "../utils/abuseProtection": { abuseProtection: () => ({ hmacKey: "test-key", devMode: false }) },
+      "../utils/verifyAltcha": { verifyAltcha: async () => true },
+      "../utils/verifyMathChallenge": { verifyMathChallenge: () => true },
+      "../utils/mailRouting": { resolveMailRecipient },
+      "../utils/feedbackScreenshot": { normalizeFeedbackScreenshot: async () => "sanitized-jpeg" },
+    },
+    {
+      useRuntimeConfig: () => ({ directusServerUrl: "https://cms.invalid", directusAdminToken: "test-token" }),
+      readRequestBody: h3.readBody,
+    },
+  ).default;
+  for (const type of ["bug", "suggestion"]) {
+    const body = {
+      type,
+      title: "Private report",
+      content: "Details",
+      name: "Reporter",
+      contact: "reporter@example.org",
+      screenshot: "original-image",
+      altcha: "proof",
+      mathChallenge: { token: "challenge", answer: "1" },
+    };
+    calls.length = 0;
+    assert.deepEqual(plain(await submit({ body })), { success: true });
+    assert.deepEqual(
+      calls.map(({ method, path }) => [method, path]),
+      [["POST", "/items/feedback"]],
+    );
+    assert.equal(calls[0]!.body.screenshot, "sanitized-jpeg");
+    assert(!JSON.stringify(calls).includes(body.screenshot));
+    await assert.rejects(submit({ body: { ...body, folder: "public" } }), { statusCode: 400 });
+    assert.equal(calls.length, 1);
+  }
+});

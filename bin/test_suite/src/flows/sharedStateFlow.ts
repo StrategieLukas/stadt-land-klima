@@ -235,6 +235,15 @@ export async function runContactFeedbackFlow(runner: TestRunner, frontendUrl: st
           await dialog.waitFor({ state: "hidden" });
           await category.selectOption("bug");
           const screenshot = page.locator("#feedback-screenshot");
+          let uploads = 0;
+          page.on("request", (request) => {
+            if (
+              ["POST", "PUT", "PATCH"].includes(request.method()) &&
+              (/\/(files|upload|submit-feedback)(\/|$)/.test(new URL(request.url()).pathname) ||
+                /^(multipart\/form-data|image\/)/.test(request.headers()["content-type"] ?? ""))
+            )
+              uploads++;
+          });
           await screenshot.focus();
           assert(await screenshot.evaluate((el) => el === document.activeElement), "Screenshot input accepts focus");
           await screenshot.setInputFiles({ name: "fake.png", mimeType: "image/png", buffer: Buffer.from("invalid") });
@@ -249,6 +258,7 @@ export async function runContactFeedbackFlow(runner: TestRunner, frontendUrl: st
           await category.selectOption("suggestion");
           await preview.waitFor({ state: "detached" });
           assert((await screenshot.inputValue()) === "", "Changing category discards the previous attachment");
+          assert(uploads === 0, "Picking, previewing and discarding a screenshot must stay local");
           await category.selectOption("press");
           await screenshot.waitFor({ state: "detached" });
           await hint.waitFor({ state: "hidden" });
