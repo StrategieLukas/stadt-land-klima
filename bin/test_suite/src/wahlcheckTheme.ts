@@ -186,6 +186,76 @@ async function assertAnswerFocus(page: Page, value: number) {
   );
 }
 
+async function assertKeyboardAndRecovery(page: Page) {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.route("**/api/security/client-event", (route) => route.fulfill({ status: 204 }));
+  const detail = `${origin}/elections/wahlcheck/theme-test?theme=localzero`;
+  await visitPage(page, detail, { waitUntil: "domcontentloaded" });
+  const first = page.locator(`input[name="question-${questionId}"]`).first();
+  await first.waitFor();
+  assertEqual(await page.locator("[data-wahlcheck-focus]:focus").count(), 0, "Opening a ballot preserves focus");
+  await first.focus();
+  await page.keyboard.press("Space");
+  await page.locator(".question-content:focus").filter({ hasText: "Automated transport question" }).waitFor();
+  await page.keyboard.press("Tab");
+  await page.locator(`input[name="question-${secondQuestionId}"]:focus`).waitFor();
+  await page.keyboard.press("Space");
+  await page.locator(".elections-flow h2:focus").waitFor();
+  await page.keyboard.press("Tab");
+  const weight = page.getByRole("checkbox", { name: /Automated question/ });
+  await weight.waitFor();
+  assert(await weight.evaluate((input) => input.matches(":focus-visible")), "Single tab reaches the first weight");
+  assertEqual(
+    await weight.evaluate((input) => getComputedStyle(input.closest("label")!).outlineStyle),
+    "solid",
+    "Weight focus is visible",
+  );
+  await page.keyboard.press("Space");
+  assert(await weight.isChecked(), "Space enables double weight");
+  await page.keyboard.press("Enter");
+  assert(!(await weight.isChecked()), "Enter reverses double weight");
+  await page.getByText("Automated question", { exact: true }).click();
+  assert(await weight.isChecked(), "The whole label toggles exactly once");
+  await page.getByTestId("wahlcheck-summary-next").press("Enter");
+  await page.getByTestId("wahlcheck-results-overview").waitFor();
+  await page.locator(".elections-flow h2:focus").waitFor();
+  assertEqual(await page.getByTestId("wahlcheck-confetti").count(), 0, "Reduced motion skips confetti");
+  await page.getByTestId("wahlcheck-results-restart").press("Enter");
+  await page.locator(".question-content:focus").filter({ hasText: "Automated question" }).waitFor();
+  assert(!(await first.isChecked()), "Restart clears the answer");
+
+  const endpoint = /\/api\/public\/wahlcheck\/theme-test(?:\?|$)/;
+  await page.route(endpoint, (route) => route.fulfill({ status: 503, json: {} }));
+  const shared = new URL(detail);
+  shared.hash = new URLSearchParams({
+    share: Buffer.from(
+      encodeURIComponent(
+        JSON.stringify({
+          electionId: election.id,
+          answers: { [questionId]: 4 },
+          doubleWeighted: [],
+        }),
+      ),
+    ).toString("base64"),
+  }).toString();
+  // A fragment-only navigation would reuse the already mounted wizard.
+  await visitPage(page, "about:blank");
+  await visitPage(page, shared.href, { waitUntil: "domcontentloaded" });
+  const retry = page.getByTestId("wahlcheck-retry");
+  await retry.waitFor();
+  assertEqual(new URL(page.url()).hash, "", "The profile is removed even when the first load fails");
+  await page.locator('.elections-flow [role="alert"] a[href="/elections/wahlcheck?theme=localzero"]').waitFor();
+  await page.unroute(endpoint);
+  await retry.press("Enter");
+  await page.getByTestId("wahlcheck-results-overview").waitFor();
+  assertEqual(
+    new URL(page.url()).href,
+    detail,
+    "Retry restores the shared result without adding answers back to the URL",
+  );
+}
+
 async function assertConfettiViewport(page: Page) {
   await page.clock.pauseAt(await page.evaluate(() => Date.now() + 100));
   const confetti = page.getByTestId("wahlcheck-confetti");
@@ -448,9 +518,11 @@ try {
     await page.locator('[data-testid="wahlcheck-results-overview"]').waitFor();
     await assertConfettiViewport(page);
     await assertSectorSummaries(page);
-    await page.waitForURL((url) => url.searchParams.has("share"));
     assertEqual(new URL(page.url()).searchParams.get("theme"), "localzero", "Result URL preserves theme");
-    assert(new URL(page.url()).searchParams.has("share"), "Shared answers are encoded");
+    assert(
+      !new URL(page.url()).searchParams.has("share") && !new URL(page.url()).hash,
+      "Results stay private until explicitly shared",
+    );
     for (const width of [320, 390, 1440]) {
       await page.setViewportSize({ width, height: 1000 });
       const preview = page.getByTestId("wahlcheck-personal-sharepic");
@@ -583,6 +655,9 @@ try {
       "Site theme preference unchanged",
     );
     assertEqual(hydrationErrors.length, 0, "Theme-specific artwork hydrates without mismatches");
+    const keyboardPage = await context.newPage();
+    await keyboardPage.emulateMedia({ colorScheme: mode });
+    await assertKeyboardAndRecovery(keyboardPage);
     await context.close();
     console.log(`PASS: LocalZero flow, mobile embed and unchanged normal ${mode} view`);
   }

@@ -11,7 +11,7 @@
           fallback-class="mx-auto h-auto w-full max-w-lg object-contain"
         />
       </div>
-      <h2 class="mb-4 font-heading text-2xl font-bold text-stats-dark">
+      <h2 data-wahlcheck-focus tabindex="-1" class="mb-4 font-heading text-2xl font-bold text-stats-dark">
         {{ $t("elections.wahlcheck.summary.title") }}
       </h2>
       <p class="mx-auto max-w-3xl text-base leading-relaxed text-(--slk-text-muted)">
@@ -26,57 +26,53 @@
     <div class="mx-auto max-w-4xl space-y-2">
       <template v-for="(question, index) in questions" :key="question.id">
         <!-- Answered Question: Full tile clickable for double weighting -->
-        <div
+        <label
           v-if="userAnswers[question.id] !== undefined"
-          class="flex cursor-pointer items-center justify-between gap-3 border border-(--slk-border) bg-(--slk-surface) p-3 select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--slk-text-strong) sm:gap-4 sm:p-4"
+          class="weight-toggle flex cursor-pointer items-center justify-between gap-3 border border-(--slk-border) bg-(--slk-surface) p-3 select-none sm:gap-4 sm:p-4"
           :class="{
             'border-orange/40 bg-solid-orange-10/20 ring-2 ring-orange': doubleWeightedQuestions.has(question.id),
           }"
-          role="button"
-          tabindex="0"
-          :aria-pressed="doubleWeightedQuestions.has(question.id)"
-          @click="handleCardClick(question.id, $event)"
-          @keydown.enter.space.prevent="handleCardClick(question.id, $event)"
         >
           <!-- Question Number and Title -->
-          <div class="flex min-w-0 flex-1 items-center gap-2.5 sm:gap-3">
+          <span class="flex min-w-0 flex-1 items-center gap-2.5 sm:gap-3">
             <span
               class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-stats-dark text-xs font-bold text-white sm:h-8 sm:w-8 sm:text-sm"
             >
               {{ index + 1 }}
             </span>
-            <div class="min-w-0 flex-1">
-              <h3 class="text-sm leading-snug font-semibold wrap-break-word hyphens-auto text-black sm:text-base">
-                {{ question.title }}
-              </h3>
-            </div>
-          </div>
+            <span
+              class="min-w-0 flex-1 text-sm leading-snug font-semibold wrap-break-word hyphens-auto text-black sm:text-base"
+            >
+              {{ question.title }}
+            </span>
+          </span>
 
           <!-- Indicators column: Answer score circle + 2x badge -->
-          <div class="flex shrink-0 items-center gap-2 sm:gap-3">
+          <span class="flex shrink-0 items-center gap-2 sm:gap-3">
             <!-- User's Answer - Color circle indicator -->
-            <div class="shrink-0">
-              <div
-                class="h-7 w-7 rounded-full sm:h-8 sm:w-8"
-                :class="getRatingColor(userAnswers[question.id])"
-                :title="getRatingLabel(userAnswers[question.id])"
-              ></div>
-            </div>
+            <span
+              class="h-7 w-7 shrink-0 rounded-full sm:h-8 sm:w-8"
+              :class="getRatingColor(userAnswers[question.id])"
+              :title="getRatingLabel(userAnswers[question.id])"
+            >
+              <span class="sr-only">{{ getRatingLabel(userAnswers[question.id]) }}</span>
+            </span>
 
             <!-- Double Weight Toggle Checkbox (empty when unchecked, orange 2x circle when checked) -->
-            <div class="flex h-6 w-6 shrink-0 items-center justify-center">
+            <span class="flex h-6 w-6 shrink-0 items-center justify-center">
+              <span class="sr-only">{{ $t("elections.wahlcheck.results.double_weighted") }}</span>
               <input
                 type="checkbox"
                 class="weight-toggle-checkbox checkbox checkbox-primary"
                 :class="{ 'weight-toggle-checkbox--localzero': isLocalzero }"
                 :checked="doubleWeightedQuestions.has(question.id)"
-                :aria-label="$t('elections.wahlcheck.results.double_weighted')"
                 :title="$t('elections.wahlcheck.results.double_weighted')"
-                @change="onCheckboxChange(question.id, $event)"
+                @change="$emit('toggle-double-weight', question.id)"
+                @keyup.enter="$emit('toggle-double-weight', question.id)"
               />
-            </div>
-          </div>
-        </div>
+            </span>
+          </span>
+        </label>
 
         <!-- Skipped Question: Non-clickable tile -->
         <div
@@ -195,21 +191,8 @@ const props = defineProps({
   },
 });
 
-const emit = defineEmits<{ next: []; prev: []; "toggle-double-weight": [questionId: string] }>();
+defineEmits<{ next: []; prev: []; "toggle-double-weight": [questionId: string] }>();
 const isPartyElection = computed(() => props.election?.is_party_election === true);
-
-function handleCardClick(questionId: string, event: MouseEvent | KeyboardEvent) {
-  if (event && event.target instanceof Element && (event.target.tagName === "INPUT" || event.target.closest("input"))) {
-    return;
-  }
-  if (props.userAnswers[questionId] !== undefined) {
-    emit("toggle-double-weight", questionId);
-  }
-}
-
-function onCheckboxChange(questionId: string, _event: Event) {
-  emit("toggle-double-weight", questionId);
-}
 
 function getRatingColor(value: unknown) {
   return getWahlcheckRatingColor(value);
@@ -234,6 +217,11 @@ const _skippedCount = computed(() => {
 </script>
 
 <style scoped>
+.weight-toggle:has(input:focus-visible) {
+  outline: 2px solid var(--slk-text-strong);
+  outline-offset: 2px;
+}
+
 .weight-toggle-checkbox {
   appearance: none;
   -webkit-appearance: none;

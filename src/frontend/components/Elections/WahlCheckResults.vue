@@ -34,7 +34,7 @@
           fallback-class="mx-auto h-auto w-full max-w-lg object-contain"
         />
       </div>
-      <h2 class="mb-4 font-heading text-2xl font-bold text-stats-dark">
+      <h2 data-wahlcheck-focus tabindex="-1" class="mb-4 font-heading text-2xl font-bold text-stats-dark">
         {{ $t(isPartyElection ? "elections.wahlcheck.results.title_parties" : "elections.wahlcheck.results.title") }}
       </h2>
       <p class="mx-auto max-w-3xl text-base leading-relaxed text-(--slk-text-muted)">
@@ -746,6 +746,7 @@ const sortedExpandedQuestions = computed(() => {
 
 // Trigger confetti animation when component mounts
 onMounted(() => {
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
   showConfetti.value = true;
   confettiTimeout = setTimeout(() => {
     showConfetti.value = false;
