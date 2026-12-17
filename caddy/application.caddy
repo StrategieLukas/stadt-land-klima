@@ -114,6 +114,12 @@
 		vars slk_referrer_policy strict-origin-when-cross-origin
 		@private_referrer expression `path('/api/candidate', '/api/candidate/*', '/elections/thesen', '/elections/thesen/*') || query({'preview':'*'}) || query({'preview_token':'*'}) || query({'blokkliPreview':'*'}) || query({'access_token':'*'}) || query({'token':'*'})`
 		vars @private_referrer slk_referrer_policy no-referrer
+		# Keep legacy Wahlcheck answers out of same-origin subresource referrers before hydration.
+		@shared_wahlcheck {
+			path /elections/wahlcheck /elections/wahlcheck/* /embed/wahlcheck /embed/wahlcheck/*
+			query share=*
+		}
+		vars @shared_wahlcheck slk_referrer_policy no-referrer
 		import slk_security_headers
 		vars slk_maintenance false
 		@blocked_cms path /backend/graphql /backend/graphql/* /backend/utils/hash /backend/utils/hash/*

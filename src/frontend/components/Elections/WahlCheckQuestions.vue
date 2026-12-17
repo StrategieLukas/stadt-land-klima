@@ -37,6 +37,7 @@
         <Transition
           :name="transitionDirection"
           @before-enter="activateQuestion"
+          @enter="restoreFocus"
           @before-leave="retireQuestion"
           @leave-cancelled="activateQuestion"
         >
@@ -46,6 +47,7 @@
           >
             <div
               class="question-content mb-3 flex max-h-80 items-start gap-3 overflow-y-auto overscroll-contain sm:max-h-56 sm:gap-4"
+              data-wahlcheck-focus
               role="region"
               :aria-label="currentQuestion.title || $t('elections.wahlcheck.questions.title')"
               tabindex="0"
@@ -249,7 +251,10 @@ const transitionDirection = ref("question-forward");
 const sparklingOption = ref<AnswerValue | null>(null);
 let advanceTimeout: ReturnType<typeof setTimeout> | null = null;
 
+const { rememberFocus, restoreFocus } = useWahlcheckFocus();
+
 function retireQuestion(element: Element) {
+  rememberFocus(element);
   element.setAttribute("inert", "");
   element.setAttribute("aria-hidden", "true");
 }

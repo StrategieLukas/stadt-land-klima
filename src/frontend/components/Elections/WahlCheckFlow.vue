@@ -57,16 +57,26 @@
       </div>
 
       <!-- Error State -->
-      <div v-else-if="error" class="my-12 border border-red bg-solid-red-10 p-8 text-center text-red">
+      <div v-else-if="error" role="alert" class="my-12 border border-red bg-solid-red-10 p-8 text-center text-red">
         <h2 class="mb-4 text-2xl font-bold">{{ $t("generic.loading_error") }}</h2>
         <p class="mb-4">{{ errorMessage }}</p>
-        <CanonicalButton
-          href="/"
-          :label="$t('generic.back_to_home')"
-          icon-slug="mdi:home"
-          :color="isLocalzero ? 'yellow' : 'bright-green'"
-          text-color="black"
-        />
+        <div class="flex flex-wrap justify-center gap-3">
+          <CanonicalButton
+            data-testid="wahlcheck-retry"
+            :label="$t('generic.try_again')"
+            icon-slug="mdi:refresh"
+            :color="isLocalzero ? 'yellow' : 'bright-green'"
+            text-color="black"
+            @click="loadElectionData"
+          />
+          <CanonicalButton
+            :href="overviewHref"
+            :label="$t('elections.back_to_wahlcheck_overview')"
+            icon-slug="mdi:arrow-left"
+            :color="isLocalzero ? 'yellow' : 'dark'"
+            variant="outline"
+          />
+        </div>
       </div>
 
       <!-- Not Found / Not Public -->
@@ -88,7 +98,7 @@
       </div>
 
       <!-- Steps with transition (Requirement 3) -->
-      <Transition name="step-fade" mode="out-in">
+      <Transition name="step-fade" mode="out-in" @before-leave="rememberFocus" @enter="restoreFocus">
         <!-- Step 1: Answer Questions -->
         <ElectionsWahlCheckQuestions
           v-if="currentStep === 1 && electionData"
@@ -152,6 +162,7 @@ import type { UserAnswers } from "~/types/components/elections";
 const fetchContent = useContentFetch();
 withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false });
 const embedScroll = useWahlcheckEmbedScroll();
+const { rememberFocus, restoreFocus } = useWahlcheckFocus();
 
 const route = useRoute();
 const router = useRouter();
@@ -317,7 +328,8 @@ const pending = ref(true);
 const error = ref(false);
 const errorMessage = ref("");
 
-// Load election data from server API
+// Keep a scrubbed link in memory across transient failures until its election can be verified.
+let sharedResult: string | null = null;
 async function loadElectionData() {
   pending.value = true;
   error.value = false;
@@ -343,6 +355,9 @@ async function loadElectionData() {
             })) || [],
         ) || [],
     };
+    loadFromSessionStorage();
+    checkForSharedResults(sharedResult);
+    sharedResult = null;
   } catch (err) {
     clientFailure("app.pages.elections.wahlcheck._municipalitySlug_.loadElectionData.failed", err);
     error.value = true;
@@ -410,21 +425,11 @@ function toggleDoubleWeight(questionId: string) {
   doubleWeightedQuestions.value = newSet;
 }
 
-// Load data on mount
-onMounted(async () => {
-  const sharedResult = takeSharedResult();
-  await loadElectionData();
-  loadFromSessionStorage();
-  checkForSharedResults(sharedResult);
+// Both the embedded and standalone pages remount the flow for each route path.
+onMounted(() => {
+  sharedResult = takeSharedResult();
+  void loadElectionData();
 });
-
-// Update data when route changes
-watch(
-  () => route.params.municipalitySlug,
-  () => {
-    void loadElectionData();
-  },
-);
 
 // Keep answers local to the browser session.
 watch(
@@ -461,6 +466,19 @@ usePageSeo({
 .step-fade-leave-to {
   opacity: 0;
   transform: translateX(-30px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .step-fade-enter-active,
+  .step-fade-leave-active {
+    transition: none;
+  }
+
+  .step-fade-enter-from,
+  .step-fade-leave-to {
+    opacity: 1;
+    transform: none;
+  }
 }
 
 /* Custom scrollbar for the progress bar area */

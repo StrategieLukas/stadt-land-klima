@@ -328,12 +328,15 @@ try {
     "/api/candidate/private-path-canary",
     "/municipalities/example?preview=private-query-canary",
     "/municipalities/example?%70review=private-query-canary",
+    "/elections/wahlcheck/example?share=private-query-canary",
+    "/embed/wahlcheck/example?theme=localzero&%73hare=private-query-canary",
   ]) {
     const response = await fetch(path);
     assert.equal(response.headers["referrer-policy"], "no-referrer");
     assert.equal(response.headers["x-powered-by"], undefined);
   }
   const embed = await fetch("/embed/wahlcheck/example?answers=1");
+  assert.equal(embed.headers["referrer-policy"], "strict-origin-when-cross-origin");
   assert.equal(embed.headers["x-frame-options"], undefined, "Partner embeds must omit X-Frame-Options");
   const embedCsp = String(embed.headers["content-security-policy"]);
   for (const origin of [
