@@ -155,7 +155,7 @@ DO NOT update Directus beyond 11.17.4
 11. Extensions and the CLI script are to be written in Typescript only. Avoid nonsense interfaces for only a single primitive field.
 12. Elsewhere prefer typescript for all new implementations, unless it would be significant effort or would cause interop problems.
 13. Use the user's requested branch or an existing task or PR branch. For independent changes, fetch `origin/staging` and create a descriptive working branch from it. Keep unrelated work separate. Use meaningful commit messages. In checkouts whose root folder name contains `agent`, squash only your own unpublished commits.
-14. After the checks below, automatically commit the task changes, push the branch, and create or update its pull request. Only pushes to `main` require explicit user permission, including in agent worktrees. Respect requests to keep work local or defer publication. Never force-push shared history. Merging and deploying require separate authorization.
+14. After the required checks, automatically commit the task changes, push to the matching branch on `origin` and create or update its GitHub pull request. This includes `staging` and requires no separate confirmation. Only pushes to `main` require explicit user permission, including in agent worktrees. Respect requests to keep work local or defer publication. Never force-push shared history. Merging and deploying require separate authorization.
 15. DO NOT write plain text into the frontend. Instead, create translation keys and corresponding translations for german, english and italian.
 16. In German user-facing text and translations, use proper German characters (`ä`, `ö`, `ü`, `ß`) instead of ASCII transliterations (`ae`, `oe`, `ue`, `ss`). Keep ASCII transliterations only for stable identifiers, enum values, slugs, emails, URLs, or other machine-facing keys.
 17. Use `CanonicalButton` for prominent action buttons and links in frontend pages. Keep native buttons or existing filter pills for form submission, tabs, filters, map controls, and other compact controls whose interaction needs a different shape. Do not create one-off decorative call-to-action button styles.
@@ -240,20 +240,23 @@ or access to an unavailable environment or credential.
 
 ## Pull requests after pushing
 
-Verify the remote commit after each push. For a working branch, automatically
-open a GitHub pull request or update the existing open PR for that branch.
-Preserve the existing base, reviewer notes and contributor edits unless the user
-requests a change. For a new PR, use the requested base, the parent branch for
-dependent work, or `staging` for independent work. Check the full diff against
-that base. Never create duplicate PRs.
+After each push, verify the remote branch points to the checked commit. Look
+for an open GitHub PR from that branch and update it in place. Preserve its
+base, reviewer notes and contributor edits unless the user requests a change.
+Never create duplicate PRs.
+
+If there is no open PR, create one automatically. Use the user's requested
+base when given. Otherwise target `main` from `staging`, the parent branch
+for dependent work, or `staging` for independent working branches. Check the
+full diff against the base. Skip empty diffs and self-PRs.
 
 Give the PR a specific title and explain the problem, user-visible changes,
 important implementation choices, verification results and remaining risks.
 Include relevant measurements, rollout requirements and dependencies on other
 PRs. Omit secrets and machine-local links. Verify the PR base, head commit and
 published description, then report its URL and any outstanding checks or conflicts.
-Respect explicit instructions to skip or defer a PR. Do not start a release PR
-from `staging` or `main` unless requested.
+Respect explicit instructions to skip or defer a PR. Publishing a PR does not
+authorize merging or deploying it.
 
 ## Deployment
 
