@@ -475,7 +475,13 @@ References: [diagram](../src/frontend/components/Organisation/FlowerDiagram.vue)
   smaller screens use `clamp(320px, 60svh, 520px)`. Keep the gray initial loading
   pulse and reduced-motion support. Missing published overview capability has a
   static translated pending screen; errors retain a distinct recovery state.
-- Chart SSR previews exist in both palettes and swap atomically to the live
+- After the CMS visibility check, render the `/data` introduction and dashboard
+  frames without waiting for SLZ. Use the same responsive product matrix and
+  104px card height for placeholders. Show loading, empty and error states
+  separately. Enable state and district selectors independently as their options
+  arrive. The histogram must never hold back the map or the rest of the page.
+  Keep the translated construction notice free of dashboard requests.
+- Detail chart SSR previews exist in both palettes and swap atomically to the live
   chart inside its reserved frame. Theme changes update the existing chart
   without blanking, refetching, recompiling or losing zoom/selection. Histogram
   loading reserves the chart height without an extra visible loading row.
@@ -589,6 +595,18 @@ flow references and manual-only gaps current when these designs change.
 Regional travel-time KPIs use inclusive upper bands at 20, 40, 60 and 90 minutes,
 from dark green to red as travel time rises. KPI cards, collection tiles and the
 threshold bar share this direction; missing values retain their neutral state.
+
+## Privacy and notice interactions
+
+- Keep the ordinary Wahlcheck result address free of answers. Copying the result
+  link requires an explicit action and a disclosure that recipients can see the
+  answers. Link-only social actions retain the general election link.
+- The contact form keeps its standard controls and anti-abuse flow. Structured
+  notices add a labelled location and good-faith declaration, an email
+  alternative, and an inline case reference.
+- Configured Plausible analytics runs automatically on eligible pages without
+  a footer preference. External video blocks reserve their existing aspect
+  ratio and wait for an explicit action before loading a provider.
 
 ## Local climate groups
 

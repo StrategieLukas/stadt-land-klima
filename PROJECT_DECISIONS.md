@@ -208,10 +208,41 @@ rollback. Commands are in [the deployment runbook](DEPLOYMENT_CHECKLIST.md).
   `unsafe-inline`/`unsafe-eval`; style attributes remain supported for Vue/maps/
   charts. Vega uses its AST interpreter and browser Zod avoids JIT evaluation.
 - Analytics is a locally pinned Plausible asset with source digest and SHA-384
-  integrity metadata. Repinning requires review. CAPTCHA uses the same-origin
+  integrity metadata. When configured, it runs automatically on public pages.
+  It suppresses events for candidate, preview, token and shared-result URLs
+  and referrers. Repinning requires review. CAPTCHA uses the same-origin
   worker and external CSS. Calendar booking uses a lazy native iframe.
 - PDF execution bounds input, time, termination and output buffers; Typst downloads
   are checksum verified. CSV export escapes spreadsheet formula prefixes.
+
+- Terms acceptance binds the displayed version and hash to an authenticated
+  account in a transaction. The privacy notice is information. Newsletter
+  membership lives in Listmonk. The CMS checks the active account's current
+  address on demand. A separate unchecked choice requests double opt-in only
+  after acceptance succeeds. Later status, resend and withdrawal use the same
+  provider. No historical consent is imported or used to subscribe people.
+  The CMS re-reads membership after writes and logs redacted errors when a
+  change cannot be verified. Per-account rate limits use a private request
+  table shared by replicas. Provider I/O runs outside database transactions.
+- Content notices and data-rights requests use a separate MFA-protected reviewer
+  role. Routine notification email carries a case reference and does not carry
+  the evidence. See [compliance operations](docs/COMPLIANCE_OPERATIONS.md) for
+  decisions, reversible restrictions and response workflows.
+- Directus automatically assigns images uploaded without a folder to `public`.
+  Their asset URLs work even before the referring content is published. Explicit
+  folder selections and non-image uploads stay as supplied. Frontend-Public
+  reads only the public folder. Native raster upload and import decode and
+  re-encode JPEG, PNG and WebP under the pinned runtime before storage.
+  Incoming files up to 5,000,000 bytes keep their resolution. Larger ones
+  have a single stored version capped at 2,560 pixels per side and 5,000,000
+  bytes. A second resize from the input handles dense images that exceed
+  that byte budget. Both passes preserve aspect ratio and format. The existing
+  20 MiB, 40 million pixel, 100 frame and four concurrent upload limits apply.
+  The website requests cached, size-specific WebP images through Directus.
+- Election mail requires an approved input fingerprint and a persistent
+  reservation before delivery. Recipient links are never copied to an
+  administrative CC. Ordinary visitor result addresses contain no answer
+  profile. Third-party video is click-to-load.
 
 ## Pinned Directus and dependency security
 
@@ -231,6 +262,15 @@ cache miss. Skip range requests, nonlocal sources and
 other formats. Require a single PNG image and enforce the existing pixel,
 dimension and concurrency limits. A failed inspection preserves the rejection.
 No metadata write or original-file fallback is permitted.
+
+A full-resolution upload can be small in bytes and exceed the 6,000-pixel
+source limit. For these new uploads only, create a bounded web source in the
+same local storage location using the file's UUID prefix and `__slk_web`
+suffix. Directus replaces and deletes it with the file. On a transform cache
+miss, after access checks, verify the web source's size, format and dimensions
+and transform only those inspected bytes. A missing or invalid web source
+leaves the original dimension rejection in place. Direct downloads still
+read the full-resolution sanitized file. Existing uploads are unchanged.
 
 Compose forces response caching and TUS off, production WebSocket/MCP entrypoints
 off, and limits asset transforms (`SLK_ASSET_TRANSFORM_CONCURRENCY`, default 8).
@@ -742,6 +782,9 @@ in the vendor copies of `semver` 7.5.4, 7.7.2 and 7.7.3. Replace each copy
 with the locked 7.8.6 fix. The image regression verifies the resolved version
 at every original location and checks range matching across the Directus major
 version boundary. The Directus pin and existing review expiry are unchanged.
+The extension workspace also pins `semver@7.8.6` for the SDK, HTML validation
+and the reset-link JWT bundle. It uses `css-what@8.1.0` for the SVG build path
+described below. Verify the shared lock with `npm audit` and rebuild all members.
 
 ### CSS selector parser replacement (2026-12-10)
 
@@ -942,10 +985,17 @@ links from the explorer open `/data/{canonicalMunicipalitySlug}#{collectionId}`;
 the municipality resolver retains ARS-disambiguated slug identity. Fragment-only
 navigation does not remount the municipality page or start a route-loading state.
 
-Overview, full selected-product metadata, regions and interactive histogram feeds
-use keyed Nuxt async data and reuse SSR payloads at hydration. The checked collection
-endpoint's existing `metadata_only=true` response loads alongside the overview;
-obsolete requests cancel and collection identity is checked before display.
+Only the CMS visibility check blocks the `/data` dashboard. SSR returns the
+localized introduction and panel frames, or the construction notice. The browser
+loads the manifest after mounting and starts `metadata_only=true` and the overview
+in parallel for the selected visible product. After validating the overview,
+the map, histogram, state list and applicable district list can load independently.
+Changing the selection cancels obsolete reads. Each response must match its
+request or snapshot. A 409 triggers one overview revalidation per stale snapshot
+and clears the affected selection. Navigation relies on normal HTTP cache rules,
+including SLZ's no-store responses. The one-time handoff during URL normalization
+cannot satisfy a later visit.
+
 The product information row renders complete product, ordered narrative-step,
 overview-visual and active-metric descriptions. Whitespace-normalized exact duplicate
 paragraphs and headings are removed; distinct explanations remain. Metadata failure
@@ -955,7 +1005,7 @@ and duplicate attribution are omitted; map attribution remains available even if
 WebGL fails. Municipality product catalogues/anchors and the
 first product's metadata/render/summary arrive through SSR; other sections load
 near the viewport or when targeted by a fragment. Standalone product URLs keep
-working with parallel SSR product reads. Collection charts render sanitized SVG
+working with parallel SSR product reads. Detail charts render sanitized SVG
 previews for both themes during SSR and replace them atomically with an interactive
 client canvas in the reserved frame. MapLibre remains client-rendered. The overview map placeholder uses the same bordered
 frame and explicit full-width sizing as the rendered map, including the portrait

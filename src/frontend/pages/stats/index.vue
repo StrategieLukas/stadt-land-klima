@@ -791,7 +791,7 @@ import type { Sector } from "~/shared/domain";
 import { kMeans, statisticsDatum, pairwiseDominance, matrixValue } from "~/shared/statistics";
 import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from "vue";
 import { Chart, BarController, BarElement, CategoryScale, LinearScale, Title, Tooltip, Legend } from "chart.js";
-import { getCatalogVersion } from "~/composables/getCatalogVersion";
+import { selectCatalogVersion } from "~/composables/getCatalogVersion";
 import { getAllCatalogVersions } from "~/composables/getAllCatalogVersions";
 import { sectorsForMeasures, UNASSIGNED_SECTOR } from "~/shared/contracts/sectors";
 import { isMunicipalityScoreComplete, isMunicipalityScorePublished } from "~/shared/municipality-score-publishing";
@@ -885,9 +885,9 @@ function compareByScoreThenName(
   if (scoreDifference !== 0) return scoreDifference;
   return municipalityNameCollator.compare(a.name ?? "", b.name ?? "");
 }
-const selectedCatalogVersion = ref(await getCatalogVersion(route));
-const selectedCatalogVersionId = ref(selectedCatalogVersion.value.id);
 const catalogVersions = ref(await getAllCatalogVersions());
+const selectedCatalogVersion = ref(selectCatalogVersion(catalogVersions.value, route));
+const selectedCatalogVersionId = ref(selectedCatalogVersion.value.id);
 
 usePageSeo({ title: ref($t("stats.title")) });
 

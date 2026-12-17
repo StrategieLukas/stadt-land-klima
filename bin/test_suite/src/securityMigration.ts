@@ -277,11 +277,9 @@ try {
       }
     });
     await step(`MIG-07: ${actor.name} cannot access private file metadata or bytes`, async () => {
-      // Frontend-Public has directus_files read permission for legitimate asset access.
-      // This test only verifies that anonymous (no token) cannot access files.
-      if (actor.token) return;
+      if (actor.token && actor.name !== "Frontend-Public") return;
       for (const path of [`/files/${fileId}`, `/assets/${fileId}`]) {
-        const response = await fetchBackend(path);
+        const response = await fetchBackend(path, actor.token);
         assert(
           [401, 403, 404].includes(response.status),
           "Unpublished/private file must be inaccessible to anonymous callers",

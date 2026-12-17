@@ -1,6 +1,6 @@
 <template>
   <component
-    :is="href ? 'a' : 'button'"
+    :is="useRouterLink ? NuxtLink : href ? 'a' : 'button'"
     v-bind="linkAttrs"
     class="canonical-button inline-flex max-w-full items-stretch overflow-hidden rounded-md text-sm font-bold no-underline"
     :class="[
@@ -55,11 +55,21 @@
   </component>
 </template>
 
-<script setup lang="ts">
+<script lang="ts">
 import { Icon } from "@iconify/vue";
-import { prepareButtonIcons } from "~/utils/buttonIcons";
+import { NuxtLink } from "#components";
 import { computed, useAttrs } from "vue";
+import { prepareButtonIcons } from "~/utils/buttonIcons";
+import { PUBLIC_NUXT_ROUTES } from "~/shared/publicRoutes";
 
+const landingPages = new Set<string>(PUBLIC_NUXT_ROUTES.map(({ url }) => url));
+
+// Prepare the immutable artwork once for all button instances.
+const svgFiles = import.meta.glob<string>("@/assets/icons/*.svg", { query: "?raw", import: "default", eager: true });
+const iconMap = prepareButtonIcons(svgFiles, "canonical");
+</script>
+
+<script setup lang="ts">
 defineOptions({ inheritAttrs: false });
 
 const props = withDefaults(
@@ -83,9 +93,6 @@ const props = withDefaults(
 );
 
 const attrs = useAttrs();
-
-const svgFiles = import.meta.glob<string>("@/assets/icons/*.svg", { query: "?raw", import: "default", eager: true });
-const iconMap = prepareButtonIcons(svgFiles, "canonical");
 
 const currentIconSvg = computed(() => {
   if (!props.iconSlug) return "";
@@ -119,13 +126,29 @@ const textClass = computed(() => {
   return props.color === "yellow" ? "text-gray" : "text-white";
 });
 
+// Restrict client navigation to exact public landing pages. Keep custom
+// handlers, downloads, anchors, query strings and external links native.
+const useRouterLink = computed(() =>
+  Boolean(
+    props.href &&
+    landingPages.has(props.href) &&
+    !props.external &&
+    !props.onClick &&
+    !props.disabled &&
+    !("download" in attrs) &&
+    !("target" in attrs),
+  ),
+);
 const linkAttrs = computed(() => {
   const base: Record<string, unknown> = { ...attrs };
   if (props.onClick) base.onClick = props.onClick;
   if (props.title !== undefined) base.title = props.title;
   if (props.disabled !== undefined) base.disabled = props.disabled;
   if (props.busy !== undefined) base["aria-busy"] = props.busy;
-  if (props.href) {
+  if (useRouterLink.value) {
+    base.to = props.href;
+    base.prefetchOn = "interaction";
+  } else if (props.href) {
     base.href = props.href;
     if (props.external) {
       base.target = "_blank";

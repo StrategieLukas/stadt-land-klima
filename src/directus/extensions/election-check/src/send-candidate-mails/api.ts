@@ -3,6 +3,8 @@ import { extensionLog } from "../../../shared/securityLogger.ts";
 import crypto from "node:crypto";
 import type { Accountability, ApiExtensionContext } from "@directus/types";
 import { HtmlValidate } from "html-validate";
+import type { Knex } from "knex";
+import { dispatchDigest, recordDispatchOutcome, reserveDispatch } from "../mail-governance.ts";
 
 type GetSchema = ApiExtensionContext["getSchema"];
 type Logger = ApiExtensionContext["logger"];
@@ -19,6 +21,7 @@ interface HandlerContext {
   getSchema: GetSchema;
   env: Record<string, string | undefined>;
   data: Record<string, unknown>;
+  database: Knex;
 }
 
 interface HandlerInput {
@@ -47,6 +50,7 @@ interface Election {
   already_sent_mails?: boolean;
   already_sent_reminder_mails?: boolean;
   already_sent_thank_you_mails?: boolean;
+  is_approved?: boolean | null;
   localteam?: { municipality_name?: string } | null;
 }
 
@@ -105,6 +109,7 @@ interface MailConfiguration {
 const MIN_QUESTIONS = 7;
 const MIN_CANDIDATES = 2;
 const ALWAYS_CC = "info@stadt-land-klima.de";
+const DISPATCH_REPORT_RECIPIENT = "wahlcheck@stadt-land-klima.de";
 const EMAIL_PATTERN = /^[A-Za-z0-9_!#$%&'*+/=?`{|}~^.-]+@[A-Za-z0-9.-]+$/;
 const STADT_LAND_KLIMA_LOGO_CONTENT_ID = "stadt-land-klima-logo@stadt-land-klima.de";
 // PNG rendition of frontend/assets/images/Stadt-Land-Klima-Logo.svg. Keeping it
@@ -183,30 +188,6 @@ function formatCutoffDate(isoDate: string): string {
 
   // The stored value is a calendar date; the deadline is its Berlin end of day.
   return `${match[3]}.${match[2]}.${match[1]}, 23:59`;
-}
-
-function splitEmailAddresses(value?: string | null): string[] {
-  if (!value) return [];
-
-  return value
-    .split(/[;,]/)
-    .map((item) => item.trim())
-    .filter(Boolean);
-}
-
-function uniqueEmailAddresses(addresses: string[]): string[] {
-  const seen = new Set<string>();
-  const unique: string[] = [];
-
-  for (const address of addresses) {
-    const key = address.toLowerCase();
-    if (seen.has(key)) continue;
-
-    seen.add(key);
-    unique.push(address);
-  }
-
-  return unique;
 }
 
 function uniqueValues(values: string[]): string[] {
@@ -411,6 +392,53 @@ function formatFailure(summary: CandidateMailSummary): string {
   return `${recipient}: ${summary.message ?? "Unbekannter Fehler"}`;
 }
 
+function reportRecipientName(candidate: Candidate, isPartyElection: boolean): string {
+  if (!isPartyElection) return candidateDisplayName(candidate);
+  const party = candidatePartyLabel(candidate.party);
+  if (party && party !== "Sonstige") return party;
+  return candidate.name?.trim() || `${party || "Partei"} (Eintrag ${candidate.id})`;
+}
+
+function dispatchReport(
+  election: Election,
+  mailLabel: string,
+  attempts: ReadonlyArray<{ name: string; accepted: boolean }>,
+) {
+  const electionName = election.descriptor?.trim().replace(/\s+/gu, " ") || `Wahl ${election.id}`;
+  const subject = `Wahlcheck-Versandbericht – ${electionName} – ${mailLabel}`;
+  const scope = election.is_party_election ? "Partei" : "Kandidat:in";
+  const notice =
+    "„Vom Mailserver angenommen“ bestätigt die erste Übergabe. Bitte weiterhin auf Unzustellbarkeitsmeldungen " +
+    "(z. B. vom Mailer-Daemon) und andere Rückläufer achten.";
+  const rows = attempts.map(({ name, accepted }) => ({
+    name,
+    status: accepted ? "Vom Mailserver angenommen" : "Versand nicht bestätigt",
+  }));
+  return {
+    to: DISPATCH_REPORT_RECIPIENT,
+    subject,
+    text: [
+      subject,
+      [`${scope}\tErgebnis beim Versand`, ...rows.map(({ name, status }) => `${name}\t${status}`)].join("\n"),
+      notice,
+    ].join("\n\n"),
+    html: `<!doctype html>
+<html lang="de">
+<head><meta charset="utf-8"><title>${escapeHtml(subject)}</title></head>
+<body>
+  <h1>${escapeHtml(subject)}</h1>
+  <table cellpadding="8" style="border-collapse: collapse">
+    <thead><tr><th scope="col" align="left">${scope}</th><th scope="col" align="left">Ergebnis beim Versand</th></tr></thead>
+    <tbody>${rows
+      .map(({ name, status }) => `<tr><th scope="row" align="left">${escapeHtml(name)}</th><td>${status}</td></tr>`)
+      .join("\n")}</tbody>
+  </table>
+  <p>${notice}</p>
+</body>
+</html>`,
+  };
+}
+
 /**
  * Ensures every candidate has a stable access token, persisting any newly
  * generated ones in bulk before any mail is sent. This way, if the send loop
@@ -435,6 +463,57 @@ async function ensureAccessTokens<TCandidate extends Candidate>(
   }
 
   return candidates;
+}
+
+export async function readDispatchInputs(database: Knex, electionId: string | number) {
+  const [election, questions, candidates] = await Promise.all([
+    database("elections as e")
+      .leftJoin("localteams as team", "team.id", "e.localteam")
+      .leftJoin("directus_files as logo", "logo.id", "e.custom_logo")
+      .where("e.id", electionId)
+      .first(
+        "e.id",
+        "e.descriptor",
+        "e.is_party_election",
+        "e.is_approved",
+        "e.already_sent_mails",
+        "e.already_sent_reminder_mails",
+        "e.already_sent_thank_you_mails",
+        "e.custom_logo",
+        "e.candidate_email_reply_to",
+        "e.candidate_email_subject",
+        "e.candidate_email_template",
+        "e.candidate_reminder_email_subject",
+        "e.candidate_reminder_email_template",
+        "e.candidate_thank_you_email_subject",
+        "e.candidate_thank_you_email_template",
+        "team.municipality_name",
+        "logo.modified_on as custom_logo_modified",
+        database.raw("e.response_cutoff_date::text as response_cutoff_date"),
+      ) as Promise<(Election & { municipality_name?: string }) | undefined>,
+    database("questions")
+      .where({ election: electionId, status: "published" })
+      .select("id", "title", "thesis", "background_information", "sector")
+      .orderBy("id"),
+    database("candidate")
+      .where({ election: electionId })
+      .select("id", "name", "salutation", "party", "email", "access_token", "has_answered")
+      .orderBy("id") as Promise<Candidate[]>,
+  ]);
+  if (!election) throw new ActionValidationError("Diese Wahl wurde nicht gefunden.");
+  const {
+    already_sent_mails: _invitations,
+    already_sent_reminder_mails: _reminders,
+    already_sent_thank_you_mails: _thanks,
+    is_approved: _approved,
+    ...messageSettings
+  } = election;
+  const snapshot = {
+    settings: messageSettings,
+    questions,
+    recipients: candidates.map(({ has_answered: _answered, access_token: _token, ...candidate }) => candidate),
+  };
+  return { election, questions, candidates, snapshot };
 }
 
 async function loadInlineAttachment(
@@ -471,15 +550,19 @@ export default {
   id: "operation-send-candidate-mails",
   handler: async (
     { election_id, test_mode = false, mail_type = "invitation" }: HandlerInput,
-    { logger, accountability, services, getSchema, env }: HandlerContext,
+    { logger, accountability, services, getSchema, env, database }: HandlerContext,
   ): Promise<SendResult> => {
+    const actor = accountability?.user;
+    if (!actor || env.ELECTION_MAIL_DISABLED === "true")
+      throw new ActionValidationError("Der Wahlcheck-Mailversand ist deaktiviert.");
+    if (!["invitation", "reminder", "thank_you"].includes(mail_type))
+      throw new ActionValidationError("Unbekannte Versandart.");
     const schema = await getSchema();
     const sysAcc = { ...accountability, admin: true };
     const { AssetsService, ItemsService, MailService } = services;
 
     const electionSvc = new ItemsService("elections", { schema, accountability: sysAcc });
     const candidateSvc = new ItemsService("candidate", { schema, accountability: sysAcc });
-    const questionsSvc = new ItemsService("questions", { schema, accountability: sysAcc });
     const assetsSvc = new AssetsService({ schema, accountability: sysAcc });
     const mailSvc = new MailService({ schema, accountability: sysAcc });
 
@@ -487,15 +570,16 @@ export default {
     // 1. Load election
     // -----------------------------------------------------------------------
 
-    const election = (await electionSvc.readOne(election_id, {
-      fields: ["*", "localteam.*"],
-    })) as Election | null;
+    await new ItemsService("elections", { schema, accountability }).readOne(election_id, {
+      fields: ["id", "action_buttons"],
+    });
+    const { election, questions, candidates, snapshot } = await readDispatchInputs(database, election_id);
 
-    if (!election) {
-      throw new ActionValidationError(`Election with ID "${election_id}" not found.`);
+    if (!test_mode && election.is_approved !== true) {
+      throw new ActionValidationError("Dieser Wahlcheck muss vor dem Versand freigegeben werden.");
     }
 
-    const municipalityName = election.localteam?.municipality_name;
+    const municipalityName = election.municipality_name;
     const mailConfiguration = getMailConfiguration(election, mail_type);
 
     // -----------------------------------------------------------------------
@@ -516,6 +600,14 @@ export default {
 
     if (!test_mode && mail_type !== "invitation" && election[mailConfiguration.sentFlag]) {
       throw new ActionValidationError(`${mailConfiguration.label} wurde bereits versendet.`);
+    }
+
+    if (!test_mode && mail_type === "invitation" && election.already_sent_mails) {
+      const recorded = await database("election_mail_deliveries")
+        .where({ election: election_id, mail_kind: "invitation" })
+        .first("id");
+      if (!recorded)
+        throw new ActionValidationError("Bitte prüfe den bisherigen Einladungsversand vor einer Wiederholung.");
     }
 
     const candidateEmailTemplate = mailConfiguration.template;
@@ -592,19 +684,6 @@ export default {
       );
     }
 
-    const [questions, candidates] = await Promise.all([
-      questionsSvc.readByQuery({
-        filter: { election: { _eq: election_id }, status: { _eq: "published" } },
-        fields: ["id"],
-        limit: -1,
-      }) as Promise<Array<{ id: string | number }>>,
-      candidateSvc.readByQuery({
-        filter: { election: { _eq: election_id } },
-        fields: ["id", "name", "salutation", "party", "email", "access_token", "has_answered"],
-        limit: -1,
-      }) as Promise<Candidate[]>,
-    ]);
-
     if (questions.length < MIN_QUESTIONS) {
       throw new ActionValidationError(
         `Only ${questions.length} published question(s) found; at least ${MIN_QUESTIONS} are required.`,
@@ -653,11 +732,8 @@ export default {
     // 3. Ensure all candidates have stable access tokens
     // -----------------------------------------------------------------------
 
-    const withTokens = await ensureAccessTokens(candidatesToSend, candidateSvc, logger);
-    const ccRecipients = test_mode
-      ? []
-      : uniqueEmailAddresses([ALWAYS_CC, ...splitEmailAddresses(election.candidate_email_cc)]);
-    const replyTo = splitEmailAddresses(election.candidate_email_reply_to)[0];
+    const replyTo = normalizeEmail(election.candidate_email_reply_to);
+    if (replyTo && !EMAIL_PATTERN.test(replyTo)) throw new ActionValidationError("Die Antwortadresse ist ungültig.");
     const attachments: Array<{
       content: Buffer;
       filename: string;
@@ -678,10 +754,29 @@ export default {
       attachments.push(await loadInlineAttachment(customLogoId, CUSTOM_LOGO_CONTENT_ID, "wahlcheck-logo", assetsSvc));
     }
 
+    const reservation = await reserveDispatch(database, {
+      election: election_id,
+      actor,
+      kind: mail_type,
+      digest: dispatchDigest({ ...snapshot, origin: frontendBaseUrl }),
+      test: test_mode,
+      recipients: candidatesToSend.map((candidate) => ({
+        candidate: candidate.id,
+        recipient: test_mode ? ALWAYS_CC : normalizeEmail(candidate.email)!,
+      })),
+    });
+    const pending = candidatesToSend.filter((candidate) => {
+      if (reservation.has(String(candidate.id))) return true;
+      skipped.push(summarizeCandidate(candidate, "Für diesen Versand bereits berücksichtigt."));
+      return false;
+    });
+    const withTokens = test_mode ? pending : await ensureAccessTokens(pending, candidateSvc, logger);
+
     // -----------------------------------------------------------------------
     // 4. Send mails
     // -----------------------------------------------------------------------
 
+    const attempts: Array<{ name: string; accepted: boolean }> = [];
     for (const candidate of withTokens) {
       const recipient = test_mode ? ALWAYS_CC : normalizeEmail(candidate.email);
       if (!recipient) {
@@ -689,7 +784,9 @@ export default {
         continue;
       }
 
-      const personalLink = `${frontendBaseUrl}/elections/thesen#token=${encodeURIComponent(candidate.access_token ?? "")}`;
+      const personalLink = test_mode
+        ? `${frontendBaseUrl}/elections/thesen/preview`
+        : `${frontendBaseUrl}/elections/thesen#token=${encodeURIComponent(candidate.access_token ?? "")}`;
       const variables = templateVariables(
         candidate,
         election.is_party_election === true,
@@ -702,15 +799,17 @@ export default {
       const candidateEmailHtml = renderTemplate(candidateEmailTemplate, variables);
       const candidateEmailSubject = renderSubject(candidateEmailSubjectTemplate, variables).trim();
 
+      let accepted = false;
       try {
         await mailSvc.send({
           to: recipient,
-          ...(ccRecipients.length > 0 ? { cc: ccRecipients } : {}),
           ...(replyTo ? { replyTo } : {}),
           ...(attachments.length > 0 ? { attachments } : {}),
           subject: candidateEmailSubject,
           html: candidateEmailHtml,
         });
+        accepted = true;
+        await recordDispatchOutcome(database, reservation.get(String(candidate.id))!, "accepted");
 
         sent.push(summarizeCandidate({ ...candidate, email: recipient }));
         extensionLog(logger, "info", "directus.election.mail_sent", {
@@ -718,9 +817,12 @@ export default {
           resourceId: candidate.id,
           outcome: "success",
         });
-      } catch (err: unknown) {
-        const message = err instanceof Error ? err.message : String(err);
-        const failedCandidate = summarizeCandidate({ ...candidate, email: recipient }, message);
+      } catch {
+        await recordDispatchOutcome(database, reservation.get(String(candidate.id))!, "uncertain");
+        const failedCandidate = summarizeCandidate(
+          { ...candidate, email: recipient },
+          "Der Versand konnte nicht bestätigt werden.",
+        );
 
         failed.push(failedCandidate);
         extensionLog(logger, "error", "directus.election.mail_delivery_failed", {
@@ -728,6 +830,9 @@ export default {
           resourceId: candidate.id,
           outcome: "failed",
         });
+      }
+      if (!test_mode) {
+        attempts.push({ name: reportRecipientName(candidate, election.is_party_election === true), accepted });
       }
     }
 
@@ -740,6 +845,19 @@ export default {
       await electionSvc.updateOne(election_id, { [mailConfiguration.sentFlag]: true });
     } else if (!test_mode) {
       extensionLog(logger, "warn", "app.election-check.send-candidate-mails.api.degraded");
+    }
+
+    if (attempts.length) {
+      try {
+        await mailSvc.send(dispatchReport(election, mailConfiguration.label, attempts));
+      } catch {
+        extensionLog(logger, "error", "directus.election.mail_report_failed", {
+          resource: "elections",
+          resourceId: election_id,
+          count: attempts.length,
+          outcome: "failed",
+        });
+      }
     }
 
     const updatedElection = (await electionSvc.readOne(election_id, {

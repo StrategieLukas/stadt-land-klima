@@ -220,6 +220,24 @@ export async function runAddUserFlow(runner: TestRunner, fixture: TestFixture, b
     }
   });
 
+  await runner.step("Add user: deleting the last editor assignment preserves the account", async () => {
+    const user = await readInvitedUser(fixture.admin, fixture.invitedEmail);
+    assert(user, "Missing invited user");
+    const [editor] = await fixture.admin.readItems<Editor>("editors", {
+      filter: { user_id: { _eq: user.id }, localteam_id: { _eq: fixture.localteam.id } },
+      fields: ["id"],
+    });
+    assert(editor, "Missing editor assignment");
+    await rejects(fixture.localteamMember.client.deleteItem("editors", editor.id), /403/);
+    await fixture.admin.deleteItem("editors", editor.id);
+    const memberships = await fixture.admin.readItems<LocalteamUserJunction>("junction_directus_users_localteams", {
+      filter: { directus_users_id: { _eq: user.id } },
+      fields: ["id"],
+    });
+    assertEqual(memberships.length, 0, "Editor deletion removes the team membership");
+    assertEqual((await readInvitedUser(fixture.admin, fixture.invitedEmail))?.id, user.id, "Account survives");
+  });
+
   runner.addManualCheck(
     "add_user_flows",
     `Verify an invitation email to ${fixture.invitedEmail} with subject "Willkommen bei Stadt.Land.Klima!" and an accept-invite link for the Directus backend ${fixture.config.backendUrl}.`,

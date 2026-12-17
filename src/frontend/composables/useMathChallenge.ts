@@ -16,7 +16,12 @@ export function useMathChallenge(purpose: "contact" | "register" | "form" | "art
     mathChallengeError.value = "";
     mathChallenge.value = { num1: 0, num2: 0, token: "" };
     try {
-      mathChallenge.value = Challenge.parse(await $fetch("/api/math-challenge", { query: { purpose } }));
+      // All four forms need both checks. Load the widget alongside the challenge.
+      const [challenge] = await Promise.all([
+        $fetch("/api/math-challenge", { query: { purpose } }),
+        import("~/app/altcha.client"),
+      ]);
+      mathChallenge.value = Challenge.parse(challenge);
     } catch {
       mathChallengeError.value = $t("generic.technical_error");
     }

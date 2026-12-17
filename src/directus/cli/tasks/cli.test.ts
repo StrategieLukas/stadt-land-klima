@@ -559,6 +559,38 @@ test("role imports reject unresolved policies and HTTP failures instead of losin
   assert.equal(requests.filter((call) => call.method === "DELETE").length, 0);
 });
 
+test("collection snapshots include Directus 11.17.4 metadata for repeat imports", () => {
+  // Directus treats a leading deletion in a collection diff as dropping the
+  // entire collection, even when only a nested metadata key was omitted.
+  const collections = readYamlFiles(join(root, "../schema/collections"), RecordSchema);
+  const keys = [
+    "accountability",
+    "archive_app_filter",
+    "archive_field",
+    "archive_value",
+    "collapse",
+    "collection",
+    "color",
+    "display_template",
+    "group",
+    "hidden",
+    "icon",
+    "item_duplication_fields",
+    "note",
+    "preview_url",
+    "singleton",
+    "sort",
+    "sort_field",
+    "translations",
+    "unarchive_value",
+    "versioning",
+  ];
+  for (const collection of collections) {
+    const meta = RecordSchema.parse(collection.meta);
+    for (const key of keys) assert.ok(Object.hasOwn(meta, key), `${collection.collection} is missing meta.${key}`);
+  }
+});
+
 test("schema imports retry transient failures and skip apply for an unchanged snapshot", async () => {
   const source = folder("schema");
   yaml("schema/header.yaml", {

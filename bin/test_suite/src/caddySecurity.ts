@@ -7,6 +7,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { gunzipSync, zstdDecompressSync } from "node:zlib";
 import { randomUUID } from "node:crypto";
 import { request } from "node:https";
 import { request as httpRequest } from "node:http";
@@ -189,7 +190,12 @@ try {
             resolve({
               status: response.statusCode!,
               headers: response.headers,
-              body: Buffer.concat(chunks).toString(),
+              body: (response.headers["content-encoding"] === "gzip"
+                ? gunzipSync(Buffer.concat(chunks))
+                : response.headers["content-encoding"] === "zstd"
+                  ? zstdDecompressSync(Buffer.concat(chunks))
+                  : Buffer.concat(chunks)
+              ).toString(),
             }),
           );
         },
@@ -267,6 +273,20 @@ try {
   writeFileSync(allowedRanges, "0.0.0.0 255.255.255.255\n:: ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff\n");
   reload("Caddyfile");
   await waitForStatus(200);
+  for (const ext of ["js", "mjs", "css"]) {
+    const path = `/_nuxt/fixture.${ext}`;
+    const original = await fetch(path, { "Accept-Encoding": "identity" });
+    assert.equal(original.headers["content-encoding"], undefined);
+    assert.equal(original.body, "/* public bundle */".repeat(256));
+    for (const encoding of ["gzip", "zstd"]) {
+      const encoded = await fetch(path, { "Accept-Encoding": encoding });
+      assert.equal(encoded.headers["content-encoding"], encoding);
+      assert.match(encoded.headers.vary ?? "", /accept-encoding/i);
+      assert.equal(encoded.headers["cache-control"], "public, max-age=31536000, immutable");
+      assert.equal(encoded.body, original.body);
+    }
+  }
+  assert.equal((await fetch("/api/fixture.js", { "Accept-Encoding": "gzip" })).headers["content-encoding"], undefined);
   assert.equal(
     (await fetch("/redirect?keep=1", {}, undefined, "www.stadt-land-klima.de", true)).headers.location,
     "https://www.stadt-land-klima.de/redirect?keep=1",

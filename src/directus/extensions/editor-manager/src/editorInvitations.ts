@@ -1,5 +1,6 @@
 import { createError } from "@directus/errors";
 import type { RegisterFunctions, HookExtensionContext } from "@directus/types";
+import { extensionLog } from "../../shared/securityLogger.ts";
 import { z } from "zod";
 import { createLocalteamUser, emailAddress, sendLocalteamInvitation } from "./invitations.ts";
 
@@ -16,7 +17,7 @@ const InvitationFields = z.strictObject({
   internal_comment: z.string().trim().max(5000).nullish(),
 });
 
-export default ({ filter }: RegisterFunctions, { services, getSchema }: HookExtensionContext) => {
+export default ({ filter }: RegisterFunctions, { services, getSchema, logger }: HookExtensionContext) => {
   filter<Record<string, unknown>>("editors.items.create", async (payload, _meta, event) => {
     const actor = event.accountability;
     if (!actor?.user) throw new ForbiddenTeam();
@@ -67,29 +68,30 @@ export default ({ filter }: RegisterFunctions, { services, getSchema }: HookExte
   filter<string[]>("editors.items.delete", async (keys, _meta, event) => {
     const actor = event.accountability;
     if (!actor?.admin) return keys;
-    const accounts: { user_id: string; localteam_id: string }[] = await event
+    // An editor assignment grants access to one team. Account offboarding is separate.
+    const assignments: { id: string; user_id: string; localteam_id: string }[] = await event
       .database("editors")
-      .join("directus_users as users", "editors.user_id", "users.id")
-      .join("directus_roles as roles", "users.role", "roles.id")
+      .join("localteams", "editors.localteam_id", "localteams.id")
       .whereIn("editors.id", keys)
-      .where("roles.name", "LokalteamMitglied")
-      .select("editors.user_id", "editors.localteam_id");
+      .whereNotNull("editors.user_id")
+      .whereRaw("editors.user_id IS DISTINCT FROM localteams.admin_id")
+      .select("editors.id", "editors.user_id", "editors.localteam_id");
     const options = { schema: event.schema ?? (await getSchema()), knex: event.database, accountability: actor };
-    const users = new services.UsersService(options);
     const memberships = new services.ItemsService("junction_directus_users_localteams", options);
-    for (const { user_id, localteam_id } of accounts) {
-      const links: { id: string; localteam_id: string }[] = await event
+    for (const { id, user_id, localteam_id } of assignments) {
+      const links: { id: string }[] = await event
         .database("junction_directus_users_localteams")
-        .where({ directus_users_id: user_id })
-        .select("id", "localteam_id")
+        .where({ directus_users_id: user_id, localteam_id })
+        .select("id")
         .forUpdate();
-      const removed = links.filter((link) => link.localteam_id === localteam_id);
-      if (!removed.length) continue;
-      await memberships.deleteMany(
-        removed.map((link) => link.id),
-        { emitEvents: false },
-      );
-      if (removed.length === links.length) await users.deleteOne(user_id);
+      if (!links.length) continue;
+      await memberships.deleteMany(links.map((link) => link.id));
+      extensionLog(logger, "info", "directus.editor.membership_removed", {
+        userId: actor.user,
+        resource: "editors",
+        resourceId: id,
+        outcome: "success",
+      });
     }
     return keys;
   });

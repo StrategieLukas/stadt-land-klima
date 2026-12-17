@@ -331,6 +331,24 @@ test("StadtLandZahl proxy forwards Node request bytes while replacing credential
       path: `/api/stadtlandzahl/api/manifests/collections-index${query}`,
       node: { req: { headers: {} } },
     });
+  // The dashboard relies on browser HTTP caching and conditional upstream reads.
+  cacheControl = "no-store";
+  assert.equal((await get("?private")).headers.get("cache-control"), "no-store");
+  await get("?private");
+  assert.equal(new Headers(requests.at(-1)?.init.headers).has("if-none-match"), false);
+  cacheControl = "public, max-age=60";
+  const manifest = await get("?public");
+  assert.equal(manifest.headers.get("etag"), '"fixture"');
+  assert.equal(manifest.headers.get("cache-control"), cacheControl);
+  primaryStatus = 304;
+  assert.deepEqual(await (await get("?public")).json(), { collections: [] });
+  assert.equal(new Headers(requests.at(-1)?.init.headers).get("if-none-match"), '"fixture"');
+  primaryStatus = 404;
+  assert.equal((await get("?public")).status, 404);
+  primaryStatus = 200;
+  await get("?public");
+  assert.equal(new Headers(requests.at(-1)?.init.headers).has("if-none-match"), false);
+  cacheControl = "";
   alternate = true;
   primaryStatus = 503;
   const beforeFailover = requests.length;

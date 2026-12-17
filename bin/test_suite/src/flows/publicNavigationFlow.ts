@@ -230,6 +230,8 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
       title: `Published ordinary event ${config.runId}`,
       slug: `${slug}-series-visible`,
       status: "published",
+      image: projectImage.id,
+      image_credits: "Public regression image",
       series: ordinarySeries.id,
       start_date: `${timelineDay}T12:00:00`,
     });
@@ -639,6 +641,10 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
       assert(
         ordinary.events.length === 1 && ordinary.events[0].slug === `${slug}-series-visible`,
         "A public ordinary series includes only its published events",
+      );
+      assert(
+        ordinary.events[0].image?.id === projectImage.id && ordinary.events[0].image.type === "image/svg+xml",
+        "Published series events expose a checked card image",
       );
       assertNotIncludes(
         JSON.stringify(ordinary),

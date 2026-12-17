@@ -88,14 +88,17 @@
   </div>
 </template>
 
-<script setup lang="ts">
+<script lang="ts">
 import { Icon } from "@iconify/vue";
-import { prepareButtonIcons } from "~/utils/buttonIcons";
 import { resolveBlokkliInternalLink } from "~/utils/blokkliLinks";
+import { prepareButtonIcons } from "~/utils/buttonIcons";
 
+// Prepare the immutable artwork once for all button instances.
 const svgFiles = import.meta.glob<string>("@/assets/icons/*.svg", { query: "?raw", import: "default", eager: true });
 const iconMap = prepareButtonIcons(svgFiles, "blokkli");
+</script>
 
+<script setup lang="ts">
 const _isEditing = import.meta.blokkliEditing;
 
 const { options, uuid } = defineBlokkli({

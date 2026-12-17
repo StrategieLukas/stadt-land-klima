@@ -1,4 +1,5 @@
 import { RenderElementSchema } from "../shared/contracts/slz";
+import { cmsImageUrl } from "../shared/webImage";
 import { cloneVisualization, asRecord } from "../shared/visualization";
 import type {
   Collection,
@@ -138,8 +139,7 @@ export function collectionCoverImage(collection: Collection, assetBaseUrl?: stri
 }
 
 function buildBackendAssetUrl(uuid: string, assetBaseUrl?: string | null) {
-  const base = assetBaseUrl?.replace(/\/$/, "");
-  return base ? `${base}/assets/${uuid}` : null;
+  return assetBaseUrl ? cmsImageUrl(assetBaseUrl, uuid, 960) : null;
 }
 
 export function collectionIconifyStr(collection: Collection) {

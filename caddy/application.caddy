@@ -242,6 +242,9 @@
 			}
 		}
 		handle /_nuxt/* {
+			# Negotiate compression only for public build assets, outside personalized HTML and APIs.
+			@bundles path *.js *.mjs *.css
+			encode @bundles zstd gzip
 			request_body {
 				max_size 1048576
 			}

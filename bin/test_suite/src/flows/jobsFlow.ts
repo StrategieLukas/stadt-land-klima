@@ -206,10 +206,15 @@ export async function runJobsFlow(runner: TestRunner, fixture: TestFixture, brow
           (await navigation.locator("a.canonical-button").count()) === destinations.length,
           "The landing page renders one button per destination",
         );
+        const timeOrigin = await page.evaluate(() => performance.timeOrigin);
         for (const { path, heading } of destinations) {
           await navigation.getByRole("link", { name: heading, exact: true }).click();
           await page.waitForURL(`${config.frontendUrl}${path}`);
           await page.getByRole("heading", { name: heading, level: 1 }).waitFor();
+          assert(
+            (await page.evaluate(() => performance.timeOrigin)) === timeOrigin,
+            "Internal actions keep the current document",
+          );
           await page.goBack({ waitUntil: "domcontentloaded" });
         }
       } finally {

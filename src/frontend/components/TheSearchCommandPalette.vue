@@ -251,9 +251,14 @@ let opener: HTMLElement | null = null;
 
 // Current frontend catalog version — used to distinguish outdated vs current ratings
 
-const { data: currentCatalog } = useAsyncData("current-frontend-catalog", () =>
-  getCurrentFrontendCatalogVersion().catch(() => null),
+const { data: currentCatalog, execute: loadCatalog } = useAsyncData(
+  "current-frontend-catalog",
+  getCurrentFrontendCatalogVersion,
+  { server: false, immediate: false, dedupe: "defer" },
 );
+watch(isOpen, (open) => {
+  if (open && !currentCatalog.value) void loadCatalog();
+});
 const catalogVersionName = computed(() => currentCatalog.value?.name ?? null);
 
 // Unified search: Directus municipalities + StadtLandZahl areas + Meilisearch content
