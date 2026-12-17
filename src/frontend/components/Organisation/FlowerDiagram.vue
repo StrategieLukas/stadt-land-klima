@@ -300,13 +300,6 @@ html[data-theme="staedteChallengeDark"] .org-flower-logo--dark {
   display: inline;
 }
 
-/* Team labels are too small to read on phones; the team index below the diagram replaces them. */
-@media (max-width: 639px) {
-  .org-flower-team-label {
-    display: none;
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
   .org-flower-fill {
     transition: none;

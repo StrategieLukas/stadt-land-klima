@@ -14,11 +14,10 @@
         :class="{ 'slk-theme-icon--light': sectorRatings?.[0]?.measure.sectorDetails?.icon_dark }"
         class="slk-sector-icon h-auto w-12 opacity-50 md:w-14 lg:w-18"
       />
-      <span
+      <ThemedSectorIcon
         v-if="sectorRatings?.[0]?.measure.sectorDetails?.icon_dark"
-        :style="{ '--sector-icon': `url(${sectorIcon(sectorRatings?.[0]?.measure.sectorDetails, true)})` }"
-        aria-hidden="true"
-        class="slk-sector-icon slk-sector-icon--themed slk-theme-icon--dark aspect-square w-12 shrink-0 text-green md:w-14 lg:w-18"
+        :src="sectorIcon(sectorRatings[0].measure.sectorDetails, true)"
+        class="slk-sector-icon slk-theme-icon--dark aspect-square w-12 shrink-0 text-green md:w-14 lg:w-18"
       />
       <div class="grow">
         <h2 class="mb-2 font-heading text-h2 leading-none text-green">

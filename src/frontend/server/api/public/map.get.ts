@@ -24,6 +24,7 @@ export default defineEventHandler(async (event) => {
       "score_total",
       "municipality.name",
       "municipality.slug",
+      "municipality.ars",
       "municipality.geolocation",
       "municipality.municipality_type",
       "municipality.population",
@@ -42,6 +43,7 @@ export default defineEventHandler(async (event) => {
         municipality: {
           name: municipality.name,
           slug: municipality.slug,
+          ars: municipality.ars,
           geolocation: municipality.geolocation,
           municipality_type: municipalityType({
             population: typeof municipality.population === "number" ? municipality.population : null,

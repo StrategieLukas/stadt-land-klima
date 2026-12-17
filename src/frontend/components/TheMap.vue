@@ -61,8 +61,19 @@
               </template>
               <template v-else>
                 <div>{{ $t("map.icon.popup.ratingNotFinished") }}</div>
-                <div>
-                  {{ $t("map.icon.popup.percentageRated", { ":percentage_rated": s.percentage_rated }) }}
+                <div v-if="s.percentage_rated !== null">
+                  {{
+                    $t("map.icon.popup.percentageRated", { ":percentage_rated": formatProgress(s.percentage_rated) })
+                  }}
+                </div>
+                <div class="pt-2">
+                  <CanonicalButton
+                    :href="localteamRegistrationHref(s.municipality.ars, s.municipality.name, 'join')"
+                    :label="$t('localteam.join')"
+                    icon-slug="icon_team"
+                    color="dark-green"
+                    variant="outline"
+                  />
                 </div>
               </template>
             </div>
@@ -74,7 +85,7 @@
 </template>
 
 <script setup lang="ts">
-import { leafletMarkerIcon, leafletMarkerProps } from "~/shared/leafletMarker";
+import { createMapProgressFormatter, leafletMarkerIcon, leafletMarkerProps } from "~/shared/leafletMarker";
 import type { Map as LeafletMap, Control, DivIcon as LeafletDivIcon } from "leaflet";
 import { parseGeoData } from "~/shared/contracts/geometry";
 import type { PropType } from "vue";
@@ -87,8 +98,10 @@ import "leaflet/dist/leaflet.css";
 import germanyGeoJson from "~/assets/germany-polygon.json?raw";
 import germanyStatesGeoJson from "~/assets/germany-state-borders.json?raw";
 import { isMunicipalityScoreComplete } from "~/shared/municipality-score-publishing";
+import { localteamRegistrationHref } from "~/utils/localteamContact";
 
-const { $t } = useNuxtApp();
+const { $t, $locale } = useNuxtApp();
+const formatProgress = createMapProgressFormatter($locale);
 const { attribution, subdomains, tileUrl } = useCartoBasemap();
 
 const props = defineProps({

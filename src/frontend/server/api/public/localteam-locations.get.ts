@@ -22,7 +22,8 @@ const locations = defineCachedFunction(
       {
         filter: {
           status: { _eq: "published" },
-          localteam_id: { _nnull: true, status: { _eq: "published" } },
+          // Publishing a municipality does not change its team's default draft status.
+          localteam_id: { status: { _in: ["published", "draft"] } },
           geolocation: { _nnull: true },
         },
         fields: ["localteam_id", "geolocation"],

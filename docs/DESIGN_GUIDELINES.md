@@ -41,7 +41,9 @@ describe the intended result; implementation paths identify the current referenc
   SVG masks colored by the heading token, without an opaque image background.
 - Keep the municipality filter panel neutral and raised, reserving brand lime
   for selected controls with dark selected text. Unselected controls retain
-  readable text/borders and a distinct hover surface.
+  readable text/borders and a distinct hover surface. Article text rules must
+  preserve the switcher's label and icon colors, including dark text on the
+  selected lime background for both the polar chart and treemap.
 
 References: [theme tokens and rules](../src/frontend/assets/css/main.css),
 [area result chips](../src/frontend/components/AreaSearchResult.vue),
@@ -206,8 +208,11 @@ is the only one available. Other counts and longer labels use the slice midpoint
 Keep the ring opening aligned with the 58% chart diameter. See the [polar ring](../src/frontend/components/RingPolar.client.vue)
 and its [layout](../src/frontend/utils/polarRing.ts).
 
-Sector cards retain the original SVG artwork where
-configured and use the transparent themed mask for dark variants. Incomplete
+Sector cards retain the original SVG artwork where configured and use the
+transparent themed mask for dark variants. The ring and cards share a
+[local SVG mask](../src/frontend/components/ThemedSectorIcon.vue) with the CMS
+artwork loaded as an image. External CSS masks require CORS headers that the
+production asset host does not provide. Incomplete
 assessments retain visible measures without a sector in a separately labeled
 accordion. See [the sector migration inventory](MEASURE_SECTOR_MIGRATION.md).
 
@@ -403,18 +408,19 @@ shapes, glass effects or member dots.
   whole at a smaller size first. Only a label that cannot fit horizontally at
   the minimum size becomes a straight label aligned with the ring, at the same
   size; labels never bend or read upside down.
-  Below 640px the Team labels are hidden, and a wrapping filter-pill index below
-  the diagram offers the same selection. Above 24 teams, show the grouped
+  Keep the Team labels and icons visible at every width. Below 640px a wrapping
+  filter-pill index also offers larger selection targets. Above 24 teams, show the grouped
   index at every width in place of the diagram. A failed request offers a
   translated retry action. Only a successful empty response shows the empty state.
 - The Lokalteams section shows the Germany map with one small neutral
-  `mid-gray` (`#707070`) dot per published Lokalteam with a published municipality, from
-  `/api/public/localteam-locations`, instead of text. It is a link straight to
+  `mid-gray` (`#707070`) dot per draft or published Lokalteam with a geolocated
+  published municipality. Use only rounded municipality coordinates from
+  `/api/public/localteam-locations`. The map links straight to
   `/municipalities?view=map`. The map entry `localteams` shares its category
   control in the index. Its fragment opens the category, including from old
   links. Other teams in this category have their own details. The category
   offers CanonicalButtons to the map, to found a Lokalteam
-  (`/register_localteam`), to join one (`/contact?type=localteam_join`) and to
+  (`/register_localteam`), to join one (`/register_localteam?mode=join`) and to
   search. The search button behaves like a click on the header search bar
   (and Ctrl+K): it focuses that bar, and opens the standalone palette only
   where no header bar exists, such as on phones. Searching by published local
@@ -434,7 +440,8 @@ shapes, glass effects or member dots.
   SSR without the Iconify API. Teams without their own icon, such as new project
   Teams, use their category icon. The Lokalteams map section has no icon.
 - Team pills, filter pills and member-card chips carry no coloured dot markers.
-- The detail panel shows category and project-status badges, description,
+- The detail panel shows category and project-status badges, a Team description
+  rendered with the shared sanitized CMS rich text and prose styles,
   contacts, tasks, leadership, members and the Team's published jobs (with an
   empty state linking to `/jobs`). Teams that do not accept jobs, such as
   Planungsteam and Vereinsvorstand, omit the jobs section entirely. A category

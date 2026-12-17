@@ -18,6 +18,7 @@ interface Context {
 
 interface Measure {
   id: number | string;
+  sector?: string | null;
   sector_id: string | null;
   weight?: number | string | null;
 }
@@ -147,8 +148,16 @@ export async function calculateScores(
         catalog_version: { _eq: catalogVersionId },
         status: { _eq: "published" },
       },
-      fields: ["id", "sector_id", "weight"],
+      fields: ["id", "sector", "sector_id", "weight"],
     })) as Measure[];
+
+    // On a restored database Directus may start before migrateMeasureSectors
+    // links legacy slugs. Keep the stored scores for the import to copy.
+    // Intentionally unassigned measures have neither a slug nor an ID.
+    if (measures.some((measure) => measure.sector && !measure.sector_id)) {
+      extensionLog(logger, "warn", "directus.scores.sector_migration_pending", { catalogId: catalogVersionId });
+      return;
+    }
 
     const sectorsService = new services.ItemsService("sectors", {
       schema,

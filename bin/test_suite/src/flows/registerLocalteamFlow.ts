@@ -967,6 +967,7 @@ export async function runRegisterLocalteamFlow(
       const url = new URL("/register_localteam", fixture.config.frontendUrl);
       url.searchParams.set("ars", existingArs);
       url.searchParams.set("name", existingMunicipalityName);
+      url.searchParams.set("mode", "join");
       await page.goto(url.href, { waitUntil: "domcontentloaded" });
       await page.getByRole("alert").filter({ hasText: "Der Lokalteam-Status konnte nicht geprüft werden" }).waitFor();
       assertEqual(
@@ -974,9 +975,11 @@ export async function runRegisterLocalteamFlow(
         0,
         "A lookup outage cannot enable founding",
       );
+      assertEqual(await page.locator("#reg-firstname").count(), 0, "Join links must wait for a confirmed team");
       lookupAvailable = true;
       await page.getByRole("button", { name: "Erneut versuchen" }).click();
       await page.getByRole("button", { name: "Lokalteam beitreten" }).waitFor();
+      await page.locator("#reg-notify-members").waitFor();
     } finally {
       await context.close();
     }

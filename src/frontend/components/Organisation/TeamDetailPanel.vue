@@ -28,7 +28,7 @@
             color="dark-green"
           />
           <CanonicalButton
-            href="/contact?type=localteam_join"
+            href="/register_localteam?mode=join"
             :label="$t('localteam.join')"
             icon-slug="icon_team"
             color="dark-green"
@@ -82,9 +82,11 @@
           </svg>
           <span class="min-w-0">{{ team.label }}</span>
         </h2>
-        <p v-if="team.description" class="mt-3 text-base leading-relaxed whitespace-pre-line text-(--slk-text)">
-          {{ team.description }}
-        </p>
+        <CmsHtml
+          v-if="descriptionHtml"
+          class="prose mt-3 max-w-none text-base leading-relaxed wrap-anywhere text-(--slk-text)"
+          :html="descriptionHtml"
+        />
         <ul v-if="contacts.length" class="mt-4 flex flex-col gap-2">
           <li v-for="contact in contacts" :key="organisationContactHref(contact)">
             <a
@@ -209,6 +211,14 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ selectTeam: [key: string]; selectMember: [id: string] }>();
 const { $t } = useNuxtApp();
+const renderCmsHtml = useCmsHtml();
+const renderMarkdown = useCmsMarkdown();
+const descriptionHtml = computed(() => {
+  const description = props.team?.description?.trim();
+  if (!description) return "";
+  // Directus wraps visual editor content in HTML. Preserve earlier Markdown and plain-text line breaks.
+  return description.startsWith("<") ? renderCmsHtml(description) : renderMarkdown(description);
+});
 
 const categoryLabel = computed(() => (props.team ? $t(ORGANISATION_CATEGORY_LABELS[props.team.category]) : ""));
 const contacts = computed(() => (props.team ? organisationContacts(props.team.email, props.team.contacts) : []));

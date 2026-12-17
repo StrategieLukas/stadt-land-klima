@@ -65,12 +65,13 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
   const hidden = `PRIVATE-CONTENT-${config.runId}`;
   const context = await newContext(browser);
   try {
-    const [energySector] = await admin.readItems<{ icon: string | null }>("sectors", {
+    const [energySector] = await admin.readItems<{ icon: string | null; icon_dark: string | null }>("sectors", {
       filter: { slug: { _eq: "energy" } },
-      fields: ["icon"],
+      fields: ["icon", "icon_dark"],
       limit: 1,
     });
     assert(energySector?.icon, "The seeded energy sector must have its CMS icon");
+    assert(energySector.icon_dark, "The seeded energy sector must have transparent artwork");
     const energyIconSelector = `img[src$="/assets/${energySector.icon}"]`;
     await admin.updateUser(fixture.localteamAdmin.id, { verified: true });
     const climateRegion = "Mittelgebirgsvorland";
@@ -198,6 +199,8 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
       label: `Public team ${config.runId}`,
       category: "project",
       status: "active",
+      description:
+        '<p><strong>Public team regression description</strong></p><ul><li><a href="/contact">Contact</a></li></ul>',
       email: "public@example.org",
       tasks: [],
       color: "#505050",
@@ -581,6 +584,7 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
           progressMarker && !progressMarker.published && progressMarker.score_total === null,
           "The map must retain a progress marker without disclosing unpublished results",
         );
+        assert(progressMarker.municipality.ars === "110000000001", "The map must identify the area for joining a team");
         assert(
           (await json(`/api/public/measure-ratings?measureId=${measure.id}`)).ratings.length === 0,
           "Unpublished municipal assessment must not leak through comparisons",
@@ -931,6 +935,38 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
           await waitForHydration(page);
           await page.getByRole("heading", { level: 1, name: fixture.municipalityName, exact: true }).waitFor();
           await assertMunicipalityDetailLayout(page);
+          await page.emulateMedia({ colorScheme: "dark" });
+          await page.locator('html[data-theme="staedteChallengeDark"]').waitFor({ state: "attached" });
+          const ring = page.locator(".slk-polar-ring:visible");
+          // Both fixture sectors score 75%. Grey divider lines alone are not a rendered score.
+          const polarCanvas = page.getByTestId("municipality-polar-chart").locator("canvas:visible");
+          await waitFor("the polar chart paints the fixture's lime score", () =>
+            polarCanvas.evaluate((element) => {
+              const canvas = element as HTMLCanvasElement;
+              const context = canvas.getContext("2d");
+              if (!context || !canvas.width || !canvas.height) return false;
+              const offset = Math.min(canvas.width, canvas.height) / 4;
+              return [-offset, offset].every((dx) => {
+                const [r, g, b] = context.getImageData(canvas.width / 2 + dx, canvas.height / 2, 1, 1).data;
+                return r === 175 && g === 202 && b === 11;
+              });
+            }),
+          );
+          await ring.locator(`mask image[href$="/assets/${energySector.icon_dark}"]:not([crossorigin])`).waitFor({
+            state: "attached",
+          });
+          const chartToggle = page.locator('.canonical-toggle-group:visible [data-value="polar"][aria-checked="true"]');
+          assert(
+            await chartToggle.evaluate((button) => {
+              const style = getComputedStyle(button);
+              const label = button.querySelector("span") ?? button;
+              return (
+                style.backgroundColor === "rgb(175, 202, 11)" && getComputedStyle(label).color === "rgb(16, 24, 32)"
+              );
+            }),
+            "The active chart label must retain the dark foreground on lime inside an article",
+          );
+          await page.emulateMedia({ colorScheme: "light" });
           assert(
             (await page.getByTestId("municipality-population").filter({ visible: true }).innerText()) === "50.000",
             "Hydrated population must match SSR",
@@ -1048,7 +1084,6 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
               {
                 ...fixtureTeam,
                 accepts_jobs: true,
-                description: "Public team regression description",
                 email: "public@example.org",
                 tasks: ["Public team regression task"],
                 head: { id: "public-leader", first_name: "Public", last_name: "Leader", avatar: null },
@@ -1095,9 +1130,10 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
       await page.locator("#team-detail-panel").getByText(`Public team ${config.runId}`, { exact: true }).waitFor();
       await page.locator("#team-detail-panel").getByText("Public team regression task", { exact: true }).waitFor();
       await page
-        .locator("#team-detail-panel")
-        .getByText("Public team regression description", { exact: true })
+        .locator("#team-detail-panel strong")
+        .filter({ hasText: "Public team regression description" })
         .waitFor();
+      await page.locator('#team-detail-panel .prose li a[href="/contact"]').waitFor();
       await page
         .locator('[data-testid="organisation-team-jobs"] a[href="/jobs/public-regression-job"]')
         .getByText("Public regression job")
@@ -1120,6 +1156,12 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
       const viewport = page.viewportSize();
       if (viewport) {
         await page.setViewportSize({ width: 390, height: 844 });
+        const teamSections = page.locator(".org-flower-section--team");
+        assert(
+          (await teamSections.locator(".org-flower-team-label text:visible").count()) === (await teamSections.count()),
+          "Every team section must keep its label on mobile",
+        );
+        await page.locator(".org-flower-map .org-flower-localteam").first().waitFor();
         const localButton = page
           .locator(".org-diagram-column nav")
           .getByRole("button", { name: "Lokalteams", exact: true });
@@ -1131,7 +1173,7 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
       }
       const localteamActions = page.locator('[data-testid="organisation-localteam-actions"]');
       await localteamActions.locator('a[href="/register_localteam"]').waitFor();
-      await localteamActions.locator('a[href="/contact?type=localteam_join"]').waitFor();
+      await localteamActions.locator('a[href="/register_localteam?mode=join"]').waitFor();
       await localteamActions.locator('a[href="/municipalities?view=map"]').waitFor();
       await localteamActions.locator("button").click();
       await page.getByRole("dialog").waitFor();

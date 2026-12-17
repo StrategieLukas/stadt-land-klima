@@ -14,8 +14,21 @@ import {
   recordRatingHistory,
 } from "../../../src/directus/extensions/hook-calc-score-and-ranks/src/history.ts";
 import { sectorPreviewSvg } from "../../../src/frontend/server/utils/sectorPreview.ts";
+import { createMapProgressFormatter } from "../../../src/frontend/shared/leafletMarker.js";
 
 const frontend = createRequire(new URL("../../../src/frontend/package.json", import.meta.url));
+
+test("map progress rounds to one localized decimal without implying completion", () => {
+  const german = createMapProgressFormatter("de-DE");
+  assert.equal(german(13.51351), "13,5");
+  assert.equal(german(2.77778), "2,8");
+  assert.equal(german(25), "25");
+  assert.equal(german(0.001), "<0,1");
+  assert.equal(german(99.999), ">99,9");
+  assert.equal(german(100), "100");
+  assert.equal(createMapProgressFormatter("en-GB")(13.51351), "13.5");
+  assert.equal(createMapProgressFormatter("it-IT")(13.51351), "13,5");
+});
 
 test("report names preserve Unicode, use the latest assessment date in Berlin and cannot inject headers or paths", () => {
   const name = reportFilename("München / Süd\r\n\u202e", ["2026-01-01T23:30:00Z", "2025-01-01", null], "Bewertung");

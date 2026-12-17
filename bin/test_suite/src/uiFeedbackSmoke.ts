@@ -31,6 +31,26 @@ try {
     );
     await page.locator("input.toggle.toggle-sm").check();
     await waitFor("in-progress map markers", async () => (await markers.count()) === located.length);
+    // Markers may overlap, so open an unfinished marker directly.
+    await markers
+      .filter({ has: page.locator(".text-rating-na") })
+      .first()
+      .dispatchEvent("click");
+    const popup = page.locator(".leaflet-popup-content");
+    const name = await popup.locator(".font-semibold").innerText();
+    const join = popup.locator("a.canonical-button");
+    const target = new URL(await join.evaluate((link: HTMLAnchorElement) => link.href));
+    assert.equal(target.origin, base);
+    assert.equal(target.pathname, "/register_localteam");
+    assert.equal(target.searchParams.get("mode"), "join");
+    assert.equal(target.searchParams.get("name"), name);
+    assert(
+      located.some(
+        ({ published, municipality }) =>
+          !published && municipality.name === name && municipality.ars === target.searchParams.get("ars"),
+      ),
+      "The join button must target the municipality in the popup",
+    );
     console.log(
       `PASS map: ${located.length} located municipalities, including in-progress markers without private results`,
     );
@@ -87,6 +107,10 @@ try {
           await waitForHydration(page);
           await page.getByRole("heading", { level: 1, name: city.name, exact: true }).waitFor();
           await assertMunicipalityDetailLayout(page);
+          const joinLink = page.locator('a.canonical-button[href^="/register_localteam?mode=join"]');
+          const joinUrl = new URL(await joinLink.evaluate((link: HTMLAnchorElement) => link.href));
+          assert.equal(joinUrl.searchParams.get("ars"), city.ars);
+          assert.equal(joinUrl.searchParams.get("name"), city.name);
           const hero = page.locator("header").filter({ has: page.locator("h1") });
           assert.equal(await hero.locator("nav, a.canonical-button").count(), 0);
           const actions = page.getByTestId("municipality-sidebar-actions").filter({ visible: true });

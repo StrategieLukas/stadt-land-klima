@@ -20,5 +20,5 @@ The [registration specification](../../../docs/LOCALTEAM_REGISTRATION.md) descri
 ## Boundary and recovery cases
 
 - Invalid inputs, CAPTCHA failure, rate limiting, stale join or founding actions, existing accounts and non-administrator Directus callers are refused.
-- A failed team lookup offers a retry without enabling founding. A stale slug cannot change the team selected by the ARS.
+- A failed team lookup on a `mode=join` link offers a retry without enabling founding or opening a form. A successful retry for an existing team opens the join form directly. A stale slug cannot change the team selected by the ARS.
 - An unpublished rating with progress and a published rating below 100% both display the in-progress state. Preview and publication authorization are exercised separately in `municipalityPublishingFlow.ts`.
