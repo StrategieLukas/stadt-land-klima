@@ -154,7 +154,7 @@ merges and memberships before schema writes and rechecks during migration.
 The updater compares the installed `/etc/caddy/application.caddy` digest with
 the selected revision. A warning indicates drift or unreadable configuration.
 Verify the host file and running configuration separately. This check never
-installs configuration or reloads Caddy.
+installs configuration or reloads Caddy. Complete [production Caddy acceptance](#production-caddy-acceptance) for each release.
 
 The five reads check layout pages, catalogues, Wahlcheck, organisation teams
 and organisation members. Layout, catalogue and team lists must be populated.
@@ -187,3 +187,39 @@ automatic check.
 After changing runtime pins or root-owned backup code, update the reviewed host
 installation as required. The updater does not grant itself new host privileges,
 upgrade datastores, change gateway policy, or rewrite root-owned host services.
+
+## Production Caddy acceptance
+
+The application updater runs as `deploy`. Keep privileged gateway changes separate.
+Before accepting a release, record the following checks in its pull request.
+
+1. Confirm the application revision matches the approved `origin/main` commit.
+   Compare `git show HEAD:caddy/application.caddy | sha256sum` from the
+   verified checkout with `sha256sum /etc/caddy/application.caddy` on production.
+   Review the full diff if the digests differ. Resolve unreadable files, unexpected
+   host changes or missing authorization before replacing anything. A matching
+   digest still requires a live check. If the correct configuration is already
+   active, go directly to step 4.
+2. For an explicitly requested gateway change, back up the installed import
+   with its ownership and permissions outside the import directory. Stage the
+   reviewed file from that same commit beside the live import. Preserve the
+   production entrypoint, TLS, ACME and GeoIP configuration. Validate a temporary
+   copy of the entrypoint that imports the candidate. As the service user run
+   `caddy validate --config "$candidate_entrypoint" --adapter caddyfile`
+   with `candidate_entrypoint` set to the temporary copy’s absolute path.
+3. Recheck that the installed files have not changed. Atomically replace only
+   the approved import, preserving ownership and permissions. Validate
+   `/etc/caddy/Caddyfile` as the service user, run `systemctl reload caddy` and
+   check the service and installed digest.
+4. Over public HTTPS, select a substantial current `/_nuxt/` JavaScript bundle
+   and stylesheet from the page. Request each separately with
+   `Accept-Encoding` set to `identity`, `gzip` and `zstd`. Check the selected
+   encoding, `Vary: Accept-Encoding` on compressed responses, immutable caching
+   and byte equality after decoding. Confirm the rule leaves HTML and
+   `/api/public/wahlcheck` unchanged. Run the read-only
+   [release checks](CHECKS.md#profiles) with
+   `./bin/slk check release --target production` on an authorized production target.
+5. If validation, reload or live checks fail after replacement, restore the
+   saved import atomically, validate the restored entrypoint, reload and verify
+   recovery. Keep acceptance open until the release passes. Application rollback
+   does not restore the host gateway.
