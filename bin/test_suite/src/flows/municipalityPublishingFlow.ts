@@ -1,3 +1,4 @@
+import { reloadPage, visitPage } from "../lib/browserPacing.js";
 import { MunicipalityUpdatesSchema } from "../../../../src/frontend/shared/contracts/municipalityUpdates.js";
 import type { Browser } from "playwright";
 import { assert, assertEqual, assertIncludes } from "../lib/assert.js";
@@ -121,7 +122,8 @@ export async function runMunicipalityPublishingFlow(runner: TestRunner, fixture:
         const previewContext = await newContext(browser);
         try {
           const page = await previewContext.newPage();
-          await page.goto(
+          await visitPage(
+            page,
             `${fixture.config.frontendUrl}/municipalities/${fixture.municipality.slug}?v=${encodeURIComponent(`publishing-${fixture.config.runId}`)}&preview=${fixture.municipality.preview_token}`,
             { waitUntil: "domcontentloaded" },
           );
@@ -175,7 +177,7 @@ export async function runMunicipalityPublishingFlow(runner: TestRunner, fixture:
           await page.keyboard.press("Escape");
           await admin.updateUser(member.id, { verified: true });
           await admin.updateItem("municipality_scores", scoreId, { percentage_rated: 99 });
-          await page.reload();
+          await reloadPage(page);
           await row.locator('[data-publication-control="published"]').click();
           await page.getByRole("dialog").waitFor();
           assertIncludes(

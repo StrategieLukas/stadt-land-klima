@@ -1,3 +1,4 @@
+import { reloadPage, visitPage } from "./lib/browserPacing.js";
 import { launchBrowser, loginWebsite, newContext } from "./lib/browser.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -41,7 +42,7 @@ test("Blökkli edits survive preview, failed publish, successful publish and rel
     });
     const page = await context.newPage();
     page.on("pageerror", (error) => console.error("Browser error:", error.message));
-    await page.goto(`${frontend}/${slug}?blokkliEditing=${entity.id}`);
+    await visitPage(page, `${frontend}/${slug}?blokkliEditing=${entity.id}`);
     // The development-only Vite dock overlaps blökkli's menu button.
     await page
       .locator("vite-devtools-dock-embedded")
@@ -68,7 +69,7 @@ test("Blökkli edits survive preview, failed publish, successful publish and rel
     await page.unroute("**/items/edit_states/*");
     await page.locator(".bk-message.bk-is-error .bk-message-content").click();
     const preview = await context.newPage();
-    await preview.goto(`${frontend}/${slug}?blokkliPreview=${entity.id}`);
+    await visitPage(preview, `${frontend}/${slug}?blokkliPreview=${entity.id}`);
     await expect(preview.locator(".blokkli-block-heading")).toHaveText("Updated regression heading");
 
     // An already-open preview must discover edits from the editor tab.
@@ -102,7 +103,7 @@ test("Blökkli edits survive preview, failed publish, successful publish and rel
         if (key.startsWith("slk:blokkli-draft:")) localStorage.removeItem(key);
       }
     });
-    await page.reload();
+    await reloadPage(page);
     await page
       .locator("vite-devtools-dock-embedded")
       .evaluateAll((elements) => elements.forEach((element) => element.remove()));
@@ -111,7 +112,7 @@ test("Blökkli edits survive preview, failed publish, successful publish and rel
     await publish.click();
     await page.waitForURL(`${frontend}/${slug}`);
     await expect(heading).toHaveText("Final regression heading");
-    await page.reload();
+    await reloadPage(page);
     await expect(heading).toHaveText("Final regression heading");
     // Published blocks must also render for visitors without JavaScript or an
     // editor session. A database-only assertion misses broken public rendering.
@@ -277,7 +278,7 @@ test(
         if (message.type() === "error" && message.text().includes("[vite] Internal Server Error"))
           moduleErrors.push(message.text());
       });
-      await page.goto(`${frontend}/${entity.slug}?blokkliEditing=${entity.id}`);
+      await visitPage(page, `${frontend}/${entity.slug}?blokkliEditing=${entity.id}`);
       await page
         .locator("vite-devtools-dock-embedded")
         .evaluateAll((elements) => elements.forEach((element) => element.remove()));

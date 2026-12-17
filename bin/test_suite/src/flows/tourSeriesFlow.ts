@@ -1,3 +1,4 @@
+import { reloadPage, visitPage } from "../lib/browserPacing.js";
 import { loginWebsite } from "../lib/browser.js";
 import { expect } from "@playwright/test";
 import { assertCanonicalButtonStyles } from "../lib/canonicalButtons.js";
@@ -102,7 +103,7 @@ export async function assertPostcardLoading(
           held.set(id, route);
         else await route.continue();
       });
-      await page.goto(`${frontendUrl}/projects/tours/${slug}#stop-${stopSlug}`, {
+      await visitPage(page, `${frontendUrl}/projects/tours/${slug}#stop-${stopSlug}`, {
         waitUntil: "domcontentloaded",
       });
       await waitForHydration(page);
@@ -203,7 +204,7 @@ export async function assertPostcardLoading(
         held.push(route);
       else await route.continue();
     });
-    await page.goto(`${frontendUrl}/projects/tours/${slug}#stop-${stopSlug}`, {
+    await visitPage(page, `${frontendUrl}/projects/tours/${slug}#stop-${stopSlug}`, {
       waitUntil: "domcontentloaded",
     });
     await waitForHydration(page);
@@ -678,11 +679,13 @@ export async function runTourSeriesFlow(runner: TestRunner, fixture: TestFixture
       const filterContext = await newContext(browser);
       try {
         const filterPage = await filterContext.newPage();
-        await filterPage.goto(`${config.frontendUrl}/projects?tour=${slug}`, { waitUntil: "domcontentloaded" });
+        await visitPage(filterPage, `${config.frontendUrl}/projects?tour=${slug}`, { waitUntil: "domcontentloaded" });
         const filteredText = await filterPage.locator("body").innerText();
         assertIncludes(filteredText, projectTitle, "Tour filter should include a project linked from two stops");
         assertNotIncludes(filteredText, controlTitle, "Tour filter should exclude an unlinked project");
-        await filterPage.goto(`${config.frontendUrl}/projects?tour=${emptySlug}`, { waitUntil: "domcontentloaded" });
+        await visitPage(filterPage, `${config.frontendUrl}/projects?tour=${emptySlug}`, {
+          waitUntil: "domcontentloaded",
+        });
         await filterPage
           .locator(".slk-filter-panel .slk-filter-pill:visible")
           .filter({ hasText: emptyTitle })
@@ -708,12 +711,12 @@ export async function runTourSeriesFlow(runner: TestRunner, fixture: TestFixture
           "A featured published tour should be promoted even before stops are published",
         );
         await admin.updateItem("success_project_tours", ids.series.id, { featured_on_projects: false });
-        await filterPage.reload({ waitUntil: "networkidle" });
+        await reloadPage(filterPage, { waitUntil: "networkidle" });
         assert(
           (await filterPage.locator(`header a[href="/projects/tours/${slug}"]`).count()) === 0,
           "An unfeatured tour should not have a header promotion",
         );
-        await filterPage.goto(`${config.frontendUrl}/projects?tour=${slug}`, { waitUntil: "networkidle" });
+        await visitPage(filterPage, `${config.frontendUrl}/projects?tour=${slug}`, { waitUntil: "networkidle" });
         assertIncludes(
           await filterPage.locator("body").innerText(),
           projectTitle,
@@ -727,14 +730,14 @@ export async function runTourSeriesFlow(runner: TestRunner, fixture: TestFixture
           "An unfeatured published tour should remain selectable",
         );
         await admin.updateItem("success_project_tours", ids.series.id, { featured_on_projects: true });
-        await filterPage.reload({ waitUntil: "networkidle" });
+        await reloadPage(filterPage, { waitUntil: "networkidle" });
         assert(
           (await filterPage.locator(`header a[href="/projects/tours/${slug}"]`).count()) === 1,
           "Re-enabling promotion should restore the header link",
         );
         const phonePage = await filterContext.newPage();
         await phonePage.setViewportSize({ width: 390, height: 844 });
-        await phonePage.goto(`${config.frontendUrl}/projects`, { waitUntil: "networkidle" });
+        await visitPage(phonePage, `${config.frontendUrl}/projects`, { waitUntil: "networkidle" });
         const phoneTourFilter = phonePage.getByRole("button", { name: "Alle Touren" });
         assert(
           await phoneTourFilter.isVisible(),
@@ -748,7 +751,7 @@ export async function runTourSeriesFlow(runner: TestRunner, fixture: TestFixture
         );
         await phonePage.getByRole("button", { name: emptyTitle }).click();
         await phonePage.waitForURL(`**/projects?tour=${emptySlug}`);
-        await filterPage.goto(`${config.frontendUrl}/projects/${project.slug}`, { waitUntil: "networkidle" });
+        await visitPage(filterPage, `${config.frontendUrl}/projects/${project.slug}`, { waitUntil: "networkidle" });
         const tourTeaser = filterPage.locator(".project-tour-banner__media").first();
         await tourTeaser.locator("img").scrollIntoViewIfNeeded();
         await tourTeaser.locator("img").evaluate((image: HTMLImageElement) => image.decode());
@@ -767,7 +770,7 @@ export async function runTourSeriesFlow(runner: TestRunner, fixture: TestFixture
           });
         assert(desktopPosition, "The tour teaser should appear to the right of the desktop banner copy");
         await admin.updateItem("success_project_tours", ids.series.id, { cover_image: null });
-        await filterPage.reload({ waitUntil: "networkidle" });
+        await reloadPage(filterPage, { waitUntil: "networkidle" });
         assert(
           (await filterPage.locator(".project-tour-banner__media").count()) === 0,
           "Tours without a teaser should omit the image column",
@@ -777,7 +780,7 @@ export async function runTourSeriesFlow(runner: TestRunner, fixture: TestFixture
           "Missing tour images must preserve journey links while hiding draft report actions",
         );
         await admin.updateItem("success_project_tours", ids.series.id, { cover_image: ids.file.id });
-        await phonePage.goto(`${config.frontendUrl}/projects/${project.slug}`, { waitUntil: "networkidle" });
+        await visitPage(phonePage, `${config.frontendUrl}/projects/${project.slug}`, { waitUntil: "networkidle" });
         assert(
           await phonePage
             .locator(".project-tour-banner__visit")
@@ -861,12 +864,12 @@ export async function runTourSeriesFlow(runner: TestRunner, fixture: TestFixture
       const context = await newContext(browser, { viewport: { width: 1440, height: 900 } });
       try {
         const page = await context.newPage();
-        await page.goto(`${config.frontendUrl}/news`);
+        await visitPage(page, `${config.frontendUrl}/news`);
         assert(
           (await page.locator(`a[href="/projects/tours/${slug}/${ids.events[0].slug}"]`).count()) === 1,
           "Published retrospective report should appear exactly once in the feed",
         );
-        await page.goto(`${config.frontendUrl}/projects/tours/${slug}`, { waitUntil: "domcontentloaded" });
+        await visitPage(page, `${config.frontendUrl}/projects/tours/${slug}`, { waitUntil: "domcontentloaded" });
         await waitForHydration(page);
         // The page initially selects the next unfinished visit; inspect the first story explicitly.
         await page.locator(".tour-explorer__nav a").first().click();
@@ -1219,14 +1222,15 @@ export async function runTourSeriesFlow(runner: TestRunner, fixture: TestFixture
           await assertGalleryCentered(page);
         }
         await page.keyboard.press("Escape");
-        await page.goto(
+        await visitPage(
+          page,
           `${config.frontendUrl}/news/${ids.report.slug}#block-${(await admin.readItem<{ uuid: string }>("blocks", ids.blocks[0].id)).uuid}`,
         );
         assert(
           page.url().includes(`/projects/tours/${slug}/${ids.events[0].slug}#block-`),
           "Legacy fragments should survive redirects",
         );
-        await page.goto(`${config.frontendUrl}/projects/tours/${slug}`);
+        await visitPage(page, `${config.frontendUrl}/projects/tours/${slug}`);
         await page.waitForLoadState("networkidle").catch(() => undefined);
         await page.locator(".tour-explorer__waypoint").nth(4).scrollIntoViewIfNeeded();
         await page.waitForURL(`**#stop-${ids.events[4].slug}`);
@@ -1384,7 +1388,7 @@ export async function runTourSeriesFlow(runner: TestRunner, fixture: TestFixture
             .evaluate((link) => link === document.activeElement && link.getAttribute("aria-current") === "location"),
           "Keyboard navigation should also select and focus stops in the mobile layout",
         );
-        await page.goto(`${config.frontendUrl}/projects/tours/${slug}#stop-${ids.events[0].slug}`, {
+        await visitPage(page, `${config.frontendUrl}/projects/tours/${slug}#stop-${ids.events[0].slug}`, {
           waitUntil: "domcontentloaded",
         });
         assert(
@@ -1466,12 +1470,12 @@ export async function runTourSeriesFlow(runner: TestRunner, fixture: TestFixture
       const context = await newContext(browser);
       try {
         const page = await context.newPage();
-        await page.goto(`${config.frontendUrl}/events/series/${slug}?view=map#stop-${ids.events[0].slug}`);
+        await visitPage(page, `${config.frontendUrl}/events/series/${slug}?view=map#stop-${ids.events[0].slug}`);
         assert(
           page.url().includes(`/projects/tours/${slug}?view=map#stop-${ids.events[0].slug}`),
           "Legacy tour overview redirects should preserve query strings and stop fragments in the browser",
         );
-        await page.goto(`${config.frontendUrl}/projects/tours/${slug}`);
+        await visitPage(page, `${config.frontendUrl}/projects/tours/${slug}`);
         // The browser token was removed from public runtime config. The permission checks
         // now verify that the Nuxt public endpoints (which use the server token internally)
         // respect the publication status. We check the Nuxt SSR pages and the tour-media
@@ -1549,7 +1553,7 @@ export async function runTourSeriesFlow(runner: TestRunner, fixture: TestFixture
       const context = await newContext(browser);
       try {
         const page = await context.newPage();
-        await page.goto(`${config.frontendUrl}/projects/tours/${slug}/${ids.events[0].slug}`, {
+        await visitPage(page, `${config.frontendUrl}/projects/tours/${slug}/${ids.events[0].slug}`, {
           waitUntil: "networkidle",
         });
         assert(
@@ -1697,7 +1701,7 @@ export async function runTourSeriesFlow(runner: TestRunner, fixture: TestFixture
         );
         const page = await context.newPage();
         const overviewUrl = `${config.frontendUrl}/projects/tours/${slug}`;
-        await page.goto(`${overviewUrl}?blokkliEditing=${ids.series.id}`, { waitUntil: "networkidle" });
+        await visitPage(page, `${overviewUrl}?blokkliEditing=${ids.series.id}`, { waitUntil: "networkidle" });
         await page
           .locator("vite-devtools-dock-embedded")
           .evaluateAll((elements) => elements.forEach((element) => element.remove()));
@@ -1734,7 +1738,7 @@ export async function runTourSeriesFlow(runner: TestRunner, fixture: TestFixture
             assert(pageResponse.ok, "Published tour overview should be accessible");
           }
         }
-        await page.goto(`${config.frontendUrl}/projects/tours/${slug}/${ids.eventReport.slug}`, {
+        await visitPage(page, `${config.frontendUrl}/projects/tours/${slug}/${ids.eventReport.slug}`, {
           waitUntil: "networkidle",
         });
         await page.locator(".blokkli-block-image img").scrollIntoViewIfNeeded();

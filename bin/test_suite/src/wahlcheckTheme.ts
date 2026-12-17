@@ -1,4 +1,5 @@
 /** Browser regression with checked fixtures; no CMS writes. */
+import { visitPage } from "./lib/browserPacing.js";
 import { mkdirSync } from "node:fs";
 import type { Page } from "playwright";
 import { resolve } from "node:path";
@@ -303,7 +304,7 @@ try {
           const style = getComputedStyle(element);
           return { color: style.color, font: style.fontFamily, size: style.fontSize };
         });
-    await page.goto(`${origin}/elections/wahlcheck`, { waitUntil: "domcontentloaded" });
+    await visitPage(page, `${origin}/elections/wahlcheck`, { waitUntil: "domcontentloaded" });
     await page.getByText("Automated Wahlcheck", { exact: true }).waitFor();
     assertEqual(
       await page.locator('.elections-flow img[src*="Stadt-Land-Klima-Logo"]').count(),
@@ -329,7 +330,7 @@ try {
     );
     await page.clock.install();
     await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
-    await page.goto(`${origin}/elections/wahlcheck/theme-test`, { waitUntil: "domcontentloaded" });
+    await visitPage(page, `${origin}/elections/wahlcheck/theme-test`, { waitUntil: "domcontentloaded" });
     await page.locator(`input[name="question-${questionId}"]`).first().waitFor();
     await page.addStyleTag({
       content: ".elections-flow * { transition: none !important; animation: none !important; }",
@@ -382,7 +383,7 @@ try {
     await page.locator(`input[name="question-${questionId}"]`).first().waitFor();
     await page.evaluate(() => sessionStorage.clear());
     await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
-    await page.goto(`${origin}/elections/wahlcheck?theme=localzero`, { waitUntil: "domcontentloaded" });
+    await visitPage(page, `${origin}/elections/wahlcheck?theme=localzero`, { waitUntil: "domcontentloaded" });
     await page.getByText("Automated Wahlcheck", { exact: true }).waitFor();
     const themed = await styles();
     assertEqual(themed.color, "rgb(1, 22, 51)", "LocalZero navy heading");
@@ -476,7 +477,7 @@ try {
     }
     await page.screenshot({ path: resolve(directory, `results-${mode}.png`), fullPage: true });
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.goto(`${origin}/embed/wahlcheck/theme-test?theme=localzero`, { waitUntil: "domcontentloaded" });
+    await visitPage(page, `${origin}/embed/wahlcheck/theme-test?theme=localzero`, { waitUntil: "domcontentloaded" });
     await page.locator(`input[name="question-${questionId}"]`).first().waitFor();
     assert(
       await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
@@ -501,7 +502,7 @@ try {
     for (const theme of ["", "?theme=localzero"]) {
       for (const width of [390, 1440]) {
         await page.setViewportSize({ width, height: 1000 });
-        await page.goto(`${origin}/embed/wahlcheck/theme-test${theme}`, { waitUntil: "domcontentloaded" });
+        await visitPage(page, `${origin}/embed/wahlcheck/theme-test${theme}`, { waitUntil: "domcontentloaded" });
         const statement = page.locator(".question-content");
         await statement.waitFor();
         const dimensions = await statement.evaluate((element) => ({
@@ -521,7 +522,7 @@ try {
       const branded = created === election.date_created;
       for (const path of ["/elections/wahlcheck/theme-test", "/embed/wahlcheck/theme-test?theme=localzero"]) {
         await page.evaluate(() => sessionStorage.clear());
-        await page.goto(`${origin}${path}`, { waitUntil: "domcontentloaded" });
+        await visitPage(page, `${origin}${path}`, { waitUntil: "domcontentloaded" });
         await page.locator(`input[name="question-${questionId}"]`).first().waitFor();
         for (const width of [390, 1440]) {
           await page.setViewportSize({ width, height: 1000 });
@@ -555,7 +556,7 @@ try {
             ),
           ).toString("base64"),
         );
-        await page.goto(shared.href, { waitUntil: "domcontentloaded" });
+        await visitPage(page, shared.href, { waitUntil: "domcontentloaded" });
         await page.getByTestId("wahlcheck-results-overview").waitFor();
         assertEqual(
           await page.getByTestId("wahlcheck-footer").count(),
@@ -573,7 +574,7 @@ try {
     }
     dateCreated = election.date_created;
     await page.setViewportSize({ width: 1440, height: 1000 });
-    await page.goto(`${origin}/elections/wahlcheck`, { waitUntil: "domcontentloaded" });
+    await visitPage(page, `${origin}/elections/wahlcheck`, { waitUntil: "domcontentloaded" });
     await page.getByText("Automated Wahlcheck", { exact: true }).waitFor();
     assertEqual(JSON.stringify(await styles()), JSON.stringify(normal), "Removing parameter restores normal view");
     assertEqual(

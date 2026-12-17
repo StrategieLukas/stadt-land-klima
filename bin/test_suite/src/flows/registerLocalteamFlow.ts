@@ -1,3 +1,4 @@
+import { visitPage } from "../lib/browserPacing.js";
 import { rejects } from "node:assert/strict";
 import { solveMathChallenge } from "../lib/captcha.js";
 import type { Browser, Page } from "playwright";
@@ -155,7 +156,7 @@ async function openRegisterPage(
   if (name) url.searchParams.set("name", name);
   if (slug) url.searchParams.set("slug", slug);
 
-  await page.goto(url.toString(), { waitUntil: "domcontentloaded" });
+  await visitPage(page, url.toString(), { waitUntil: "domcontentloaded" });
   await page.waitForLoadState("networkidle").catch(() => undefined);
   if (ars) {
     await page.getByRole("button", { name: /^(Lokalteam gründen|Lokalteam beitreten)$/ }).waitFor();
@@ -968,7 +969,7 @@ export async function runRegisterLocalteamFlow(
       url.searchParams.set("ars", existingArs);
       url.searchParams.set("name", existingMunicipalityName);
       url.searchParams.set("mode", "join");
-      await page.goto(url.href, { waitUntil: "domcontentloaded" });
+      await visitPage(page, url.href, { waitUntil: "domcontentloaded" });
       await page.getByRole("alert").filter({ hasText: "Der Lokalteam-Status konnte nicht geprüft werden" }).waitFor();
       assertEqual(
         await page.getByRole("button", { name: "Lokalteam gründen" }).count(),

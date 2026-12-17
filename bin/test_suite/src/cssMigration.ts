@@ -1,4 +1,5 @@
 /** Explicit, read-only layout/interaction regression gate for dev or production. */
+import { guardPublicReads, visitPage, waitForPageStart } from "./lib/browserPacing.js";
 import assert from "node:assert/strict";
 import { firefox, webkit, type Page } from "playwright";
 import { launchBrowser, newContext, waitForHydration, collectPublicPageErrors } from "./lib/browser.js";
@@ -109,15 +110,14 @@ try {
   for (const width of [1440, 390])
     for (const preference of ["light", "dark"] as const) {
       const context = await newContext(browser, { viewport: { width, height: 1000 }, colorScheme: preference });
-      await context.route("**/*", async (route) => {
-        if (!["GET", "HEAD"].includes(route.request().method())) await route.abort();
-        else await route.continue();
-      });
+      await guardPublicReads(context, origin);
       await context.addInitScript((mode) => localStorage.setItem("slk_theme_preference", mode), preference);
       const page = await context.newPage();
       const errors = collectPublicPageErrors(page);
       try {
         for (const path of ["/", "/measures"]) {
+          // Start the response timeout only after the navigation slot is available.
+          await waitForPageStart(origin);
           // Nuxt fetches build metadata after hydration. Hard navigation while it
           // is pending makes WebKit report the aborted fetch as an access error.
           const manifestReady = page
@@ -260,7 +260,7 @@ try {
           await page.locator(".drawer-side").waitFor({ state: "hidden" });
         }
         for (const path of ["/municipalities", "/measures", "/projects", "/stats"]) {
-          await page.goto(origin + path, { waitUntil: "domcontentloaded" });
+          await visitPage(page, origin + path, { waitUntil: "domcontentloaded" });
           await waitForHydration(page);
           await assertFilterControls(page);
         }

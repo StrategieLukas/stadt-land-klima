@@ -1,3 +1,4 @@
+import { visitPage } from "../lib/browserPacing.js";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
 import { assert, assertEqual, assertIncludes, assertNotIncludes } from "../lib/assert.js";
 import { loginDirectus, newContext, visibleText } from "../lib/browser.js";
@@ -150,7 +151,7 @@ function assertNoVisibleErrorMessages(text: string, label: string): void {
 }
 
 async function openFrontendPage(page: Page, url: string): Promise<string> {
-  await page.goto(url, { waitUntil: "domcontentloaded" });
+  await visitPage(page, url, { waitUntil: "domcontentloaded" });
   await page.waitForLoadState("networkidle").catch(() => undefined);
   await page.waitForTimeout(1_000);
   return visibleText(page);
@@ -943,7 +944,7 @@ export async function runErfolgsprojekteArticlesFlow(
     const page = await context.newPage();
     try {
       await loginDirectus(page, fixture.config.backendUrl, redaktionEmail, redaktionPassword);
-      await page.goto(`${fixture.config.backendUrl}/admin/content/articles`, { waitUntil: "domcontentloaded" });
+      await visitPage(page, `${fixture.config.backendUrl}/admin/content/articles`, { waitUntil: "domcontentloaded" });
       await page.waitForLoadState("networkidle").catch(() => undefined);
       await page.getByText(currentState.sampleArticle.title).waitFor({ state: "visible", timeout: 30_000 });
       const text = await visibleText(page);

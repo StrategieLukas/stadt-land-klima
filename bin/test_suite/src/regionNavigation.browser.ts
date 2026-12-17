@@ -1,3 +1,4 @@
+import { visitPage } from "./lib/browserPacing.js";
 import assert from "node:assert/strict";
 import { expect } from "@playwright/test";
 import { launchBrowser, newContext, waitForHydration, collectPublicPageErrors } from "./lib/browser.js";
@@ -18,7 +19,7 @@ try {
       await context.addInitScript((mode) => localStorage.setItem("slk_theme_preference", mode), theme);
       const page = await context.newPage();
       const errors = collectPublicPageErrors(page);
-      await page.goto(`${origin}/regions/040000000000?v=beta`, { waitUntil: "domcontentloaded" });
+      await visitPage(page, `${origin}/regions/040000000000?v=beta`, { waitUntil: "domcontentloaded" });
       await waitForHydration(page);
       await expect(page.locator("main canvas.maplibregl-canvas")).toBeVisible();
       const held = new Set<string>();

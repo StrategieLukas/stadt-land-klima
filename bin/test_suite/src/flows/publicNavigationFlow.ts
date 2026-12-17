@@ -1,3 +1,4 @@
+import { visitPage } from "../lib/browserPacing.js";
 import { assertPageComposition } from "./pageComposition.js";
 import { solveMathChallenge, solveNativeAltcha } from "../lib/captcha.js";
 import { randomUUID } from "node:crypto";
@@ -369,7 +370,7 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
       const mobile = await newContext(browser, { viewport: { width: 390, height: 844 } });
       try {
         const page = await mobile.newPage();
-        await page.goto(`${config.frontendUrl}/tools`, { waitUntil: "domcontentloaded" });
+        await visitPage(page, `${config.frontendUrl}/tools`, { waitUntil: "domcontentloaded" });
         await waitForHydration(page);
         const link = page.locator(".slk-dock button").filter({ hasText: `Public blocks ${config.runId}` });
         const icon = await link.locator("svg").boundingBox();
@@ -465,7 +466,7 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
         const page = await context.newPage();
         try {
           await page.setViewportSize({ width, height: 1000 });
-          await page.goto(`${config.frontendUrl}/municipalities/${fixture.municipality.slug}?v=${slug}`, {
+          await visitPage(page, `${config.frontendUrl}/municipalities/${fixture.municipality.slug}?v=${slug}`, {
             waitUntil: "domcontentloaded",
           });
           await waitForHydration(page);
@@ -674,7 +675,7 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
         try {
           const page = await newsContext.newPage();
           const errors = collectPublicPageErrors(page);
-          await page.goto(`${config.frontendUrl}/news`, { waitUntil: "domcontentloaded" });
+          await visitPage(page, `${config.frontendUrl}/news`, { waitUntil: "domcontentloaded" });
           await waitForHydration(page);
           await page.getByText(newsTitle, { exact: true }).first().waitFor();
           const order = await page
@@ -694,7 +695,7 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
     await runner.step("Public CAPTCHA: native widget solves challenges with signed purpose and expiry", async () => {
       const page = await context.newPage();
       try {
-        await page.goto(`${config.frontendUrl}/contact`, { waitUntil: "domcontentloaded" });
+        await visitPage(page, `${config.frontendUrl}/contact`, { waitUntil: "domcontentloaded" });
         await waitForHydration(page);
         const payload = await page.evaluate(async () => {
           await customElements.whenDefined("altcha-widget");
@@ -781,7 +782,7 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
         const page = await context.newPage();
         let responseId: string | number | undefined;
         try {
-          await page.goto(`${config.frontendUrl}/${slug}-form`, { waitUntil: "domcontentloaded" });
+          await visitPage(page, `${config.frontendUrl}/${slug}-form`, { waitUntil: "domcontentloaded" });
           await waitForHydration(page);
           await page.locator('[name="message"]').fill("<b>Stored as submitted</b>");
           await solveMathChallenge(page);
@@ -821,7 +822,7 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
       async () => {
         const page = await context.newPage();
         const errors = collectPublicPageErrors(page);
-        await page.goto(`${config.frontendUrl}/tools`, { waitUntil: "domcontentloaded" });
+        await visitPage(page, `${config.frontendUrl}/tools`, { waitUntil: "domcontentloaded" });
         await waitForHydration(page);
         await page.getByText(`Public tool ${config.runId}`, { exact: true }).first().waitFor();
         assertIncludes(
@@ -929,9 +930,13 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
         const page = await context.newPage();
         const errors = collectPublicPageErrors(page);
         try {
-          await page.goto(`${config.frontendUrl}/municipalities/${fixture.municipality.slug}?v=${slug}#sector-energy`, {
-            waitUntil: "domcontentloaded",
-          });
+          await visitPage(
+            page,
+            `${config.frontendUrl}/municipalities/${fixture.municipality.slug}?v=${slug}#sector-energy`,
+            {
+              waitUntil: "domcontentloaded",
+            },
+          );
           await waitForHydration(page);
           await page.getByRole("heading", { level: 1, name: fixture.municipalityName, exact: true }).waitFor();
           await assertMunicipalityDetailLayout(page);
@@ -991,7 +996,7 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
             await sector.locator('input[type="checkbox"]').first().isChecked(),
             "Sector hashes must open the matching accordion",
           );
-          await page.goto(`${config.frontendUrl}/stats?v=${slug}`, { waitUntil: "domcontentloaded" });
+          await visitPage(page, `${config.frontendUrl}/stats?v=${slug}`, { waitUntil: "domcontentloaded" });
           await waitForHydration(page);
           const toggle = page.locator('.canonical-toggle-group[data-roundedness="medium"]').first();
           await toggle.getByRole("radio").last().click();
@@ -1035,7 +1040,7 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
                   })),
                 }),
         );
-        await page.goto(`${config.frontendUrl}/tools`, { waitUntil: "domcontentloaded" });
+        await visitPage(page, `${config.frontendUrl}/tools`, { waitUntil: "domcontentloaded" });
         await waitForHydration(page);
         await page.evaluate(() => {
           (window as unknown as Record<string, unknown>).publicNavigationMarker = true;
@@ -1095,7 +1100,7 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
             ],
           }),
       );
-      await page.goto(`${config.frontendUrl}/tools`, { waitUntil: "domcontentloaded" });
+      await visitPage(page, `${config.frontendUrl}/tools`, { waitUntil: "domcontentloaded" });
       await waitForHydration(page);
       await page.evaluate(() => {
         (window as unknown as Record<string, unknown>).publicNavigationMarker = true;
@@ -1294,7 +1299,7 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
             (url) => url.pathname === `/api/public/pages${path}`,
             (route) => route.fulfill({ status: 503, json: { statusCode: 503, statusMessage: "Service Unavailable" } }),
           );
-          await page.goto(`${config.frontendUrl}/${slug}`, { waitUntil: "domcontentloaded" });
+          await visitPage(page, `${config.frontendUrl}/${slug}`, { waitUntil: "domcontentloaded" });
           await waitForHydration(page);
           await page.evaluate(() => {
             (window as unknown as Record<string, unknown>).publicNavigationMarker = true;

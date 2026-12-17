@@ -109,6 +109,13 @@ lint gate also covers the typed files checked by standalone type checking.
 The native profile and production build still run their own sequential
 prebuild type check.
 
+The release profile serializes the public, CSP and style checks even with
+multiple workers. Deployed page navigations share a four-second minimum
+interval within each process. The public smoke uses one worker on deployed
+sites, and the read-only layout checks visit one theme at a time there.
+[Browser test pacing](../bin/test_suite/README.md) also limits the rate of
+intercepted reads. Loopback checks keep their normal speed.
+
 The development browser suite starts after selected frontend and extension
 builds. Its read-only responsive layout tests use two independent browser
 contexts when local readiness uses more than one worker. Other live checks

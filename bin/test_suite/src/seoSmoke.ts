@@ -1,3 +1,4 @@
+import { visitPage } from "./lib/browserPacing.js";
 import assert from "node:assert/strict";
 import { launchBrowser, waitForHydration } from "./lib/browser.js";
 import { ProjectListSchema, NewsListSchema, EventSchema } from "../../../src/frontend/shared/contracts/content.js";
@@ -38,7 +39,7 @@ try {
   const event = EventSchema.array().parse(eventsResponse.events)[0];
   if (event) paths.push(`/events/${event.slug}`);
   for (const path of paths) {
-    const response = await page.goto(`${base}${path}?utm_source=telegram`, { waitUntil: "domcontentloaded" });
+    const response = await visitPage(page, `${base}${path}?utm_source=telegram`, { waitUntil: "domcontentloaded" });
     assert.equal(response?.status(), 200, `${path}: public SSR`);
     const html = await response!.text();
     assert.ok(html.indexOf('property="og:title"') < 8192, `${path}: preview tags precede large styles/preloads`);
@@ -66,7 +67,7 @@ try {
     assert.match(imageResponse.headers()["content-type"] ?? "", /^image\//);
     console.log(`PASS crawler SSR: ${path}`);
   }
-  const preview = await page.goto(`${base}/?blokkliPreview=1&preview_token=seo-test-sentinel`, {
+  const preview = await visitPage(page, `${base}/?blokkliPreview=1&preview_token=seo-test-sentinel`, {
     waitUntil: "domcontentloaded",
   });
   assert.equal(preview?.status(), 200);
@@ -74,7 +75,7 @@ try {
   assert.equal(await page.locator('head link[rel="canonical"],head meta[property="og:url"]').count(), 0);
   assert.ok(!(await page.locator("head").innerHTML()).includes("seo-test-sentinel"));
 
-  const missing = await page.goto(`${base}/seo-missing-page-issue-123`, { waitUntil: "domcontentloaded" });
+  const missing = await visitPage(page, `${base}/seo-missing-page-issue-123`, { waitUntil: "domcontentloaded" });
   assert.equal(missing?.status(), 404);
   assert.match((await page.locator('head meta[name="robots"]').getAttribute("content")) ?? "", /noindex/);
   const sitemap = await crawler.request.get(`${base}/sitemap.xml`);
@@ -124,7 +125,7 @@ try {
   assert.equal(robots.status(), 200);
   assert.ok((await robots.text()).includes(`Sitemap: ${sitemapOrigin}/sitemap.xml`));
   for (const path of ["/api/ai-register", "/ki"]) {
-    const profile = await page.goto(`${base}${path}`, { waitUntil: "domcontentloaded" });
+    const profile = await visitPage(page, `${base}${path}`, { waitUntil: "domcontentloaded" });
     assert.equal(profile?.status(), 200, `${path}: anonymous profile`);
     assert.equal(await page.locator('head link[rel="canonical"]').getAttribute("href"), `${sitemapOrigin}/ki`);
     assert.equal(await page.locator("h1").textContent(), "Kommunaler Klimaschutzcheck und Ranking");
@@ -142,7 +143,7 @@ try {
   }
   for (const slug of ["presse", "ueber-uns"]) {
     if (!layout.pages.some((item) => item.slug === slug)) continue;
-    const response = await page.goto(`${base}/${slug}`, { waitUntil: "domcontentloaded" });
+    const response = await visitPage(page, `${base}/${slug}`, { waitUntil: "domcontentloaded" });
     assert.equal(response?.status(), 200);
     assert.equal(await page.locator('article a[href="/ki"][hreflang="de"]').count(), 1);
   }
@@ -150,13 +151,13 @@ try {
 
   const context = await browser.newContext({ locale: "de-DE", serviceWorkers: "block" });
   const interactive = await context.newPage();
-  await interactive.goto(`${base}/`);
+  await visitPage(interactive, `${base}/`);
   await waitForHydration(interactive);
   const homepageLinks = await interactive.locator('a[href="/projects"]').count();
   // The minimal development CMS has no homepage navigation. The two
   // catalogue landing pages link to each other even on that installation.
   if (!homepageLinks) {
-    await interactive.goto(`${base}/measures`);
+    await visitPage(interactive, `${base}/measures`);
     await waitForHydration(interactive);
   }
   for (const path of homepageLinks ? ["/projects", "/municipalities"] : ["/municipalities", "/measures"]) {

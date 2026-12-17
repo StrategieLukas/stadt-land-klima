@@ -1,3 +1,4 @@
+import { reloadPage, visitPage } from "../lib/browserPacing.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { expect } from "@playwright/test";
@@ -111,7 +112,7 @@ export async function runSearchInteractionFlow(
           },
         );
         const goto = async (path: string) => {
-          await page.goto(`${origin}${path}`, { waitUntil: "domcontentloaded" });
+          await visitPage(page, `${origin}${path}`, { waitUntil: "domcontentloaded" });
           await waitForHydration(page);
         };
         const header = page.locator("[data-search-header] input");
@@ -270,7 +271,7 @@ export async function runSearchInteractionFlow(
         await page.keyboard.press("Meta+k");
         await expect(standalone).toBeFocused();
         await close();
-        await page.reload({ waitUntil: "domcontentloaded" });
+        await reloadPage(page, { waitUntil: "domcontentloaded" });
         await waitForHydration(page);
         await page.keyboard.press("Control+k");
         await expect(standalone).toBeFocused();
@@ -426,7 +427,7 @@ async function touchSearch(browser: Browser, searchPageUrl: string) {
           })),
         }),
     );
-    await page.goto(searchPageUrl, { waitUntil: "domcontentloaded" });
+    await visitPage(page, searchPageUrl, { waitUntil: "domcontentloaded" });
     await waitForHydration(page);
     const input = page.locator("[data-area-search-input]").first();
     await input.fill("touch");

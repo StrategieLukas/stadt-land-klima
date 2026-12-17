@@ -1,4 +1,5 @@
 /** Blocking acceptance tests for the completed Option A migration. No expected-failure/skip mode. */
+import { visitPage } from "./lib/browserPacing.js";
 import { randomBytes, randomUUID } from "node:crypto";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -184,7 +185,7 @@ try {
     const page = await context.newPage();
     const finish = captureBrowserBodies(page, [...secretValues, ...hiddenRecords]);
     try {
-      await page.goto(config.frontendUrl, { waitUntil: "domcontentloaded" });
+      await visitPage(page, config.frontendUrl, { waitUntil: "domcontentloaded" });
       await waitForHydration(page);
       // Read the SSR HTML to check for credential disclosure in the public config.
       // __NUXT__.config.public is set by an inline script in the HTML.

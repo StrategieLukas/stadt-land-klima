@@ -1,3 +1,4 @@
+import { guardPublicReads, isDeployedTarget, visitPage } from "./browserPacing.js";
 import assert from "node:assert/strict";
 import type { Browser, Page } from "playwright";
 import { newContext, waitForHydration } from "./browser.js";
@@ -77,10 +78,7 @@ export async function assertResponsivePageLayouts(
     const context = await newContext(browser, { viewport: { width: 960, height: 1000 }, colorScheme: theme });
     await context.addInitScript((mode) => localStorage.setItem("slk_theme_preference", mode), theme);
     // Public layout verification must never submit forms or write CMS content.
-    await context.route("**/*", async (route) => {
-      if (["GET", "HEAD"].includes(route.request().method())) await route.continue();
-      else await route.abort();
-    });
+    await guardPublicReads(context, origin);
     try {
       const page = await context.newPage();
       const check = async (headingMaxWidth?: number) => {
@@ -105,7 +103,7 @@ export async function assertResponsivePageLayouts(
         }
       };
       const visit = async (path: string, headingMaxWidth?: number) => {
-        const response = await page.goto(new URL(path, origin).href, { waitUntil: "domcontentloaded" });
+        const response = await visitPage(page, new URL(path, origin).href, { waitUntil: "domcontentloaded" });
         assert.equal(response?.status(), 200, `${path}: public page loads`);
         await waitForHydration(page);
         await check(headingMaxWidth);
@@ -132,7 +130,7 @@ export async function assertResponsivePageLayouts(
       await context.close();
     }
   }
-  if (parallelThemes) {
+  if (parallelThemes && !isDeployedTarget(origin)) {
     const results = await Promise.allSettled([checkTheme("light"), checkTheme("dark")]);
     for (const result of results) {
       if (result.status === "rejected") throw result.reason;

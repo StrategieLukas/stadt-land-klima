@@ -1,3 +1,4 @@
+import { visitPage } from "./lib/browserPacing.js";
 import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -221,7 +222,7 @@ export async function assertWahlcheckEmbed(
     assertEqual(failures.length, 0, "Embed must have no runtime or public API errors: " + failures.join("; "));
 
     const normalPage = await context.newPage();
-    const normalResponse = await normalPage.goto(new URL(standalone.pathname, origin).href, {
+    const normalResponse = await visitPage(normalPage, new URL(standalone.pathname, origin).href, {
       waitUntil: "domcontentloaded",
     });
     assertEqual(normalResponse?.status(), 200, "Normal Wahlcheck still renders");

@@ -1,3 +1,4 @@
+import { reloadPage, visitPage } from "../lib/browserPacing.js";
 import { rejects } from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { DirectusClient } from "../lib/directus.js";
@@ -115,7 +116,7 @@ export async function runJobsFlow(runner: TestRunner, fixture: TestFixture, brow
       const context = await newContext(browser);
       try {
         const page = await context.newPage();
-        await page.goto(`${config.frontendUrl}/job-market`, { waitUntil: "domcontentloaded" });
+        await visitPage(page, `${config.frontendUrl}/job-market`, { waitUntil: "domcontentloaded" });
         await waitForHydration(page);
         const bodyText = await page.locator("body").innerText();
         assertIncludes(bodyText, `Automated role ${config.runId}`, "Browser should render job title");
@@ -199,7 +200,7 @@ export async function runJobsFlow(runner: TestRunner, fixture: TestFixture, brow
       const context = await newContext(browser);
       try {
         const page = await context.newPage();
-        await page.goto(`${config.frontendUrl}/jobs`, { waitUntil: "domcontentloaded" });
+        await visitPage(page, `${config.frontendUrl}/jobs`, { waitUntil: "domcontentloaded" });
         await waitForHydration(page);
         const navigation = page.getByRole("navigation", { name: "Jobs & Ehrenamt" });
         assert(
@@ -254,7 +255,7 @@ export async function runJobsFlow(runner: TestRunner, fixture: TestFixture, brow
       const context = await newContext(browser);
       try {
         const page = await context.newPage();
-        await page.goto(`${config.frontendUrl}/job-market`, { waitUntil: "domcontentloaded" });
+        await visitPage(page, `${config.frontendUrl}/job-market`, { waitUntil: "domcontentloaded" });
         await waitForHydration(page);
         const navigation = page.getByRole("navigation", { name: "Jobs & Ehrenamt" });
         await navigation.getByRole("link").first().focus();
@@ -279,7 +280,7 @@ export async function runJobsFlow(runner: TestRunner, fixture: TestFixture, brow
         await page.waitForURL(`**/jobs/${volunteer.slug}`);
         const back = page.locator('main article a[href="/ehrenamt"]').first();
         await back.waitFor();
-        await page.reload({ waitUntil: "domcontentloaded" });
+        await reloadPage(page, { waitUntil: "domcontentloaded" });
         await back.click();
         await page.waitForURL("**/ehrenamt");
       } finally {
@@ -337,7 +338,7 @@ export async function runJobsFlow(runner: TestRunner, fixture: TestFixture, brow
         `,
         });
         const page = await context.newPage();
-        await page.goto(`${config.frontendUrl}/jobs/${slug}`, { waitUntil: "domcontentloaded" });
+        await visitPage(page, `${config.frontendUrl}/jobs/${slug}`, { waitUntil: "domcontentloaded" });
         await waitForHydration(page);
         const trigger = page.getByRole("button", { name: "Job teilen", exact: true });
         await trigger.click();
@@ -445,7 +446,7 @@ export async function runJobsFlow(runner: TestRunner, fixture: TestFixture, brow
       try {
         const page = await context.newPage();
         const errors = collectPublicPageErrors(page);
-        await page.goto(`${config.frontendUrl}/jobs/${slug}-sparse`, { waitUntil: "domcontentloaded" });
+        await visitPage(page, `${config.frontendUrl}/jobs/${slug}-sparse`, { waitUntil: "domcontentloaded" });
         await waitForHydration(page);
         assertIncludes(
           await page.locator("body").innerText(),
@@ -483,7 +484,7 @@ export async function runJobsFlow(runner: TestRunner, fixture: TestFixture, brow
 
         // The CMS requires organisation on writes; simulate an unavailable
         // relation through the public contract without changing that constraint.
-        await page.goto(`${config.frontendUrl}/ehrenamt`, { waitUntil: "domcontentloaded" });
+        await visitPage(page, `${config.frontendUrl}/ehrenamt`, { waitUntil: "domcontentloaded" });
         await waitForHydration(page);
         await page.route(
           (url) => url.pathname === `/api/public/jobs/${slug}-sparse`,
@@ -509,7 +510,7 @@ export async function runJobsFlow(runner: TestRunner, fixture: TestFixture, brow
       const context = await newContext(browser);
       try {
         const page = await context.newPage();
-        await page.goto(`${config.frontendUrl}/jobs/${slug}`, { waitUntil: "domcontentloaded" });
+        await visitPage(page, `${config.frontendUrl}/jobs/${slug}`, { waitUntil: "domcontentloaded" });
         await waitForHydration(page);
         // The back link is a real NuxtLink: keep the same document to prove this
         // executes the browser data path rather than another SSR request.

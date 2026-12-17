@@ -1,3 +1,4 @@
+import { reloadPage, visitPage } from "../lib/browserPacing.js";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
 import { assert, assertEqual, assertIncludes, assertNear, assertNotIncludes } from "../lib/assert.js";
 import { gotoDirectusContent, loginDirectus, newContext, visibleText, waitForHydration } from "../lib/browser.js";
@@ -176,7 +177,7 @@ async function waitForCurrentScore(
 }
 
 async function openFrontendPage(page: Page, url: string): Promise<string> {
-  await page.goto(url, { waitUntil: "domcontentloaded" });
+  await visitPage(page, url, { waitUntil: "domcontentloaded" });
   await waitForHydration(page);
   await page.waitForLoadState("networkidle").catch(() => undefined);
   return visibleText(page);
@@ -513,7 +514,7 @@ async function submitCandidateAnswers(
       data: { answers: [{ question: questions[0]!.id, response: responseValue }] },
     });
     assertEqual(blocked.status(), 403, "A cookie without CSRF cannot authorize answers");
-    await page.reload({ waitUntil: "domcontentloaded" });
+    await reloadPage(page, { waitUntil: "domcontentloaded" });
     await page.getByText(candidate.name).waitFor({ state: "visible", timeout: 30000 });
 
     for (const question of questions) {

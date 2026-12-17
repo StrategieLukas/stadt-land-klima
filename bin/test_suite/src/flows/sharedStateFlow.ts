@@ -1,3 +1,4 @@
+import { reloadPage, visitPage } from "../lib/browserPacing.js";
 import { deepEqual } from "node:assert/strict";
 import type { Browser } from "playwright";
 import { FeedbackTypeSchema } from "../../../../src/frontend/shared/contracts/submissions.js";
@@ -21,7 +22,7 @@ export async function runSharedStateFlow(runner: TestRunner, frontendUrl: string
             if (locale === "it-IT") await context.addCookies([{ name: "slk_locale", value: locale, url: frontendUrl }]);
             const page = await context.newPage();
             const errors = collectPublicPageErrors(page);
-            const response = await page.goto(`${frontendUrl}/tools?language-check=1#language-check`, {
+            const response = await visitPage(page, `${frontendUrl}/tools?language-check=1#language-check`, {
               waitUntil: "domcontentloaded",
             });
             if (!response) throw new Error(`${locale}: navigation returned no response`);
@@ -72,7 +73,7 @@ export async function runSharedStateFlow(runner: TestRunner, frontendUrl: string
               (await page.evaluate(() => localStorage.getItem("slk_theme_preference"))) === "dark",
               `${locale}: theme preference persists`,
             );
-            await page.reload({ waitUntil: "domcontentloaded" });
+            await reloadPage(page, { waitUntil: "domcontentloaded" });
             await waitForHydration(page);
             await page.waitForFunction(() => document.documentElement.dataset.theme === "staedteChallengeDark");
             const input = page.locator("header input:visible").first();
@@ -122,7 +123,7 @@ export async function runSharedStateFlow(runner: TestRunner, frontendUrl: string
       await page.route("https://app.cal.com/**", (route) =>
         route.fulfill({ contentType: "text/html", body: "<html><body>Calendar fixture</body></html>" }),
       );
-      await page.goto(frontendUrl + "/municipalities", { waitUntil: "domcontentloaded" });
+      await visitPage(page, frontendUrl + "/municipalities", { waitUntil: "domcontentloaded" });
       await waitForHydration(page);
       const frame = page.locator('iframe[src*="app.cal.com/stadt-land-klima/onboarding"]');
       assert((await frame.count()) === 0, "Calendar is not loaded before an explicit click");
@@ -171,7 +172,9 @@ export async function runContactFeedbackFlow(runner: TestRunner, frontendUrl: st
             calendarRequests++;
             return route.fulfill({ contentType: "text/html", body: "<html><body>Calendar fixture</body></html>" });
           });
-          const response = await page.goto(`${frontendUrl}/contact?type=onboarding`, { waitUntil: "domcontentloaded" });
+          const response = await visitPage(page, `${frontendUrl}/contact?type=onboarding`, {
+            waitUntil: "domcontentloaded",
+          });
           assert(response?.ok(), "Contact route responds successfully");
           await waitForHydration(page);
           const category = page.locator("#feedback-type");
