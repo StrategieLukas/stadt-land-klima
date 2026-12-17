@@ -20,6 +20,7 @@ npm --prefix "$SCRIPT_DIR" run typecheck
 # Use the new import:all command which clears cache once and imports sequentially
 "$SCRIPT_DIR/index.mjs" -f -r import:all
 
+"$SCRIPT_DIR/node_modules/.bin/tsx" "$SCRIPT_DIR/installElectionMailGuard.ts"
 "$SCRIPT_DIR/node_modules/.bin/tsx" "$SCRIPT_DIR/migrateMeasureSectors.ts"
 
 # Triggers are not part of the Directus YAML format. Install their maintained

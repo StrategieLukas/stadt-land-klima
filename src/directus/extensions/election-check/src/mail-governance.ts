@@ -5,6 +5,32 @@ import { ActionValidationError } from "./validationError.ts";
 const APPROVALS = "election_mail_approvals";
 const DELIVERIES = "election_mail_deliveries";
 
+export type ElectionPublication = { is_public: boolean | null; has_been_public: boolean };
+export const publicationMessage = "Nach der Veröffentlichung können nur noch Dankes-E-Mails versendet werden.";
+
+function isUnpublished(election: ElectionPublication | undefined) {
+  return election?.has_been_public === false && (election.is_public === false || election.is_public === null);
+}
+
+export function isLiveThankYou(kind: string, test: boolean) {
+  return kind === "thank_you" && test === false;
+}
+
+export function checkMailPublication(election: ElectionPublication | undefined, kind: string, test: boolean) {
+  if (isLiveThankYou(kind, test)) return;
+  if (!isUnpublished(election)) throw new ActionValidationError(publicationMessage);
+}
+
+/** Hold the row lock through one transport handoff. Publication can stop a batch between recipients. */
+export async function sendBeforePublication(database: Knex, id: string | number, send: () => Promise<unknown>) {
+  return database.transaction(async (trx) => {
+    const election = await trx("elections").where({ id }).forShare().first("is_public", "has_been_public");
+    if (!isUnpublished(election)) return false;
+    await send();
+    return true;
+  });
+}
+
 export function dispatchDigest(snapshot: object) {
   return createHash("sha256").update(JSON.stringify(snapshot)).digest("hex");
 }
@@ -35,10 +61,12 @@ export async function reserveDispatch(
 ) {
   return database.transaction(async (trx) => {
     await trx.raw("SELECT pg_advisory_xact_lock(hashtext(?))", ["slk-election-mail"]);
-    if (
-      !input.test &&
-      !(await trx("elections").where({ id: input.election, is_approved: true }).forShare().first("id"))
-    ) {
+    const current = await trx("elections")
+      .where({ id: input.election })
+      .forShare()
+      .first("is_approved", "is_public", "has_been_public");
+    checkMailPublication(current, input.kind, input.test);
+    if (!input.test && current?.is_approved !== true) {
       throw new ActionValidationError("Dieser Wahlcheck muss vor dem Versand freigegeben werden.");
     }
     const approval = input.test
@@ -104,6 +132,13 @@ export async function reserveDispatch(
 export async function recordDispatchOutcome(database: Knex, id: string, state: "accepted" | "uncertain") {
   await database(DELIVERIES).where({ id, delivery_state: "reserved" }).update({
     delivery_state: state,
+    completed_at: database.fn.now(),
+  });
+}
+
+export async function blockRemainingDeliveries(database: Knex, ids: string[]) {
+  await database(DELIVERIES).whereIn("id", ids).where({ delivery_state: "reserved" }).update({
+    delivery_state: "blocked",
     completed_at: database.fn.now(),
   });
 }

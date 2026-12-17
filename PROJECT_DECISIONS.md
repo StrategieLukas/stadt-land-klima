@@ -79,6 +79,18 @@ reclassification if they belong to LocalZero. Permissions from additional roles
 or direct policies remain additive; assign scoped Wahlcheck admins only the
 intended policy set.
 
+Wahlcheck mail closes on first publication. The schema importer installs a
+PostgreSQL trigger that remembers publication even after a bulk update, restore
+or later change in visibility. The import checks current visibility, retained
+revision data and completed public Wahlchecks. Older hidden elections without
+any of this evidence cannot be identified automatically. Review those records
+before rollout. The election row stays locked through each individual mail
+handoff so a publication can stop a batch between recipients. Messages already
+accepted by the transport may arrive later. The only exception is a live,
+approved, one-time thank-you to a respondent. Internal batch reports, tests and
+review requests also stop. Use `npm --prefix bin/test_suite run test:election-mail:database`
+against the local development database to check the trigger and locking.
+
 Native Insights metric/chart query callbacks use GraphQL, which Caddy intentionally
 blocks on both CMS origins. Maintained Allgemein/Maßnahmen panels therefore use
 `slk-rest-metric` / `slk-rest-pie-chart` from the community-activity bundle. These

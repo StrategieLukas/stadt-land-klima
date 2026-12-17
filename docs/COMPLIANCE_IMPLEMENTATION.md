@@ -41,6 +41,10 @@ Before opening intake, verify permissions with the actual role assignments and
 ensure the current terms and privacy notice are populated. Review existing public
 images, including those linked from drafts, for any unintended disclosures.
 Manually reapprove active elections after verifying the recipients and messages.
+Check previously hidden elections for missing publication history before rollout.
+After first publication, only one-time thank-you messages to respondents are
+permitted. A batch interrupted by publication records unsent reservations as
+`blocked`. Check the delivery records since internal reports also stop.
 
 For an authorised data-rights case, create a mode-0600 JSON input with
 `caseReference` and an already verified `userId`, `email`, or both. Run inside the
