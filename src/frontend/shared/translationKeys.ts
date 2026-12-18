@@ -901,6 +901,7 @@ export const translationKeys = [
   "municipality.hero.introduction",
   "municipality.hero.participate",
   "municipality.hero.pdf",
+  "municipality.hero.pdf_sectors",
   "municipality.hero.preview",
   "municipality.hero.rank",
   "municipality.hero.score",

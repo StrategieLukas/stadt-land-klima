@@ -1,3 +1,4 @@
+import { categoryComparison, type ComparisonScore } from "./comparison.ts";
 import { reportSectors } from "./polarChart.ts";
 import { readSectorIcon } from "../../shared/sectorIcon.ts";
 import { extensionDiagnostic } from "../../shared/securityLogger.ts";
@@ -28,6 +29,7 @@ const PDF_COMPILE_TIMEOUT_MS = 30_000; // 30 seconds
 // ---------------------------------------------------------------------------
 
 interface MunicipalityScore {
+  comparison?: ReturnType<typeof categoryComparison>;
   published: boolean;
   catalog_version: { hidden: boolean };
   date_updated: string;
@@ -80,7 +82,7 @@ interface MeasureText {
 interface AuthenticatedRequest extends Request {
   accountability?: { admin: boolean; role: string | null };
   params: { slug: string; version: string };
-  body: { measure_text?: MeasureText[] };
+  body: { measure_text?: MeasureText[]; includeSectors?: boolean };
 }
 
 interface ExtensionContext {
@@ -201,11 +203,19 @@ async function fetchReportData(
   req: AuthenticatedRequest,
   schema: Schema,
   ItemsServiceClass: new (...args: any[]) => ItemsService,
+  includeComparison: boolean,
 ): Promise<ReportData> {
   const { slug: municipalitySlug, version: catalogVersionName } = req.params;
   const accountability = req.accountability;
 
   const makeService = (collection: string) => new ItemsServiceClass(collection, { schema, accountability });
+
+  const publishedScores = {
+    published: { _eq: true },
+    percentage_rated: { _gte: 100 },
+    catalog_version: { name: { _eq: catalogVersionName }, hidden: { _eq: false } },
+    municipality: { status: { _eq: "published" } },
+  };
 
   // Scores and measures are independent — fetch in parallel.
   const [scores, measures] = await Promise.all([
@@ -229,10 +239,8 @@ async function fetchReportData(
         "municipality.overall_status_comment",
       ],
       filter: {
-        published: { _eq: true },
-        percentage_rated: { _gte: 100 },
-        catalog_version: { name: { _eq: catalogVersionName }, hidden: { _eq: false } },
-        municipality: { slug: { _eq: municipalitySlug }, status: { _eq: "published" } },
+        ...publishedScores,
+        municipality: { ...publishedScores.municipality, slug: { _eq: municipalitySlug } },
       },
       limit: 1,
     }) as Promise<MunicipalityScore[]>,
@@ -282,6 +290,26 @@ async function fetchReportData(
 
   const municipalityScore = scores[0];
   municipalityScore.municipality.municipality_type = municipalityType(municipalityScore.municipality) ?? "";
+  if (includeComparison && municipalityScore.municipality.municipality_type) {
+    const peers = (await makeService("municipality_scores").readByQuery({
+      fields: [
+        "id",
+        "published",
+        "percentage_rated",
+        "score_total",
+        "rank",
+        "municipality.status",
+        "municipality.name",
+        "municipality.slug",
+        "municipality.population",
+        "municipality.municipality_type",
+      ],
+      filter: publishedScores,
+      limit: 5001,
+    })) as ComparisonScore[];
+    // Never print a rank from a truncated group.
+    if (peers.length <= 5000) municipalityScore.comparison = categoryComparison(peers, municipalitySlug);
+  }
   const { localteam_id } = municipalityScore.municipality;
 
   const ratingMeasures = (await makeService("ratings_measures").readByQuery({
@@ -389,6 +417,7 @@ type RouteHandler = (req: AuthenticatedRequest, res: Response) => Promise<void>;
 function makeRouteHandler(
   ItemsService: new (...args: any[]) => ItemsService,
   getSchema: () => Promise<Schema>,
+  report: "municipality" | "elections",
   buildPdf: (
     data: ReportData,
     req: AuthenticatedRequest,
@@ -400,7 +429,7 @@ function makeRouteHandler(
     let data: ReportData;
 
     try {
-      data = await fetchReportData(req, schema, ItemsService);
+      data = await fetchReportData(req, schema, ItemsService, report === "municipality");
     } catch (err) {
       if (err instanceof HttpError) {
         res.status(err.status).send(err.message);
@@ -444,67 +473,78 @@ export default {
 
     router.post(
       "/municipality/:slug/:version",
-      makeRouteHandler(ItemsService, getSchema, async ([municipalityScore, sortedMeasures], _req, typstDir) => {
-        const { typstRoot, inputs, cleanup } = createTypstWorkspace(typstDir, {
-          municipalityScore,
-          measures: sortedMeasures,
-        });
-        try {
-          const pdf = await compilePdf(path.join(typstRoot, "municipality_summary.typ"), typstRoot, typstRoot, {
-            municipalityScore: inputs.municipalityScore,
-            measures: inputs.measures,
+      makeRouteHandler(
+        ItemsService,
+        getSchema,
+        "municipality",
+        async ([municipalityScore, sortedMeasures], req, typstDir) => {
+          const { typstRoot, inputs, cleanup } = createTypstWorkspace(typstDir, {
+            municipalityScore,
+            measures: sortedMeasures,
           });
-          return {
-            pdf,
-            filename: reportFilename(
-              municipalityScore.municipality.name,
-              reportDates(sortedMeasures, municipalityScore.date_updated),
-              "Bewertung",
-            ),
-          };
-        } finally {
-          cleanup();
-        }
-      }),
+          try {
+            const pdf = await compilePdf(path.join(typstRoot, "municipality_summary.typ"), typstRoot, typstRoot, {
+              municipalityScore: inputs.municipalityScore,
+              measures: inputs.measures,
+              includeSectors: String(req.body?.includeSectors === true),
+            });
+            return {
+              pdf,
+              filename: reportFilename(
+                municipalityScore.municipality.name,
+                reportDates(sortedMeasures, municipalityScore.date_updated),
+                "Bewertung",
+              ),
+            };
+          } finally {
+            cleanup();
+          }
+        },
+      ),
     );
 
     // ── Election guide ────────────────────────────────────────────────────
 
     router.post(
       "/elections/:slug/:version",
-      makeRouteHandler(ItemsService, getSchema, async ([municipalityScore, sortedMeasures], req, typstDir) => {
-        const rawMeasureText: MeasureText[] = req.body.measure_text ?? [];
-        const measureText = withPlainTextDescriptions(rawMeasureText);
+      makeRouteHandler(
+        ItemsService,
+        getSchema,
+        "elections",
+        async ([municipalityScore, sortedMeasures], req, typstDir) => {
+          const rawMeasureText: MeasureText[] = req.body.measure_text ?? [];
+          const measureText = withPlainTextDescriptions(rawMeasureText);
 
-        const { typstRoot, inputs, cleanup } = createTypstWorkspace(typstDir, {
-          electionGuideText: { measure_text: measureText },
-          municipalityScore,
-          measures: sortedMeasures,
-        });
-        try {
-          const pdf = await compilePdf(
-            path.join(typstRoot, "local_election_checklist_guide.typ"),
-            typstRoot,
-            typstRoot,
-            {
-              municipality: req.params.slug,
-              electionGuideText: inputs.electionGuideText,
-              municipalityScore: inputs.municipalityScore,
-              measures: inputs.measures,
-            },
-          );
-          return {
-            pdf,
-            filename: reportFilename(
-              municipalityScore.municipality.name,
-              reportDates(sortedMeasures, municipalityScore.date_updated),
-              "Wahlcheck",
-            ),
-          };
-        } finally {
-          cleanup();
-        }
-      }),
+          const { typstRoot, inputs, cleanup } = createTypstWorkspace(typstDir, {
+            electionGuideText: { measure_text: measureText },
+            municipalityScore,
+            measures: sortedMeasures,
+          });
+          try {
+            const pdf = await compilePdf(
+              path.join(typstRoot, "local_election_checklist_guide.typ"),
+              typstRoot,
+              typstRoot,
+              {
+                municipality: req.params.slug,
+                electionGuideText: inputs.electionGuideText,
+                municipalityScore: inputs.municipalityScore,
+                measures: inputs.measures,
+              },
+            );
+            return {
+              pdf,
+              filename: reportFilename(
+                municipalityScore.municipality.name,
+                reportDates(sortedMeasures, municipalityScore.date_updated),
+                "Wahlcheck",
+              ),
+            };
+          } finally {
+            cleanup();
+          }
+        },
+      ),
     );
   },
 };

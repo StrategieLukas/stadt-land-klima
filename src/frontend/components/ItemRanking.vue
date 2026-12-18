@@ -16,8 +16,8 @@
 
     <div class="min-w-0 grow">
       <div class="flex flex-row items-start">
-        <div class="mb-2">
-          <h3 class="font-heading text-h2 font-bold break-words text-black">
+        <div class="mb-2 min-w-0">
+          <h3 class="font-heading text-h2 font-bold break-words hyphens-auto text-black">
             {{ isRanking ? municipality.name : $t("municipality.hero.score") }}
           </h3>
           <p v-if="isRanking">{{ municipality.state }}</p>
@@ -27,6 +27,17 @@
         </div>
       </div>
       <progress-bar :score-total="scoreTotalRounded"></progress-bar>
+      <label
+        v-if="!isRanking && complete"
+        class="mt-2 flex w-fit cursor-pointer items-center gap-2 text-sm text-gray-700"
+      >
+        <input
+          v-model="includeSectors"
+          type="checkbox"
+          class="checkbox shrink-0 checkbox-sm focus-visible:outline-2 focus-visible:outline-offset-2 motion-reduce:transition-none"
+        />
+        {{ $t("municipality.hero.pdf_sectors") }}
+      </label>
     </div>
 
     <div v-if="isRanking" class="flex items-start">
@@ -45,7 +56,11 @@
       v-else-if="complete"
       class="shrink-0"
       :action="`/api/pdf/municipality/${municipality.slug}`"
-      :request="{ slug: municipality.slug, catalogVersion: props.municipalityScore.catalog_version?.name }"
+      :request="{
+        slug: municipality.slug,
+        catalogVersion: props.municipalityScore.catalog_version?.name,
+        includeSectors,
+      }"
     >
       <button
         type="submit"
@@ -72,6 +87,7 @@ const props = defineProps({
     default: false,
   },
 });
+const includeSectors = defineModel<boolean>("includeSectors", { default: false });
 const municipality = computed(() => props.municipalityScore.municipality);
 const scoreTotalRounded = computed(() => Math.round(Number(props.municipalityScore.score_total) * 10) / 10);
 const complete = computed(() => isMunicipalityScoreComplete(props.municipalityScore));

@@ -6,7 +6,7 @@
     <!-- Mobile: Single column layout -->
     <div class="block w-full flex-col justify-center lg:hidden">
       <div class="mb-8">
-        <ItemRanking :municipality-score="municipalityScore" />
+        <ItemRanking v-model:include-sectors="includeSectors" :municipality-score="municipalityScore" />
       </div>
       <div class="mb-4">
         <CanonicalToggleGroup
@@ -105,7 +105,7 @@
       <!-- Left Column: Main content (2/3 width) -->
       <div class="lg:col-span-2">
         <div class="mb-8">
-          <ItemRanking :municipality-score="municipalityScore" />
+          <ItemRanking v-model:include-sectors="includeSectors" :municipality-score="municipalityScore" />
         </div>
         <div class="mb-4">
           <CanonicalToggleGroup
@@ -323,7 +323,8 @@ const sanitizedOverallStatusComment = computed(() =>
   sanitizeHtml(md.render(municipality.overall_status_comment ?? "")),
 );
 
-// Tab state
+// Both responsive layouts share the same chart and PDF options.
+const includeSectors = ref(false);
 const activeTab = ref<"polar" | "treemap">("polar");
 const chartOptions = computed(() => [
   { value: "polar" as const, label: $t("municipality.chart.polar"), icon: "mdi:chart-donut" },
