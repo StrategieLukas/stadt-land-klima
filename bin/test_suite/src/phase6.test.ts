@@ -1,3 +1,4 @@
+import { preciseMunicipalityArs } from "../../../src/frontend/shared/municipalityArs.js";
 import { isPageSlug, pageModes, pagePlacement } from "../../../src/frontend/shared/pageRouting.js";
 import { ORGANISATION_TEAM_KEY } from "../../../src/frontend/shared/organisationTeamKeys.js";
 import { newsletterErrorKey } from "../../../src/frontend/shared/requestError.js";
@@ -181,7 +182,13 @@ function registrationRoute(
       "../utils/verifyAltcha": { verifyAltcha: async () => options.captcha ?? true },
       "../utils/verifyMathChallenge": { verifyMathChallenge: () => options.captcha ?? true },
       "../utils/rateLimit": { rateLimit: async () => options.rate ?? true },
-      "../utils/registrationMunicipality": { registrationMunicipalities: async () => ({ legacyName: undefined }) },
+      "../utils/registrationMunicipality": {
+        registrationMunicipalities: async (registrationArs: string) => ({
+          legacyName: undefined,
+          matches: [],
+          registrationArs,
+        }),
+      },
       "../utils/sendDirectusMailFlow": {
         sendDirectusMailFlow: async (_flow: string, _origin: string, _token: string, mail: Row) => {
           assert.equal(mail.to, "test@example.invalid");
@@ -200,6 +207,40 @@ function registrationRoute(
     },
   ).default;
 }
+
+test("registration checks both ARS levels and preserves existing teams during upgrades", async () => {
+  const parent = "081235001000",
+    child = "081235001007",
+    name = "Münster";
+  for (const scenario of ["new", "old", "precise", "outage", "partial"]) {
+    let filter: Row = {};
+    const { registrationMunicipalities } = load("server/utils/registrationMunicipality.ts", {
+      "../../shared/municipalityArs": { preciseMunicipalityArs },
+      "@directus/sdk": { readItems: (_collection: string, query: Row) => query },
+      "./directusServerClient": {
+        createDirectusServerClient: () => ({
+          request: async (query: Row) => {
+            filter = query.filter;
+            return scenario === "old" || scenario === "precise"
+              ? [{ ars: scenario === "old" ? parent : child, localteam_id: "team" }]
+              : [];
+          },
+        }),
+      },
+      "./stadtlandzahl": {
+        fetchStadtlandzahl: async (path: string) => {
+          if (scenario === "outage") throw new Error("offline");
+          if (path === "/api/areas/" + parent + "/") return { ars: parent, name, level: 5 };
+          return { count: 1, next: scenario === "partial" ? "/more" : null, results: [{ name, ars: child, level: 6 }] };
+        },
+      },
+    });
+    const result = await registrationMunicipalities(parent, name);
+    const degraded = scenario === "outage" || scenario === "partial";
+    assert.deepEqual(plain(filter._or[0].ars._in), degraded ? [parent] : [parent, child]);
+    assert.equal(result.registrationArs, degraded || scenario === "old" ? parent : child);
+  }
+});
 
 test("local-team registration reports founding mail acceptance only with a reset link", async () => {
   for (const scenario of ["accepted", "welcome-failed", "reset-fallback", "info-failed"]) {
@@ -857,7 +898,22 @@ test("newsletter responses and PDF requests validate nested records and bound in
   assert.equal(MunicipalityPdfRequestSchema.safeParse({ catalogVersion: "v2026" }).success, true);
   assert.equal(MunicipalityPdfRequestSchema.safeParse({ catalogVersion: "v2026", slug: "city" }).success, true);
   assert.equal(MunicipalityPdfRequestSchema.safeParse({ catalogVersion: "v2026", slug: {} }).success, false);
-  for (const value of [null, { catalogVersion: {} }, { catalogVersion: "../secret" }])
+  assert.equal(MunicipalityPdfRequestSchema.safeParse({ catalogVersion: "v2026", includeSectors: true }).success, true);
+  assert.equal(
+    ElectionPdfRequestSchema.safeParse({
+      catalogVersion: "v2026",
+      municipalitySlug: "city",
+      measures: [],
+      includeSectors: true,
+    }).success,
+    false,
+  );
+  for (const value of [
+    null,
+    { catalogVersion: {} },
+    { catalogVersion: "../secret" },
+    { catalogVersion: "v2026", includeSectors: "true" },
+  ])
     assert.equal(MunicipalityPdfRequestSchema.safeParse(value).success, false);
   assert.equal(
     ElectionPdfRequestSchema.safeParse({ catalogVersion: "v2026", municipalitySlug: "city", measures: [] }).success,
@@ -868,6 +924,34 @@ test("newsletter responses and PDF requests validate nested records and bound in
       ElectionPdfRequestSchema.safeParse({ catalogVersion: "v2026", municipalitySlug: "city", measures }).success,
       false,
     );
+});
+
+test("data products use the sole equivalent child without changing the map area", async () => {
+  const area = { prefix: "Gemeinde", name: "Münster", ars: "081235001000", level: 5 };
+  const child = { ...area, ars: "081235001007", level: 6 };
+  let count = 0;
+  const lookup = load(
+    "server/api/area-by-slug.get.ts",
+    {
+      "~/shared/municipalityArs": { preciseMunicipalityArs },
+    },
+    {
+      fetchStadtlandzahl: async (path: string) => {
+        if (path !== "/api/areas/") return area;
+        count++;
+        if (count === 2) throw new Error("offline");
+        return { count: 1, results: [child] };
+      },
+    },
+  ).default;
+  const query = { slug: "gemeinde-muenster" };
+  assert.equal((await lookup({ query })).municipalityArs, undefined);
+  assert.equal(count, 0);
+  const request = { query: { ...query, municipalityArs: "true" } };
+  const result = await lookup(request);
+  assert.equal(result.ars, area.ars);
+  assert.equal(result.municipalityArs, child.ars);
+  assert.equal((await lookup(request)).municipalityArs, area.ars);
 });
 
 test("administrative proxies reject repeated queries and malformed upstream areas without exposing arbitrary fields", async () => {

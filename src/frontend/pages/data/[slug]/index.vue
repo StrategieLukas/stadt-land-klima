@@ -176,7 +176,7 @@
                   class="text-2xl font-black tabular-nums"
                   :class="areaReady && heroBackgroundImage ? 'text-white' : 'text-gray-900'"
                 >
-                  {{ displayArea.ars }}
+                  {{ productArs }}
                 </dd>
               </div>
             </dl>
@@ -251,7 +251,7 @@
         <template v-else-if="collections.length">
           <DataProductsOverviewGrid
             :collections="collections"
-            :ars="displayArea?.ars ?? ''"
+            :ars="productArs"
             :base-url="baseUrl"
             :population="displayArea?.population ?? null"
             :area-name="exportAreaName"
@@ -318,7 +318,7 @@
                 :collection="col"
                 :eager="col.id === groupedCollections[0]?.collections[0]?.id"
                 :targeted="route.hash === `#${col.id}`"
-                :ars="displayArea?.ars ?? ''"
+                :ars="productArs"
                 :base-url="baseUrl"
                 :population="displayArea?.population ?? null"
                 :scroll-margin-top="productScrollMarginTop"
@@ -424,7 +424,7 @@ const { data: pageData, pending: areaPending } = await useAsyncData(
   pageDataKey,
   async () => {
     const resolvedArea = await $fetch("/api/area-by-slug", {
-      params: { slug: slug.value, includeGeo: true, geometryOnly: true },
+      params: { slug: slug.value, includeGeo: true, geometryOnly: true, municipalityArs: true },
     });
     if (!resolvedArea)
       return {
@@ -491,6 +491,7 @@ const area = computed(() => {
   return parsed.success ? parsed.data : null;
 });
 const displayArea = computed(() => area.value);
+const productArs = computed(() => resolvedArea.value?.municipalityArs ?? displayArea.value?.ars ?? "");
 const hasDisplayArea = computed(() => !!displayArea.value?.name);
 const exportAreaName = computed(
   () => [displayArea.value?.prefix, displayArea.value?.name].filter(Boolean).join(" ") || String(slug.value),

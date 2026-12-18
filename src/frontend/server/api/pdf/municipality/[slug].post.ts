@@ -21,7 +21,7 @@ export default defineEventHandler(async (event) => {
   const parsed = MunicipalityPdfRequestSchema.safeParse(pdfRequestBody(await readBody<unknown>(event)));
   if (!parsed.success || (parsed.data.slug && parsed.data.slug !== slug))
     throw createError({ statusCode: 400, statusMessage: "Invalid PDF request" });
-  const { catalogVersion } = parsed.data;
+  const { catalogVersion, includeSectors } = parsed.data;
 
   const config = useRuntimeConfig();
   const directusUrl = config.directusServerUrl || "http://directus:8055";
@@ -37,7 +37,7 @@ export default defineEventHandler(async (event) => {
       "Content-Type": "application/json",
       Authorization: `Bearer ${token}`,
     },
-    body: JSON.stringify({ slug }),
+    body: JSON.stringify({ slug, includeSectors }),
   });
 
   if (!response.ok) {

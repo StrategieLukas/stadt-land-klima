@@ -80,8 +80,7 @@ export async function assertResponsivePageLayouts(
     // Public layout verification must never submit forms or write CMS content.
     await guardPublicReads(context, origin);
     try {
-      const page = await context.newPage();
-      const check = async (headingMaxWidth?: number) => {
+      const check = async (page: Page, headingMaxWidth?: number) => {
         await assertPageGutter(page, headingMaxWidth);
         if (new URL(page.url()).pathname === "/data") {
           const visuals = page.locator(".data-dashboard-visuals");
@@ -102,11 +101,25 @@ export async function assertResponsivePageLayouts(
           }
         }
       };
-      const visit = async (path: string, headingMaxWidth?: number) => {
+      // Each route is an independent layout sample. Keep late work from the
+      // previous document from interrupting the next navigation.
+      const visit = async (path: string, headingMaxWidth?: number, resize = false) => {
+        const page = await context.newPage();
         const response = await visitPage(page, new URL(path, origin).href, { waitUntil: "domcontentloaded" });
         assert.equal(response?.status(), 200, `${path}: public page loads`);
         await waitForHydration(page);
-        await check(headingMaxWidth);
+        // Stats fetches its data on mount. Measure the loaded panel, not its skeleton.
+        if (path === "/stats") await page.locator("#massnahmenstatistiken .canonical-toggle-group").first().waitFor();
+        await check(page, headingMaxWidth);
+        if (resize)
+          for (const width of [390, 639, 640, 767, 768, 1024, 1440]) {
+            await page.setViewportSize({ width, height: 1000 });
+            await page.evaluate(
+              () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
+            );
+            await check(page, headingMaxWidth);
+          }
+        await page.close();
       };
       await visit("/", homepageHasHeading ? 1280 : undefined);
       for (const path of standard) await visit(path, 1280);
@@ -115,15 +128,7 @@ export async function assertResponsivePageLayouts(
       for (const detail of details) await visit(detail.path, detail.headingMaxWidth);
       console.info(`[PASS] Page layout: 960px ${theme}, standard pages and narrow content`);
       for (const path of ["/jobs", "/news", "/data"]) {
-        await page.setViewportSize({ width: 960, height: 1000 });
-        await visit(path, 1280);
-        for (const width of [390, 639, 640, 767, 768, 1024, 1440]) {
-          await page.setViewportSize({ width, height: 1000 });
-          await page.evaluate(
-            () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
-          );
-          await check(1280);
-        }
+        await visit(path, 1280, true);
         console.info(`[PASS] Page layout: ${path} ${theme}, phone/tablet/desktop and gutter boundaries`);
       }
     } finally {
