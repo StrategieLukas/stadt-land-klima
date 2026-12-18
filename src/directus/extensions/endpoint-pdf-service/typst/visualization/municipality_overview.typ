@@ -86,7 +86,7 @@
 
     #let updated = text("Letzte Aktualisierung: " + last_updated, size: 1.2*unit)
     #if show_qr_code {
-      let url = "https://www.stadt-land-klima.de/municipalities/" + municipalityScore.municipality.slug
+      let url = municipalityScore.at("assessmentUrl", default: "https://www.stadt-land-klima.de/municipalities/" + municipalityScore.municipality.slug)
       grid(
         columns: (1fr, 6*unit),
         column-gutter: 1.5*unit,
