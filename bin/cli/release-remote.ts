@@ -11,7 +11,12 @@ export const releaseRemoteOptions = {
   },
 } as const;
 
-export type RemoteOptions = { host?: string | undefined; directory?: string | undefined; config?: string | undefined };
+export type RemoteOptions = {
+  recoverFrom?: string | undefined;
+  host?: string | undefined;
+  directory?: string | undefined;
+  config?: string | undefined;
+};
 export const DEFAULT_STAGING_ALIAS = "staging";
 const revisionPattern = /^[a-f0-9]{40}$/;
 
@@ -56,6 +61,9 @@ cd "\${directory:-$HOME/stadt-land-klima}" || exit 1
 config=\${config:-$HOME/.config/slk/staging.env}
 case "$action" in
   update)
+    if [ -n "$5" ]; then
+      exec ./bin/slk release update "$config" --env production --target staging --prebuilt "$revision" --recover-from "$5"
+    fi
     if [ -n "$revision" ]; then
       exec ./bin/slk release update "$config" --env production --target staging --prebuilt "$revision"
     fi
@@ -127,6 +135,7 @@ export function stagingCommand(action: StagingAction, remote: RemoteOptions, rev
     remote.directory ?? "",
     remote.config ?? "",
     revision ?? "",
+    action === "update" ? (remote.recoverFrom ?? "") : "",
   ];
 }
 
@@ -141,10 +150,11 @@ export async function runReleaseUpdate(
   directory?: string,
   target: ReleaseTarget = "production",
   prebuilt?: string,
+  recoverFrom?: string,
 ) {
   if (host === undefined && directory === undefined) {
     const { releaseUpdate } = await import("./release-update.ts");
-    await releaseUpdate(config, target, prebuilt);
+    await releaseUpdate(config, target, prebuilt, recoverFrom);
     return;
   }
   if (prebuilt !== undefined) throw new Error("Use slk deploy staging --local-build for remote prebuilt releases");

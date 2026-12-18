@@ -1,3 +1,4 @@
+import { consumeAccountQuota, maxWindow, pruneAccountQuotas } from "./quota.ts";
 import { registerNewsletter } from "./newsletter.ts";
 import { createHash } from "node:crypto";
 import { extensionDiagnostic } from "../../../../shared/securityLogger.ts";
@@ -31,7 +32,7 @@ function registerConsent(
 
   router.get("/status", async (req: ConsentRequest, res) => {
     const user = req.accountability?.user;
-    if (!user) return res.status(401).json({ error: "Unauthorized" });
+    if (!user || req.accountability?.share) return res.status(401).json({ error: "Unauthorized" });
 
     try {
       const schema = req.schema ?? (await getSchema());
@@ -63,7 +64,7 @@ function registerConsent(
 
   router.post("/accept", async (req: ConsentRequest, res) => {
     const user = req.accountability?.user;
-    if (!user) return res.status(401).json({ error: "Unauthorized" });
+    if (!user || req.accountability?.share) return res.status(401).json({ error: "Unauthorized" });
     const body = req.body as { termsId?: unknown; termsHash?: unknown } | null;
     if (
       typeof body?.termsId !== "string" ||
@@ -74,6 +75,17 @@ function registerConsent(
       return res.status(400).json({ code: "agreement_required" });
 
     try {
+      // Charge retries and stale versions before taking the agreement and account locks.
+      const allowed = await database.transaction(async (trx) => {
+        await trx.raw("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", ["slk-consent:" + user]);
+        const accepted = await consumeAccountQuota(trx, user, ["consent-accept"]);
+        if (accepted) await pruneAccountQuotas(trx);
+        return accepted;
+      });
+      if (!allowed) {
+        res.setHeader("Retry-After", String(maxWindow));
+        return res.status(429).json({ code: "consent_rate_limited" });
+      }
       const result = await database.transaction(async (trx) => {
         await trx.raw("LOCK TABLE agreement_versions IN SHARE MODE");
         const versions: AgreementVersion[] = await trx("agreement_versions")

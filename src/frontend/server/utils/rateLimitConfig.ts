@@ -4,7 +4,7 @@
  * Each key corresponds to a rate-limited endpoint. Values define the maximum
  * number of requests allowed per IP within the sliding window (in seconds).
  *
- * Nuxt routes use `rateLimit(event, 'key')`. Directus invitation, newsletter and translation
+ * Nuxt routes use `rateLimit(event, 'key')`. Directus invitation, consent, newsletter and translation
  * endpoints reuse these presets with their transactional database limiter.
  * Adjust these values without modifying endpoint code.
  */
@@ -23,6 +23,7 @@ export const RATE_LIMIT_CONFIG: Record<string, RateLimitPreset> = {
   "municipality-updates": { max: 10, windowSeconds: 60 },
   "municipality-social-image": { max: 10, windowSeconds: 60 },
   "job-social-image": { max: 10, windowSeconds: 60 },
+  "consent-accept": { max: 5, windowSeconds: 60 },
   "newsletter-status": { max: 10, windowSeconds: 60 },
   "newsletter-manage": { max: 5, windowSeconds: 60 },
   "newsletter-confirmation": { max: 1, windowSeconds: 60 },

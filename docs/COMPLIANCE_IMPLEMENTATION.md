@@ -46,6 +46,18 @@ After first publication, only one-time thank-you messages to respondents are
 permitted. A batch interrupted by publication records unsent reservations as
 `blocked`. Check the delivery records since internal reports also stop.
 
+Before enabling the consent hook, have the responsible operator approve and
+publish exactly one current terms version and one current privacy notice.
+Verify the module and endpoint first. Enable the hook last and check the
+result inside Directus with this read-only command.
+
+```bash
+/directus/cli/node_modules/.bin/tsx /directus/cli/security/startupChecks.ts --consent-readiness
+```
+
+Test contributor writes before and after acceptance. The account limit is
+five acceptance attempts per minute, including retries with stale versions.
+
 For an authorised data-rights case, create a mode-0600 JSON input with
 `caseReference` and an already verified `userId`, `email`, or both. Run inside the
 Directus container with the private CLI credential and the loopback CMS origin:
@@ -54,6 +66,9 @@ Directus container with the private CLI credential and the loopback CMS origin:
 node /directus/cli/tasks/privacyFootprint.ts /private/request.json /private/review.json
 ```
 
+When both identifiers are supplied the current address must match the account.
+Address matching ignores case and rejects ambiguous accounts. Verify historical
+addresses separately and run a separate email-only lookup for each one.
 The output is a private review artifact. Review it against the full provider and
 record checklist, and restrict and dispose of it under the case policy.
 

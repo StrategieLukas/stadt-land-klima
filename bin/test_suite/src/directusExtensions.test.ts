@@ -129,9 +129,12 @@ async function dispatchElectionMails(options: {
       "../mail-governance.ts": {
         ...governance,
         blockRemainingDeliveries: async (_database: unknown, ids: string[]) => blocked.push(...ids),
-        reserveDispatch: async (_database: unknown, { recipients }: { recipients: Array<{ candidate: number }> }) =>
+        reserveDispatch: async (
+          _database: unknown,
+          { recipients, test }: { recipients: Array<{ candidate: number }>; test: boolean },
+        ) =>
           new Map(
-            (options.alreadyReserved ? [] : recipients.filter(({ candidate }) => candidate !== 41)).map(
+            (options.alreadyReserved ? [] : recipients.filter(({ candidate }) => test || candidate !== 41)).map(
               ({ candidate }) => [String(candidate), String(candidate)],
             ),
           ),

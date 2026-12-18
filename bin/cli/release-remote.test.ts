@@ -240,6 +240,12 @@ test("invalid remote release options fail before starting SSH or a local update"
     [["deploy", "staging", "--remote", "root@slk-staging"], /SSH host alias/],
     [["deploy", "staging", "--remote-dir", "checkout"], /absolute checkout path/],
     [["deploy", "staging", "--config", "staging.env"], /absolute path for the private config/],
+    [["deploy", "staging", "--recover-from", "release-12345678"], /requires staging --local-build/],
+    [["deploy", "staging", "--local-build", "--recover-from", "../release-12345678"], /requires staging --local-build/],
+    [
+      ["release", "update", "/private.env", ...production, "--recover-from", "release-12345678"],
+      /requires a prebuilt staging/,
+    ],
     [["deploy", "staging", "--no-backup"], /skip flags are unavailable/],
     [["deploy", "update", ...production, "--local-build"], /only available for staging/],
     [["release", "update", ...production, "--prebuilt", "a".repeat(40)], /--prebuilt needs/],
@@ -252,6 +258,39 @@ test("invalid remote release options fail before starting SSH or a local update"
     assert.match(result.stderr, error);
     assert.equal(existsSync(sshArgs), false, args.join(" "));
   }
+});
+
+test("staging recovery forwards the checkpoint only with the prebuilt update", unixOnly, (t) => {
+  const { defaultCheckout, stagingConfig, env } = fixture(t);
+  const revision = "a".repeat(40);
+  const module = JSON.stringify(new URL("./release-remote.ts", import.meta.url).href);
+  const result = spawnSync(
+    process.execPath,
+    [
+      "--input-type=module",
+      "-e",
+      `const {runStagingUpdate} = await import(${module});
+     await runStagingUpdate({recoverFrom:"release-12345678"}, "${revision}");`,
+    ],
+    { encoding: "utf8", env: env("root"), timeout: 10_000 },
+  );
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout), {
+    cwd: defaultCheckout,
+    args: [
+      "release",
+      "update",
+      stagingConfig,
+      "--env",
+      "production",
+      "--target",
+      "staging",
+      "--prebuilt",
+      revision,
+      "--recover-from",
+      "release-12345678",
+    ],
+  });
 });
 
 test("prebuilt transfers stream compressed data to the deploy import over SSH stdin", unixOnly, (t) => {

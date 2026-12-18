@@ -255,6 +255,68 @@ export async function prepareReleaseRuntimes(
   }
 }
 
+function assertRecoveryTarget(deployment: ReleaseTarget, prebuilt?: string, recoverFrom?: string) {
+  if (
+    recoverFrom !== undefined &&
+    (deployment !== "staging" || !prebuilt || !revisionPattern.test(prebuilt) || !releaseTagPattern.test(recoverFrom))
+  )
+    throw new Error("Recovery requires a prebuilt staging revision and a failed release tag");
+}
+
+/** Only an interrupted staging activation with a missing frontend can reuse these snapshots. */
+export async function stagingRecovery(
+  home: string,
+  project: string,
+  previous: string,
+  failed: string,
+  execute: UpdateCommand,
+) {
+  if (!releaseTagPattern.test(failed) || failed === previous) throw new Error("Invalid failed release tag");
+  const source = join(home, ".local/state/slk-releases", failed);
+  const uid = process.getuid!();
+  privateReleasePath(source, uid, true);
+  for (const name of ["stage.ok", "revision", "homepage.before.json", "blocks.before.json"])
+    privateReleasePath(join(source, name), uid);
+  if (["activate.ok", "update.ok", "rollback.ok", "import.started"].some((name) => existsSync(join(source, name))))
+    throw new Error("Recovery needs an incomplete staging activation without a pending homepage rollback");
+  const revision = readFileSync(join(source, "revision"), "utf8").trim();
+  if (!revisionPattern.test(revision) || !revision.startsWith(failed.slice(8)))
+    throw new Error("Failed release checkpoint revision mismatch");
+  const homepage = readFileSync(join(source, "homepage.before.json"), "utf8");
+  const blocks = readFileSync(join(source, "blocks.before.json"), "utf8");
+  if (!JSON.parse(homepage)?.id || !Array.isArray(JSON.parse(blocks)?.blocks))
+    throw new Error("Invalid staging homepage checkpoint");
+  const podman = (...args: string[]) => execute("podman", ["--remote=false", ...args], { capture: true });
+  if (
+    await podman(
+      "ps",
+      "-aq",
+      "--filter",
+      "label=io.podman.compose.project=" + project,
+      "--filter",
+      "label=io.podman.compose.service=frontend",
+    )
+  )
+    throw new Error("Recovery refused while a frontend container exists");
+  const maintenance = await podman(
+    "inspect",
+    project + "_maintenance_1",
+    "--format",
+    "{{.State.Running}} {{.ImageName}}",
+  );
+  if (maintenance !== "true localhost/slk-podman-maintenance:" + failed)
+    throw new Error("Failed staging release is not serving maintenance");
+  await podman("volume", "inspect", "--format", "{{.Name}}", project + "_frontend-output_before_" + failed.slice(8));
+  const active = await podman(
+    "image",
+    "inspect",
+    "localhost/slk-podman-frontend:" + previous,
+    "--format",
+    '{{index .Config.Labels "org.opencontainers.image.revision"}}',
+  );
+  return { active, homepage, blocks, revision };
+}
+
 export async function updateApplicationRelease(
   options: {
     repository: string;
@@ -264,10 +326,12 @@ export async function updateApplicationRelease(
     deployment: ReleaseTarget;
     /** Staging only: the origin/staging revision whose images and frontend output were imported ahead of time. */
     prebuilt?: string | undefined;
+    recoverFrom?: string | undefined;
   },
   command: UpdateCommand = run,
 ) {
-  const { repository, home, config, deployment, prebuilt } = options;
+  const { repository, home, config, deployment, prebuilt, recoverFrom } = options;
+  assertRecoveryTarget(deployment, prebuilt, recoverFrom);
   const environment = { ...options.environment };
   assertReleaseTarget(environment, deployment);
   if (prebuilt !== undefined && (deployment !== "staging" || !revisionPattern.test(prebuilt)))
@@ -284,17 +348,20 @@ export async function updateApplicationRelease(
   const execute: UpdateCommand = (program, args, settings = {}) =>
     command(program, args, { cwd: repository, env: environment, ...settings });
   const cli = (args: string[]) => execute(process.execPath, ["bin/slk", ...args]);
-  const active = await execute(
-    "podman",
-    [
-      "--remote=false",
-      "inspect",
-      `${project}_frontend_1`,
-      "--format",
-      '{{index .Config.Labels "org.opencontainers.image.revision"}}',
-    ],
-    { capture: true },
-  );
+  const recovery = recoverFrom ? await stagingRecovery(home, project, previous, recoverFrom, execute) : undefined;
+  const active =
+    recovery?.active ??
+    (await execute(
+      "podman",
+      [
+        "--remote=false",
+        "inspect",
+        `${project}_frontend_1`,
+        "--format",
+        '{{index .Config.Labels "org.opencontainers.image.revision"}}',
+      ],
+      { capture: true },
+    ));
   const cms = await execute(
     "podman",
     [
@@ -314,6 +381,10 @@ export async function updateApplicationRelease(
     throw new Error(
       "origin/staging changed after the prebuilt transfer. Build and transfer the latest staging revision again.",
     );
+  if (recovery) {
+    if (target === active || target === recovery.revision) throw new Error("Use a new staging revision for recovery");
+    await execute("git", ["merge-base", "--is-ancestor", recovery.revision, target]);
+  }
   const pinnedNode = (await execute("git", ["show", `${target}:.node-version`], { capture: true }))
     .replace(/^v/, "")
     .trim();
@@ -497,6 +568,18 @@ export async function updateApplicationRelease(
     }
   }
   // stage completes while the old application continues serving requests.
+  if (recovery && recoverFrom) {
+    // Recheck the failed release under the update lock after the potentially long build.
+    const checked = await stagingRecovery(home, project, previous, recoverFrom, execute);
+    if (JSON.stringify(checked) !== JSON.stringify(recovery))
+      throw new Error("Staging checkpoint changed during recovery");
+    for (const [name, value] of [
+      ["homepage.before.json", recovery.homepage],
+      ["blocks.before.json", recovery.blocks],
+      ["recovery.from", recoverFrom],
+    ] as const)
+      writeFileSync(join(state, name), value, { mode: 0o600, flag: "wx" });
+  }
   await release("activate");
   try {
     await verifyPublicReads(publicOrigin, port, execute);
@@ -540,7 +623,9 @@ export function releaseUpdateServiceArguments(
   apparmor: boolean,
   deployment: ReleaseTarget,
   prebuilt?: string,
+  recoverFrom?: string,
 ): string[] {
+  assertRecoveryTarget(deployment, prebuilt, recoverFrom);
   if (prebuilt !== undefined && (deployment !== "staging" || !revisionPattern.test(prebuilt)))
     throw new Error("Prebuilt releases are limited to staging and need a full origin/staging revision");
   return [
@@ -576,6 +661,7 @@ export function releaseUpdateServiceArguments(
     config,
     deployment,
     ...(prebuilt === undefined ? [] : [prebuilt]),
+    ...(recoverFrom === undefined ? [] : [recoverFrom]),
   ];
 }
 
@@ -587,7 +673,13 @@ export function releaseUnitJournalArguments(unit: string) {
   return ["--user", "--unit", unit, "--no-pager", "--output", "cat", "--lines", "20"];
 }
 
-export async function releaseUpdate(explicit: string | undefined, deployment: ReleaseTarget, prebuilt?: string) {
+export async function releaseUpdate(
+  explicit: string | undefined,
+  deployment: ReleaseTarget,
+  prebuilt?: string,
+  recoverFrom?: string,
+) {
+  assertRecoveryTarget(deployment, prebuilt, recoverFrom);
   if (prebuilt !== undefined && (deployment !== "staging" || !revisionPattern.test(prebuilt)))
     throw new Error("Prebuilt releases are limited to staging and need a full origin/staging revision");
   if (process.platform !== "linux" || !process.getuid?.())
@@ -641,6 +733,7 @@ export async function releaseUpdate(explicit: string | undefined, deployment: Re
         existsSync("/etc/apparmor.d/slk-rootless"),
         deployment,
         prebuilt,
+        recoverFrom,
       ),
     );
   } catch (error) {
@@ -654,12 +747,12 @@ export async function releaseUpdate(explicit: string | undefined, deployment: Re
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
-    const [mode, config, deployment, prebuilt] = process.argv.slice(2);
+    const [mode, config, deployment, prebuilt, recoverFrom] = process.argv.slice(2);
     if (
       mode !== "--locked" ||
       !config ||
       (deployment !== "production" && deployment !== "staging") ||
-      process.argv.length !== (prebuilt === undefined ? 5 : 6) ||
+      process.argv.length !== (prebuilt === undefined ? 5 : recoverFrom === undefined ? 6 : 7) ||
       !process.getuid?.()
     )
       throw new Error("Use slk release update --env production");
@@ -670,6 +763,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       environment: hostEnvironment(config, false),
       deployment,
       prebuilt,
+      recoverFrom,
     });
   } catch (error) {
     console.error(error instanceof Error ? error.message : "Application update failed");

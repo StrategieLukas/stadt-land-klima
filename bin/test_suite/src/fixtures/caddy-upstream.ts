@@ -43,7 +43,8 @@ const frontend = createServer((request, response) => {
   }
   response.setHeader("X-Powered-By", "synthetic-upstream");
   response.setHeader("Content-Security-Policy", "script-src 'nonce-syntheticNonce'; object-src 'none'");
-  if (request.url?.includes("unavailable")) response.statusCode = 503;
+  if (request.url?.includes("unavailable") || request.url === "/logo.svg" || request.url === "/sitemap.xml")
+    response.statusCode = 503;
   response.end("frontend");
 });
 const cms = createServer((request, response) => {
@@ -70,7 +71,7 @@ const cms = createServer((request, response) => {
   });
 });
 const maintenance = createServer((request, response) => {
-  response.setHeader("Content-Type", "application/json");
+  response.setHeader("Content-Type", request.url === "/logo.svg" ? "image/svg+xml" : "text/html; charset=utf-8");
   response.end(
     JSON.stringify({
       maintenance: true,

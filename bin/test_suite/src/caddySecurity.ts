@@ -440,11 +440,13 @@ try {
     },
     Buffer.from("private-body-canary"),
   );
-  assert.equal(fallback.status, 200);
+  assert.equal(fallback.status, 503);
+  assert.equal(fallback.headers["retry-after"], "60");
+  assert.equal(fallback.headers["cache-control"], "no-store");
   assert.match(fallback.body, /"maintenance":true/);
   assert.match(fallback.body, /"method":"GET"/);
   assert.doesNotMatch(fallback.body, /private-auth-canary|private-cookie-canary/);
-  assert.equal((await fetch("/backend/unavailable")).status, 200);
+  assert.equal((await fetch("/backend/unavailable")).status, 503);
   const checkApiFailures = async () => {
     for (const code of [500, 502, 503, 504]) {
       const result = await fetch(`/api/stadtlandzahl/unavailable/${code}`);
@@ -487,11 +489,11 @@ try {
   );
   assert.equal((await fetch("/backend/server/ping")).status, 200, "Admin chunks leave API capacity available");
   assert.equal((await fetch("/_test/cms-down")).status, 200, "Fixture CMS stop reaches its control endpoint");
-  assert.match(
-    (await fetch("/backend/server/health")).body,
-    /"maintenance":true/,
-    "Connection failure reaches maintenance",
-  );
+  assert.equal((await fetch("/sitemap.xml")).status, 503);
+  const offlineHealth = await fetch("/backend/server/health");
+  assert.equal(offlineHealth.status, 503);
+  assert.equal((await fetch("/logo.svg")).status, 200);
+  assert.match(offlineHealth.body, /"maintenance":true/, "Connection failure reaches maintenance");
   const assets = await Promise.all(Array.from({ length: 180 }, (_, i) => fetch(`/_nuxt/chunk-${i}.js`)));
   assert.ok(
     assets.every((response) => response.status === 200),

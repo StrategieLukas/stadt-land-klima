@@ -56,6 +56,11 @@
 		header_up -Authorization
 		header_up -Cookie
 		method GET
+		# The maintenance document must never look like a healthy page or sitemap.
+		@maintenance_document header Content-Type text/html*
+		replace_status @maintenance_document 503
+		header_down Cache-Control no-store
+		header_down Retry-After 60
 		transport http {
 			dial_timeout 3s
 			response_header_timeout 10s

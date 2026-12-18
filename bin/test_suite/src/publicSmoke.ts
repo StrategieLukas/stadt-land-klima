@@ -1,4 +1,4 @@
-import { guardPublicReads, isDeployedTarget, visitPage } from "./lib/browserPacing.js";
+import { guardPublicReads, isDeployedTarget, visitPage, waitForPageStart } from "./lib/browserPacing.js";
 import { launchBrowser, waitForHydration } from "./lib/browser.js";
 import { assert } from "./lib/assert.js";
 
@@ -26,6 +26,20 @@ try {
     Array.isArray(search.hits) && search.hits.some((hit: { url: string }) => hit.url === "/contact"),
     "Public search must return the known contact page, not an empty fallback",
   );
+  if (isDeployedTarget(base)) {
+    for (const route of ["/elections/wahlcheck", "/embed/wahlcheck"]) {
+      await waitForPageStart(base);
+      const probe = await fetch(base + route + "/release-check?share=synthetic", {
+        redirect: "manual",
+        signal: AbortSignal.timeout(10000),
+      });
+      await probe.body?.cancel();
+      assert(
+        probe.status === 200 && probe.headers.get("referrer-policy") === "no-referrer",
+        route + " legacy result links require no-referrer",
+      );
+    }
+  }
   const workers = isDeployedTarget(base) ? 1 : 2;
   const paths = ["/", "/measures", "/map", "/stats", "/jobs", "/tools", "/organisation", "/news"];
   let index = 0;

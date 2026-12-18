@@ -21,6 +21,21 @@ select one explicitly:
 ./bin/slk release update /home/deploy/.config/slk/future.env --env production
 ```
 
+## Reviewer policy rollout
+
+Before promoting the first release that imports `Compliance-Reviewer`, deploy a
+separately reviewed update of the Directus startup guard on the current main
+branch **without importing the new policy**. Verify that release and keep its
+images for rollback. The older guard rejects reviewer access after import.
+Application rollback retains imported permissions.
+
+During staging of a production release the updater checks that the previous
+Directus image recognises reviewer reads and updates. It also checks the
+incoming image against the current database before downtime and checks the
+imported permissions again before starting the website. Rehearse import,
+cold restart and rollback on an isolated production-configured copy. Never
+disable the guard to get past a failed check.
+
 ## Start the update over SSH
 
 Run the same command from a workstation or from the server with an SSH alias
@@ -187,6 +202,50 @@ automatic check.
 After changing runtime pins or root-owned backup code, update the reviewed host
 installation as required. The updater does not grant itself new host privileges,
 upgrade datastores, change gateway policy, or rewrite root-owned host services.
+
+## Interrupted staging activation
+
+Use this only for an authorised staging recovery after the fix has merged.
+Confirm the failed tag and the prior active image labels, running maintenance,
+absent frontend, original output volume and private homepage and block snapshots.
+A completed activation, successful rollback or pending homepage rollback
+requires separate investigation. Keep the original checkpoint intact.
+
+The staging host must already recognise `--recover-from`. For an older updater,
+as `deploy` in the clean staging checkout, set `REVIEWED_SHA` to the verified
+full staging revision and run this one-time bootstrap under the update lock
+for the configured project (shown here for the standard staging host).
+
+```bash
+(
+  set -eu
+  exec 9>"/run/user/$(id -u)/slk-podman/slk-podman-staging.update.lock"
+  flock --nonblock 9
+  test "$(git branch --show-current)" = staging
+  test -z "$(git status --porcelain)"
+  git fetch origin main staging
+  test "$(git rev-parse origin/staging)" = "${REVIEWED_SHA:?}"
+  git merge-base --is-ancestor origin/main origin/staging
+  git merge --ff-only --no-overwrite-ignore origin/staging
+  test "$(git rev-parse HEAD)" = "$REVIEWED_SHA"
+  npm ci --prefix bin --ignore-scripts --no-audit --no-fund
+)
+```
+
+From the workstation, use the reviewed staging checkout and substitute the
+actual failed tag. The new revision must descend from the failed revision.
+
+```bash
+~/.local/bin/with-build-budget ./bin/slk deploy staging --local-build --recover-from release-8257b0026158
+~/.local/bin/with-build-budget ./bin/slk check release --target staging --output brief
+```
+
+The updater verifies the checkpoint again after staging and copies the original
+rollback material to a new release record. It cannot repair the old image if
+that image already fails to start against the database. Leave maintenance
+in place if recovery fails. Verify both running image labels, the five public
+reads, the gateway digest and the release checks before promotion.
+Recovery never installs gateway configuration.
 
 ## Production Caddy acceptance
 

@@ -26,7 +26,7 @@ export function parseSubject(value: unknown): Subject {
   }
   return {
     caseReference: value.caseReference,
-    userId: value.userId as string | undefined,
+    userId: typeof value.userId === "string" ? value.userId.toLowerCase() : undefined,
     email: value.email as string | undefined,
   };
 }
@@ -35,14 +35,25 @@ export async function collectPrivacyFootprint(
   subject: Subject,
   read: (path: string, fields: string, filter: Row) => Promise<Row[]>,
 ) {
-  const accountFilter = subject.userId
-    ? { id: { _eq: subject.userId } }
-    : { email: { _eq: subject.email?.toLowerCase() } };
-  const accounts = await read("/users", "id,first_name,last_name,email,phone,title,status,last_access", accountFilter);
-  if (subject.userId && accounts.length !== 1)
+  const requested = subject.email?.toLowerCase();
+  // Directus has no case-insensitive equality operator. Discard all non-exact
+  // candidates before using an account ID or adding a record to the report.
+  const matches = (value: unknown, email: string) => typeof value === "string" && value.toLowerCase() === email;
+  const rows = await read(
+    "/users",
+    "id,first_name,last_name,email,phone,title,status,last_access",
+    subject.userId ? { id: { _eq: subject.userId } } : { email: { _icontains: requested } },
+  );
+  const accounts = rows.filter((row) =>
+    subject.userId ? row.id === subject.userId : requested && matches(row.email, requested),
+  );
+  if (accounts.length > 1 || (subject.userId && accounts.length !== 1))
     throw new Error("The requested account could not be verified in Directus.");
-  const email = subject.email ?? (typeof accounts[0]?.email === "string" ? accounts[0].email : undefined);
-  const scope: Array<{ key: string; path: string; fields: string; filter: Row }> = [];
+  const accountEmail = accounts[0]?.email;
+  if (subject.userId && requested && !matches(accountEmail, requested))
+    throw new Error("The supplied address does not match the verified account.");
+  const email = requested ?? (typeof accountEmail === "string" ? accountEmail.toLowerCase() : undefined);
+  const scope: Array<{ key: string; path: string; fields: string; filter: Row; emailField?: string }> = [];
   if (email) {
     for (const [collection, match, fields] of [
       ["feedback", "sender_contact", "id,case_reference,type,title,content,status,date_created"],
@@ -55,7 +66,8 @@ export async function collectPrivacyFootprint(
         key: collection,
         path: `/items/${collection}`,
         fields,
-        filter: { [match]: { _in: [...new Set([email, email.toLowerCase()])] } },
+        emailField: match,
+        filter: { [match]: { _icontains: email } },
       });
     }
   }
@@ -85,7 +97,15 @@ export async function collectPrivacyFootprint(
   }
 
   const records = Object.fromEntries(
-    await Promise.all(scope.map(async ({ key, path, fields, filter }) => [key, await read(path, fields, filter)])),
+    await Promise.all(
+      scope.map(async ({ key, path, fields, filter, emailField }) => {
+        if (!emailField || !email) return [key, await read(path, fields, filter)];
+        const includeMatch = fields.split(",").includes(emailField);
+        const candidates = await read(path, includeMatch ? fields : fields + "," + emailField, filter);
+        const records = candidates.filter((row) => matches(row[emailField], email));
+        return [key, includeMatch ? records : records.map(({ [emailField]: _match, ...row }) => row)];
+      }),
+    ),
   );
   return { caseReference: subject.caseReference, collectedAt: new Date().toISOString(), accounts, records };
 }

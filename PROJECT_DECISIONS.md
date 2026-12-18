@@ -235,7 +235,10 @@ rollback. Commands are in [the deployment runbook](DEPLOYMENT_CHECKLIST.md).
   provider. No historical consent is imported or used to subscribe people.
   The CMS re-reads membership after writes and logs redacted errors when a
   change cannot be verified. Per-account rate limits use a private request
-  table shared by replicas. Provider I/O runs outside database transactions.
+  table shared by replicas. Consent acceptance charges a separate quota before
+  locking the current agreement. Newsletter operations hold a per-account
+  advisory lock through the provider call and verification to serialize
+  cancellation and resend. Sanitised copies discard all request rows.
 - Content notices and data-rights requests use a separate MFA-protected reviewer
   role. Routine notification email carries a case reference and does not carry
   the evidence. See [compliance operations](docs/COMPLIANCE_OPERATIONS.md) for
