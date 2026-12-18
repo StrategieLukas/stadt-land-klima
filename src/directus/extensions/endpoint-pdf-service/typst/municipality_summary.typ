@@ -1,3 +1,5 @@
+#import "visualization/category_comparison.typ": comparison
+#import "visualization/sector_details.typ": details
 #import "visualization/municipality_overview.typ" as item_ranking
 #import "visualization/footer.typ"
 #import "visualization/header.typ"
@@ -68,26 +70,26 @@
 
 #pagebreak()
 
-#show table.cell: set text(size: 8pt)
-#grid(
-  columns: (33%, 67%),
-  align: (center + bottom, center + bottom),
-
-  place(dy: -1.5cm,
+#{
+  show table.cell: set text(size: 8pt)
+  grid(
+    columns: (33%, 67%),
+    align: center + horizon,
     scale(
-      x: 50%,
-      y: 50%,
-      origin: top + left,
-      reflow: true,
-      item_ranking.item_ranking(
-        municipalityScore,
-        unit,
-        false,
-        false,
-      )
-    )
-  ),
-  overview_table.draw_overview_table(municipalityScore, rating_measures)
-)
+      x: 50%, y: 50%, origin: top + left, reflow: true,
+      item_ranking.item_ranking(municipalityScore, unit, false, false)
+    ),
+    overview_table.draw_overview_table(municipalityScore, rating_measures)
+  )
+}
 
-#rated_measures_table.draw_measures_table(rating_measures)
+#comparison(municipalityScore)
+
+#{
+  show table.cell: set text(size: 8pt)
+  rated_measures_table.draw_measures_table(rating_measures)
+}
+
+#if sys.inputs.at("includeSectors", default: "false") == "true" {
+  details(municipalityScore, rating_measures)
+}

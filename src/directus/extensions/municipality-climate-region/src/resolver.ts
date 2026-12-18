@@ -1,3 +1,4 @@
+import { preciseMunicipalityArs } from "../../../../frontend/shared/municipalityArs.ts";
 import { extensionLog, errorStatus, failureKind } from "../../shared/securityLogger.ts";
 import type { ApiExtensionContext } from "@directus/types";
 import { z } from "zod";
@@ -20,6 +21,7 @@ const areaSearchSchema = z.object({
       z.object({
         name: z.string().max(255).optional(),
         ars: z.string().max(32).optional(),
+        level: z.number().int().optional(),
         is_reasonable_for_municipal_rating: z.boolean().optional(),
       }),
     )
@@ -200,15 +202,27 @@ async function resolveArs(
     try {
       const params = new URLSearchParams({ q: municipality.name, is_reasonable_for_municipal_rating: "true" });
       const response = await requestJson(`${config.apiBaseUrl}/api/search/areas/?${params}`, config, areaSearchSchema);
-      const ars = uniqueArs(
-        response.results
-          .filter(
-            (area) =>
-              area.is_reasonable_for_municipal_rating === true && area.name && normalizeName(area.name) === name,
-          )
-          .map((area) => area.ars),
+      const matches = response.results.filter(
+        (area) =>
+          area.is_reasonable_for_municipal_rating === true &&
+          area.name &&
+          normalizeName(area.name) === name &&
+          validArs(area.ars),
       );
-      if (ars) return ars;
+      const candidates = new Map(matches.map((row) => [row.ars!, row]));
+      if (candidates.size > 0 && candidates.size <= 3) {
+        const codes = await Promise.all(
+          [...candidates.values()].map(async (row) => {
+            const original = row.ars!;
+            if (row.level == null) return original;
+            return preciseMunicipalityArs({ ars: original, name: row.name!, level: row.level }, (params) =>
+              requestJson(`${config.apiBaseUrl}/api/areas/?${new URLSearchParams(params)}`, config, z.unknown()),
+            ).catch(() => original);
+          }),
+        );
+        const ars = uniqueArs(codes);
+        if (ars) return ars;
+      }
     } catch (error) {
       extensionLog(logger, "warn", "app.municipality-climate-region.resolver.resolveArs.degraded", {
         status: errorStatus(error),

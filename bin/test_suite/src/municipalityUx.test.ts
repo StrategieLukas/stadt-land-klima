@@ -1,3 +1,4 @@
+import { categoryComparison } from "../../../src/directus/extensions/endpoint-pdf-service/src/comparison.ts";
 import { directusUrl } from "../../../src/directus/extensions/custom-slk-interfaces/src/directus-url.ts";
 import { isUnrated } from "../../../src/frontend/shared/ratingIcons.js";
 import assert from "node:assert/strict";
@@ -75,6 +76,56 @@ test("canonical ranks exclude drafts and incomplete assessments, compare numeric
       ["c", 3],
     ],
   );
+});
+
+test("PDF category ranks show the leaders and immediate neighbours once, without a separate bottom list", () => {
+  const town = (id: number, population = 100000) => ({
+    id,
+    rank: id + 30,
+    published: true,
+    percentage_rated: 100,
+    score_total: 100 - id,
+    municipality: {
+      slug: String(id),
+      name: "City " + id,
+      population,
+      status: "published",
+      municipality_type: "small_city",
+    },
+  });
+  const cities = Array.from({ length: 10 }, (_, index) => town(index + 1)).reverse();
+  const data = [...cities, town(0, 99999), { ...town(-1), published: false }, { ...town(-2), percentage_rated: 99 }];
+  const ranks = (id: number) => categoryComparison(data, String(id))?.rows.map((row) => row.rank);
+  assert.deepEqual(ranks(1), [1, 2, 3]);
+  assert.deepEqual(ranks(3), [1, 2, 3, 4]);
+  assert.deepEqual(ranks(4), [1, 2, 3, 4, 5]);
+  assert.deepEqual(ranks(7), [1, 2, 3, 6, 7, 8]);
+  assert.deepEqual(ranks(10), [1, 2, 3, 9, 10]);
+  assert.deepEqual(ranks(0), [1]);
+  const comparison = categoryComparison(data, "7")!;
+  assert.equal(comparison.total, 10);
+  assert.equal(comparison.category, "big_city");
+  assert.equal(comparison.rank, 7);
+  assert.deepEqual(
+    comparison.rows.filter((row) => row.gap).map((row) => row.rank),
+    [6],
+  );
+  assert.deepEqual(
+    comparison.rows.filter((row) => row.current).map((row) => row.name),
+    ["City 7"],
+  );
+  assert.equal(categoryComparison(data, "-1"), null);
+  assert.equal(categoryComparison(data, "missing"), null);
+  const tie = categoryComparison([town(3), { ...town(2), score_total: "99.00" }, town(1)], "2")!;
+  assert.deepEqual(
+    tie.rows.map((row) => [row.name, row.rank]),
+    [
+      ["City 1", 1],
+      ["City 2", 1],
+      ["City 3", 3],
+    ],
+  );
+  assert.equal(tie.rank, 1);
 });
 
 test("participation includes partial percentages below one, counts each municipality once and exposes only grouped totals", () => {

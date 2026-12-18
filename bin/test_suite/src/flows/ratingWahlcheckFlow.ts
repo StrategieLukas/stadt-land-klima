@@ -279,11 +279,24 @@ async function assertPdfButtonGeneratesValidPdf(
 
   const pdfButton = page.getByRole("button", { name: /^PDF$/ }).filter({ visible: true }).first();
   await pdfButton.waitFor({ state: "visible", timeout: 20_000 });
+  const sectors = page
+    .getByTestId("municipality-assessment-summary")
+    .filter({ visible: true })
+    .getByRole("checkbox", { name: "Sektorseiten im PDF ergänzen" });
+  assertEqual(await sectors.isChecked(), false, "Sector pages are optional");
+  const includeSectors = (page.viewportSize()?.width ?? 0) < 640;
+  if (includeSectors) {
+    await sectors.focus();
+    await sectors.press("Space");
+    assert(await sectors.isChecked(), "The sector option must be keyboard accessible");
+  }
   const viewerPromise = page.context().waitForEvent("page");
   await pdfButton.click();
   const viewer = await viewerPromise;
 
   const response = await responsePromise;
+  const payload = new URLSearchParams(response.request().postData() ?? "").get("request");
+  assert(payload && JSON.parse(payload).includeSectors === includeSectors, "PDF form must submit the selected variant");
   const disposition = response.headers()["content-disposition"] ?? "";
   assert(
     disposition.startsWith('inline; filename="StadtLandKlima-Bewertung_'),
@@ -310,7 +323,7 @@ async function assertPdfButtonGeneratesValidPdf(
 
   // Re-fetch the PDF via the same server route to validate the binary content
   const pdfResponse = await page.request.post(response.url(), {
-    data: { slug: fixture.municipality.slug, catalogVersion },
+    data: { slug: fixture.municipality.slug, catalogVersion, includeSectors },
   });
   const body = await pdfResponse.body();
   const apiContentType = pdfResponse.headers()["content-type"] ?? "";
@@ -1232,6 +1245,7 @@ export async function runRatingWahlcheckFlow(
   });
 
   await runner.step("Ratings: municipality detail page sector cards and PDF work on desktop and mobile", async () => {
+    await fixture.admin.updateItem("municipalities", fixture.municipality.id, { population: 50000 });
     await assertMunicipalityDetailPageFeatures(browser, fixture, currentCatalogName, "Desktop municipality detail", {
       viewport: { width: 1440, height: 1000 },
     });

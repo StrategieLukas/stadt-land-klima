@@ -43,14 +43,16 @@ export default defineEventHandler(async (event) => {
 
   let registration: z.infer<typeof RegistrationResult>;
   try {
-    const { legacyName } = await registrationMunicipalities(body.ars, body.municipalityName);
+    const { legacyName, registrationArs, matches } = await registrationMunicipalities(body.ars, body.municipalityName);
+    if (matches.filter((row) => row.localteam_id).length > 1)
+      throw createError({ statusCode: 409, data: { code: "REGISTRATION_TEAM_CHANGED" } });
     registration = RegistrationResult.parse(
       await $fetch(`${directusUrl}/localteam-registration`, {
         method: "POST",
         headers,
         redirect: "error",
         retry: 0,
-        body: { ...body, legacyName, slug: createSlug(body.municipalityName) },
+        body: { ...body, ars: registrationArs, legacyName, slug: createSlug(body.municipalityName) },
       }),
     );
   } catch (error) {

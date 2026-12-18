@@ -1,0 +1,81 @@
+de-DE:
+  title: Wie nutzt du Stadt.Land.Klima!?
+  description: Mit deinen Antworten hilfst du uns, die Website zu verbessern. Die Teilnahme ist freiwillig. Bitte nenne im Freitext keine Namen, Kontaktdaten oder andere persönliche Angaben.
+  submit: Antworten senden
+  thanks: Danke, dass du uns von deinen Erfahrungen erzählt hast!
+  discovery: Wie hast du von Stadt.Land.Klima! erfahren?
+  channels: [Veranstaltung einer Partnerorganisation, Persönliche Kontakte, Internetsuche, Sonstiges]
+  audience: Welche Beschreibung passt am besten zu dir?
+  groups: [Vor Ort engagiert, Wissenschaft, Kommunale Verwaltung, Interessierte Bürger:innen, Sonstiges]
+  other: Was möchtest du bei „Sonstiges“ ergänzen?
+  design: Wie zufrieden bist du mit der Gestaltung der Website?
+  features: Wie zufrieden bist du mit den Funktionen und Inhalten?
+  scale: [Sehr zufrieden, Zufrieden, Teils zufrieden, Unzufrieden, Sehr unzufrieden, Kann ich nicht beurteilen]
+  wishes: Welche Verbesserung würde dir am meisten helfen?
+  participation: Bewertest du schon eine Kommune oder könntest du dir das vorstellen?
+  options: [Ich bin schon aktiv, Ich würde gerne mitmachen, Ich bin unsicher, Ich möchte nicht mitmachen]
+  barrier: Falls du noch nicht mitmachst, was hält dich am ehesten davon ab?
+  reasons:
+    [
+      Mir fehlt die Zeit,
+      Die Bewertung ist zu kompliziert,
+      Der Einstieg ist schwierig,
+      Ich bezweifle die Wirkung,
+      Das Ziel ist mir unklar,
+      Sonstiges,
+    ]
+  support: Was würde dir den Einstieg erleichtern?
+en-GB:
+  title: How do you use Stadt.Land.Klima!?
+  description: Help us improve the website. Taking part is voluntary. Please leave names, contact details and other personal information out of your answers.
+  submit: Send answers
+  thanks: Thank you for sharing your experience!
+  discovery: How did you hear about Stadt.Land.Klima!?
+  channels: [Partner event, Personal contacts, Web search, Other]
+  audience: Which group best describes you?
+  groups: [Local volunteer or activist, Research, Local government, Interested resident, Other]
+  other: What would you like to add if you chose “Other”?
+  design: How satisfied are you with the design of the website?
+  features: How satisfied are you with the features and content?
+  scale: [Very satisfied, Satisfied, Somewhat satisfied, Dissatisfied, Very dissatisfied, Unable to judge]
+  wishes: What improvement would help you most?
+  participation: Do you already rate a municipality or would you consider it?
+  options: [Already involved, Interested in taking part, Unsure, Not interested]
+  barrier: If you are not involved yet, what is the main reason?
+  reasons:
+    [
+      Lack of time,
+      Ratings are too complicated,
+      Getting started is difficult,
+      Doubts about the impact,
+      The goal is unclear,
+      Other,
+    ]
+  support: What would help you get started?
+it-IT:
+  title: Come usi Stadt.Land.Klima!?
+  description: Aiutaci a migliorare il sito. La partecipazione è volontaria. Non inserire nomi, recapiti o altri dati personali nelle risposte.
+  submit: Invia le risposte
+  thanks: Grazie per aver condiviso la tua esperienza!
+  discovery: Come hai conosciuto Stadt.Land.Klima!?
+  channels: [Evento di un’organizzazione partner, Contatti personali, Ricerca online, Altro]
+  audience: Quale gruppo ti rappresenta meglio?
+  groups: [Attivismo locale, Ricerca, Amministrazione comunale, Cittadinanza interessata, Altro]
+  other: Se hai scelto «Altro» cosa vuoi aggiungere?
+  design: Quanto ti soddisfa la grafica del sito?
+  features: Quanto ti soddisfano le funzioni e i contenuti?
+  scale: [Moltissimo, Molto, Abbastanza, Poco, Per niente, Non saprei]
+  wishes: Quale miglioramento ti sarebbe più utile?
+  participation: Valuti già un comune o potresti immaginare di farlo?
+  options: [Partecipo già, Vorrei partecipare, Ho dei dubbi, Non mi interessa]
+  barrier: Se non partecipi ancora, qual è il motivo principale?
+  reasons:
+    [
+      Mi manca il tempo,
+      La valutazione è troppo complicata,
+      Iniziare è difficile,
+      Dubito dell’impatto,
+      Lo scopo non è chiaro,
+      Altro,
+    ]
+  support: Cosa ti aiuterebbe a iniziare?

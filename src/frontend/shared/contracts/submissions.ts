@@ -133,13 +133,14 @@ export const NewsletterListsSchema = z.object({
   }),
 });
 export const MunicipalityPdfRequestSchema = z.strictObject({
+  includeSectors: z.boolean().optional(),
   slug: z
     .string()
     .regex(/^[a-z0-9-]{1,160}$/)
     .optional(),
   catalogVersion: z.string().regex(/^[a-z0-9._-]{1,100}$/),
 });
-export const ElectionPdfRequestSchema = MunicipalityPdfRequestSchema.omit({ slug: true }).extend({
+export const ElectionPdfRequestSchema = MunicipalityPdfRequestSchema.omit({ slug: true, includeSectors: true }).extend({
   municipalitySlug: z.string().regex(/^[a-z0-9-]{1,160}$/),
   measures: z
     .array(

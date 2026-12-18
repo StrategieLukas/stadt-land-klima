@@ -1,3 +1,4 @@
+import { preciseMunicipalityArs } from "../../shared/municipalityArs";
 import { readItems } from "@directus/sdk";
 import { z } from "zod";
 import { createDirectusServerClient } from "./directusServerClient";
@@ -17,11 +18,29 @@ const Municipality = z.object({
 
 export async function registrationMunicipalities(ars: string, name?: string) {
   const client = createDirectusServerClient();
+  // Check both keys so teams registered under the broader key remain joinable.
+  let precise = ars;
+  if (name && ars.endsWith("000")) {
+    try {
+      const parent = z
+        .object({ ars: z.literal(ars), name: z.literal(name), level: z.number().int() })
+        .parse(await fetchStadtlandzahl(`/api/areas/${ars}/`, { params: { format: "json" }, timeout: 3000 }));
+      precise = await preciseMunicipalityArs(parent, (params) =>
+        fetchStadtlandzahl("/api/areas/", { params, timeout: 3000 }),
+      );
+    } catch {
+      // The directory may be unavailable. Keep the submitted key for existing teams.
+      precise = ars;
+    }
+  }
   const matches = Municipality.array().parse(
     await client.request(
       readItems("municipalities", {
         filter: {
-          _or: [{ ars: { _eq: ars } }, ...(name ? [{ ars: { _null: true }, name: { _eq: name } }] : [])],
+          _or: [
+            { ars: { _in: [...new Set([ars, precise])] } },
+            ...(name ? [{ ars: { _null: true }, name: { _eq: name } }] : []),
+          ],
         },
         fields: ["ars", "slug", "localteam_id", { scores: ["catalog_version", "published", "percentage_rated"] }],
         limit: -1,
@@ -37,7 +56,9 @@ export async function registrationMunicipalities(ars: string, name?: string) {
       .parse(await fetchStadtlandzahl(`/api/areas/${ars}/`, { params: { format: "json" } }));
     if (official.ars === ars && official.name === name) legacyName = name;
   }
-  return { matches: matches.filter((item) => item.ars !== null || legacyName), legacyName };
+  const eligible = matches.filter((item) => item.ars !== null || legacyName);
+  const existing = eligible.find((item) => item.localteam_id);
+  return { matches: eligible, legacyName, registrationArs: existing?.ars ?? precise };
 }
 
 export async function registrationRating(municipality: z.infer<typeof Municipality>) {
