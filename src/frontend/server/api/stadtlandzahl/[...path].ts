@@ -170,14 +170,23 @@ export default defineEventHandler(async (event) => {
       else if (modified) upstreamHeaders.set("if-modified-since", modified);
     }
     const started = performance.now();
-    const signal = AbortSignal.timeout(Math.max(1, Math.floor(remaining / (origins.length - index))));
+    // A request can finish sending long before its response. Only an unfinished
+    // response closing means the caller has gone away.
+    const downstream = event.node.res;
+    if (downstream?.destroyed) return new Response(null, { status: 499 });
+    const disconnect = new AbortController();
+    const onClose = () => {
+      if (!downstream.writableFinished) disconnect.abort();
+    };
+    downstream?.once("close", onClose);
+    const timeout = AbortSignal.timeout(Math.max(1, Math.floor(remaining / (origins.length - index))));
     try {
       let response = await fetch(target, {
         method,
         headers: upstreamHeaders,
         ...(body ? { body: Uint8Array.from(body) } : {}),
         redirect: "manual",
-        signal,
+        signal: AbortSignal.any([timeout, disconnect.signal]),
       });
       if (cached && response.status === 304) response = revalidatedStadtlandzahlResponse(response, cached);
 
@@ -217,13 +226,16 @@ export default defineEventHandler(async (event) => {
       }
       break;
     } catch {
-      upstreamTimedOut ||= signal.aborted;
+      if (disconnect.signal.aborted) return new Response(null, { status: 499 });
+      upstreamTimedOut ||= timeout.aborted;
       if (retryable) stale ??= staleStadtlandzahlResponse(cached);
       requestLog(event, "warn", "nuxt.stadtlandzahl.upstream_failed", {
         resource,
         durationMs: performance.now() - started,
-        failureKind: signal.aborted ? "timeout" : "network",
+        failureKind: timeout.aborted ? "timeout" : "network",
       });
+    } finally {
+      downstream?.off("close", onClose);
     }
   }
 

@@ -1,3 +1,4 @@
+import { EventEmitter } from "node:events";
 import * as stadtlandzahlAvailability from "../../../src/frontend/server/utils/stadtlandzahlAvailability.js";
 import * as stadtlandzahlResponseCache from "../../../src/frontend/server/utils/stadtlandzahlResponseCache.js";
 import { loggingModule } from "./lib/loggingModules.js";
@@ -195,6 +196,7 @@ test("StadtLandZahl proxy forwards Node request bytes while replacing credential
   let secondaryStatus = 200;
   let cacheControl = "";
   let fixture: Response | undefined;
+  const downstream = new EventEmitter();
   const privateValue = "private-fixture-must-never-be-logged";
   const requestId = "21cd9239-4051-49ad-9c89-87aa88642930";
   const warnings = t.mock.method(console, "warn", () => {});
@@ -204,6 +206,7 @@ test("StadtLandZahl proxy forwards Node request bytes while replacing credential
     Headers,
     Response,
     AbortSignal,
+    AbortController,
     performance,
     URL,
     Buffer,
@@ -233,6 +236,10 @@ test("StadtLandZahl proxy forwards Node request bytes while replacing credential
     rewriteStadtlandzahlPayload: (value: unknown) => value,
     fetch: async (url: URL, init: RequestInit) => {
       requests.push({ url: String(url), init });
+      if (url.pathname === "/api/collections/slow/") {
+        downstream.emit("close");
+        init.signal?.throwIfAborted();
+      }
       if (fixture) return fixture;
       const status = url.hostname === "upstream.example.org" ? primaryStatus : secondaryStatus;
       if (status === 403 && url.searchParams.has("interrupted-denial")) {
@@ -440,4 +447,26 @@ test("StadtLandZahl proxy forwards Node request bytes while replacing credential
   assert.equal(moved.body, null);
   fixture = Response.json({ ok: true }, { headers: { "x-internal": privateValue, "x-request-id": privateValue } });
   assert.ok(!JSON.stringify([...(await get()).headers]).includes(privateValue));
+
+  alternate = true;
+  const before = requests.length;
+  const previousWarnings = warnings.mock.callCount();
+  const interrupted = await module.exports.default({
+    method: "GET",
+    path: "/api/stadtlandzahl/api/collections/slow/",
+    node: { req: { headers: {} }, res: downstream },
+  });
+  assert.equal(interrupted.status, 499);
+  assert.equal(requests.length, before + 1);
+  assert.equal(requests.at(-1)?.init.signal?.aborted, true);
+  assert.equal(warnings.mock.callCount(), previousWarnings);
+  assert.equal(downstream.listenerCount("close"), 0);
+  fixture = Response.json({ ok: true });
+  const completed = await module.exports.default({
+    method: "GET",
+    path: "/api/stadtlandzahl/api/collections/normal/",
+    node: { req: { headers: {} }, res: downstream },
+  });
+  assert.equal(completed.status, 200);
+  assert.equal(downstream.listenerCount("close"), 0);
 });

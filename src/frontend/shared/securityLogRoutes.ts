@@ -37,6 +37,7 @@ export const SECURITY_LOG_ROUTES = [
   "/api/public/elections",
   "/api/public/events",
   "/api/public/jobs",
+  "/api/public/landing-page",
   "/api/public/legacy-tour-redirect",
   "/api/public/localteam-locations",
   "/api/public/map",

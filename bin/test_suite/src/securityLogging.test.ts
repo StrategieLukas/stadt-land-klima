@@ -328,6 +328,24 @@ test("Public CMS diagnostics retain only the collection, status and server-gener
     async () => new Response(null, { status: 503 }),
   )("https://cms.example.org/items/measures");
   assert.equal(event.context.publicCmsUnavailable, true);
+  for (const resource of [
+    "data_page_config",
+    "success_project_tours",
+    "municipalities",
+    "municipality_rating_updates",
+    "municipality_scores",
+    "ratings_measures",
+  ]) {
+    const read = { ...event, context: {} } as typeof event;
+    await observeCmsFetch(
+      read,
+      async () => new Response(null, { status: 503 }),
+    )(`https://cms.example.org/items/${resource}/${secret}`);
+    assert.equal(read.context.publicCmsUnavailable, true);
+    const entry = String(consoleError.mock.calls.at(-1)?.arguments[0]);
+    assert.equal(JSON.parse(entry).resource, resource);
+    assert.ok(!entry.includes(secret));
+  }
 });
 
 test("the five-minute dependency check records one private SMTP result without a second login or mail", async () => {

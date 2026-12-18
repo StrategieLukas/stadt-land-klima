@@ -974,3 +974,64 @@ test("only unfiltered measures share a read and each version, search or sector u
   assert.equal(filters.filter((filter) => filter._or?.[0]?.name?._contains === "solar").length, 1);
   assert.equal(filters.filter((filter) => filter.sector_id?.slug?._eq === "energy").length, 1);
 });
+
+test("landing page shares a published count and three cards per feed without loading full lists", async () => {
+  let total: number | string = "37";
+  const transport = cms(({ collection }) => {
+    if (collection === "measures") return [{ count: { id: total } }];
+    return [
+      {
+        id: collection === "articles" ? 7 : "news-id",
+        title: "Card",
+        slug: "card",
+        image: { id: "img", type: "image/png", private: true },
+        extra: "private",
+      },
+    ];
+  });
+  let allowed = true;
+  const route = load("server/api/public/landing-page.get.ts", {
+    ...transport.dependencies,
+    "@directus/sdk": {
+      ...transport.dependencies["@directus/sdk"],
+      aggregate: transport.dependencies["@directus/sdk"].readItems,
+    },
+    "~/shared/contracts/content": contentContracts,
+    "../../utils/parseCms": load("server/utils/parseCms.ts", { h3, zod: frontend("zod") }),
+    "../../utils/rateLimit": { rateLimit: async (_: unknown, key: string) => allowed && key === "landing-page" },
+    "../../utils/municipalityPageData": {
+      readPublicCatalogs: async () => catalogs,
+      catalogForRequest: () => catalogs[0],
+    },
+  }).default;
+  const [a, b] = await Promise.all([route({ context: {} }), route({ context: {} })]);
+  assert.equal(a.measureCount, 37);
+  assert.equal(a.catalog, catalogs[0]!.name);
+  assert.equal(a.projects[0].id, 7);
+  assert.equal(a.news[0].id, "news-id");
+  assert.ok(!JSON.stringify(a).includes("private"));
+  a.news[0].title = "Translated";
+  assert.equal(b.news[0].title, "Card");
+  const [count, projects, news] = transport.commands;
+  assert.equal(transport.commands.length, 3);
+  assert.deepEqual(count!.query, {
+    aggregate: { count: ["id"] },
+    query: { filter: { catalog_version: { _eq: catalogs[0]!.id }, status: { _eq: "published" } } },
+  });
+  for (const command of [projects!, news!]) {
+    assert.equal(command.query.limit, 3);
+    assert.equal(command.query.filter.status._eq, "published");
+    assert.deepEqual(command.query.fields, ["id", "slug", "title", { image: ["id", "type"] }]);
+  }
+  assert.deepEqual(news!.query.sort, ["-date_published", "-date_created"]);
+  assert.deepEqual(projects!.query.sort, ["-date_created"]);
+  assert.equal(news!.query.filter.is_tour_redirect._eq, false);
+  allowed = false;
+  await assert.rejects(route({ context: {} }), { statusCode: 429 });
+  assert.equal(transport.commands.length, 3);
+  allowed = true;
+  total = 0;
+  assert.equal((await route({ context: {} })).measureCount, 0);
+  total = "";
+  await assert.rejects(route({ context: {} }), { statusCode: 502 });
+});

@@ -73,6 +73,7 @@ export const CONTENT_TRANSLATION_POLICIES: Record<string, ContentTranslationPoli
   "/api/public/events": { fields: event("events.*") },
   "/api/public/events/:slug": { fields: [...event("event"), ...text("eventProjects.*", "title")] },
   "/api/public/event-series/:slug": { fields: [...tour("series"), ...event("events.*")] },
+  "/api/public/landing-page": { fields: [...text("news.*", "title"), ...text("projects.*", "title")] },
   "/api/public/news": {
     fields: [
       ...text("news.*", "title", "teaser"),

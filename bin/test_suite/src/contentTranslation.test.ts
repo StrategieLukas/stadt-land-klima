@@ -316,6 +316,7 @@ test("all registered public response families select their actual DTO shape", as
     "/api/public/events": { events: [{ title: "Text" }] },
     "/api/public/events/slug": { eventProjects: [{ title: "Text" }] },
     "/api/public/event-series/slug": { series: { introduction: "Text" }, events: [{ description: "Text" }] },
+    "/api/public/landing-page": { projects: [{ title: "Text" }], news: [{ title: "Text" }] },
     "/api/public/news": { news: [{ teaser: "Text" }], visitReports: [{ report_title: "Text" }] },
     "/api/public/news/slug": { item: { title: "Text" } },
     "/api/public/measures": { measures: [{ name: "Text" }] },
@@ -567,6 +568,10 @@ test("typed frontend fetch captures SSR/client locale, preserves query/options a
     hook({ request: "/api/public/news", options: local });
     assert.equal(local.retry, 0);
     assert.equal(local.context._platform.parentRequestId, "render-id");
+    app.ssrContext.event.node = { req: { headers: { "x-real-ip": "192.0.2.1", cookie: "private" } } };
+    const landing = { headers: new Headers() };
+    hook({ request: "/api/public/landing-page", options: landing });
+    assert.deepEqual([...landing.headers], [["x-real-ip", "192.0.2.1"]]);
     delete app.ssrContext;
     useContentFetch();
     for (const path of [
