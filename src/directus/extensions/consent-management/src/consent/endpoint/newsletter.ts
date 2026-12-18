@@ -1,8 +1,7 @@
-import { randomUUID } from "node:crypto";
 import type { Accountability, ApiExtensionContext } from "@directus/types";
 import type { Request, Response, Router } from "express";
 import { z } from "zod";
-import { RATE_LIMIT_CONFIG } from "../../../../../../frontend/server/utils/rateLimitConfig.ts";
+import { consumeAccountQuota, maxWindow, pruneAccountQuotas } from "./quota.ts";
 import { extensionLog } from "../../../../shared/securityLogger.ts";
 import type { NewsletterAction, NewsletterStatus } from "../newsletter.ts";
 import { listmonk, NewsletterFailure } from "./listmonk.ts";
@@ -10,8 +9,6 @@ import { listmonk, NewsletterFailure } from "./listmonk.ts";
 type Context = Pick<ApiExtensionContext, "database" | "env" | "logger">;
 type Action = NewsletterAction | "status";
 type AccountRequest = Request & { accountability?: Accountability };
-const windows = ["newsletter-status", "newsletter-manage", "newsletter-confirmation"];
-const maxWindow = Math.max(...windows.map((key) => RATE_LIMIT_CONFIG[key]!.windowSeconds));
 const bodySchema = z.strictObject({ action: z.enum(["subscribe", "resend", "unsubscribe"]) });
 
 // A resend and a cancellation must not interleave across CMS replicas. Lock
@@ -30,20 +27,7 @@ export async function syncAccountNewsletter(
     if (!account) throw new NewsletterFailure("inactive", "validation", 401);
     const email = z.email().max(254).safeParse(account.email?.trim().toLowerCase());
     if (!email.success) throw new NewsletterFailure("account_email", "validation", 422);
-    const clock = (await trx.raw("SELECT clock_timestamp() AS now")) as { rows: { now: Date }[] };
-    const now = clock.rows[0]!.now;
-    const table = "newsletter_requests";
-    for (const limit of limits) {
-      const preset = RATE_LIMIT_CONFIG[limit]!;
-      const subject = limit + ":" + user;
-      const row = await trx(table)
-        .where({ subject })
-        .where("created_at", ">=", new Date(now.getTime() - preset.windowSeconds * 1000))
-        .count({ count: "id" })
-        .first();
-      if (Number(row?.count ?? 0) >= preset.max) throw new NewsletterFailure("rate_limit", "validation", 429);
-      await trx(table).insert({ id: randomUUID(), subject, created_at: now });
-    }
+    if (!(await consumeAccountQuota(trx, user, limits))) throw new NewsletterFailure("rate_limit", "validation", 429);
     // Keep the rate-limit debit even if the provider fails. Do not hold
     // locks on other accounts' expired reservations during network I/O.
     const result = await Promise.resolve()
@@ -52,9 +36,7 @@ export async function syncAccountNewsletter(
         (value) => ({ value }),
         (error: unknown) => ({ error }),
       );
-    await trx(table)
-      .where("created_at", "<", new Date(now.getTime() - maxWindow * 1000))
-      .delete();
+    await pruneAccountQuotas(trx);
     return result;
   });
   if ("error" in outcome) throw outcome.error;

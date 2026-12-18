@@ -17,6 +17,7 @@ import { join } from "node:path";
 import { fileDigest, releasePayloads, verifyCheckpoint } from "./release-checkpoint.ts";
 import { commandDigest, releaseBackupUnit, verifyRemoteCheckpoint } from "./release-cloud.ts";
 import {
+  stagingRecovery,
   releaseUpdateConfig,
   assertReleaseDisk,
   assertReleaseResources,
@@ -446,7 +447,7 @@ test(
   "prebuilt staging releases stage transferred images and output without building them on the host",
   { skip: process.platform === "win32" },
   async (t) => {
-    for (const scenario of ["success", "moved-staging", "unlabelled", "low-disk", "production"] as const) {
+    for (const scenario of ["success", "recovery", "moved-staging", "unlabelled", "low-disk", "production"] as const) {
       const f = repository(t),
         home = join(f.base, "home");
       mkdirSync(home);
@@ -455,6 +456,11 @@ test(
       const previous = `release-${f.active.slice(0, 8)}`,
         tag = `release-${f.staging.slice(0, 12)}`,
         prebuilt = scenario === "moved-staging" ? f.target : f.staging;
+      const failed = "release-" + f.target.slice(0, 12);
+      if (scenario === "recovery") {
+        const previousState = join(home, ".local/state/slk-releases", failed);
+        recoveryCheckpoint(previousState, f.target);
+      }
       const calls: { tool: string; args: string[]; env?: NodeJS.ProcessEnv | undefined }[] = [];
       let activated = false;
       const execute: UpdateCommand = async (tool, args, options) => {
@@ -468,6 +474,13 @@ test(
         if (tool === "df") return `Avail\n${(scenario === "low-disk" ? 0.5 : 2) * 1024 ** 3}`;
         if (tool === "podman") {
           if (args[1] === "info") return "/store";
+          if (scenario === "recovery") {
+            if (args[1] === "inspect" && args[2] === "fixture_maintenance_1")
+              return "true localhost/slk-podman-maintenance:" + failed;
+            if (args[1] === "inspect" && args[2] === "fixture_frontend_1" && !activated)
+              throw new Error("Missing frontend");
+            if (args[1] === "image" && args[3]?.endsWith(":" + previous)) return f.active;
+          }
           if (args[1] === "inspect") return activated ? f.staging : f.active;
           if (args[1] === "image" && args[2] === "inspect")
             return args[3]!.endsWith(`:prebuilt-${f.staging}`) && scenario !== "unlabelled" ? f.staging : "";
@@ -483,6 +496,7 @@ test(
           config: join(home, "host.env"),
           deployment,
           prebuilt,
+          recoverFrom: scenario === "recovery" ? failed : undefined,
           environment: {
             SLK_PODMAN_PROJECT: "fixture",
             SLK_DEPLOYMENT_TARGET: deployment,
@@ -513,7 +527,7 @@ test(
         assert.equal(activated, false);
       } else await promise;
       const actions = calls.filter((c) => c.tool === process.execPath && c.args[0] === "bin/slk").map((c) => c.args[2]);
-      assert.deepEqual(actions, scenario === "success" ? ["stage-prebuilt", "activate"] : []);
+      assert.deepEqual(actions, scenario !== "unlabelled" ? ["stage-prebuilt", "activate"] : []);
       // Only the small maintenance prerequisites may be built on the host.
       for (const build of builds())
         assert.match(build.args.join(" "), /slk-runtime-env:local|slk-caddy:/, "Application runtimes are not rebuilt");
@@ -523,6 +537,13 @@ test(
       const prebuiltName = `localhost/slk-podman-frontend:prebuilt-${f.staging}`;
       assert.ok(cleaned.includes(`image untag ${prebuiltName} ${prebuiltName}`), "Only the prebuilt name is removed");
       assert.ok(cleaned.includes(`volume rm fixture_frontend-output_prebuilt-${f.staging.slice(0, 12)}`));
+      if (scenario === "recovery") {
+        const state = join(home, ".local/state/slk-releases", tag);
+        assert.equal(readFileSync(join(state, "recovery.from"), "utf8"), failed);
+        assert.equal(readFileSync(join(state, "homepage.before.json"), "utf8"), '{"id":"homepage"}');
+        assert.equal(readFileSync(join(state, "blocks.before.json"), "utf8"), '{"blocks":[]}');
+        assert.ok(activated);
+      }
       if (scenario === "success") {
         for (const service of ["directus", "frontend"])
           assert.ok(
@@ -542,5 +563,56 @@ test(
         assert.equal(f.git("rev-parse", "HEAD"), f.staging);
       }
     }
+  },
+);
+
+function recoveryCheckpoint(state: string, revision: string) {
+  mkdirSync(state, { recursive: true, mode: 0o700 });
+  for (const [name, value] of Object.entries({
+    "stage.ok": "",
+    revision: revision,
+    "homepage.before.json": '{"id":"homepage"}',
+    "blocks.before.json": '{"blocks":[]}',
+  }))
+    writeFileSync(join(state, name), value, { mode: 0o600 });
+}
+
+test(
+  "recovery requires failed staging maintenance, no frontend and trustworthy private snapshots",
+  { skip: process.platform === "win32" },
+  async (t) => {
+    const home = directory(t),
+      failed = "release-abcdef12",
+      previous = "release-12345678";
+    const state = join(home, ".local/state/slk-releases", failed);
+    recoveryCheckpoint(state, "abcdef12" + "a".repeat(32));
+    const check = (frontend = "", maintenance = "true localhost/slk-podman-maintenance:" + failed) =>
+      stagingRecovery(home, "fixture", previous, failed, async (_, args) =>
+        args[1] === "ps" ? frontend : maintenance,
+      );
+    await assert.rejects(check("running"), /frontend container/);
+    await assert.rejects(check("", "false"), /not serving maintenance/);
+    for (const name of ["rollback.ok", "activate.ok", "update.ok", "import.started"]) {
+      writeFileSync(join(state, name), "");
+      await assert.rejects(check(), /incomplete/);
+      rmSync(join(state, name));
+    }
+    chmodSync(join(state, "blocks.before.json"), 0o644);
+    await assert.rejects(check(), /private/);
+    assert.throws(
+      () =>
+        releaseUpdateServiceArguments(
+          "test",
+          "project",
+          "lock",
+          "config",
+          {},
+          false,
+          "production",
+          "a".repeat(40),
+          failed,
+        ),
+      /Recovery/,
+    );
   },
 );

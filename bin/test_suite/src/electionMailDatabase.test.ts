@@ -1,5 +1,7 @@
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
+import consent from "../../../src/directus/extensions/consent-management/src/consent/endpoint/index.ts";
+import { createHash } from "node:crypto";
 import { syncAccountNewsletter } from "../../../src/directus/extensions/consent-management/src/consent/endpoint/newsletter.js";
 import { migrateFeedbackCategories } from "../../../src/directus/cli/migrateFeedbackCategories.js";
 import assert from "node:assert/strict";
@@ -85,6 +87,8 @@ test(
         CREATE TABLE candidate(id int primary key, access_token uuid);
         INSERT INTO candidate VALUES (1,NULL),(2,NULL);
         CREATE TABLE directus_users(id uuid PRIMARY KEY,status text,email text);
+        CREATE TABLE agreement_versions(id uuid PRIMARY KEY,type text,"isCurrentVersion" boolean, legal_text text, language text);
+        CREATE TABLE user_consent(user_id uuid, consent_target uuid, date_created timestamp, accepted_language text, accepted_text_hash text, id serial);
         CREATE TABLE newsletter_requests(id uuid, subject text, created_at timestamp);
         CREATE TABLE feedback(id int PRIMARY KEY,type text,title text,content text, sender_name text,
           sender_contact text, internal_response_summary text,screenshot text);
@@ -160,6 +164,44 @@ test(
       );
       assert.equal((await database("newsletter_requests").where({ subject: "newsletter-status:" + actor })).length, 1);
 
+      const termsId = randomUUID();
+      await database("agreement_versions").insert({
+        id: termsId,
+        type: "terms_of_service",
+        isCurrentVersion: true,
+        legal_text: "Current terms",
+      });
+      let accept!: (req: unknown, res: unknown) => Promise<unknown>;
+      const router = {
+        get() {},
+        delete() {},
+        post(path: string, handler: typeof accept) {
+          if (path === "/accept") accept = handler;
+        },
+      };
+      type ConsentArgs = Parameters<typeof consent.handler>;
+      consent.handler(router as unknown as ConsentArgs[0], { database, services: {} } as ConsentArgs[1]);
+      const submit = async () => {
+        let status = 0;
+        const response = {
+          setHeader() {},
+          status(code: number) {
+            status = code;
+            return this;
+          },
+          json() {},
+        };
+        await accept(
+          {
+            accountability: { user: actor },
+            body: { termsId, termsHash: createHash("sha256").update("Current terms").digest("hex") },
+          },
+          response,
+        );
+        return status;
+      };
+      assert.deepEqual((await Promise.all(Array.from({ length: 6 }, submit))).sort(), [200, 200, 200, 200, 201, 429]);
+      assert.equal((await database("user_consent")).length, 1);
       assert.equal(await migrateFeedbackCategories(client), 2);
       assert.equal(await migrateFeedbackCategories(client), 0);
       assert.deepEqual(await database("feedback").where({ type: "localteam" }).orderBy("id").pluck("content"), [
@@ -179,7 +221,8 @@ test(
         "localteam",
       ]);
       assert.equal((await database("feedback").whereNotNull("screenshot")).length, 0);
-      await client.query("ALTER TABLE feedback DROP COLUMN screenshot");
+      assert.equal((await database("newsletter_requests")).length, 0);
+      await client.query("DROP TABLE newsletter_requests; ALTER TABLE feedback DROP COLUMN screenshot");
       await client.query(sanitize);
       const publish = () => client.query("UPDATE elections SET is_public = true WHERE id = $1", [draft]);
       let handoffs = 0;

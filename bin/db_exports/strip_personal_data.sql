@@ -308,9 +308,12 @@ SET
   content = 'Anonymisierter Inhalt',
   internal_response_summary = NULL;
 
--- Older installations may not yet have the private screenshot column.
+-- Remove transient account quotas as well as screenshots. Both are absent on older installations.
 DO $$
 BEGIN
+  IF to_regclass('newsletter_requests') IS NOT NULL THEN
+    TRUNCATE newsletter_requests;
+  END IF;
   IF EXISTS (SELECT FROM pg_attribute WHERE attrelid = 'feedback'::regclass
              AND attname = 'screenshot' AND NOT attisdropped) THEN
     UPDATE feedback SET screenshot = NULL WHERE screenshot IS NOT NULL;

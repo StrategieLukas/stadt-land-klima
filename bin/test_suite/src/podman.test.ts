@@ -838,6 +838,7 @@ for descriptor in /proc/self/fd/*; do
 done
 printf '%s:%s\n' "$SLK_PODMAN_TAG" "$*" >> "$RELEASE_PROBE_CALLS"
 case "$*" in
+  *'isAllowedSensitiveAccessor'*) if [ "$RELEASE_PROBE_OLD_GUARD" = 1 ]; then exit 38; fi ;;
   *'productionOutput.mts verify'*) if [ "$RELEASE_PROBE_FAIL_VERIFY" = 1 ]; then exit 37; fi ;;
   *'--profile maintenance build '*) if [ "$RELEASE_PROBE_ALLOW_MAINTENANCE" != 1 ]; then exit 33; fi ;;
   *'up -d --no-build --no-deps directus'*) if [ \"$RELEASE_PROBE_ALLOW_START\" != 1 ]; then exit 34; fi ;;
@@ -937,17 +938,27 @@ esac
     ),
     { mode: 0o700 },
   );
-  const prebuiltStage = (prebuiltOutput: boolean) =>
+  const prebuiltStage = (prebuiltOutput: boolean, oldGuard = false) =>
     spawnSync("bash", [script, config, "stage-prebuilt", "release-deadbeef", "release-b477ac14"], {
       env: {
         ...env,
         SLK_DEPLOYMENT_TARGET: "staging",
         RELEASE_PROBE_ALLOW_MAINTENANCE: "1",
-        RELEASE_PROBE_FAIL_VERIFY: "1",
+        RELEASE_PROBE_FAIL_VERIFY: oldGuard ? "0" : "1",
+        RELEASE_PROBE_OLD_GUARD: oldGuard ? "1" : "0",
         ...(prebuiltOutput ? { SLK_RELEASE_PREBUILT_OUTPUT: "1" } : {}),
       },
       encoding: "utf8",
     });
+  writeFileSync(calls, "");
+  const incompatibleGuard = prebuiltStage(true, true);
+  assert.equal(incompatibleGuard.status, 38, incompatibleGuard.stderr);
+  assert.match(
+    readFileSync(calls, "utf8"),
+    /release-deadbeef:production compose run .*startupChecks\.ts[\s\S]*release-b477ac14:production compose run .*--eval/,
+  );
+  assert.doesNotMatch(readFileSync(calls, "utf8"), /stop|up -d|import-all/);
+  assert.throws(() => readFileSync(join(state, "stage.ok")));
   writeFileSync(calls, "");
   const mismatchedOutput = prebuiltStage(true);
   assert.equal(mismatchedOutput.status, 1, mismatchedOutput.stderr);
@@ -1002,6 +1013,10 @@ esac
   const activation = releaseCalls.slice(
     releaseCalls.lastIndexOf("production compose exec -T directus /directus/cli/import-all.sh"),
   );
+  assert.match(
+    activation,
+    /import-all\.sh[\s\S]*exec -T directus .*startupChecks\.ts[\s\S]*production translation-worker/,
+  );
   assert.ok(
     activation.indexOf("production translation-worker") <
       activation.indexOf("production compose up -d --no-build --no-deps frontend"),
@@ -1012,4 +1027,27 @@ esac
   const staging = run("activate", true);
   assert.equal(staging.status, 0, staging.stderr);
   assert.match(readFileSync(calls, "utf8").slice(releaseCalls.length), /import-all\.sh/);
+
+  writeFileSync(join(state, "recovery.from"), "release-12345678");
+  assert.notEqual(run("activate", true).status, 0, "refuse recovery when an existing frontend is present");
+  writeFileSync(
+    join(tools, "podman"),
+    `#!/bin/sh
+case "$*" in
+  *'inspect slk-test_maintenance_1'*) echo 'true localhost/slk-podman-maintenance:release-12345678' ;;
+  *'volume exists'*) exit 0 ;;
+esac
+`,
+    { mode: 0o700 },
+  );
+  writeFileSync(
+    join(tools, "curl"),
+    readFileSync(join(tools, "curl"), "utf8").replace(/echo .+homepage.+;;/, "exit 93 ;;"),
+    { mode: 0o700 },
+  );
+  const recovery = run("activate", true);
+  assert.equal(recovery.status, 0, recovery.stderr);
+  writeFileSync(config, readFileSync(config, "utf8").replace("TARGET=staging", "TARGET=production"));
+  writeFileSync(join(state, "backup.verified"), "fixture backup");
+  assert.notEqual(run("activate", true).status, 0, "production never accepts recovery snapshots");
 });
