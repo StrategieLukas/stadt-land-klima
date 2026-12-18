@@ -357,7 +357,12 @@ export async function municipalityPageHandler(event: H3Event, preview: boolean) 
     throw createError({ statusCode: 404, statusMessage: "Preview not found" });
   }
   try {
-    return await loadMunicipalityPageData(createDirectusServerClient(), slug, query.v, token);
+    return await loadMunicipalityPageData(
+      createDirectusServerClient(preview ? undefined : event),
+      slug,
+      query.v,
+      token,
+    );
   } catch (error: unknown) {
     if (
       error &&

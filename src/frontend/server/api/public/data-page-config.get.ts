@@ -5,7 +5,7 @@ import { createDirectusServerClient } from "../../utils/directusServerClient";
 
 export default defineEventHandler(async (event) => {
   setResponseHeader(event, "Cache-Control", "public, max-age=300");
-  const client = createDirectusServerClient();
+  const client = createDirectusServerClient(event);
 
   const config = await client
     .request(
