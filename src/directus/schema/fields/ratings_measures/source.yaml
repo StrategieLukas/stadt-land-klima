@@ -9,19 +9,19 @@ meta:
       options:
         clear: false
         font: sans-serif
-        trim: false
+        trim: true
       readonly: true
       required: false
       rule:
         _and:
           - applicable:
               _eq: false
-    - name: Field not required if selected rating is "not rated yet" to allow
-        intermittent saving
+    - name: Show the assessment text after selecting a rating
+      hidden: true
       options:
         clear: false
         font: sans-serif
-        trim: false
+        trim: true
       required: false
       rule:
         _and:

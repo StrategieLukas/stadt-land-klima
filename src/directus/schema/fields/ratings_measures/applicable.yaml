@@ -8,7 +8,7 @@ meta:
   display_options: null
   field: applicable
   group: null
-  hidden: false
+  hidden: true
   interface: boolean
   note: $t:measure_rating.applicable_notice
   options: null
