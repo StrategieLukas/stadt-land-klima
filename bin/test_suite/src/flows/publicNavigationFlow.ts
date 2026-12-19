@@ -944,11 +944,22 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
       "Public UI: municipality hero, sidebar history, themed toggles and statistics deep links",
       async () => {
         await admin.updateItem("municipalities", fixture.municipality.id, { population: 50000 });
+        const detail = await json(`/api/public/municipalities/${fixture.municipality.slug}?v=${slug}`);
+        const municipality = detail.directusData.municipalityScore.municipality;
+        assert(
+          municipality.size_class === "medium_city" && municipality.municipality_type === "big_city",
+          "The detail API derives size from population independently of the legacy type",
+        );
         const ssr = await fetch(`${config.frontendUrl}/municipalities/${fixture.municipality.slug}?v=${slug}`, {
           headers: { "Accept-Language": "de-DE" },
         });
+        const html = await ssr.text();
         assert(
-          /data-testid="municipality-population"[^>]*>50\.000<\/span>/.test(await ssr.text()),
+          /data-testid="municipality-size"[^>]*>Mittelstadt<\/span>/.test(html),
+          "SSR must show the population-based size",
+        );
+        assert(
+          /data-testid="municipality-population"[^>]*>50\.000<\/span>/.test(html),
           "SSR must format the population using the page locale",
         );
         const page = await context.newPage();
@@ -999,6 +1010,13 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
           assert(
             (await page.getByTestId("municipality-population").filter({ visible: true }).innerText()) === "50.000",
             "Hydrated population must match SSR",
+          );
+          const facts = page.getByTestId("municipality-facts").filter({ visible: true });
+          assert(
+            (await facts.getByTestId("municipality-size").innerText()) === "Mittelstadt" &&
+              (await facts.getByText("Stadttyp", { exact: true }).count()) === 1 &&
+              (await facts.getByText("Großstadt", { exact: true }).count()) === 0,
+            "The hydrated facts card must show only the population-based city type",
           );
           const hero = page.locator("header").filter({ has: page.locator("h1") });
           assert(

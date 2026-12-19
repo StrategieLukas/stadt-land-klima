@@ -14,7 +14,7 @@ import * as municipalityContracts from "../../../src/frontend/shared/contracts/m
 import * as searchContracts from "../../../src/frontend/shared/contracts/search.js";
 import { CONTENT_LOCALE_QUERY } from "../../../src/frontend/shared/contentTranslation.js";
 import { MapResponseSchema } from "../../../src/frontend/shared/contracts/map.js";
-import { municipalityType } from "../../../src/frontend/shared/municipalityClassification.js";
+import { municipalitySize, municipalityType } from "../../../src/frontend/shared/municipalityClassification.js";
 import * as contentContracts from "../../../src/frontend/shared/contracts/content.js";
 import * as organisationTeams from "../../../src/frontend/shared/organisationTeams.js";
 import { parseAuthentikMailGroups } from "../../../src/frontend/server/utils/authentikMail.js";
@@ -51,6 +51,7 @@ function load(path: string, dependencies: Record<string, unknown>, globals: Row 
           if (id === "~/server/utils/cmsValue") return load("server/utils/cmsValue.ts", {});
           if (id === "~/shared/contracts/navigation") return frontend("./shared/contracts/navigation.ts");
           if (id === "zod") return frontend("zod");
+          if (id === "~/shared/municipalityClassification") return { municipalitySize, municipalityType };
           if (id === "~/shared/contracts/municipality") return municipalityContracts;
           if (id === "~/shared/contracts/sectors") return frontend("./shared/contracts/sectors.ts");
           if (id.endsWith("/measureSectors"))
@@ -529,7 +530,6 @@ test("public map includes progress metadata but redacts unpublished and incomple
   const route = load("server/api/public/map.get.ts", {
     ...transport.dependencies,
     "~/shared/contracts/map": { MapResponseSchema },
-    "~/shared/municipalityClassification": { municipalityType },
     "~/server/utils/directusServerClient": { createDirectusServerClient: () => transport.client },
     "~/server/utils/municipalityPageData": {
       readMunicipalityCatalogs: async () => catalogs,

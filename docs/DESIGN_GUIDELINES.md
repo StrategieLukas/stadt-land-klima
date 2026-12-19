@@ -385,6 +385,10 @@ separate loading-error state.
   catalogue version, rank marker, full-width rating progress and compact native
   PDF control on rated pages. Desktop keeps two-thirds content/one-third sticky
   sidebar; mobile stacks the same information.
+- Place the translated city type immediately below the population in the
+  shared facts card. Keep an unrated municipality’s administrative designation
+  separate. Show the legacy type only when the population cannot determine a
+  size. Keep the two existing ranking groups and filter icons.
 - Show the municipality teaser between the collapsible description and facts.
   Keep its credit visible and wrapping in both themes. Omit the figure and
   credit together when the image is missing or fails. Keep the existing

@@ -317,6 +317,7 @@ import { Icon } from "@iconify/vue";
 import { useMunicipalityPageState } from "~/composables/useMunicipalityPageState";
 import { useReferrer } from "~/composables/useReferrer";
 import { LocalGroupsResponseSchema, MunicipalityArsSchema } from "~/shared/contracts/localGroups";
+import { municipalitySize } from "~/shared/municipalityClassification";
 import { MunicipalityPageSchema } from "~/shared/contracts/municipality";
 import { parseGeoCenter } from "~/shared/contracts/geometry";
 import { routeSlug, singleRouteValue } from "~/shared/routeValues";
@@ -405,7 +406,7 @@ const slzAreaLookup = useAsyncData(`slz-area-${slug}`, async () => {
         prefix: data.prefix ?? "",
         state: stateArea?.name ?? data.state ?? null,
         ars: data.ars ?? slug!,
-        population: data.data_products?.population_data?.population ?? null,
+        population: data.data_products?.population_data?.population ?? data.population ?? null,
         geo_center: parseGeoCenter(data.geo_center),
       };
     }
@@ -430,6 +431,7 @@ const unratedMunicipality = computed<Municipality | null>(() => {
     ars: area.ars,
     state: area.state,
     population: area.population,
+    size_class: municipalitySize(area.population),
     geolocation: area.geo_center ? { type: "Point", coordinates: [area.geo_center.lon, area.geo_center.lat] } : null,
   };
 });
