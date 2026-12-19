@@ -424,9 +424,12 @@ separate loading-error state.
   eligible city-states. Show the legacy type only when the population cannot
   determine a size. Keep the two existing ranking groups and filter icons.
 - Show the municipality teaser between the collapsible description and facts.
-  Keep its credit visible and wrapping in both themes. Omit the figure and
-  credit together when the image is missing or fails. Keep the existing
-  Markdown sanitization and interpret simple legacy line breaks as newlines.
+  Overlay the wrapping credit at the bottom of the photo on hover or keyboard
+  focus in both themes. Show it by default on devices without hover. In credits
+  separated by middle dots, link the author and license names to the web URLs
+  following them. Preserve plain text and crop notes. Omit the figure and credit
+  together when the image is missing or fails. Keep the existing Markdown
+  sanitization and interpret simple legacy line breaks as newlines.
 - In an incomplete preview, match the faded unrated icon to a translated
   legend entry and label the expanded assessment. Explicitly inapplicable
   measures keep their neutral surface and explanation.

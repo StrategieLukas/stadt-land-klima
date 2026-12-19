@@ -49,17 +49,32 @@
       </div>
     </div>
 
-    <figure v-if="teaser" class="px-6 pb-4">
+    <figure v-if="teaser" class="municipality-teaser relative mx-6 mb-4 overflow-hidden rounded-xs">
       <img
         :key="teaser"
         :src="teaser"
         alt=""
         loading="lazy"
-        class="aspect-video w-full rounded-xs object-cover"
+        class="aspect-video w-full object-cover"
         @error="failedTeaser = ($event.target as HTMLImageElement).getAttribute('src')"
       />
-      <figcaption v-if="municipality.image_credits" class="mt-1 text-xs wrap-anywhere text-mid-gray">
-        {{ municipality.image_credits }}
+      <figcaption
+        v-if="credits.length"
+        :tabindex="credits.some((part) => part.href) ? undefined : 0"
+        class="absolute inset-x-0 bottom-0 max-h-full overflow-y-auto bg-black/80 px-2 py-1 text-xs wrap-anywhere text-white focus-visible:outline-2 focus-visible:-outline-offset-2 motion-safe:transition-opacity"
+      >
+        <template v-for="(part, index) in credits" :key="index">
+          <template v-if="index"> · </template>
+          <a
+            v-if="part.href"
+            :href="part.href"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-1"
+            >{{ part.label }}</a
+          >
+          <template v-else>{{ part.label }}</template>
+        </template>
       </figcaption>
     </figure>
 
@@ -195,6 +210,7 @@
 import type { Municipality, MunicipalityScore } from "~/types/components/municipality";
 
 import { cmsImageUrl } from "~/shared/webImage";
+import { imageCreditParts } from "~/utils/dataAttribution";
 import majorCity from "~/assets/images/major-city-dark.svg?raw";
 import minorCity from "~/assets/images/minor-city-dark.svg?raw";
 import MarkdownIt from "markdown-it";
@@ -236,6 +252,7 @@ const props = defineProps<{
 }>();
 
 const municipality = computed(() => props.municipality);
+const credits = computed(() => imageCreditParts(municipality.value.image_credits));
 const { clientDirectusUrl } = useRuntimeConfig().public;
 const failedTeaser = ref<string | null>(null);
 const teaser = computed(() => {
@@ -255,3 +272,12 @@ onMounted(async () => {
   );
 });
 </script>
+
+<style scoped>
+@media (hover: hover) {
+  .municipality-teaser:not(:hover):not(:focus-within) figcaption {
+    opacity: 0;
+    pointer-events: none;
+  }
+}
+</style>
