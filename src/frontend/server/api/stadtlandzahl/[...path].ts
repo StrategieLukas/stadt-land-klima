@@ -150,7 +150,12 @@ export default defineEventHandler(async (event) => {
     const key = method === "GET" ? stadtlandzahlCacheKey(upstreamPath, target, requestHeaders) : undefined;
     return { target, key };
   });
-  const deadline = performance.now() + 10_000;
+  // Cold detail tiles can build a disposable spatial index once per published municipality.
+  const detailTile =
+    /^\/api\/collections\/(?:cycleway-infrastructure|public-transport-scores)\/maps\/[^/]+\/tiles\/\d+\/\d+\/\d+\.pbf$/.test(
+      upstreamPath,
+    );
+  const deadline = performance.now() + (detailTile ? 30_000 : 10_000);
   let upstreamResponse: Response | undefined;
   let upstreamText: string | undefined;
   let responseCacheKey: string | undefined;

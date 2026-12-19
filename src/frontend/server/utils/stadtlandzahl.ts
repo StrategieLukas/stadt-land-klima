@@ -106,7 +106,7 @@ export function rewriteStadtlandzahlUrl(value: string): string {
   const upstreamPath =
     basePath && url.pathname.startsWith(`${basePath}/`) ? url.pathname.slice(basePath.length) : url.pathname;
 
-  return `${STADTLANDZAHL_PROXY_BASE}${upstreamPath}${url.search}${url.hash}`;
+  return `${STADTLANDZAHL_PROXY_BASE}${upstreamPath}${url.search}${url.hash}`.replace(/%7B(z|x|y)%7D/gi, "{$1}");
 }
 
 export function rewriteStadtlandzahlPayload<T>(value: T): T {

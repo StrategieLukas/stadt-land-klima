@@ -51,6 +51,7 @@
 
 <script setup lang="ts">
 import "maplibre-gl/dist/maplibre-gl.css";
+import { preferredMapSpec, tileMapBounds } from "~/utils/collectionMapTiles";
 import { fetchCollectionItems, isCollectionItemsUrl, type CollectionItems } from "~/utils/collectionItems";
 import mapLibreWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import { clientDiagnostic, clientFailureCategory, type ClientOperation } from "~/shared/securityLog";
@@ -99,6 +100,8 @@ let popup: import("maplibre-gl").Popup | null = null;
 let maplibregl: typeof import("maplibre-gl") | null = null;
 let densityAbortController: AbortController | null = null;
 let featureBoundsAbortController: AbortController | null = null;
+let tileRetryTimer: ReturnType<typeof setTimeout> | null = null;
+let tileRetryCount = 0;
 let densityTimer: ReturnType<typeof setTimeout> | null = null;
 let resizeObserver: ResizeObserver | null = null;
 let resizeTimer: ReturnType<typeof setTimeout> | null = null;
@@ -107,8 +110,8 @@ let didFitInitialBounds = false;
 let cleanupLayerListeners: Array<() => void> = [];
 
 const spec = computed<MapLibreRenderSpec | null>(() => {
-  const candidate = props.element.maplibre_spec ?? props.element.maplibreSpec ?? null;
-  if (!candidate || candidate.renderer !== "maplibre" || candidate.version !== 1) return null;
+  const candidate = preferredMapSpec(props.element);
+  if (!candidate) return null;
   return withAreaInSourceUrls(candidate, props.ars);
 });
 
@@ -160,6 +163,8 @@ async function renderMap() {
     }
 
     stage = "map_create";
+    const initialBounds = mapSpec.version === 2 ? tileMapBounds(mapSpec) : null;
+    const minimumZoom = initialBounds && typeof source?.minzoom === "number" ? source.minzoom : 0;
     map = new maplibregl.Map({
       container: containerRef.value,
       // MapLibre validates the complete style; component transformations retain opaque expression fields.
@@ -172,7 +177,9 @@ async function renderMap() {
       cooperativeGestures: false,
       canvasContextAttributes: { preserveDrawingBuffer: true },
       center: [10.4, 51.2],
-      zoom: 4.8,
+      zoom: Math.max(4.8, minimumZoom),
+      minZoom: minimumZoom,
+      ...(initialBounds ? { bounds: initialBounds, fitBoundsOptions: { padding: 28, maxZoom: 14 } } : {}),
     });
 
     map.addControl(new maplibregl.NavigationControl({ visualizePitch: false }), "top-right");
@@ -211,6 +218,27 @@ async function renderMap() {
 
     map.on("error", (event) => {
       if (map !== renderingMap || clientFailureCategory(event.error) === "abort") return;
+      // Retry a concurrent cold index build without downloading the entire municipality.
+      if (
+        spec.value?.version === 2 &&
+        [502, 503, 504].includes(Number(asRecord(event.error)?.status)) &&
+        tileRetryCount < 3 &&
+        !tileRetryTimer
+      ) {
+        tileRetryTimer = setTimeout(() => {
+          tileRetryTimer = null;
+          tileRetryCount += 1;
+          const featureSource = map?.getSource("features");
+          const tiles = spec.value?.sources?.features?.tiles;
+          if (
+            map === renderingMap &&
+            maplibregl &&
+            featureSource instanceof maplibregl.VectorTileSource &&
+            Array.isArray(tiles)
+          )
+            featureSource.setTiles(tiles.filter((tile): tile is string => typeof tile === "string"));
+        }, 2000);
+      }
       clientDiagnostic(
         "app.components.MapLibreRenderElement.renderMap.degraded",
         "warn",
@@ -234,6 +262,9 @@ async function renderMap() {
 function destroyMap() {
   mapReady.value = false;
   loadedFeatureCollection = null;
+  if (tileRetryTimer) clearTimeout(tileRetryTimer);
+  tileRetryTimer = null;
+  tileRetryCount = 0;
   if (densityTimer) clearTimeout(densityTimer);
   densityTimer = null;
   if (resizeTimer) clearTimeout(resizeTimer);
@@ -397,6 +428,10 @@ function buildSources(mapSpec: MapLibreRenderSpec, externalBasemapSourceIds: Set
 
     const cleanSource = themeStyleUrls(omitSourcePrivateFields(source)) as Record<string, unknown>;
 
+    if (sourceId === "features" && cleanSource.type === "vector") {
+      sources[sourceId] = cleanSource;
+      continue;
+    }
     if (sourceId === "features") {
       sources[sourceId] = {
         type: "geojson",
@@ -646,7 +681,8 @@ const tooltipFields = computed(() => {
 
 const canExport = computed(() => mapReady.value && !loading.value && !error.value);
 const resolvedFeatureApiUrl = computed(() => {
-  const url = spec.value?.sources?.features?.data;
+  const original = props.element.maplibre_spec ?? props.element.maplibreSpec;
+  const url = spec.value?.sources?.features?.data ?? original?.sources?.features?.data;
   return typeof url === "string" ? resolveUrl(url) : "";
 });
 const exportTitle = computed(() => props.exportTitle || localizedLabel(props.element.title, "Karte"));
@@ -692,10 +728,23 @@ function renderTooltipHtml(properties: Record<string, unknown>, fields: Array<{ 
 
 async function fitToFeatureData() {
   if (didFitInitialBounds || !map) return;
+  if (spec.value?.version === 2 && tileMapBounds(spec.value)) {
+    didFitInitialBounds = true;
+    return; // Constructor bounds avoid fetching a full feature list just to frame vector tiles.
+  }
   const data = await featureDataForBounds();
   const boundarySources = spec.value?.sources;
-  const destinations = boundarySources?.["connexion-target-boundaries"]?.data;
-  const origin = boundarySources?.["administrative-boundary"]?.data;
+  const resolveOutline = async (value: unknown) => {
+    if (typeof value !== "string") return value;
+    const signal = featureBoundsAbortController?.signal;
+    const response = await fetch(resolveUrl(value), signal ? { signal } : {});
+    if (!response.ok) return null;
+    return response.json() as Promise<unknown>;
+  };
+  const [destinations, origin] = await Promise.all([
+    resolveOutline(boundarySources?.["connexion-target-boundaries"]?.data),
+    resolveOutline(boundarySources?.["administrative-boundary"]?.data),
+  ]);
   // The regional links end at centers; their administrative polygons may
   // extend beyond those endpoints. Other map products keep their framing.
   const bounds = destinations ? combinedGeoJsonBounds([data, origin, destinations]) : geoJsonBounds(data);
