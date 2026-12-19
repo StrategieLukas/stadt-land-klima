@@ -7,7 +7,7 @@
         :introduction="$t('municipality.hero.locked_introduction')"
       />
       <div class="grid w-full gap-6 lg:grid-cols-3 lg:gap-8">
-        <MunicipalityLockedAssessment class="lg:col-span-2" />
+        <MunicipalityLockedAssessment :catalog-version="selectedCatalogVersion.name" class="lg:col-span-2" />
         <div class="min-w-0 lg:col-start-3 lg:row-span-3 lg:row-start-1">
           <div class="space-y-6 lg:sticky lg:top-24">
             <DetailMunicipalityQuickInfoDesktop

@@ -292,6 +292,14 @@ links. The measure title uses the standard gray page heading scale and weight.
 Keep the spacing below the whole ID and title row and wrap long names within
 the content column.
 
+Use a gray CanonicalButton in the measures hero for the selected version’s
+PDF. It opens a native document and covers the entire catalogue even when
+the list is filtered. Keep the existing spreadsheet links. The German report
+uses the SLK logo, a lime rule, linked contents and sector headings in the
+catalogue order. Keep short entries together and allow long criteria to flow
+across pages. Distinguish missing indicators from zero. See the
+[Typst template](../src/directus/extensions/endpoint-pdf-service/typst/measure_catalog.typ).
+
 ## Measure indicators
 
 The measure detail and the expanded municipality measure use one shared
@@ -456,7 +464,8 @@ separate loading-error state.
 - While an assessment is locked, keep the municipality hero, facts, public
   projects and navigation visible on phones and desktops. Use a static grey
   polar grid with a central lock and translated explanation. Keep the illustration
-  independent of the catalogue and results. Omit chart controls, ranks, scores,
+  independent of the catalogue and results. Link to the public measure catalogue
+  with only the selected version. Omit chart controls, ranks, scores,
   progress, PDF export, history, sectors and measure disclosures. Keep the
   authorized preview separate from this public view.
 - In an incomplete preview, match the faded unrated icon to a translated

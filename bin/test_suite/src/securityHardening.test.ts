@@ -1,3 +1,4 @@
+import * as measureCatalog from "../../../src/directus/extensions/endpoint-pdf-service/src/measureCatalog.ts";
 import * as municipalityLinks from "../../../src/frontend/shared/municipalityLinks.ts";
 import * as pdfComparison from "../../../src/directus/extensions/endpoint-pdf-service/src/comparison.ts";
 import * as searchDocumentContent from "../../../src/frontend/shared/searchDocumentContent.js";
@@ -529,6 +530,7 @@ test("PDF compilation passes a native kill timeout and bounded binary buffers to
     "src/directus/extensions/endpoint-pdf-service/src/index.ts",
     {
       "../../../../frontend/shared/municipalityLinks.ts": municipalityLinks,
+      "./measureCatalog.ts": measureCatalog,
       "./comparison.ts": pdfComparison,
       "./filename.ts": pdfFilename,
       "./polarChart.ts": polarChart,
@@ -1244,6 +1246,7 @@ test("PDF report data refuses unpublished/incomplete assessments and reads only 
     "src/directus/extensions/endpoint-pdf-service/src/index.ts",
     {
       "../../../../frontend/shared/municipalityLinks.ts": municipalityLinks,
+      "./measureCatalog.ts": measureCatalog,
       "./comparison.ts": pdfComparison,
       "./filename.ts": pdfFilename,
       "./polarChart.ts": polarChart,

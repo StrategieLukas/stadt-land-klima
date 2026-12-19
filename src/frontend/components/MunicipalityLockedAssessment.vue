@@ -17,9 +17,20 @@
         <path d="M100 105v6" stroke="var(--slk-surface)" stroke-width="5" stroke-linecap="round" />
       </g>
     </svg>
-    <div>
+    <div class="min-w-0">
       <h2 class="mb-2 font-heading text-h2 font-bold text-(--slk-text-strong)">{{ $t("rating.in_progress") }}</h2>
       <p class="leading-relaxed text-(--slk-text)">{{ $t("municipalities.preview_locked") }}</p>
+      <CanonicalButton
+        class="mt-4"
+        :href="`/measures?v=${encodeURIComponent(catalogVersion)}`"
+        :label="$t('measure_catalog.view', { ':version': catalogVersion })"
+        icon-slug="mdi:book-open-page-variant-outline"
+        color="gray"
+      />
     </div>
   </section>
 </template>
+
+<script setup lang="ts">
+defineProps<{ catalogVersion: string }>();
+</script>

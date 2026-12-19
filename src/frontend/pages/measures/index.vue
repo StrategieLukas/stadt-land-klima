@@ -27,6 +27,20 @@
           text-color="white"
           @click="practiceOpen = !practiceOpen"
         />
+        <PdfExportForm
+          v-if="measuresData?.catalogVersion.id === currentCatalogVersion.id && measureList.length"
+          action="/api/pdf/measure-catalog"
+          :request="{ catalogId: currentCatalogVersion.id }"
+          class="min-w-0"
+        >
+          <CanonicalButton
+            type="submit"
+            :label="$t('measure_catalog.pdf', { ':version': currentCatalogVersion.name })"
+            icon-slug="mdi:file-pdf-box"
+            color="gray"
+            text-color="white"
+          />
+        </PdfExportForm>
       </div>
     </header>
     <div id="rating-practice">

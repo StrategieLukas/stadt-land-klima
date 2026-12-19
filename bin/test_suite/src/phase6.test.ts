@@ -99,6 +99,7 @@ function load(path: string, dependencies: Row = {}, globals: Row = {}): Row {
     if (id.endsWith("/cmsValue")) return load("server/utils/cmsValue.ts");
     if (id.endsWith("/parseCms")) return load("server/utils/parseCms.ts");
     if (id.endsWith("/publicQuery")) return load("server/utils/publicQuery.ts");
+    if (id.endsWith("/pdfService")) return load("server/utils/pdfService.ts", dependencies, globals);
     if (id.endsWith("/pdfResponse")) return load("server/utils/pdfResponse.ts");
     throw new Error("Unexpected import in " + path + ": " + id);
   };
@@ -1118,6 +1119,47 @@ test("newsletter normalizes provider URLs, validates acknowledgement and hides p
   await assert.rejects(handler(event), { statusCode: 503 });
 });
 
+test("catalogue PDF accepts only a catalogue ID and forwards no caller content or ratings", async () => {
+  const catalogId = "11111111-1111-4111-8111-111111111111";
+  const calls: Row[] = [];
+  let allowed = true;
+  let output = "%PDF-fixture";
+  const handler = load(
+    "server/api/pdf/measure-catalog.post.ts",
+    {
+      "#imports": {
+        useRuntimeConfig: () => ({ directusServerUrl: "https://cms.example", directusFrontendServerToken: "secret" }),
+      },
+      "../../utils/rateLimit": {
+        rateLimit: async (_event: unknown, key: string) => {
+          assert.equal(key, "measure-catalog-pdf");
+          return allowed;
+        },
+      },
+    },
+    {
+      fetch: async (url: string, options: Row) => {
+        calls.push({ url, options });
+        return new Response(output);
+      },
+    },
+  ).default;
+  for (const body of [{}, { catalogId: "../other" }, { catalogId, slug: "city" }, { catalogId, ratings: [] }])
+    await assert.rejects(handler({ body }), { statusCode: 400 });
+  assert.equal(calls.length, 0);
+  const pdf = await handler({ body: { request: JSON.stringify({ catalogId }) } });
+  assert.equal(pdf.toString(), output);
+  assert.equal(calls[0].url, `https://cms.example/pdf-service/measure-catalog/${catalogId}`);
+  assert.equal(calls[0].options.body, "{}");
+  assert.equal(calls[0].options.headers.Authorization, "Bearer secret");
+  assert.equal(calls[0].options.redirect, "error");
+  output = "internal error page";
+  await assert.rejects(handler({ body: { catalogId } }), { statusCode: 502 });
+  allowed = false;
+  await assert.rejects(handler({ body: { catalogId } }), { statusCode: 429 });
+  assert.equal(calls.length, 2);
+});
+
 test("PDF proxy accepts legacy redundant slug, rejects mismatches and never reflects upstream errors", async () => {
   let writes = 0;
   let upstreamOk = true;
@@ -1136,14 +1178,14 @@ test("PDF proxy accepts legacy redundant slug, rejects mismatches and never refl
           status: 502,
           headers: { get: () => null },
           text: async () => "private-upstream-body",
-          arrayBuffer: async () => new TextEncoder().encode("%PDF").buffer,
+          arrayBuffer: async () => new TextEncoder().encode("%PDF-fixture").buffer,
         };
       },
       TextEncoder,
     },
   ).default;
   const response = await handler({ params: { slug: "city" }, body: { slug: "city", catalogVersion: "v2026" } });
-  assert.equal(response.toString(), "%PDF");
+  assert.equal(response.toString(), "%PDF-fixture");
   await assert.rejects(handler({ params: { slug: "city" }, body: { slug: "other", catalogVersion: "v2026" } }), {
     statusCode: 400,
   });
@@ -1151,7 +1193,7 @@ test("PDF proxy accepts legacy redundant slug, rejects mismatches and never refl
     params: { slug: "city" },
     body: { request: JSON.stringify({ slug: "city", catalogVersion: "v2026" }) },
   });
-  assert.equal(formResponse.toString(), "%PDF");
+  assert.equal(formResponse.toString(), "%PDF-fixture");
   assert.equal(writes, 2);
   upstreamOk = false;
   await assert.rejects(
