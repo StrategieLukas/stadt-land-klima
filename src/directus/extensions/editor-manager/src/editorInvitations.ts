@@ -43,7 +43,7 @@ export default ({ filter }: RegisterFunctions, { services, getSchema, logger }: 
     const sender = await new services.UsersService(options).readOne(actor.user, {
       fields: ["first_name", "last_name"],
     });
-    const user = await createLocalteamUser(services, options, { email }, "LokalteamMitglied", localteamId);
+    const user = await createLocalteamUser(services, options, { email }, localteamId);
     await sendLocalteamInvitation(services, options, {
       email,
       url: user.inviteUrl(),

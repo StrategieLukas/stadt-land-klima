@@ -485,12 +485,12 @@ export async function runRegisterLocalteamFlow(
     newUserId = user.id;
     assertEqual(user.status, "active", "Register localteam must create an active Directus user");
     assertEqual(user.verified, false, "Register localteam user must start unverified");
-    assertEqual(roleName(user), "LokalteamAdmin", "Register localteam user must be a LokalteamAdmin");
+    assertEqual(roleName(user), "LokalteamMitglied", "Register localteam user must be a LokalteamMitglied");
     assert(user.role, "Register localteam user must have a role assigned");
     assertEqual(
       roleId(user),
-      fixture.roles.get("LokalteamAdmin")?.id ?? null,
-      "Register localteam user must receive the current LokalteamAdmin role id",
+      fixture.roles.get("LokalteamMitglied")?.id ?? null,
+      "Register localteam user must receive the current LokalteamMitglied role id",
     );
     assertEqual(user.first_name, "Automated", "Register localteam user must keep the first name");
     assertEqual(user.last_name, "Register", "Register localteam user must keep the last name");
@@ -796,7 +796,7 @@ export async function runRegisterLocalteamFlow(
   });
 
   await runner.step("Register localteam: started current rating is shown as in progress", async () => {
-    const { municipality } = await createExistingLocalteamFixture(
+    const { localteam, municipality } = await createExistingLocalteamFixture(
       fixture,
       inProgressMunicipalityName,
       inProgressArs,
@@ -807,8 +807,31 @@ export async function runRegisterLocalteamFlow(
       async () => readCurrentBackendScore(fixture.admin, municipality.id) ?? false,
       { timeoutMs: 30_000 },
     );
-    await fixture.admin.updateItem<MunicipalityScore>("municipality_scores", score.id, {
-      percentage_rated: 25,
+    // Initialization can overwrite a synthetic percentage. Exercise the same
+    // rating and recalculation path as a real team starting its assessment.
+    const rating = await waitFor(
+      "initial current rating",
+      async () => {
+        const [row] = await fixture.admin.readItems<{ id: string }>("ratings_measures", {
+          filter: {
+            localteam_id: { _eq: localteam.id },
+            measure_id: { catalog_version: { _eq: relationId(score.catalog_version) }, status: { _eq: "published" } },
+          },
+          fields: ["id"],
+          limit: 1,
+        });
+        return row ?? false;
+      },
+      { timeoutMs: 45_000 },
+    );
+    await fixture.admin.updateItem("ratings_measures", rating.id, {
+      applicable: true,
+      rating: "1",
+      status: "published",
+    });
+    await waitFor("unpublished score reflects the first rating", async () => {
+      const row = await fixture.admin.readItem<MunicipalityScore>("municipality_scores", score.id);
+      return !row.published && Number(row.percentage_rated) > 0;
     });
 
     const context = await newContext(browser);

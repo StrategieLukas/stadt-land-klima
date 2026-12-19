@@ -98,7 +98,7 @@ export default {
           const existing = linked[0];
           if (existing?.localteam_id) {
             const team = existing.localteam_id;
-            const user = await createLocalteamUser(services, options, userData, "LokalteamMitglied", team);
+            const user = await createLocalteamUser(services, options, userData, team);
             await new services.ItemsService("editors", options).createOne(
               { user_id: user.id, localteam_id: team },
               { emitEvents: false },
@@ -111,7 +111,7 @@ export default {
             return { userId: user.id, team, name: existing.name, newMunicipality: null };
           }
 
-          const user = await createLocalteamUser(services, options, userData, "LokalteamAdmin");
+          const user = await createLocalteamUser(services, options, userData);
           const team = await new services.ItemsService("localteams", options).createOne(
             {
               name: `Stadt.Land.Klima! ${municipalityName}`,

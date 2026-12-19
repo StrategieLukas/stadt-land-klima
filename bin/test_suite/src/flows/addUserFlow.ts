@@ -362,6 +362,30 @@ export async function runAddUserFlow(runner: TestRunner, fixture: TestFixture, b
     }
   });
 
+  await runner.step("Add user: deleting the administrator transfers responsibility without verification", async () => {
+    assert(hiddenLocalteamId, "Hidden team setup did not run");
+    const { admin } = fixture;
+    const owner = await fixture.createMemberForTeam(hiddenLocalteamId, "outgoing");
+    const successor = await fixture.createMemberForTeam(hiddenLocalteamId, "successor");
+    await admin.updateUser(owner.id, { verified: true });
+    await admin.updateItem("localteams", hiddenLocalteamId, { admin_id: owner.id });
+    const designation = async () =>
+      (await admin.readItem<{ admin_id: string | null }>("localteams", hiddenLocalteamId!, ["admin_id"])).admin_id;
+    await rejects(successor.client.deleteUser(owner.id), /403/);
+    assertEqual(await designation(), owner.id, "A rejected deletion cannot transfer leadership");
+    await admin.deleteUser(owner.id);
+    assertEqual(await designation(), successor.id, "Latest login succeeds the deleted administrator");
+    const user = await admin.request<{ verified: boolean; role: { name: string } }>("GET", "/users/" + successor.id, {
+      query: { fields: "verified,role.name" },
+    });
+    assertEqual(user.verified, false, "Verification must not transfer");
+    assertEqual(user.role.name, "LokalteamMitglied", "Succession preserves the primary role");
+    await rejects(
+      successor.client.createItem("editors", { invite_email: fixture.invitedEmail, localteam_id: hiddenLocalteamId }),
+      /403/,
+    );
+  });
+
   runner.addManualCheck(
     "add_user_flows",
     `Verify an invitation email to ${fixture.invitedEmail} with subject "Willkommen bei Stadt.Land.Klima!" and an accept-invite link for the Directus backend ${fixture.config.backendUrl}.`,
