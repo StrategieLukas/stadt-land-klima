@@ -75,15 +75,23 @@ export function directusRuntimeConfigProbe(root = "/directus") {
   return `
     const {createRequire}=await import('node:module');
     const {existsSync}=await import('node:fs');
-    const {join}=await import('node:path');
+    const {dirname,join}=await import('node:path');
+    const {pathToFileURL}=await import('node:url');
     const root=${JSON.stringify(root)};
     if(existsSync(join(root,'.env'))) throw Error('Directus must not autoload a second .env file');
     const require=createRequire(join(root,'package.json'));
-    const api=createRequire(require.resolve('@directus/api/package.json'));
+    const manifest=require.resolve('@directus/api/package.json');
+    const api=createRequire(manifest);
     const env=api('@directus/env').useEnv();
     const flags=['CACHE_ENABLED','TUS_ENABLED','WEBSOCKETS_ENABLED','MCP_ENABLED'];
     const unsafe=flags.filter(key=>env[key]!==false);
     if(unsafe.length) throw Error('Effective Directus protections are not disabled: '+unsafe.join(','));
+    // Construct the shared transport without verifying the connection or sending mail.
+    const {default:getMailer}=await import(pathToFileURL(join(dirname(manifest),'dist/mailer.js')).href);
+    const mode=getMailer()?.slkSendMode;
+    if(mode!=='simulated' && !(mode==='live' && process.env.SLK_DEPLOYMENT_TARGET==='production'))
+      throw Error('Missing or unsafe Directus mail guard');
+    console.log('Effective Directus mail mode: '+mode);
     console.log('Effective Directus cache, TUS, WebSocket and MCP protections verified.');
   `;
 }

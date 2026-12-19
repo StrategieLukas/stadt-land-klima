@@ -17,7 +17,7 @@ export default defineEventHandler(async (event) => {
   const token = config.listmonkApiToken as string | undefined;
   const defaultListId = config.listmonkListId as string | undefined;
 
-  if (!endpoint || !username || !token) {
+  if (!endpoint || !username || !token || !config.directusServerUrl || !config.directusFrontendServerToken) {
     requestLog(event, "error", "nuxt.newsletter.configuration_failed", {
       outcome: "failed",
       failureKind: "configuration",
@@ -72,28 +72,22 @@ export default defineEventHandler(async (event) => {
     return list.uuid;
   });
 
-  // Use the public subscription endpoint — handles double opt-in and sends confirmation mail
+  // Never call a provider signup API. Only Directus can prepare the opt-in
+  // link and deliver it through the deployment's guarded mail transport.
   try {
-    const response = await $fetch<unknown>(`${endpoint}/api/public/subscription`, {
+    const cms = config.directusServerUrl.replace(/\/+$/, "");
+    const response = await $fetch<unknown>(`${cms}/consent/newsletter/website`, {
       method: "POST",
       redirect: "error",
       retry: 0,
-      timeout: 10_000,
-      headers: { "Content-Type": "application/json" },
-      body: {
-        email: email.trim(),
-        name: name?.trim() || email.trim(),
-        list_uuids: listUuids,
-      },
+      timeout: 45_000,
+      headers: { Authorization: `Bearer ${config.directusFrontendServerToken}` },
+      body: { email: email.trim(), name: name?.trim(), listUuids, useDefault: !listIds },
     });
-    // A negative acknowledgement proves neither delivery nor existing membership.
-    z.object({ data: z.union([z.literal(true), z.object({ has_optin: z.literal(true) })]) }).parse(response);
+    z.strictObject({ success: z.literal(true) }).parse(response);
   } catch (err: unknown) {
     const status = requestErrorStatus(err);
-    if (status === 409) {
-      requestLog(event, "info", "nuxt.newsletter.subscription_unchanged", { outcome: "success" });
-      return { success: true, alreadySubscribed: true };
-    }
+    if (status === 429) throw createError({ statusCode: 429, statusMessage: "Too many requests" });
     if (status === 400 || status === 422) {
       requestLog(event, "warn", "nuxt.newsletter.subscription_rejected", { status, outcome: "rejected" });
       throw createError({ statusCode: 422, statusMessage: "Subscription rejected" });

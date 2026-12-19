@@ -599,6 +599,15 @@ tables must never be repaired by resetting credentials or skipping migrations.
 Only initial administrator creation may use the configured CLI token when no
 explicit `ADMIN_TOKEN` exists. Refuse weak/example initial tokens; never apply
 this fallback to an existing user.
+
+All application mail goes through the source-verified Directus 11.17.4 transport
+guard in `podman/directus/security-patches/mail-patches.ts`. The mailer applies
+[the delivery mode](README.md#outbound-email) after filters and independently
+checks the compiled envelope. Only explicit live production can retain recipients.
+Nuxt and the CMS consent panel use this same decision before preparing newsletter
+links. Listmonk owns membership state. Never use its provider-sent confirmations
+from the application. Simulated requests create no real subscriber or consent link.
+
 Development mail uses a local sendmail logger, pinned through the mounted-env launcher
 and a private empty Directus file configuration; production mail transport and
 stored SMTP credentials are preserved. Directus container liveness uses the

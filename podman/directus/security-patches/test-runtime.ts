@@ -253,6 +253,98 @@ await check("legacy PNGs use the requested resize and derivative cache key after
   await assert.rejects(inspect({ width: 960 }));
 });
 
+await check("Directus confines simulated headers and SMTP envelope after filters, including native mail", async () => {
+  const sink = "accounts+staging@stadt-land-klima.de";
+  const production = {
+    SLK_ENV: "production",
+    SLK_DEPLOYMENT_TARGET: "production",
+    PUBLIC_URL: "https://www.stadt-land-klima.de/directus",
+    SMTP_SEND_MODE: "live",
+  };
+  const env = { EMAIL_TRANSPORT: "smtp", EMAIL_FROM: "system@example.net", EMAIL_TEMPLATES_PATH: "." };
+  const options = {
+    to: ["one@example.org", { name: "Two", address: "two@example.org" }],
+    cc: "copy@example.org",
+    bcc: "blind@example.org",
+    replyTo: "reply@example.org",
+    sender: "sender@example.org",
+    from: "untrusted@example.org",
+    envelope: { from: "return@example.org", to: ["hidden@example.org"] },
+    headers: {
+      "Resent-To": "resent@example.org",
+      Bcc: "other@example.org",
+      "Disposition-Notification-To": "read@example.org",
+    },
+    subject: "Private notification",
+    html: "<p>Body</p>",
+    attachments: [{ filename: "example.txt", content: "attached" }],
+  };
+  for (const overrides of [
+    { SMTP_SEND_MODE: "simulated" },
+    { SMTP_SEND_MODE: undefined },
+    { SMTP_SEND_MODE: "LIVE" },
+    { SLK_DEPLOYMENT_TARGET: "staging" },
+    { SLK_DEPLOYMENT_TARGET: "future" },
+    { SLK_DEPLOYMENT_TARGET: undefined },
+    { SLK_ENV: "development" },
+    { PUBLIC_URL: "https://stadt-land-klima.de.example.org" },
+    { PUBLIC_URL: "invalid" },
+    { PUBLIC_URL: "blob:https://stadt-land-klima.de/uuid" },
+    {},
+  ]) {
+    const live = !Object.keys(overrides).length;
+    // The only available transport is an in-memory MIME buffer, even for live mode.
+    const { default: getMailer } = load("dist/mailer.js", {
+      createRequire,
+      useEnv: () => env,
+      process: { env: { ...production, ...overrides } },
+      getConfigFromEnv: () => ({}),
+      nodemailer: { createTransport: () => api("nodemailer").createTransport({ streamTransport: true, buffer: true }) },
+    });
+    const { MailService } = load("dist/services/mail/index.js", {
+      useEnv: () => env,
+      path,
+      fileURLToPath,
+      Liquid: class {},
+      database_default: () => ({}),
+      useEmailRateLimiterQueue: async () => {},
+      isObject: () => false,
+      getMailer,
+      emitter_default: { emitFilter: async () => structuredClone(options) },
+    });
+    const service = new MailService({ schema: {} });
+    assert.equal(service.mailer.slkSendMode, live ? "live" : "simulated");
+    const result = await service.send({ html: options.html }, { defaultTemplateData: { projectName: "SLK" } });
+    const mime = result.message.toString();
+    assert.match(mime, /Private notification/);
+    assert.match(mime, /<p>Body<\/p>/);
+    assert.match(mime, /example\.txt/);
+    if (live) {
+      assert.deepEqual(result.envelope.to, ["hidden@example.org"]);
+      assert.match(mime, /copy@example.org/);
+      assert.match(mime, /reply@example.org/);
+    } else {
+      assert.deepEqual(result.envelope.to, [sink]);
+      assert.equal(result.envelope.from, env.EMAIL_FROM);
+      assert.ok(mime.includes("To: " + sink) && mime.includes("Reply-To: " + sink));
+      assert.doesNotMatch(mime, /^(Cc|Bcc|Resent-To|Disposition-Notification-To|Sender):/im);
+      assert.doesNotMatch(mime, /@example\.org/);
+      const raw = await getMailer().sendMail({ ...options, raw: "To: raw@example.org\r\n\r\nraw" });
+      assert.deepEqual(raw.envelope.to, [sink]);
+      assert.doesNotMatch(raw.message.toString(), /raw@example/);
+      const blind = await getMailer().sendMail({ bcc: ["one@example.org", "two@example.org"] });
+      assert.deepEqual(blind.envelope.to, [sink]);
+      await assert.rejects(getMailer().sendMail({ to: [{ address: {} }] }), /Invalid mail recipient/);
+      // A late compile plugin cannot silently add another delivery address.
+      getMailer().use("compile", (mail: { data: { envelope: { to: string[] } } }, next: () => void) => {
+        mail.data.envelope.to.push("late@example.org");
+        next();
+      });
+      await assert.rejects(getMailer().sendMail(options), /Unsafe simulated mail envelope/);
+    }
+  }
+});
+
 await check("mail flows await transport acceptance and sanitize rejected or cancelled sends", async () => {
   let accept!: (value: unknown) => void;
   let send: (message: unknown) => Promise<unknown> = () =>

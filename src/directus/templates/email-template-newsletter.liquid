@@ -1,0 +1,10 @@
+{% layout "custom-base" %} {% block content %}
+<h1>Bestätige deine Newsletter-Anmeldung</h1>
+{% if url %}
+<p>Du hast dich für den Newsletter von Stadt.Land.Klima! angemeldet. Bestätige bitte deine Auswahl, damit du den Newsletter erhältst.</p>
+<p><a class="button" href="{{ url | escape }}" rel="noopener" target="_blank">Anmeldung bestätigen</a></p>
+<p>Falls du dich nicht angemeldet hast, kannst du diese E-Mail ignorieren.</p>
+{% else %}
+<p>Simulierter Versand. Diese Nachricht enthält keinen Bestätigungslink und ändert kein Abonnement.</p>
+{% endif %}
+{% endblock %}

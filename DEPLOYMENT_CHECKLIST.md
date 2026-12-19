@@ -83,6 +83,13 @@ in staging's private frontend dotenv or release host configuration, including wh
 automatic worker provisioning. Use `future` for preview hosts. Development always disables
 background generation. If needed, rehearse/apply the restricted database-role cutover from README.
 
+Before releasing the [outbound email guard](README.md#outbound-email), confirm
+the private Directus setting `SMTP_SEND_MODE=simulated` on staging and
+`SMTP_SEND_MODE=live` for intended production delivery. Verify deployment identity,
+canonical CMS URL, restricted staging mailbox access and Listmonk permissions.
+Release the rebuilt Directus runtime, extension, template and Nuxt together.
+Check configuration and offline test results without sending a message.
+
 ## Caddy and runtime verification
 
 For routine production updates, complete [production Caddy acceptance](docs/PRODUCTION_UPDATE.md#production-caddy-acceptance)

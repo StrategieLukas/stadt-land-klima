@@ -1,22 +1,26 @@
 import { assert } from "./assert.js";
 import { waitFor } from "./wait.js";
 
-/** Optional SMTP capture for development runs; never fetches a production inbox. */
+const started = Date.now();
+const inspected = new Set<string>();
+
+/** Optional, isolated Mailpit only. The guard deliberately removes original recipients. */
 export async function capturedMail(
   subject: string,
-  recipient?: string,
   containing?: string,
-): Promise<{ HTML: string; Text: string }> {
-  const base = process.env.TEST_MAILPIT_URL?.replace(/\/+$/, "");
-  assert(base, "TEST_MAILPIT_URL is required for SMTP capture checks");
+  base = process.env.TEST_MAILPIT_URL?.replace(/\/+$/, ""),
+): Promise<{ HTML: string; Text: string; Subject: string }> {
+  assert(base && ["localhost", "127.0.0.1"].includes(new URL(base).hostname), "Mail capture must be local");
   const message = await waitFor("matching message in the test SMTP capture", async () => {
-    const response = await fetch(`${base}/api/v1/messages?limit=200`);
+    const response = await fetch(`${base}/api/v1/messages?limit=200`, { redirect: "error" });
     assert(response.ok, "Test SMTP capture must be reachable");
     const data = (await response.json()) as {
       messages: Array<{
         ID: string;
+        Created: string;
         Subject: string;
         To?: Array<{ Address: string }>;
+        Cc?: Array<{ Address: string }>;
         Bcc?: Array<{ Address: string }>;
         Snippet?: string;
       }>;
@@ -24,11 +28,20 @@ export async function capturedMail(
     return data.messages.find(
       (item) =>
         item.Subject === subject &&
-        (!containing || item.Snippet?.includes(containing)) &&
-        (!recipient || [...(item.To ?? []), ...(item.Bcc ?? [])].some((address) => address.Address === recipient)),
+        Date.parse(item.Created) >= started &&
+        !inspected.has(item.ID) &&
+        (!containing || item.Snippet?.includes(containing)),
     );
   });
-  const response = await fetch(`${base}/api/v1/message/${encodeURIComponent(message.ID)}`);
+  assert(
+    message.To?.length === 1 &&
+      message.To[0]?.Address === "accounts+staging@stadt-land-klima.de" &&
+      !message.Cc?.length &&
+      !message.Bcc?.length,
+    "Only the simulation mailbox may receive captured mail",
+  );
+  inspected.add(message.ID);
+  const response = await fetch(`${base}/api/v1/message/${encodeURIComponent(message.ID)}`, { redirect: "error" });
   assert(response.ok, "Captured mail content must be readable");
-  return (await response.json()) as { HTML: string; Text: string };
+  return response.json();
 }

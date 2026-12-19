@@ -223,6 +223,31 @@ timeouts, native/deployed limitations and report handling. The existing
 CMS fixture suite is writable and requires disposable data. The `ready` runner
 executes the development suite's unit and live halves once each.
 
+## Outbound email
+
+Set `SMTP_SEND_MODE` in the private **Directus** dotenv and recreate Directus
+after changes. Build and release the patched runtime, CMS extensions, templates
+and frontend together. No change to a running host follows from editing the example.
+
+| Mode                  | Effective delivery                                                                                                                                                                                                                                  |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `simulated` (default) | One envelope recipient, To and Reply-To at `accounts+staging@stadt-land-klima.de`. Original Cc, Bcc, sender overrides, custom headers, raw MIME and recipient overrides are discarded. The configured sender, subject, body and attachments remain. |
+| `live`                | Original delivery only with `SLK_ENV=production`, locked `SLK_DEPLOYMENT_TARGET=production` and Directus `PUBLIC_URL` on the HTTPS origin of `stadt-land-klima.de` or `www.stadt-land-klima.de`.                                                    |
+
+Missing, invalid or mismatched settings simulate. Explicitly provision `live`
+before a production rollout that needs real delivery. Set `simulated` on staging
+even though the staging target forces simulation. Development keeps its pinned
+local logger. SMTP simulation still sends real content to the staging mailbox,
+including reset links, personal data and attachments. Restrict its readers, avoid
+forwarding or automatic replies and keep retention short. Manual mail-client
+links and campaigns sent independently by external systems are outside this gate.
+
+The pinned [mailer patch](podman/directus/security-patches/mail-patches.ts)
+runs after Directus email filters and checks the compiled envelope before
+transport. Verify offline with `./bin/slk check ready --only image.audit --output brief`
+and the newsletter tests. The container audit reports the effective mode
+without sending mail. Never send test email to verify routing.
+
 ## Newsletter runtime configuration
 
 The frontend's private runtime dotenv must provide `LISTMONK_ENDPOINT`,
@@ -241,30 +266,35 @@ do not replace an existing private dotenv with the empty example during deployme
 Run diagnostic commands through the runtime environment loader: a bare container
 `exec` does not inherit the mounted dotenv values loaded by the server process.
 
-The website accepts the legacy `data: true` or Listmonk 6's positive
-`data: { has_optin: true }`. A negative acknowledgement cannot establish
-whether someone already subscribes or a message was sent.
+Nuxt resolves allowed list UUIDs with read-only credentials. It sends a
+validated request to `POST /consent/newsletter/website` using the private
+Frontend-Server identity. Only Directus can prepare and mail a confirmation.
+A successful public request discloses no subscription or suppression status.
 
 ### Directus newsletter management
 
 Set the same four `LISTMONK_*` keys in the private **Directus** runtime dotenv.
-Use the HTTPS base URL without `/api`, the numeric ID of the intended active
-public double opt-in list and a dedicated API user. Keep Nuxt's credentials
-read-only. In Listmonk enable both the public subscription page
-(`app.enable_public_subscription_page`) and confirmation emails
-(`app.send_optin_confirmation`). For Listmonk 6.2, allow
-subscriber lookup across lists (`subscribers:get_all` with full list visibility)
-and `subscribers:manage` with list management restricted to the intended list.
-The subscriber lookup must see people who have only joined other lists. No SQL
-query permission is needed. Exclude query strings from provider and proxy logs
-because the lookup searches for the account address.
+Use the public-facing HTTPS base URL without `/api`, an active public double
+opt-in default and a dedicated API user. Keep Nuxt's credentials read-only.
+For Listmonk 6.2, allow subscriber lookup across lists (`subscribers:get_all`
+with full list visibility), list reads, and `subscribers:manage` with management
+restricted to the intended lists. No SQL query permission is needed. Exclude
+addresses, query strings and confirmation URLs from provider and proxy logs.
+
+Live signup uses [Listmonk subscriber management](https://listmonk.app/docs/apis/subscribers/)
+without invoking its public subscription or resend APIs. A new subscriber is
+created with **zero lists** and automatic opt-in email suppressed. A separate
+bulk operation adds only unconfirmed memberships. Directus verifies those
+memberships and sends the [list-specific confirmation link](https://github.com/knadh/listmonk/blob/v6.2.0/cmd/subscribers.go)
+through `MailService`. Keep the confirmation page enabled for an explicit click.
+Review this contract before any Listmonk upgrade. In simulation the CMS skips
+subscriber operations and sends a preview without a usable link. Pending status
+is transient and withdrawal is unavailable.
 
 Import the schema including `newsletter_requests` and restart Directus with
 the configured environment. Without it, terms acceptance still works and the
-newsletter panel reports an unavailable service. Use an isolated test provider
-and an explicitly approved test recipient outside production. Verify signup,
-confirmation, refresh, withdrawal and receipt of the actual email separately.
-See [newsletter operations](docs/COMPLIANCE_OPERATIONS.md#newsletter-management)
+newsletter panel reports an unavailable service. Use an isolated provider
+outside production. See [newsletter operations](docs/COMPLIANCE_OPERATIONS.md#newsletter-management)
 and [failure logs](docs/CENTRAL_LOGGING.md#newsletter-synchronisation).
 
 ## Local-team registration mail
