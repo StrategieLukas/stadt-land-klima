@@ -2,6 +2,7 @@ import { coalescePublicRead } from "./coalescePublicRead";
 import { cmsRows } from "~/server/utils/cmsValue";
 import { z } from "zod";
 import { CatalogSchema, type Catalog } from "~/shared/contracts/search";
+import { municipalitySize } from "~/shared/municipalityClassification";
 import { CONTENT_LOCALE_QUERY } from "~/shared/contentTranslation";
 import {
   MunicipalityIdentitySchema,
@@ -315,6 +316,10 @@ export async function loadMunicipalityPageData(
         a.measure.measure_id.localeCompare(b.measure.measure_id, undefined, { numeric: true }),
     );
   }
+  const detail = parseCms(MunicipalityDetailSchema, {
+    ...(details[0] ?? municipality),
+    localteam_id: safeIdentity.localteam_id,
+  });
   return parseCms(MunicipalityPageSchema, {
     ...result,
     directusData: {
@@ -325,12 +330,7 @@ export async function loadMunicipalityPageData(
           .filter((change) => ratedIds.has(change.measure) && change.before !== change.after)
           .slice(0, 10),
         catalog_version: selectedCatalogVersion,
-        municipality: {
-          ...parseCms(MunicipalityDetailSchema, {
-            ...(details[0] ?? municipality),
-            localteam_id: safeIdentity.localteam_id,
-          }),
-        },
+        municipality: { ...detail, size_class: municipalitySize(detail.population) },
       },
       sectors: sectorsForMeasures(safeMeasures),
       ratingsBySector: Object.fromEntries(ratingsBySector),

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { municipalitySizes } from "../municipalityClassification";
 import { SectorSchema, SectorSlugSchema } from "./sectors";
 import { CatalogSchema } from "./search";
 import { NullableTextSchema, AssetSchema } from "./content";
@@ -123,7 +124,7 @@ export const MunicipalityPageSchema = z.object({
       assessedAt: z.iso.datetime({ offset: true }).nullable().optional(),
       changes: z.array(RatingChangeSchema).max(10).optional(),
       catalog_version: CatalogSchema,
-      municipality: MunicipalityDetailSchema,
+      municipality: MunicipalityDetailSchema.extend({ size_class: z.enum(municipalitySizes).nullable() }),
     }).optional(),
     sectors: z.array(SectorSchema).default([]).optional(),
     ratingsBySector: z.record(SectorSlugSchema, z.array(RatingSchema.extend({ measure: MeasureSchema }))).optional(),

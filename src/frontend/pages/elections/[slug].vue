@@ -51,7 +51,10 @@ if (selected?.directusData) {
 }
 
 // Set title
-const title = ref(directusData?.value?.municipalityScore?.municipality?.name ?? "404");
+const seoText = useSeoText();
+const title = [seoText("seo.preview.guide"), directusData.value?.municipalityScore?.municipality?.name]
+  .filter(Boolean)
+  .join(" · ");
 usePageSeo({
   title,
 });

@@ -195,7 +195,6 @@ const title = computed(() => article.value!.title || "");
 usePageSeo({
   title,
   description: () => article.value?.abstract || article.value?.subtitle,
-  image: () => article.value?.image,
   type: "article",
 });
 </script>

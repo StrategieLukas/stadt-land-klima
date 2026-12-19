@@ -697,7 +697,6 @@ onUnmounted(() => {
 usePageSeo({
   title: () => series.value?.title,
   description: () => series.value?.introduction,
-  image: () => series.value?.cover_image,
 });
 </script>
 
