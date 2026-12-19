@@ -8,7 +8,7 @@ import { createLocalteamUser, emailAddress, sendLocalteamInvitation } from "./in
 const InvalidInvitation = createError("INVALID_LOCALTEAM_INVITATION", "Enter an email and select a localteam.", 400);
 const ForbiddenTeam = createError(
   "LOCALTEAM_ACCESS_DENIED",
-  "You can only invite members to your own localteams.",
+  "Only the verified administrator of this local team can invite members.",
   403,
 );
 const InvitationFields = z.strictObject({
@@ -27,12 +27,10 @@ export default ({ filter }: RegisterFunctions, { services, getSchema, logger }: 
     if (!input.success) throw new InvalidInvitation();
     const { invite_email: email, localteam_id: localteamId } = input.data;
 
-    if (!actor.admin) {
-      const membership = await authorizedLocalteams(event.database, actor, "invite")
-        .where("membership.localteam_id", localteamId)
-        .first();
-      if (!membership || input.data.internal_comment != null) throw new ForbiddenTeam();
-    }
+    const membership = await authorizedLocalteams(event.database, actor, "invite")
+      .where("membership.localteam_id", localteamId)
+      .first();
+    if (!membership || input.data.internal_comment != null) throw new ForbiddenTeam();
 
     const options = {
       schema: event.schema ?? (await getSchema()),

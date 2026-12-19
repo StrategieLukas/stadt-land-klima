@@ -9,6 +9,10 @@ The canonical public entry point is `/register_localteam`. Links from municipali
 
 Both actions ask for a first name, last name and email address. An optional phone number uses international format, for example `+4915112345678`. The user account holds these details. The Teammitglieder record holds the account and localteam references, the organisation and the internal comment, along with system metadata. Directus Studio uses a temporary invitation email input and resolves the displayed email from the referenced user.
 
+## Invitations in Studio
+
+The designated administrator must be an active, verified member of that team with the membership and invitation policies. Founders start unverified. An SLK administrator must verify them before they can invite colleagues. An editorial account with personal policies follows the same rule. Website visitors can still join through the public registration form.
+
 ## Email
 
 - A successful join or founding sends a signup notice to `info@stadt-land-klima.de`.

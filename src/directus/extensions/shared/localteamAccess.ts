@@ -46,7 +46,10 @@ export function authorizedLocalteams(db: Database, actor: Accountability, action
 
   teams.whereExists(grant("Lokalteam-Mitglied", "localteams", "read", "id"));
   if (action === "invite") {
-    return teams.whereExists(grant("Lokalteam-Einladung-Mitglieder", "editors", "create", "invite_email"));
+    return teams
+      .join("localteams as team", "team.id", "membership.localteam_id")
+      .where({ "team.admin_id": actor.user, "account.verified": true })
+      .whereExists(grant("Lokalteam-Einladung-Mitglieder", "editors", "create", "invite_email"));
   }
   teams.whereExists(grant("Lokalteam-Bewertung", "ratings_measures", "read", "source_documents"));
   if (action === "writeDocuments") {

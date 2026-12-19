@@ -124,6 +124,25 @@ export async function runAddUserFlow(runner: TestRunner, fixture: TestFixture, b
     deepStrictEqual(await assignments(member), before);
   });
 
+  await runner.step("Add user: only the verified designated team admin can invite", async () => {
+    const { localteamAdmin: owner, localteamMember: member, admin } = fixture;
+    const invite = (client: DirectusClient) =>
+      client.createItem("editors", {
+        invite_email: fixture.invitedEmail,
+        localteam_id: fixture.localteam.id,
+      });
+    await admin.updateUser(owner.id, { verified: false });
+    await rejects(invite(owner.client), /403/);
+    await rejects(owner.client.updateUser(owner.id, { verified: true }), /403/);
+    await admin.updateUser(member.id, { verified: true });
+    await rejects(invite(member.client), /403/);
+    await admin.updateUser(member.id, { verified: false });
+    await rejects(invite(member.client), /403/);
+    await rejects(invite(admin), /403/);
+    assertEqual(await readInvitedUser(admin, fixture.invitedEmail), undefined, "Denials must precede provisioning");
+    await admin.updateUser(owner.id, { verified: true });
+  });
+
   await runner.step("Add user: editor create screen exposes the required visible fields", async () => {
     const context = await newContext(browser);
     const page = await context.newPage();
@@ -131,8 +150,8 @@ export async function runAddUserFlow(runner: TestRunner, fixture: TestFixture, b
       await loginDirectus(
         page,
         fixture.config.backendUrl,
-        fixture.localteamMember.email,
-        fixture.localteamMember.password,
+        fixture.localteamAdmin.email,
+        fixture.localteamAdmin.password,
       );
       const text = await gotoDirectusContent(page, fixture.config.backendUrl, "editors", "+");
       assertIncludes(text, "Erstelle Teammitglied", "Editor create page must render in Directus");
@@ -145,12 +164,12 @@ export async function runAddUserFlow(runner: TestRunner, fixture: TestFixture, b
     }
   });
 
-  await runner.step("Add user: member cannot invite users to another localteam", async () => {
+  await runner.step("Add user: verified administrator cannot invite users to another localteam", async () => {
     assert(hiddenLocalteamId, "Hidden localteam setup did not run");
 
     let createError: unknown;
     try {
-      await fixture.localteamMember.client.createItem<Editor>("editors", {
+      await fixture.localteamAdmin.client.createItem<Editor>("editors", {
         invite_email: `forbidden-invite-${fixture.config.runId}@stadt-land-klima.de`,
         localteam_id: hiddenLocalteamId,
         organisation: `Forbidden Organisation ${fixture.config.runId}`,
@@ -159,7 +178,7 @@ export async function runAddUserFlow(runner: TestRunner, fixture: TestFixture, b
       createError = error;
     }
 
-    assert(createError, "LokalteamMitglied must not invite users to an unrelated localteam");
+    assert(createError, "A verified administrator must not invite users to an unrelated localteam");
     assertIncludes(String(createError), "403", "Cross-localteam invitation must return HTTP 403");
   });
 
@@ -168,7 +187,7 @@ export async function runAddUserFlow(runner: TestRunner, fixture: TestFixture, b
     async () => {
       assert(hiddenLocalteamId, "Hidden localteam setup did not run");
 
-      const editor = await fixture.localteamMember.client.createItem<Editor>("editors", {
+      const editor = await fixture.localteamAdmin.client.createItem<Editor>("editors", {
         invite_email: fixture.invitedEmail,
         localteam_id: fixture.localteam.id,
         organisation: `Automated Organisation ${fixture.config.runId}`,
@@ -203,7 +222,7 @@ export async function runAddUserFlow(runner: TestRunner, fixture: TestFixture, b
       });
       assertEqual(junctions.length, 1, "Invited user must be linked to the invited localteam exactly once");
 
-      const visibleEditors = await fixture.localteamMember.client.readItems<Editor>("editors", {
+      const visibleEditors = await fixture.localteamAdmin.client.readItems<Editor>("editors", {
         filter: { user_id: { _eq: invitedUser.id } },
         fields: ["id", "user_id.email", "localteam_id"],
         limit: 1,
@@ -216,15 +235,15 @@ export async function runAddUserFlow(runner: TestRunner, fixture: TestFixture, b
         "Email resolves from the user",
       );
       await rejects(
-        fixture.localteamMember.client.createItem("editors", {
+        fixture.localteamAdmin.client.createItem("editors", {
           invite_email: fixture.invitedEmail,
           localteam_id: fixture.localteam.id,
-          user_id: fixture.localteamMember.id,
+          user_id: fixture.localteamAdmin.id,
         }),
         /400/,
       );
       await rejects(
-        fixture.localteamMember.client.createItem("editors", {
+        fixture.localteamAdmin.client.createItem("editors", {
           invite_email: fixture.invitedEmail,
           localteam_id: fixture.localteam.id,
         }),
@@ -309,22 +328,38 @@ export async function runAddUserFlow(runner: TestRunner, fixture: TestFixture, b
     assertEqual(await visibleEmail(editor.client, fixture.localteamAdmin.id), null, "Admin email stays private");
     await rejects(invite(fixture.localteam.id), /403/);
     const revokeInvite = await fixture.grantProfilePolicy(editor, "Lokalteam-Einladung-Mitglieder");
-    await rejects(invite(hiddenLocalteamId), /403/);
-    await rejects(invite(fixture.localteam.id, { internal_comment: "Restricted" }), /403/);
-    assertEqual(await readInvitedUser(fixture.admin, email), undefined, "Denied invites must leave no account");
-    const created = await invite(fixture.localteam.id);
-    const invited = await readInvitedUser(fixture.admin, email);
-    assert(invited, "Team invite must create an account");
-    assertEqual(relationId(created.user_id), invited.id, "Invitation must link the new user");
-    assertEqual(roleName(invited), "LokalteamMitglied", "Only an ordinary member can be invited");
-    assertEqual(await visibleEmail(editor.client, invited.id), email, "Pending member invitations remain visible");
-    await revokeLocal();
     await rejects(invite(fixture.localteam.id), /403/);
-    assertEqual(await visibleEmail(member.client, editor.id), null, "Revocation must remove roster visibility");
-    assertEqual(await visibleEmail(editor.client, member.id), null, "Old sessions must lose email access");
-    await revokeInvite();
-    await fixture.admin.updateUser(invited.id, { status: "suspended" });
-    assertEqual(await visibleEmail(member.client, invited.id), null, "Suspended accounts leave the roster");
+    await fixture.admin.updateUser(editor.id, { verified: true });
+    await rejects(invite(fixture.localteam.id), /403/);
+    await fixture.admin.updateItem("localteams", fixture.localteam.id, { admin_id: editor.id });
+    try {
+      await rejects(
+        fixture.localteamAdmin.client.createItem("editors", {
+          invite_email: email,
+          localteam_id: fixture.localteam.id,
+        }),
+        /403/,
+      );
+      await rejects(invite(hiddenLocalteamId), /403/);
+      await rejects(invite(fixture.localteam.id, { internal_comment: "Restricted" }), /403/);
+      assertEqual(await readInvitedUser(fixture.admin, email), undefined, "Denied invites must leave no account");
+      const created = await invite(fixture.localteam.id);
+      const invited = await readInvitedUser(fixture.admin, email);
+      assert(invited, "Team invite must create an account");
+      assertEqual(relationId(created.user_id), invited.id, "Invitation must link the new user");
+      assertEqual(roleName(invited), "LokalteamMitglied", "Only an ordinary member can be invited");
+      assertEqual(await visibleEmail(editor.client, invited.id), email, "Pending member invitations remain visible");
+      await revokeLocal();
+      await rejects(invite(fixture.localteam.id), /403/);
+      assertEqual(await visibleEmail(member.client, editor.id), null, "Revocation must remove roster visibility");
+      assertEqual(await visibleEmail(editor.client, member.id), null, "Old sessions must lose email access");
+      await revokeInvite();
+      await fixture.admin.updateUser(invited.id, { status: "suspended" });
+      assertEqual(await visibleEmail(member.client, invited.id), null, "Suspended accounts leave the roster");
+    } finally {
+      await fixture.admin.updateItem("localteams", fixture.localteam.id, { admin_id: fixture.localteamAdmin.id });
+      await fixture.admin.updateUser(fixture.localteamAdmin.id, { verified: false });
+    }
   });
 
   runner.addManualCheck(

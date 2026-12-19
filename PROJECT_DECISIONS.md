@@ -75,7 +75,9 @@ for rollout and revocation. Administrators assign additional duties in the
 existing user profile. The editorial policy includes deletion and organisation
 management. Only the two local primary roles and the editorial primary role
 are eligible for non-administrator team invitations and private rating documents.
-Each requires a current membership and the relevant local policies. The startup
+Each requires a current membership and the relevant local policies.
+Studio invitations additionally require the team’s designated administrator
+and manual account verification. Public self-registration stays separate. The startup
 check accepts sensitive personal membership and invitation rules only for the
 editorial primary role and compares them with the checked-in policy definitions.
 
