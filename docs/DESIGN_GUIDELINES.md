@@ -332,9 +332,11 @@ Reference: [thesis listing](../src/frontend/pages/abschlussarbeiten/index.vue).
 
 ## Data product availability
 
-For a checked no-data summary, keep the product title and show the localized
-no-data message in the reserved space. Avoid presenting a zero, an endless
-loading state or an empty comparison chart. A valid aggregate remains useful
+For a checked no-data summary or a regional transport area without connections,
+replace the entire detail layout with a compact, responsive strip. Keep the
+product title, a short description, the area name and a localized report action
+that opens the contact form with the product and area filled in. Do not mount
+empty charts, maps or their placeholders. Keep valid zero values visible. A valid aggregate remains useful
 when a comparison is absent. Malformed or unavailable responses retain a
 separate loading-error state.
 

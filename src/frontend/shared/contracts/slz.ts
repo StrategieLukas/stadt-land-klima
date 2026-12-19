@@ -46,6 +46,7 @@ export const RenderElementSchema = z
     description: labels.optional(),
     vegalite_spec: z.record(z.string(), z.unknown()).nullable().default(null),
     maplibre_spec: mapLibre.nullable().optional(),
+    maplibre_tile_spec: mapLibre.nullable().optional(),
     maplibreSpec: mapLibre.nullable().optional(),
     field: z.string().optional(),
     unit: labels.optional(),

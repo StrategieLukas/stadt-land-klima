@@ -6,9 +6,13 @@
       <span class="text-sm text-gray-500">{{ $t("generic.loading") }}</span>
     </div>
 
-    <div v-else-if="summary?.status === 'no_data'" role="status" class="px-4 py-8 text-center text-sm text-gray">
-      {{ $t("generic.no_data") }}
-    </div>
+    <DataProductUnavailable
+      v-else-if="hasNoProductData(collection.id, summary)"
+      :collection="collection"
+      :collection-id="collection.id"
+      :ars="ars"
+      :area-name="municipalityName"
+    />
 
     <template v-else>
       <!-- Summary failure does not invalidate independent charts. -->
@@ -162,7 +166,7 @@ import type { GeoJsonObject } from "geojson";
 import type { Area } from "~/shared/contracts/search";
 
 import { ref, computed, onMounted, watch } from "vue";
-import { hasMapVisual, mapLibreSpec } from "~/utils/dataProducts";
+import { hasMapVisual, hasNoProductData, mapLibreSpec } from "~/utils/dataProducts";
 
 const props = defineProps({
   collection: {
@@ -372,7 +376,7 @@ watch(
 );
 
 onMounted(async () => {
-  if (props.initialSummary === undefined || props.initialSummary?.status === "no_data") return;
+  if (props.initialSummary === undefined || hasNoProductData(props.collection.id, props.initialSummary)) return;
   try {
     pipeline.value = PipelineSchema.parse(
       await $fetch(`${props.baseUrl}/api/collections/${props.collection.id}/pipeline/`, { timeout: 8000, retry: 0 }),

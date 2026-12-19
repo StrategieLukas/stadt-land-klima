@@ -4,10 +4,21 @@ import { cloneVisualization, asRecord } from "../shared/visualization";
 import type {
   Collection,
   CollectionCoverImage,
+  CollectionSummary,
   MapLibreRenderSpec,
   RenderElement,
   SummaryAggregate,
 } from "../types/slz-api";
+
+/** Only a checked absence can replace the product. Connections without a valid mean still have map data. */
+export function hasNoProductData(id: string, summary: CollectionSummary | null | undefined): boolean {
+  if (summary?.status === "no_data") return true;
+  return (
+    id === "regional-transport-score" &&
+    summary?.aggregate?.connection_count === 0 &&
+    summary.aggregate.mean_travel_time_minutes === null
+  );
+}
 
 export const DATA_PRODUCT_SECTOR_COLORS: Record<string, string> = {
   energy: "#F59E0B",

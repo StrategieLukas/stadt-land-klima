@@ -260,15 +260,18 @@ test("the actual MapLibre component validates its constructed style before creat
   const helpers = await import("../../../src/frontend/shared/visualization.js");
   const safety = await import("../../../src/frontend/shared/visualizationSafety.js");
   const collectionItems = await import("../../../src/frontend/utils/collectionItems.js");
-  for (const [invalid, dark] of [
-    [false, false],
-    [false, true],
-    [true, false],
+  for (const [invalid, dark, tiled] of [
+    [false, false, false],
+    [false, true, false],
+    [true, false, false],
+    [false, false, true],
+    [false, true, true],
   ]) {
     const created: State[] = [];
     let workerUrl = "";
     const module = { exports: {} as State };
     const mapModule = {
+      addProtocol() {},
       setWorkerUrl(url: string) {
         workerUrl = url;
       },
@@ -294,8 +297,9 @@ test("the actual MapLibre component validates its constructed style before creat
       "~/shared/visualization": helpers,
       "~/shared/contracts/geometry": geometry,
       "~/composables/useCartoBasemap": { cartoBasemapProxyUrl: (url: string) => url },
+      "~/utils/collectionMapTiles": await import("../../../src/frontend/utils/collectionMapTiles.js"),
       "~/utils/collectionItems": {
-        isCollectionItemsUrl: () => false,
+        isCollectionItemsUrl: collectionItems.isCollectionItemsUrl,
         fetchCollectionItems: async () => {
           throw new Error("The inline-style fixture must not fetch remote collections");
         },
@@ -333,7 +337,36 @@ test("the actual MapLibre component validates its constructed style before creat
           plot_id: "map",
           type: "map",
           vegalite_spec: null,
+          ...(tiled
+            ? {
+                maplibre_tile_spec: {
+                  renderer: "maplibre",
+                  version: 2,
+                  bounds: [13, 52, 14, 53],
+                  sources: {
+                    features: {
+                      type: "vector",
+                      tiles: ["https://data.example/tiles/{z}/{x}/{y}.pbf"],
+                      minzoom: 10,
+                      maxzoom: 16,
+                      promoteId: "feature_id",
+                    },
+                  },
+                  layers: [{ id: "network", type: "line", source: "features", "source-layer": "features" }],
+                },
+              }
+            : {}),
           maplibre_spec: {
+            ...(tiled
+              ? {
+                  sources: {
+                    features: {
+                      type: "geojson",
+                      data: "/api/stadtlandzahl/api/collections/cycleway-infrastructure/items/?area=110000000000",
+                    },
+                  },
+                }
+              : {}),
             renderer: "maplibre",
             version: 1,
             layers: invalid ? [{ id: "invalid", type: "not-supported" }] : [],
@@ -366,6 +399,18 @@ test("the actual MapLibre component validates its constructed style before creat
       "#9ca3af",
     ]);
     assert.equal(colors[3], "#111111", "Theme conversion must preserve the authored expression");
+    const band = ["step", ["coalesce", ["get", "mean_travel_time_minutes"], -1e30], "#2d9e5a", 20, "#90e0a0"];
+    const regional = exposed.themeLayer({
+      id: "map-regional-travel-times",
+      type: "line",
+      paint: { "line-color": band },
+    });
+    assert.deepEqual(JSON.parse(JSON.stringify(regional.paint["line-color"])), [
+      "case",
+      ["==", ["typeof", ["get", "mean_travel_time_minutes"]], "number"],
+      band,
+      "#9ca3af",
+    ]);
     const origin = { type: "Feature", geometry: { type: "Point", coordinates: [8, 49] } };
     const destination = {
       type: "Feature",
@@ -392,8 +437,100 @@ test("the actual MapLibre component validates its constructed style before creat
     assert.equal(exposed.error.value, invalid);
     if (invalid) assert.equal(exposed.loading.value, false);
     else assert.equal(created[0]?.style.version, 8);
+    if (tiled) {
+      assert.equal(created[0]?.style.sources.features.type, "vector");
+      assert.equal("data" in created[0]?.style.sources.features, false);
+      assert.equal(created[0]?.minZoom, 10);
+      assert.deepEqual(JSON.parse(JSON.stringify(created[0]?.bounds)), [
+        [13, 52],
+        [14, 53],
+      ]);
+      // A vector map frames from publication-owned bounds and never fetches the fallback feature list.
+      await exposed.fitToFeatureData();
+    }
     exposed.destroyMap();
   }
+});
+
+test("tile map selection validates bounds and keeps the existing GeoJSON fallback", async () => {
+  const { preferredMapSpec, tileMapBounds } = await import("../../../src/frontend/utils/collectionMapTiles.js");
+  const original = { renderer: "maplibre", version: 1 };
+  const element = { plot_id: "network", type: "map" as const, vegalite_spec: null, maplibre_spec: original };
+  const tiled = {
+    renderer: "maplibre",
+    version: 2,
+    bounds: [13, 52, 14, 53],
+    sources: { features: { type: "vector", tiles: ["https://data.example/{z}/{x}/{y}.pbf"] } },
+  };
+  assert.equal(preferredMapSpec(element), original);
+  assert.equal(preferredMapSpec({ ...element, maplibre_tile_spec: tiled }), tiled);
+  assert.deepEqual(tileMapBounds(tiled), [
+    [13, 52],
+    [14, 53],
+  ]);
+  for (const bounds of [
+    [14, 52, 13, 53],
+    [13, 52, Infinity, 53],
+    [13, 52],
+    [-181, 52, 14, 53],
+  ])
+    assert.equal(preferredMapSpec({ ...element, maplibre_tile_spec: { ...tiled, bounds } }), original);
+});
+
+test("upstream payload rewriting preserves native tile placeholders and their publication scope", async () => {
+  const ts = frontend("typescript") as typeof import("typescript");
+  const { runInNewContext } = await import("node:vm");
+  const availability = await import("../../../src/frontend/server/utils/stadtlandzahlAvailability.js");
+  const source = readFileSync(new URL("../../../src/frontend/server/utils/stadtlandzahl.ts", import.meta.url), "utf8");
+  const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText;
+  type Rewriter = { rewriteStadtlandzahlPayload(value: unknown): unknown };
+  const module = { exports: {} as Rewriter };
+  runInNewContext(compiled, {
+    exports: module.exports,
+    module,
+    require: () => availability,
+    URL,
+    useRuntimeConfig: () => ({ stadtlandzahlBaseUrl: "https://slz.example" }),
+  });
+  const path =
+    "/api/collections/cycleway-infrastructure/maps/map-classified-network/tiles/{z}/{x}/{y}.pbf?area=110000000000&edition=2";
+  assert.deepEqual(
+    JSON.parse(
+      JSON.stringify(
+        module.exports.rewriteStadtlandzahlPayload({
+          maplibre_tile_spec: { sources: { features: { tiles: ["https://slz.example" + path] } } },
+        }),
+      ),
+    ),
+    { maplibre_tile_spec: { sources: { features: { tiles: ["/api/stadtlandzahl" + path] } } } },
+  );
+});
+
+test("detail tiles retry transient responses, preserve bytes and cancel when the viewport changes", async (context) => {
+  const { detailTileRequest, loadDetailTile } = await import("../../../src/frontend/utils/collectionMapTiles.js");
+  const path =
+    "/api/stadtlandzahl/api/collections/public-transport-scores/maps/map-scores/tiles/10/550/336.pbf?area=110000000000&edition=2";
+  const request = { url: detailTileRequest(path) };
+  const calls: string[] = [];
+  const responses = [503, 200, 409, 502];
+  context.mock.method(globalThis, "fetch", async (url: string) => {
+    calls.push(url);
+    return new Response(new Uint8Array([0, 255, 1]), { status: responses.shift()! });
+  });
+  assert.equal(detailTileRequest("https://elsewhere.test/tiles/1.pbf"), "https://elsewhere.test/tiles/1.pbf");
+  await assert.rejects(
+    loadDetailTile({ url: "slz-detail:///api/private" }, new AbortController()),
+    /Invalid detail tile/,
+  );
+  const loaded = await loadDetailTile(request, new AbortController());
+  assert.deepEqual([...new Uint8Array(loaded.data)], [0, 255, 1]);
+  await assert.rejects(loadDetailTile(request, new AbortController()), { status: 409 });
+  const controller = new AbortController();
+  const pending = loadDetailTile(request, controller);
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  controller.abort();
+  await assert.rejects(pending, { name: "AbortError" });
+  assert.deepEqual(calls, [path, path, path, path]);
 });
 
 test("application sources keep mail transports and provider send APIs out of Nuxt and Directus extensions", () => {

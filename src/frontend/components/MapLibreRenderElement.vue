@@ -51,6 +51,7 @@
 
 <script setup lang="ts">
 import "maplibre-gl/dist/maplibre-gl.css";
+import { detailTileRequest, loadDetailTile, preferredMapSpec, tileMapBounds } from "~/utils/collectionMapTiles";
 import { fetchCollectionItems, isCollectionItemsUrl, type CollectionItems } from "~/utils/collectionItems";
 import mapLibreWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import { clientDiagnostic, clientFailureCategory, type ClientOperation } from "~/shared/securityLog";
@@ -107,8 +108,8 @@ let didFitInitialBounds = false;
 let cleanupLayerListeners: Array<() => void> = [];
 
 const spec = computed<MapLibreRenderSpec | null>(() => {
-  const candidate = props.element.maplibre_spec ?? props.element.maplibreSpec ?? null;
-  if (!candidate || candidate.renderer !== "maplibre" || candidate.version !== 1) return null;
+  const candidate = preferredMapSpec(props.element);
+  if (!candidate) return null;
   return withAreaInSourceUrls(candidate, props.ars);
 });
 
@@ -160,19 +161,24 @@ async function renderMap() {
     }
 
     stage = "map_create";
+    const initialBounds = mapSpec.version === 2 ? tileMapBounds(mapSpec) : null;
+    if (initialBounds) module.addProtocol("slz-detail", loadDetailTile);
+    const minimumZoom = initialBounds && typeof source?.minzoom === "number" ? source.minzoom : 0;
     map = new maplibregl.Map({
       container: containerRef.value,
       // MapLibre validates the complete style; component transformations retain opaque expression fields.
       style: checkedMapStyle(buildStyle(mapSpec)),
-      transformRequest: (url: string) => ({
-        url: visualizationUrl(cartoBasemapProxyUrl(url), window.location.origin),
-        credentials: "same-origin",
-      }),
+      transformRequest: (url: string) => {
+        const safeUrl = visualizationUrl(cartoBasemapProxyUrl(url), window.location.origin);
+        return { url: initialBounds ? detailTileRequest(safeUrl) : safeUrl, credentials: "same-origin" };
+      },
       attributionControl: {},
       cooperativeGestures: false,
       canvasContextAttributes: { preserveDrawingBuffer: true },
       center: [10.4, 51.2],
-      zoom: 4.8,
+      zoom: Math.max(4.8, minimumZoom),
+      minZoom: minimumZoom,
+      ...(initialBounds ? { bounds: initialBounds, fitBoundsOptions: { padding: 28, maxZoom: 14 } } : {}),
     });
 
     map.addControl(new maplibregl.NavigationControl({ visualizePitch: false }), "top-right");
@@ -397,6 +403,10 @@ function buildSources(mapSpec: MapLibreRenderSpec, externalBasemapSourceIds: Set
 
     const cleanSource = themeStyleUrls(omitSourcePrivateFields(source)) as Record<string, unknown>;
 
+    if (sourceId === "features" && cleanSource.type === "vector") {
+      sources[sourceId] = cleanSource;
+      continue;
+    }
     if (sourceId === "features") {
       sources[sourceId] = {
         type: "geojson",
@@ -488,6 +498,20 @@ function themeLayer(layer: Record<string, unknown> | null) {
   cloned.paint = themePaint(
     cloned.type === "background" ? themeBackgroundPaint(asRecord(cloned.paint) ?? {}) : (asRecord(cloned.paint) ?? {}),
   );
+  // Older regional specs coalesce null to the best travel-time band.
+  // Leave the numeric scale (including zero) and newer null-aware styles intact.
+  if (cloned.id === "map-regional-travel-times") {
+    const paint = asRecord(cloned.paint);
+    const color = paint?.["line-color"];
+    if (paint && Array.isArray(color) && color[0] === "step") {
+      paint["line-color"] = [
+        "case",
+        ["==", ["typeof", ["get", "mean_travel_time_minutes"]], "number"],
+        color,
+        "#9ca3af",
+      ];
+    }
+  }
   return cloned;
 }
 
@@ -646,7 +670,8 @@ const tooltipFields = computed(() => {
 
 const canExport = computed(() => mapReady.value && !loading.value && !error.value);
 const resolvedFeatureApiUrl = computed(() => {
-  const url = spec.value?.sources?.features?.data;
+  const original = props.element.maplibre_spec ?? props.element.maplibreSpec;
+  const url = spec.value?.sources?.features?.data ?? original?.sources?.features?.data;
   return typeof url === "string" ? resolveUrl(url) : "";
 });
 const exportTitle = computed(() => props.exportTitle || localizedLabel(props.element.title, "Karte"));
@@ -683,7 +708,11 @@ function renderTooltipHtml(properties: Record<string, unknown>, fields: Array<{ 
   return `<div class="space-y-1 text-xs">${fields
     .map(({ field, label }) => {
       const value = properties[field];
-      if (value === undefined || value === null || value === "") return "";
+      if (value === undefined || value === null || value === "") {
+        if (field === "mean_travel_time_minutes")
+          return `<div><span class="font-semibold">${escapeHtml(label)}:</span> —</div>`;
+        return "";
+      }
       return `<div><span class="font-semibold">${escapeHtml(label)}:</span> ${escapeHtml(formatValue(value))}</div>`;
     })
     .filter(Boolean)
@@ -692,10 +721,23 @@ function renderTooltipHtml(properties: Record<string, unknown>, fields: Array<{ 
 
 async function fitToFeatureData() {
   if (didFitInitialBounds || !map) return;
+  if (spec.value?.version === 2 && tileMapBounds(spec.value)) {
+    didFitInitialBounds = true;
+    return; // Constructor bounds avoid fetching a full feature list just to frame vector tiles.
+  }
   const data = await featureDataForBounds();
   const boundarySources = spec.value?.sources;
-  const destinations = boundarySources?.["connexion-target-boundaries"]?.data;
-  const origin = boundarySources?.["administrative-boundary"]?.data;
+  const resolveOutline = async (value: unknown) => {
+    if (typeof value !== "string") return value;
+    const signal = featureBoundsAbortController?.signal;
+    const response = await fetch(resolveUrl(value), signal ? { signal } : {});
+    if (!response.ok) return null;
+    return response.json() as Promise<unknown>;
+  };
+  const [destinations, origin] = await Promise.all([
+    resolveOutline(boundarySources?.["connexion-target-boundaries"]?.data),
+    resolveOutline(boundarySources?.["administrative-boundary"]?.data),
+  ]);
   // The regional links end at centers; their administrative polygons may
   // extend beyond those endpoints. Other map products keep their framing.
   const bounds = destinations ? combinedGeoJsonBounds([data, origin, destinations]) : geoJsonBounds(data);

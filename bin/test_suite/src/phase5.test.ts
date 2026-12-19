@@ -99,7 +99,7 @@ async function render(
     }),
   );
   for (const [componentName, component] of Object.entries(components)) app.component(componentName, component);
-  app.config.globalProperties.$t = (key: string) => key;
+  app.config.globalProperties.$t = globals.$t ?? ((key: string) => key);
   app.directive("blokkli-editable", { getSSRProps: () => ({}) });
   return ssr.renderToString(app);
 }
@@ -864,4 +864,144 @@ test("municipality facts show the CMS teaser with escaped credits and preserve l
   assert.doesNotMatch(linked, />https?:/);
   const unsafe = await facts("picture", "Photo · javascript:alert(1) · License · https://user:pass@example.org/");
   assert.doesNotMatch(unsafe, /<a /);
+});
+
+test("missing product strips name the area and prefill a localized report without copying the page query", async () => {
+  const createTranslator = frontend("./shared/createTranslator.ts").default;
+  for (const locale of ["de-DE", "en-GB", "it-IT"]) {
+    const messages = new Map<string, string>();
+    for (const field of ["unavailable", "prompt", "report", "subject", "content"]) {
+      const key = "data.missing." + field;
+      const path = new URL(`../../../src/directus/translations/${locale}/${key}.${locale}.yaml`, import.meta.url);
+      const entry = parseYaml(readFileSync(path, "utf8")) as { key: string; value: string };
+      messages.set(entry.key, entry.value);
+    }
+    const { t } = createTranslator(messages);
+    for (const section of [true, false]) {
+      const path = section ? "/data/berlin" : "/data/berlin/transport";
+      const html = await render(
+        "DataProductUnavailable.vue",
+        {
+          collectionId: "transport",
+          collection: { title: { name: "ÖPNV & Rad" }, description: { name: "Details" } },
+          areaName: "Berlin & Umland",
+          ars: "110000000000",
+          section,
+        },
+        { useRoute: () => ({ path, fullPath: path + "?private=1" }), useNuxtApp: () => ({ $t: t }) },
+        { "~/composables/useSlzLocale": { useSlzLocale: () => ({ t: (value: { name: string }) => value.name }) } },
+        {
+          CanonicalButton: vue.defineComponent({
+            props: { href: String, label: String },
+            setup: (props) => () => vue.h("a", { href: props.href }, props.label),
+          }),
+        },
+      );
+      assert.match(html, /ÖPNV &amp; Rad/);
+      assert.match(html, /Details/);
+      assert.match(html, /role="status"[^>]*>[^<]*Berlin &amp; Umland/);
+      assert.ok(html.includes(`>${t("data.missing.report")}</a>`));
+      const link = new URL(/href="([^"]+)"/.exec(html)![1]!.replaceAll("&amp;", "&"), "https://site.test");
+      assert.equal(link.pathname, "/contact");
+      assert.equal(link.searchParams.get("type"), "suggestion");
+      const content = link.searchParams.get("content")!;
+      for (const text of ["ÖPNV & Rad", "Berlin & Umland", "110000000000", section ? path + "#transport" : path])
+        assert.ok(content.includes(text));
+      assert.ok(link.searchParams.get("title")?.includes("ÖPNV & Rad"));
+      assert.doesNotMatch(content, /private=1|:area|:measure|:ars|:url/);
+    }
+  }
+});
+
+test("regional detail shows the incoming and outgoing KPI next to the map and both comparison plots", async () => {
+  const deps = {
+    "~/shared/visualization": frontend("./shared/visualization.ts"),
+    "~/utils/dataProducts": frontend("./utils/dataProducts.ts"),
+    "~/composables/useSlzLocale": { useSlzLocale: () => ({ t: () => "" }) },
+  };
+  const plot = vue.defineComponent({
+    props: { element: Object },
+    setup: (props) => () => vue.h("div", props.element?.plot_id),
+  });
+  const journey = (elements: object[]) =>
+    render(
+      "JourneyStep.vue",
+      {
+        collection: { id: "regional-transport-score" },
+        ars: "110000000000",
+        baseUrl: "",
+        step: { layout: "full_width", index: 0, elements },
+      },
+      {},
+      deps,
+      {
+        DataProductPanel: plot,
+        DataImage: plot,
+        KPICard: plot,
+        CollectionVegaChart: plot,
+        MapLibreRenderElement: plot,
+        ClientOnly: vue.defineComponent({
+          setup:
+            (_, { slots }) =>
+            () =>
+              slots.default?.(),
+        }),
+      },
+    );
+  const pair = await journey([
+    {
+      type: "map",
+      plot_id: "map-regional-travel-times",
+      maplibre_spec: { renderer: "maplibre", version: 1, sources: {}, layers: [] },
+    },
+    { type: "kpi", plot_id: "kpi-regional-travel-time" },
+  ]);
+  assert.match(pair, /kpi-regional-travel-time/);
+  assert.match(pair, /map-regional-travel-times/);
+  const charts = await journey([
+    { type: "histogram", plot_id: "hist-regional-travel-times", vegalite_spec: { mark: "bar" } },
+    { type: "altair", plot_id: "hist-regional-connections", vegalite_spec: { mark: "bar" } },
+  ]);
+  assert.match(charts, /hist-regional-travel-times/);
+  assert.match(charts, /hist-regional-connections/);
+});
+
+test("regional KPI shows coverage, distinguishes a zero from no valid mean and uses the summary directly", async () => {
+  const entry = parseYaml(
+    readFileSync(
+      new URL("../../../src/directus/translations/en-GB/data.regional.coverage.en-GB.yaml", import.meta.url),
+      "utf8",
+    ),
+  );
+  const { t } = frontend("./shared/createTranslator.ts").default([entry]);
+  const card = (mean: number | null, valid: number) =>
+    render(
+      "KPICard.vue",
+      {
+        element: { plot_id: "kpi-regional-travel-time", field: "mean_travel_time_minutes" },
+        collectionSlug: "regional-transport-score",
+        ars: "110000000000",
+        baseUrl: "",
+        summary: {
+          aggregate: {
+            mean_travel_time_minutes: mean,
+            valid_connection_count: valid,
+            missing_connection_count: 58 - valid,
+            connection_count: 58,
+          },
+        },
+      },
+      { $t: t },
+      {
+        "~/shared/contracts/slz": {},
+        "~/shared/thresholds": frontend("./shared/thresholds.ts"),
+        "~/composables/useSlzLocale": { useSlzLocale: () => ({ t: () => "" }) },
+      },
+      { ThresholdBar: vue.defineComponent({ render: () => null }) },
+    );
+  const berlin = await card(89.629391, 30);
+  assert.match(berlin, /89,6/);
+  assert.match(berlin, /30 of 58 connections.*missing for 28/);
+  assert.match(await card(0, 1), />0<\/div>/);
+  assert.match(await card(null, 0), /—/);
 });

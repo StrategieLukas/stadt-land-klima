@@ -1,0 +1,3 @@
+language: en-GB
+key: data.missing.unavailable
+value: "No data is available for :area for this measure."

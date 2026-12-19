@@ -11,6 +11,7 @@ export interface RenderElement {
   description?: Record<string, string> | undefined;
   vegalite_spec: EditableSpec | null;
   maplibre_spec?: MapLibreRenderSpec | null | undefined;
+  maplibre_tile_spec?: MapLibreRenderSpec | null | undefined;
   maplibreSpec?: MapLibreRenderSpec | null | undefined;
   field?: string | undefined;
   unit?: Record<string, string> | undefined;
