@@ -176,7 +176,7 @@
                   class="text-2xl font-black tabular-nums"
                   :class="areaReady && heroBackgroundImage ? 'text-white' : 'text-gray-900'"
                 >
-                  {{ displayArea.ars }}
+                  {{ productArs }}
                 </dd>
               </div>
             </dl>
@@ -251,7 +251,7 @@
         <template v-else-if="collections.length">
           <DataProductsOverviewGrid
             :collections="collections"
-            :ars="displayArea?.ars ?? ''"
+            :ars="productArs"
             :base-url="baseUrl"
             :population="displayArea?.population ?? null"
             :area-name="exportAreaName"
@@ -318,7 +318,7 @@
                 :collection="col"
                 :eager="col.id === groupedCollections[0]?.collections[0]?.id"
                 :targeted="route.hash === `#${col.id}`"
-                :ars="displayArea?.ars ?? ''"
+                :ars="productArs"
                 :base-url="baseUrl"
                 :population="displayArea?.population ?? null"
                 :scroll-margin-top="productScrollMarginTop"
@@ -337,6 +337,7 @@
 </template>
 
 <script setup lang="ts">
+import { cmsImageUrl } from "~/shared/webImage";
 import { clientDiagnostic } from "~/shared/securityLog";
 
 import { parseGeoCenter } from "~/shared/contracts/geometry";
@@ -423,7 +424,7 @@ const { data: pageData, pending: areaPending } = await useAsyncData(
   pageDataKey,
   async () => {
     const resolvedArea = await $fetch("/api/area-by-slug", {
-      params: { slug: slug.value, includeGeo: true, geometryOnly: true },
+      params: { slug: slug.value, includeGeo: true, geometryOnly: true, municipalityArs: true },
     });
     if (!resolvedArea)
       return {
@@ -490,6 +491,7 @@ const area = computed(() => {
   return parsed.success ? parsed.data : null;
 });
 const displayArea = computed(() => area.value);
+const productArs = computed(() => resolvedArea.value?.municipalityArs ?? displayArea.value?.ars ?? "");
 const hasDisplayArea = computed(() => !!displayArea.value?.name);
 const exportAreaName = computed(
   () => [displayArea.value?.prefix, displayArea.value?.name].filter(Boolean).join(" ") || String(slug.value),
@@ -512,13 +514,8 @@ const usesOverviewLayout = computed(
 
 const nearbyAreas = ref<Area[]>([]);
 const nearbyAreasLoading = ref(false);
-let nearbyAreasRequestId = 0;
 
-async function loadNearbyAreasForCurrentArea() {
-  if (import.meta.server) return;
-
-  const requestId = ++nearbyAreasRequestId;
-  const requestSlug = slug.value;
+async function loadNearbyAreasForCurrentArea(signal: AbortSignal) {
   const currentArea = resolvedArea.value;
 
   nearbyAreas.value = [];
@@ -533,9 +530,11 @@ async function loadNearbyAreasForCurrentArea() {
   try {
     const nearbyResult = await $fetch("/api/area-nearby", {
       params: { ars: currentArea.ars, radius_km: 45, levels: "4,5,6", limit: 24 },
+      signal,
       timeout: 8000,
     }).catch(() => ({ areas: [] }));
 
+    if (signal.aborted) return;
     const enrichedNearbyAreas = await Promise.all(
       (nearbyResult?.areas ?? [])
         .filter(isReasonableArea)
@@ -545,32 +544,41 @@ async function loadNearbyAreasForCurrentArea() {
           try {
             const withGeo = await $fetch("/api/area-by-slug", {
               params: { slug: nearbyArea.ars, includeGeo: true, geometryOnly: true },
+              signal,
               timeout: 8000,
             });
             return { ...nearbyArea, ...withGeo };
           } catch {
-            clientDiagnostic("app.pages.data._slug_.index.loadNearbyAreasForCurrentArea.degraded", "warn");
+            if (!signal.aborted)
+              clientDiagnostic("app.pages.data._slug_.index.loadNearbyAreasForCurrentArea.degraded", "warn");
             return null;
           }
         }),
     );
 
-    if (requestId !== nearbyAreasRequestId || requestSlug !== slug.value) return;
+    if (signal.aborted) return;
     nearbyAreas.value = enrichedNearbyAreas.filter((area): area is NonNullable<typeof area> => area !== null);
   } catch {
-    if (requestId === nearbyAreasRequestId && requestSlug === slug.value) nearbyAreas.value = [];
+    if (!signal.aborted) nearbyAreas.value = [];
   } finally {
-    if (requestId === nearbyAreasRequestId && requestSlug === slug.value) nearbyAreasLoading.value = false;
+    if (!signal.aborted) nearbyAreasLoading.value = false;
   }
 }
 
-watch(
-  [areaReady, () => resolvedArea.value?.ars, slug],
-  () => {
-    void loadNearbyAreasForCurrentArea();
-  },
-  { immediate: true },
-);
+// Do not introduce the client-only loading chip during SSR hydration.
+onMounted(() => {
+  watch(
+    [areaReady, () => resolvedArea.value?.ars, slug],
+    (_area, _previous, onCleanup) => {
+      const controller = new AbortController();
+      onCleanup(() => {
+        controller.abort();
+      });
+      void loadNearbyAreasForCurrentArea(controller.signal);
+    },
+    { immediate: true },
+  );
+});
 
 // ── Published collection catalogue (SSR + hydration payload) ────────────────
 const catalogueKey = computed(() => `data-area-collections:${slug.value}`);
@@ -670,7 +678,7 @@ function prepareIconSvg(raw: string) {
 
 const heroBackgroundImage = computed(() => {
   if (municipalityImageId.value) {
-    return `${runtimeConfig.public.clientDirectusUrl}/assets/${municipalityImageId.value}?width=1200&quality=80&fit=cover`;
+    return cmsImageUrl(runtimeConfig.public.clientDirectusUrl, municipalityImageId.value, 1200);
   }
   return findAreaImageUrl(area.value);
 });

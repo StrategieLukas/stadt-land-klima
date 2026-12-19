@@ -9,8 +9,6 @@
       class="mx-auto grid w-full max-w-(--breakpoint-xl) grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 px-4 py-2 sm:py-3 md:px-8 lg:px-4 xl:gap-6 xl:px-6 2xl:px-0"
     >
       <!-- Logo -->
-      <!-- On sm: breakpoint mirrors isDesktop so the pre-hydration desktop header
-           looks identical to TheHeaderMobile (h-12 / py-2), preventing layout shift. -->
       <NuxtLink
         to="/"
         class="header-logo flex h-12 shrink-0 items-center overflow-hidden transition-[height] duration-300 ease-in-out sm:w-20 lg:w-[228px]"
@@ -123,7 +121,6 @@
     </div>
 
     <!-- Measured height supports wrapped rows. Dropdowns teleport outside this clip. -->
-    <!-- Nav strip: hidden below sm so pre-hydration mobile view matches TheHeaderMobile -->
     <div
       class="header-nav-reveal hidden overflow-hidden sm:block"
       :style="{ height: scrollNavVisible ? `${navStripHeight}px` : '0px' }"
@@ -158,7 +155,7 @@ const { $t } = useNuxtApp();
 const { isOpen, isVisible, query, embeddedInput, navigationDropdownOpen, openEmbedded, close, clearQuery } =
   useSearchPalette();
 
-defineProps({
+const props = defineProps({
   navItems: { type: Array as PropType<NavigationItem[] | undefined>, default: () => [] },
 });
 
@@ -170,7 +167,7 @@ const headerEl = ref<HTMLElement | null>(null);
 const navStripInnerRef = ref<HTMLElement | null>(null);
 // 41 = border-t (1px) + min-h-10 items (40px) — matches actual strip height on SSR
 // so the clip wrapper never clips content before ResizeObserver fires.
-const navStripHeight = ref(41);
+const navStripHeight = ref(props.navItems?.length ? 41 : 1);
 const headerHeight = useHeaderHeight();
 const headerSpacerHeight = useHeaderSpacerHeight();
 const navInputRect = useNavInputRect();
@@ -277,6 +274,7 @@ onMounted(() => {
   if (headerEl.value) {
     const update = (entries?: ResizeObserverEntry[]) => {
       const h = entries?.[0]?.borderBoxSize[0]?.blockSize ?? headerEl.value?.getBoundingClientRect().height ?? 146;
+      if (!h) return; // Hidden by the mobile breakpoint during hydration.
       // headerHeight tracks the live header height so that sticky children
       // (pill nav, sidebar tops) follow it precisely as the nav strip animates.
       headerHeight.value = h;

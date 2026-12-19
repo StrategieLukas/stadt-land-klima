@@ -23,6 +23,11 @@
       },
       {
         "type": "endpoint",
+        "name": "rating-documents-api",
+        "source": "./src/rating-documents/endpoint.ts"
+      },
+      {
+        "type": "endpoint",
         "name": "data-page-catalog",
         "source": "./src/data-page-catalog/endpoint.ts"
       },
@@ -40,6 +45,11 @@
         "type": "interface",
         "name": "data-page-collections",
         "source": "./src/data-page-collections/index.ts"
+      },
+      {
+        "type": "interface",
+        "name": "feedback-screenshot",
+        "source": "./src/feedback-screenshot/index.ts"
       },
       {
         "type": "interface",
@@ -73,6 +83,11 @@
       },
       {
         "type": "interface",
+        "name": "rating-documents",
+        "source": "./src/rating-documents/index.ts"
+      },
+      {
+        "type": "interface",
         "name": "municipality-scores-publisher",
         "source": "./src/municipality-scores-publisher/index.ts"
       },
@@ -100,6 +115,11 @@
         "type": "hook",
         "name": "local-group-validation",
         "source": "./src/local-group-validation/index.ts"
+      },
+      {
+        "type": "hook",
+        "name": "moderation-case",
+        "source": "./src/moderation-case/index.ts"
       },
       {
         "type": "hook",
@@ -133,7 +153,8 @@
   "dependencies": {
     "@directus/errors": "^3.0.0",
     "slugify": "^1.6.9",
-    "dompurify": "^3.5.1"
+    "dompurify": "^3.5.1",
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@directus/extensions-sdk": "18.1.1",

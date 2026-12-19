@@ -5,7 +5,24 @@ import { rateLimit } from "../../utils/rateLimit";
 
 // Keep bounded aggregate counts only. Reports can contain candidate URLs, tokens,
 // script samples and arbitrary attacker text: none of those belong in logs.
-const counts = new Map<string, number>();
+function sourceCategory(payload: Record<string, unknown>) {
+  const blocked = payload["blocked-uri"] ?? payload.blockedURL;
+  if (blocked === "inline" || blocked === "eval" || blocked === "wasm-eval") return blocked;
+  if (typeof blocked !== "string") return "unknown";
+  if (/^data(:|$)/i.test(blocked)) return "data";
+  if (/^blob(:|$)/i.test(blocked)) return "blob";
+  if (/^(chrome|moz|safari-web)-extension:/i.test(blocked)) return "extension";
+  const document = payload["document-uri"] ?? payload.documentURL;
+  if (typeof document !== "string") return "unknown";
+  try {
+    const url = new URL(blocked);
+    if (url.protocol !== "https:" && url.protocol !== "http:") return "unknown";
+    return url.origin === new URL(document).origin ? "same_origin" : "external";
+  } catch {
+    return "unknown";
+  }
+}
+const counts = new Map<string, { resource: string; operation: ReturnType<typeof sourceCategory>; count: number }>();
 const directives = new Set([
   "script-src",
   "script-src-elem",
@@ -27,7 +44,8 @@ const directives = new Set([
 ]);
 let scheduled = false;
 function flush() {
-  for (const [resource, count] of counts) systemLog("warn", "nuxt.security.csp_blocked", { resource, count });
+  for (const { resource, count, operation } of counts.values())
+    systemLog("warn", "nuxt.security.csp_blocked", { resource, count, operation });
   counts.clear();
   scheduled = false;
 }
@@ -42,8 +60,10 @@ export default defineEventHandler(async (event) => {
     const payload = record(outer["csp-report"] ?? outer.body ?? outer);
     const directive = payload["effective-directive"] ?? payload.effectiveDirective;
     if (typeof directive !== "string" || !/^[a-z-]{1,60}$/.test(directive)) continue;
-    const key = directives.has(directive) ? directive : "other";
-    counts.set(key, (counts.get(key) ?? 0) + 1);
+    const resource = directives.has(directive) ? directive : "other";
+    const operation = sourceCategory(payload);
+    const key = resource + ":" + operation;
+    counts.set(key, { resource, operation, count: (counts.get(key)?.count ?? 0) + 1 });
   }
   // Release the last batch even if no further reports arrive. Retain no request context.
   if (!scheduled && counts.size) {

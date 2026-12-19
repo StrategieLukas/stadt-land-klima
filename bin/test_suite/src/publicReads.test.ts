@@ -14,7 +14,7 @@ import * as municipalityContracts from "../../../src/frontend/shared/contracts/m
 import * as searchContracts from "../../../src/frontend/shared/contracts/search.js";
 import { CONTENT_LOCALE_QUERY } from "../../../src/frontend/shared/contentTranslation.js";
 import { MapResponseSchema } from "../../../src/frontend/shared/contracts/map.js";
-import { municipalityType } from "../../../src/frontend/shared/municipalityClassification.js";
+import { municipalitySize, municipalityType } from "../../../src/frontend/shared/municipalityClassification.js";
 import * as contentContracts from "../../../src/frontend/shared/contracts/content.js";
 import * as organisationTeams from "../../../src/frontend/shared/organisationTeams.js";
 import { parseAuthentikMailGroups } from "../../../src/frontend/server/utils/authentikMail.js";
@@ -51,6 +51,7 @@ function load(path: string, dependencies: Record<string, unknown>, globals: Row 
           if (id === "~/server/utils/cmsValue") return load("server/utils/cmsValue.ts", {});
           if (id === "~/shared/contracts/navigation") return frontend("./shared/contracts/navigation.ts");
           if (id === "zod") return frontend("zod");
+          if (id === "~/shared/municipalityClassification") return { municipalitySize, municipalityType };
           if (id === "~/shared/contracts/municipality") return municipalityContracts;
           if (id === "~/shared/contracts/sectors") return frontend("./shared/contracts/sectors.ts");
           if (id.endsWith("/measureSectors"))
@@ -416,7 +417,10 @@ test("statistics accept dotted catalog names and retain map coordinates through 
   };
   const route = load("server/api/public/stats/[catalog].get.ts", {
     ...transport.dependencies,
+    "../../../utils/rateLimit": { rateLimit: async () => true },
+    "../../../utils/municipalityParticipation": frontend("./server/utils/municipalityParticipation.ts"),
     "../../../utils/municipalityPageData": {
+      latestAssessment: async () => "2026-05-01T10:00:00Z",
       readMunicipalityCatalogs: async () => catalogs,
       publicMeasureFields: ["id", "name"],
     },
@@ -465,6 +469,7 @@ test("statistics accept dotted catalog names and retain map coordinates through 
     ["municipality_scores"],
   );
   assert.deepEqual(plain(ranking.scores), plain(result.scores));
+  assert.equal(ranking.assessedAt, "2026-05-01T10:00:00Z");
   assert.deepEqual(plain(ranking.ratings), []);
   await assert.rejects(() => route.default({ params: { catalog: "../private" } }), { statusCode: 400 });
   await assert.rejects(() => route.default({ params: { catalog: "missing" } }), { statusCode: 404 });
@@ -525,7 +530,6 @@ test("public map includes progress metadata but redacts unpublished and incomple
   const route = load("server/api/public/map.get.ts", {
     ...transport.dependencies,
     "~/shared/contracts/map": { MapResponseSchema },
-    "~/shared/municipalityClassification": { municipalityType },
     "~/server/utils/directusServerClient": { createDirectusServerClient: () => transport.client },
     "~/server/utils/municipalityPageData": {
       readMunicipalityCatalogs: async () => catalogs,
@@ -711,15 +715,13 @@ function areaSearchHarness(scores: Row[], upstreamFails = false) {
     {
       "~/shared/contracts/search": searchContracts,
       vue,
-      lodash: {
-        debounce: (callback: (...args: unknown[]) => Promise<void>) =>
-          Object.assign(
-            (...args: unknown[]) => {
-              pending = callback(...args);
-            },
-            { cancel() {} },
-          ),
-      },
+      "lodash/debounce.js": (callback: (...args: unknown[]) => Promise<void>) =>
+        Object.assign(
+          (...args: unknown[]) => {
+            pending = callback(...args);
+          },
+          { cancel() {} },
+        ),
       "~/shared/utils": { getScorePercentageColor: () => "rating-3", getStateFromArs: () => "Berlin" },
       "~/shared/municipality-score-publishing": {
         isMunicipalityScoreComplete: (score: Row) => score.published === true && Number(score.percentage_rated) >= 100,
@@ -903,16 +905,6 @@ test("site layout projects website settings and rejects private logos and unsafe
 test("municipality social image returns 429 before reading or rendering", async () => {
   const { default: handler } = load("server/api/public/municipalities/[slug]/social-image.get.ts", {
     h3,
-    "@resvg/resvg-js": {
-      Resvg: class {
-        constructor() {
-          assert.fail("Rendered after rate-limit denial");
-        }
-      },
-    },
-    "node:fs/promises": {},
-    "node:path": {},
-    "node:os": {},
     "~/server/utils/municipalityPageData": {
       loadMunicipalityPageData: () => assert.fail("Read after rate-limit denial"),
     },
@@ -921,11 +913,40 @@ test("municipality social image returns 429 before reading or rendering", async 
     },
     "~/server/utils/rateLimit": { rateLimit: async () => false },
     "~/server/utils/publicQuery": {},
-    "~/server/utils/sectorPreview": {},
+    "~/server/utils/socialRenderer": {},
+    "~/shared/socialPreview": {},
     "~/shared/seoMessages": {},
     "~/shared/municipality-score-publishing": {},
   });
   await assert.rejects(handler({ params: { slug: "city" } }), { statusCode: 429 });
+});
+
+test("page social images reject excessive, private and arbitrary requests before reading data", async () => {
+  let allowed = false;
+  const { default: handler } = load("server/api/public/social-image.get.ts", {
+    h3,
+    "~/server/utils/rateLimit": { rateLimit: async () => allowed },
+    "~/server/utils/publicQuery": load("server/utils/publicQuery.ts", { h3 }),
+    "~/shared/i18n": { locales: ["de-DE", "en-GB", "it-IT"] },
+    "~/shared/socialPreview": frontend("./shared/socialPreview.ts"),
+    "~/server/utils/socialContent": { socialContent: () => assert.fail("Unexpected data read") },
+    "~/server/utils/socialRenderer": { sendSocialImage: () => assert.fail("Unexpected render") },
+  });
+  const path = "/news/example";
+  await assert.rejects(handler({ query: { path } }), { statusCode: 429 });
+  allowed = true;
+  for (const query of [
+    { path, lang: ["it-IT", "en-GB"] },
+    { path, lang: "xx" },
+    { path, v: "draft" },
+    { path, preview: "secret" },
+    { path, url: "https://other.invalid" },
+    { path: "/elections/thesen/private" },
+    { path: "//example.org" },
+    { path: "/news" },
+  ]) {
+    await assert.rejects(handler({ query }), { statusCode: 400 });
+  }
 });
 
 test("fixed public reads share one attempt, propagate CMS outages and discard failed and successful results", async () => {
@@ -971,4 +992,126 @@ test("only unfiltered measures share a read and each version, search or sector u
   assert.equal(filters.filter((filter) => filter.catalog_version._eq === "old-id").length, 1);
   assert.equal(filters.filter((filter) => filter._or?.[0]?.name?._contains === "solar").length, 1);
   assert.equal(filters.filter((filter) => filter.sector_id?.slug?._eq === "energy").length, 1);
+});
+
+test("landing page shares a published count and three cards per feed without loading full lists", async () => {
+  let total: number | string = "37";
+  const transport = cms(({ collection }) => {
+    if (collection === "measures") return [{ count: { id: total } }];
+    return [
+      {
+        id: collection === "articles" ? 7 : "news-id",
+        title: "Card",
+        slug: "card",
+        image: { id: "img", type: "image/png", private: true },
+        extra: "private",
+      },
+    ];
+  });
+  let allowed = true;
+  const route = load("server/api/public/landing-page.get.ts", {
+    ...transport.dependencies,
+    "@directus/sdk": {
+      ...transport.dependencies["@directus/sdk"],
+      aggregate: transport.dependencies["@directus/sdk"].readItems,
+    },
+    "~/shared/contracts/content": contentContracts,
+    "../../utils/parseCms": load("server/utils/parseCms.ts", { h3, zod: frontend("zod") }),
+    "../../utils/rateLimit": { rateLimit: async (_: unknown, key: string) => allowed && key === "landing-page" },
+    "../../utils/municipalityPageData": {
+      readPublicCatalogs: async () => catalogs,
+      catalogForRequest: () => catalogs[0],
+    },
+  }).default;
+  const [a, b] = await Promise.all([route({ context: {} }), route({ context: {} })]);
+  assert.equal(a.measureCount, 37);
+  assert.equal(a.catalog, catalogs[0]!.name);
+  assert.equal(a.projects[0].id, 7);
+  assert.equal(a.news[0].id, "news-id");
+  assert.ok(!JSON.stringify(a).includes("private"));
+  a.news[0].title = "Translated";
+  assert.equal(b.news[0].title, "Card");
+  const [count, projects, news] = transport.commands;
+  assert.equal(transport.commands.length, 3);
+  assert.deepEqual(count!.query, {
+    aggregate: { count: ["id"] },
+    query: { filter: { catalog_version: { _eq: catalogs[0]!.id }, status: { _eq: "published" } } },
+  });
+  for (const command of [projects!, news!]) {
+    assert.equal(command.query.limit, 3);
+    assert.equal(command.query.filter.status._eq, "published");
+    assert.deepEqual(command.query.fields, ["id", "slug", "title", { image: ["id", "type"] }]);
+  }
+  assert.deepEqual(news!.query.sort, ["-date_published", "-date_created"]);
+  assert.deepEqual(projects!.query.sort, ["-date_created"]);
+  assert.equal(news!.query.filter.is_tour_redirect._eq, false);
+  allowed = false;
+  await assert.rejects(route({ context: {} }), { statusCode: 429 });
+  assert.equal(transport.commands.length, 3);
+  allowed = true;
+  total = 0;
+  assert.equal((await route({ context: {} })).measureCount, 0);
+  total = "";
+  await assert.rejects(route({ context: {} }), { statusCode: 502 });
+});
+
+test("social content uses public area labels, visible products and published tour covers only", async () => {
+  const assets: string[] = [];
+  const data: Row = {
+    "/api/area-by-slug": { name: "München", prefix: "Stadt" },
+    "/api/public/measures/solar": { measure: { name: "Solar", image: "teaser", sectorDetails: { title: "Energie" } } },
+    "/api/public/area-municipalities": {
+      municipalities: [{ slug: "city", status: "published", name: "Berlin", image: "berlin" }],
+    },
+    "/api/public/data-page-config": { config: { collection_ids: ["secret"] } },
+    "/api/public/tour-detail": { series: { id: "tour", title: "Tour" } },
+    "/api/public/tour-stops-by-tour": {
+      stops: [
+        {
+          slug: "city",
+          title: "City",
+          report_status: "draft",
+          report_title: "Private",
+          image: "private",
+          itinerary_image: "public",
+        },
+      ],
+    },
+  };
+  const { socialContent } = load(
+    "server/utils/socialContent.ts",
+    {
+      h3,
+      "../../shared/staticSearchMessages": frontend("./shared/staticSearchMessages.ts"),
+      "../../shared/seoMessages": frontend("./shared/seoMessages.ts"),
+      "../../shared/contracts/sectors": frontend("./shared/contracts/sectors.ts"),
+      "../../shared/contracts/slz": frontend("./shared/contracts/slz.ts"),
+      "../../shared/seo": { metadataText: (s: string) => s, socialAssetId: (id: string) => id },
+      "../../utils/dataPageVisibility": frontend("./utils/dataPageVisibility.ts"),
+      "./stadtlandzahl": {
+        fetchStadtlandzahl: async () => ({ id: "wind", title: { "en-US": "Wind energy" }, description: {} }),
+      },
+      "./jobShareAssets": {
+        shareRaster: (id: string) => {
+          assets.push(id);
+          return Buffer.from(id);
+        },
+      },
+      "./directusServerClient": {},
+      "./wahlcheckRoute": {},
+    },
+    { $fetch: async (path: string) => data[path], encodeURIComponent },
+  );
+  const area = { kind: "data", slug: "city" };
+  assert.equal((await socialContent(area, "de-DE")).title, "München");
+  assert.equal((await socialContent({ ...area, child: "wind" }, "en-GB")).title, "Wind energy");
+  await assert.rejects(socialContent({ ...area, child: "secret" }, "de-DE"), { statusCode: 404 });
+  assert.equal((await socialContent({ kind: "tour", slug: "tour", child: "city" }, "de-DE")).title, "City");
+  const measure = await socialContent({ kind: "measures", slug: "solar" }, "de-DE");
+  assert.equal(measure.caption, "Maßnahme · Energie");
+  assert.equal(measure.photo, "data:image/png;base64," + Buffer.from("teaser").toString("base64"));
+  const city = await socialContent({ kind: "municipalities", slug: "city" }, "de-DE");
+  assert.equal(city.title, "Berlin");
+  assert.equal(city.photo, "data:image/png;base64," + Buffer.from("berlin").toString("base64"));
+  assert.deepEqual(assets, ["public", "teaser", "berlin"]);
 });

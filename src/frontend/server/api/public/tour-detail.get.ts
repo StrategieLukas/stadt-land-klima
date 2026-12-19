@@ -21,7 +21,7 @@ const TOUR_FIELDS = [
 
 export default defineEventHandler(async (event) => {
   setResponseHeader(event, "Cache-Control", "public, max-age=60");
-  const client = createDirectusServerClient();
+  const client = createDirectusServerClient(event);
   const query = getQuery(event);
   const slug = queryText(query.slug);
 

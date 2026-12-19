@@ -1,3 +1,6 @@
+import { municipalityAssessmentHref } from "../../../../frontend/shared/municipalityLinks.ts";
+import { categoryComparison, type ComparisonScore } from "./comparison.ts";
+import { reportSectors } from "./polarChart.ts";
 import { readSectorIcon } from "../../shared/sectorIcon.ts";
 import { extensionDiagnostic } from "../../shared/securityLogger.ts";
 import { municipalityType } from "../../../../frontend/shared/municipalityClassification.ts";
@@ -27,12 +30,14 @@ const PDF_COMPILE_TIMEOUT_MS = 30_000; // 30 seconds
 // ---------------------------------------------------------------------------
 
 interface MunicipalityScore {
+  comparison?: ReturnType<typeof categoryComparison>;
+  assessmentUrl?: string;
   published: boolean;
   catalog_version: { hidden: boolean };
   date_updated: string;
   score_total: number;
   sector_scores: Record<string, number | null> | null;
-  sectors?: ReportSector[];
+  sectors?: ReturnType<typeof reportSectors>;
   percentage_rated: number;
   rank: number;
   municipality: {
@@ -50,32 +55,30 @@ interface MunicipalityScore {
 
 interface Sector {
   id: string;
+  slug: string;
   title: string;
+  description?: string | null;
   report_title: string | null;
   sort: number | null;
   report_sort: number | null;
   icon: Parameters<typeof readSectorIcon>[0];
-}
-
-interface ReportSector {
-  id: string;
-  title: string;
-  report_title: string;
-  report_sort: number | null;
-  score: number;
-  icon: number[] | null;
+  icon_dark: Parameters<typeof readSectorIcon>[0];
 }
 
 interface Measure {
-  id: number;
+  id: string;
+  measure_id: string;
+  weight: number | null;
   sector_id: Sector | null;
 }
 
 interface RatingMeasure {
   date_updated?: string | null;
   date_created?: string | null;
-  measure_id: number;
+  measure_id: string;
   rating?: string | number | null;
+  applicable: boolean;
+  url?: string;
   measure?: Measure;
 }
 
@@ -86,7 +89,7 @@ interface MeasureText {
 interface AuthenticatedRequest extends Request {
   accountability?: { admin: boolean; role: string | null };
   params: { slug: string; version: string };
-  body: { measure_text?: MeasureText[] };
+  body: { measure_text?: MeasureText[]; includeSectors?: boolean };
 }
 
 interface ExtensionContext {
@@ -207,12 +210,21 @@ async function fetchReportData(
   req: AuthenticatedRequest,
   schema: Schema,
   ItemsServiceClass: new (...args: any[]) => ItemsService,
+  includeComparison: boolean,
 ): Promise<ReportData> {
   const { slug: municipalitySlug, version: catalogVersionName } = req.params;
   const accountability = req.accountability;
 
   const makeService = (collection: string) => new ItemsServiceClass(collection, { schema, accountability });
 
+  const publishedScores = {
+    published: { _eq: true },
+    percentage_rated: { _gte: 100 },
+    catalog_version: { name: { _eq: catalogVersionName }, hidden: { _eq: false } },
+    municipality: { status: { _eq: "published" } },
+  };
+
+  const extended = includeComparison && req.body?.includeSectors === true;
   // Scores and measures are independent — fetch in parallel.
   const [scores, measures] = await Promise.all([
     makeService("municipality_scores").readByQuery({
@@ -235,10 +247,8 @@ async function fetchReportData(
         "municipality.overall_status_comment",
       ],
       filter: {
-        published: { _eq: true },
-        percentage_rated: { _gte: 100 },
-        catalog_version: { name: { _eq: catalogVersionName }, hidden: { _eq: false } },
-        municipality: { slug: { _eq: municipalitySlug }, status: { _eq: "published" } },
+        ...publishedScores,
+        municipality: { ...publishedScores.municipality, slug: { _eq: municipalitySlug } },
       },
       limit: 1,
     }) as Promise<MunicipalityScore[]>,
@@ -254,12 +264,17 @@ async function fetchReportData(
         "name",
         "sector_id.id",
         "sector_id.title",
+        ...(extended ? ["sector_id.description"] : []),
+        "sector_id.slug",
         "sector_id.report_title",
         "sector_id.sort",
         "sector_id.report_sort",
         "sector_id.icon.type",
         "sector_id.icon.storage",
         "sector_id.icon.filename_disk",
+        "sector_id.icon_dark.type",
+        "sector_id.icon_dark.storage",
+        "sector_id.icon_dark.filename_disk",
         "weight",
         "impact",
         "feasibility_political",
@@ -284,6 +299,30 @@ async function fetchReportData(
 
   const municipalityScore = scores[0];
   municipalityScore.municipality.municipality_type = municipalityType(municipalityScore.municipality) ?? "";
+  if (includeComparison) {
+    municipalityScore.assessmentUrl =
+      "https://www.stadt-land-klima.de" + municipalityAssessmentHref(municipalitySlug, catalogVersionName);
+  }
+  if (includeComparison && municipalityScore.municipality.municipality_type) {
+    const peers = (await makeService("municipality_scores").readByQuery({
+      fields: [
+        "id",
+        "published",
+        "percentage_rated",
+        "score_total",
+        "rank",
+        "municipality.status",
+        "municipality.name",
+        "municipality.slug",
+        "municipality.population",
+        "municipality.municipality_type",
+      ],
+      filter: publishedScores,
+      limit: 5001,
+    })) as ComparisonScore[];
+    // Never print a rank from a truncated group.
+    if (peers.length <= 5000) municipalityScore.comparison = categoryComparison(peers, municipalitySlug);
+  }
   const { localteam_id } = municipalityScore.municipality;
 
   const ratingMeasures = (await makeService("ratings_measures").readByQuery({
@@ -308,22 +347,57 @@ async function fetchReportData(
     if (sector_id) sectors.set(sector_id.id, sector_id);
   }
   const ordered = [...sectors.values()].sort(
-    (a, b) => (a.sort ?? Infinity) - (b.sort ?? Infinity) || a.title.localeCompare(b.title),
+    (a, b) => (a.sort ?? Infinity) - (b.sort ?? Infinity) || a.slug.localeCompare(b.slug),
   );
-  municipalityScore.sectors = [];
+  const uploads = process.env.STORAGE_LOCAL_ROOT || "/directus/uploads";
+  const report = [];
   for (const sector of ordered) {
-    const score = Number(municipalityScore.sector_scores?.[sector.id] ?? 0);
-    const icon = await readSectorIcon(sector.icon, process.env.STORAGE_LOCAL_ROOT || "/directus/uploads");
-    municipalityScore.sectors.push({
-      id: sector.id,
-      title: sector.title,
-      report_title: sector.report_title || sector.title,
-      report_sort: sector.report_sort,
-      score: Number.isFinite(score) ? Math.min(100, Math.max(0, score)) : 0,
-      icon: icon ? Array.from(icon) : null,
+    report.push({
+      ...sector,
+      score: Number(municipalityScore.sector_scores?.[sector.id] ?? 0),
+      icon: await readSectorIcon(sector.icon, uploads),
+      icon_dark: await readSectorIcon(sector.icon_dark, uploads),
     });
   }
-  return [municipalityScore, sortMeasuresBySector(ratingMeasures, measures)];
+  const groups = sortMeasuresBySector(ratingMeasures, measures);
+  municipalityScore.sectors = reportSectors(report);
+  if (extended) {
+    // Match the score denominator, including measures without a sector.
+    const weights = new Map<string, number>();
+    let total = 0;
+    for (const [sector, rows] of Object.entries(groups)) {
+      let weight = 0;
+      for (const row of rows) {
+        row.url =
+          "https://www.stadt-land-klima.de" +
+          municipalityAssessmentHref(municipalitySlug, catalogVersionName, { measureCode: row.measure?.measure_id });
+        const value = Number(row.measure?.weight);
+        if (row.applicable && row.rating != null && Number.isFinite(value) && value > 0) weight += value;
+      }
+      weights.set(sector, weight);
+      total += weight;
+    }
+    for (const sector of municipalityScore.sectors) {
+      sector.share = total > 0 ? (100 * (weights.get(sector.id) ?? 0)) / total : null;
+      const description = sectors.get(sector.id)?.description;
+      if (description) {
+        const plain = convert(description.slice(0, 2000), { wordwrap: false })
+          .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+          .replace(/[*_#`]+/g, "")
+          .replace(/\s+/g, " ")
+          .trim();
+        const excerpt = plain.slice(0, 360);
+        const sentence = excerpt.lastIndexOf(". ");
+        sector.description =
+          plain.length <= 360
+            ? plain
+            : sentence >= 120
+              ? excerpt.slice(0, sentence + 1)
+              : excerpt.replace(/\s+\S*$/, "") + "…";
+      }
+    }
+  }
+  return [municipalityScore, groups];
 }
 
 // ---------------------------------------------------------------------------
@@ -393,6 +467,7 @@ type RouteHandler = (req: AuthenticatedRequest, res: Response) => Promise<void>;
 function makeRouteHandler(
   ItemsService: new (...args: any[]) => ItemsService,
   getSchema: () => Promise<Schema>,
+  report: "municipality" | "elections",
   buildPdf: (
     data: ReportData,
     req: AuthenticatedRequest,
@@ -404,7 +479,7 @@ function makeRouteHandler(
     let data: ReportData;
 
     try {
-      data = await fetchReportData(req, schema, ItemsService);
+      data = await fetchReportData(req, schema, ItemsService, report === "municipality");
     } catch (err) {
       if (err instanceof HttpError) {
         res.status(err.status).send(err.message);
@@ -448,67 +523,78 @@ export default {
 
     router.post(
       "/municipality/:slug/:version",
-      makeRouteHandler(ItemsService, getSchema, async ([municipalityScore, sortedMeasures], _req, typstDir) => {
-        const { typstRoot, inputs, cleanup } = createTypstWorkspace(typstDir, {
-          municipalityScore,
-          measures: sortedMeasures,
-        });
-        try {
-          const pdf = await compilePdf(path.join(typstRoot, "municipality_summary.typ"), typstRoot, typstRoot, {
-            municipalityScore: inputs.municipalityScore,
-            measures: inputs.measures,
+      makeRouteHandler(
+        ItemsService,
+        getSchema,
+        "municipality",
+        async ([municipalityScore, sortedMeasures], req, typstDir) => {
+          const { typstRoot, inputs, cleanup } = createTypstWorkspace(typstDir, {
+            municipalityScore,
+            measures: sortedMeasures,
           });
-          return {
-            pdf,
-            filename: reportFilename(
-              municipalityScore.municipality.name,
-              reportDates(sortedMeasures, municipalityScore.date_updated),
-              "Bewertung",
-            ),
-          };
-        } finally {
-          cleanup();
-        }
-      }),
+          try {
+            const pdf = await compilePdf(path.join(typstRoot, "municipality_summary.typ"), typstRoot, typstRoot, {
+              municipalityScore: inputs.municipalityScore,
+              measures: inputs.measures,
+              includeSectors: String(req.body?.includeSectors === true),
+            });
+            return {
+              pdf,
+              filename: reportFilename(
+                municipalityScore.municipality.name,
+                reportDates(sortedMeasures, municipalityScore.date_updated),
+                "Bewertung",
+              ),
+            };
+          } finally {
+            cleanup();
+          }
+        },
+      ),
     );
 
     // ── Election guide ────────────────────────────────────────────────────
 
     router.post(
       "/elections/:slug/:version",
-      makeRouteHandler(ItemsService, getSchema, async ([municipalityScore, sortedMeasures], req, typstDir) => {
-        const rawMeasureText: MeasureText[] = req.body.measure_text ?? [];
-        const measureText = withPlainTextDescriptions(rawMeasureText);
+      makeRouteHandler(
+        ItemsService,
+        getSchema,
+        "elections",
+        async ([municipalityScore, sortedMeasures], req, typstDir) => {
+          const rawMeasureText: MeasureText[] = req.body.measure_text ?? [];
+          const measureText = withPlainTextDescriptions(rawMeasureText);
 
-        const { typstRoot, inputs, cleanup } = createTypstWorkspace(typstDir, {
-          electionGuideText: { measure_text: measureText },
-          municipalityScore,
-          measures: sortedMeasures,
-        });
-        try {
-          const pdf = await compilePdf(
-            path.join(typstRoot, "local_election_checklist_guide.typ"),
-            typstRoot,
-            typstRoot,
-            {
-              municipality: req.params.slug,
-              electionGuideText: inputs.electionGuideText,
-              municipalityScore: inputs.municipalityScore,
-              measures: inputs.measures,
-            },
-          );
-          return {
-            pdf,
-            filename: reportFilename(
-              municipalityScore.municipality.name,
-              reportDates(sortedMeasures, municipalityScore.date_updated),
-              "Wahlcheck",
-            ),
-          };
-        } finally {
-          cleanup();
-        }
-      }),
+          const { typstRoot, inputs, cleanup } = createTypstWorkspace(typstDir, {
+            electionGuideText: { measure_text: measureText },
+            municipalityScore,
+            measures: sortedMeasures,
+          });
+          try {
+            const pdf = await compilePdf(
+              path.join(typstRoot, "local_election_checklist_guide.typ"),
+              typstRoot,
+              typstRoot,
+              {
+                municipality: req.params.slug,
+                electionGuideText: inputs.electionGuideText,
+                municipalityScore: inputs.municipalityScore,
+                measures: inputs.measures,
+              },
+            );
+            return {
+              pdf,
+              filename: reportFilename(
+                municipalityScore.municipality.name,
+                reportDates(sortedMeasures, municipalityScore.date_updated),
+                "Wahlcheck",
+              ),
+            };
+          } finally {
+            cleanup();
+          }
+        },
+      ),
     );
   },
 };

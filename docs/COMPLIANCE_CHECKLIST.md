@@ -7,6 +7,11 @@ REQ-01 through REQ-33 against the current repository. It also identifies relevan
 omissions. It records proposed work, implementation options and their effects;
 unchecked items are not claims that a legal obligation has already been fulfilled.
 
+The current implementation and remaining acceptance work are recorded in the
+[implementation handover](COMPLIANCE_IMPLEMENTATION.md) and
+[operations runbook](COMPLIANCE_OPERATIONS.md). The assessment below retains
+its original observations and requirement numbering.
+
 Much of the concept is technically feasible within the existing Nuxt/Directus
 stack, and several proposed safeguards already exist. The largest gaps concern
 publication defaults, evidence of acceptance and rights, mail approval,
@@ -182,9 +187,9 @@ Related requirements are combined where they share an implementation.
   **Options:** use native revocation where it meets the required timing; otherwise
   add an account revocation/version check at the relevant request boundary.
 
-  Review [editor deletion](../src/directus/extensions/editor-manager/src/delete-editor/api.ts):
-  its operation resolves users by email and deletes accounts. Removing a local
-  relationship should have a separately defined effect.
+  At assessment time, editor deletion resolved users by email and deleted
+  accounts. The [current hook](../src/directus/extensions/editor-manager/src/editorInvitations.ts)
+  removes the referenced team membership and preserves the account.
 
   **Impact:** affected sessions stop working; membership removal becomes safer for
   people serving multiple teams.
@@ -226,9 +231,10 @@ Related requirements are combined where they share an implementation.
 
 - [ ] **P0 — Make file publication explicit and remove unnecessary metadata. [REQ-10]**
 
-  The [public-assets hook](../src/directus/extensions/custom-slk-interfaces/src/public-assets/index.ts)
-  moves images without a selected folder into `public`. Consequently, uploading
-  an image can publish it independently of a page.
+  The [upload hook](../src/directus/extensions/custom-slk-interfaces/src/public-assets/index.ts)
+  keeps placing images uploaded without a folder in `public` so their asset
+  links work independently of the page. A draft can therefore reference an
+  already public image. See the [implementation handover](COMPLIANCE_IMPLEMENTATION.md).
 
   **Option A, recommended:** retain private originals and explicitly release
   sanitised public copies. This fits the existing public-folder boundary.
@@ -589,12 +595,12 @@ Related requirements are combined where they share an implementation.
 
 - [ ] **P0 — Reconcile newsletter withdrawal and assess outreach legality.**
 
-  The public newsletter route uses Listmonk's double opt-in. The CMS consent
-  endpoints manipulate local records without visible Listmonk synchronisation;
-  opt-out deletes only the current-version consent.
+  The website and CMS request Listmonk double opt-in. The CMS checks live
+  membership and verifies changes for the configured list. Confirm deployed
+  permissions, actual email delivery and withdrawal using an approved address.
+  Reconcile historical evidence without inferring marketing permission.
 
-  Make actual subscription state and withdrawal authoritative across both
-  systems, while retaining only necessary consent evidence. Separate newsletter
+  Retain only necessary consent evidence. Separate newsletter
   marketing, transactional messages and candidate invitations. A published email
   address alone does not settle outreach permission.
   [Section 7 UWG](https://www.gesetze-im-internet.de/uwg_2004/BJNR141400004.html)

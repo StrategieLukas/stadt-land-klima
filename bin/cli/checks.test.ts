@@ -93,6 +93,7 @@ test("selectors include prerequisites in order, reject typos, preserve release t
   assert.ok(ready.find((check) => check.id === "dev")!.dependencies!.includes("unit"));
   for (const target of ["staging", "production"] as const) {
     const plan = checkPlan({ ...planOptions, profile: "release", target });
+    assert.ok(plan.slice(1).every((check) => check.resource === "release-browser"));
     assert.deepEqual(
       plan.map((check) => check.id),
       ["runtime", "public", "csp", "styles"],

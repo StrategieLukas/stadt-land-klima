@@ -1,3 +1,4 @@
+import { visitPage } from "../lib/browserPacing.js";
 import { randomBytes } from "node:crypto";
 import type { Browser } from "playwright";
 import { assert, assertIncludes } from "../lib/assert.js";
@@ -219,7 +220,7 @@ export async function runMunicipalityDisclosureFlow(runner: TestRunner, fixture:
             { label: "private team comment", value: internalText },
           ]);
           const path = `/municipalities/${slug}?${query}&preview=${encodeURIComponent(token)}`;
-          const documentResponse = await page.goto(`${base}${path}`, { waitUntil: "networkidle" });
+          const documentResponse = await visitPage(page, `${base}${path}`, { waitUntil: "networkidle" });
           assert(
             documentResponse?.headers()["cache-control"]?.includes("no-store"),
             "Preview HTML/payload must also disable shared caching",

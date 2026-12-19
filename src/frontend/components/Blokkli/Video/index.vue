@@ -4,13 +4,30 @@
       <div class="relative" :class="aspectClass">
         <!-- YouTube / Vimeo embed -->
         <iframe
-          v-if="embedUrl"
+          v-if="embedUrl && activeEmbed === embedUrl"
           :src="embedUrl"
+          :title="$t('media.external.title')"
+          referrerpolicy="no-referrer"
+          loading="lazy"
           class="absolute inset-0 h-full w-full rounded-sm"
           frameborder="0"
           allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
           allowfullscreen
         />
+        <div
+          v-else-if="embedUrl"
+          class="absolute inset-0 grid place-content-center gap-2 rounded-sm bg-(--slk-surface-subdued) p-4 text-center"
+        >
+          <CanonicalButton
+            type="button"
+            :label="$t('media.external.play')"
+            icon-slug="mdi:play"
+            variant="outline"
+            color="dark"
+            @click="activeEmbed = embedUrl"
+          />
+          <p class="text-sm text-(--slk-text-muted)">{{ $t("media.external.notice") }}</p>
+        </div>
         <!-- Direct video file (MP4, WebM, Directus asset) -->
         <video
           v-else-if="isDirectVideo"
@@ -18,6 +35,7 @@
           class="absolute inset-0 h-full w-full rounded-sm object-cover"
           :controls="options.controls !== false"
           :muted="options.muted"
+          preload="none"
           playsinline
         />
         <!-- Placeholder when no valid URL -->
@@ -42,6 +60,7 @@
 
 <script setup lang="ts">
 const isEditing = import.meta.blokkliEditing;
+const activeEmbed = ref("");
 
 const { options, uuid } = defineBlokkli({
   bundle: "video",
@@ -99,7 +118,7 @@ function getYouTubeId(url: string): string | null {
   ];
   for (const p of patterns) {
     const m = url.match(p);
-    if (m?.[1]) return m[1];
+    if (m?.[1] && /^[a-zA-Z0-9_-]{11}$/.test(m[1])) return m[1];
   }
   return null;
 }
@@ -118,12 +137,13 @@ const embedUrl = computed(() => {
     const params = new URLSearchParams({ rel: "0", modestbranding: "1" });
     if (options.value.controls === false) params.set("controls", "0");
     if (options.value.muted) params.set("mute", "1");
-    return `https://www.youtube.com/embed/${ytId}?${params}`;
+    return `https://www.youtube-nocookie.com/embed/${ytId}?${params}`;
   }
 
   const vimeoId = getVimeoId(url);
   if (vimeoId) {
     const params = new URLSearchParams();
+    params.set("dnt", "1");
     if (options.value.controls === false) params.set("controls", "0");
     if (options.value.muted) params.set("muted", "1");
     const qs = params.toString();

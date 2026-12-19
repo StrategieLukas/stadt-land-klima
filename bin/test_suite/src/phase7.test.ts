@@ -304,6 +304,7 @@ test("the actual MapLibre component validates its constructed style before creat
       "~/utils/collectionChartTheme": await import("../../../src/frontend/utils/collectionChartTheme.js"),
       "@iconify/vue": { Icon: {} },
       "maplibre-gl": mapModule,
+      "maplibre-gl/dist/maplibre-gl.css": {},
       "maplibre-gl/dist/maplibre-gl-worker.mjs?url": "/_nuxt/maplibre-worker-test.mjs",
     };
     runInNewContext(compiled, {

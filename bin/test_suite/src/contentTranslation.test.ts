@@ -316,6 +316,7 @@ test("all registered public response families select their actual DTO shape", as
     "/api/public/events": { events: [{ title: "Text" }] },
     "/api/public/events/slug": { eventProjects: [{ title: "Text" }] },
     "/api/public/event-series/slug": { series: { introduction: "Text" }, events: [{ description: "Text" }] },
+    "/api/public/landing-page": { projects: [{ title: "Text" }], news: [{ title: "Text" }] },
     "/api/public/news": { news: [{ teaser: "Text" }], visitReports: [{ report_title: "Text" }] },
     "/api/public/news/slug": { item: { title: "Text" } },
     "/api/public/measures": { measures: [{ name: "Text" }] },
@@ -487,17 +488,23 @@ function load(path: string, dependencies: Record<string, unknown>, globals: Reco
   return module.exports;
 }
 
-test("catalog reads share only the current SSR render and discard failures", async () => {
+test("catalog reads share only the current SSR render, reuse hydration state and discard failures", async () => {
   let ssrContext: object | undefined = {};
+  let isHydrating = false;
+  let snapshot: { value?: { id: string }[] } = {};
   let calls = 0;
   const { getAllCatalogVersions } = load(
     "composables/getAllCatalogVersions.ts",
     {
-      "#app": { tryUseNuxtApp: () => ({ ssrContext }) },
+      "#app": { tryUseNuxtApp: () => ({ ssrContext, isHydrating }) },
       zod: frontend("zod"),
       "~/shared/contracts/search": { CatalogSchema: frontend("zod").z.object({ id: frontend("zod").z.string() }) },
     },
     {
+      useState(key: string) {
+        assert.equal(key, "public-catalogs");
+        return snapshot;
+      },
       $fetch: async (url: string, options: { retry: number }) => {
         assert.equal(url, "/api/public/catalogs");
         assert.equal(options.retry, 0);
@@ -511,9 +518,17 @@ test("catalog reads share only the current SSR render and discard failures", asy
   assert.equal(b[0].id, "1");
   assert.equal((await getAllCatalogVersions())[0].id, "1");
   ssrContext = {};
+  snapshot = {};
   await assert.rejects(getAllCatalogVersions(), /offline/);
   assert.equal((await getAllCatalogVersions())[0].id, "3");
   ssrContext = undefined;
+  isHydrating = true;
+  const hydrated = await getAllCatalogVersions();
+  assert.equal(hydrated[0].id, "3");
+  hydrated[0].id = "changed";
+  assert.equal((await getAllCatalogVersions())[0].id, "3");
+  assert.equal(calls, 3);
+  isHydrating = false;
   await getAllCatalogVersions();
   await getAllCatalogVersions();
   assert.equal(calls, 5);
@@ -553,6 +568,10 @@ test("typed frontend fetch captures SSR/client locale, preserves query/options a
     hook({ request: "/api/public/news", options: local });
     assert.equal(local.retry, 0);
     assert.equal(local.context._platform.parentRequestId, "render-id");
+    app.ssrContext.event.node = { req: { headers: { "x-real-ip": "192.0.2.1", cookie: "private" } } };
+    const landing = { headers: new Headers() };
+    hook({ request: "/api/public/landing-page", options: landing });
+    assert.deepEqual([...landing.headers], [["x-real-ip", "192.0.2.1"]]);
     delete app.ssrContext;
     useContentFetch();
     for (const path of [

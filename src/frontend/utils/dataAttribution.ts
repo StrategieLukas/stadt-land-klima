@@ -60,7 +60,7 @@ export function resolveDataAttribution(
     const items = resolve(sources);
     if (items.length) return items;
   }
-  const metadata = context.summary?.aggregate.metadata;
+  const metadata = context.summary?.aggregate?.metadata;
   const aggregateItems = resolve([
     {
       attribution: metadata?.attribution,

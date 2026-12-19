@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { crc32, inflateSync } from "node:zlib";
 import { PNG_1X1 } from "./lib/images.js";
+import { imageIssue } from "../../../src/directus/extensions/custom-slk-interfaces/src/unsplash-image/imageCheck.ts";
+
 test("PNG fixtures have valid chunk checksums and compressed pixel data under strict image decoders", () => {
   const fixtures = [
     Buffer.from(PNG_1X1),
@@ -25,4 +27,15 @@ test("PNG fixtures have valid chunk checksums and compressed pixel data under st
     }
     assert.ok(inflateSync(Buffer.concat(compressed)).length);
   }
+});
+
+test("Studio checks both dimensions before raster upload without rejecting vector artwork", () => {
+  assert.equal(imageIssue("image/jpeg", 6000, 4000), null);
+  for (const [w, h] of [
+    [6001, 2],
+    [5, 6001],
+  ])
+    assert.equal(imageIssue("image/jpeg", w, h), "directus.interfaces.unsplash_image.oversized");
+  assert.equal(imageIssue("image/png", 0, 10), "directus.interfaces.unsplash_image.unreadable");
+  assert.equal(imageIssue("image/svg+xml"), null);
 });

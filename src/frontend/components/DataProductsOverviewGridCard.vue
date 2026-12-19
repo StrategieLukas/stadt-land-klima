@@ -118,11 +118,12 @@ defineEmits<{
 }>();
 
 const collectionDetails = ref<Collection | null>(null);
+const noData = ref(false);
 const aggregate = ref<Record<string, unknown> | null>(null);
 const canonicalKpi = ref<{ value: number | null; precision?: number | null | undefined } | null>(null);
 const resources = useCollectionResources(props.baseUrl);
 const runtimeConfig = useRuntimeConfig();
-const { $translateDynamic, $t: _$t, $locale } = useNuxtApp();
+const { $translateDynamic, $t, $locale } = useNuxtApp();
 let generation = 0;
 
 const effectiveCollection = computed(() => collectionDetails.value ?? normalizeCollection(props.collection));
@@ -153,7 +154,11 @@ const kpiValue = computed(() => {
   return kpiValueFromAggregate(kpi.value, aggregate.value, props.population);
 });
 const kpiDisplay = computed(() =>
-  kpi.value ? formatKpiValue(kpi.value, kpiValue.value, canonicalKpi.value?.precision) : "Keine KPI",
+  noData.value
+    ? $t("generic.no_data")
+    : kpi.value
+      ? formatKpiValue(kpi.value, kpiValue.value, canonicalKpi.value?.precision)
+      : "Keine KPI",
 );
 const kpiCategoryColor = computed(() => thresholdColor(kpiValue.value, kpi.value?.thresholds ?? {}, color.value));
 const kpiTintBackground = computed(() => hexToRgba(kpiCategoryColor.value ?? color.value ?? "#006e94", 0.11));
@@ -180,6 +185,7 @@ async function loadSummary() {
   const id = props.collection.id;
   const ars = props.ars;
   collectionDetails.value = null;
+  noData.value = false;
   aggregate.value = null;
   canonicalKpi.value = null;
   if (!props.showKpi || !ars || !id) return;
@@ -190,6 +196,7 @@ async function loadSummary() {
   if (current !== generation || id !== props.collection.id || ars !== props.ars) return;
   if (metadata.status === "fulfilled") collectionDetails.value = normalizeCollection(metadata.value);
   if (summary.status !== "fulfilled") return;
+  noData.value = summary.value.status === "no_data";
   aggregate.value = summary.value.aggregate;
   const kpiValues = summary.value.kpi_values ?? summary.value.kpiValues ?? {};
   canonicalKpi.value = kpi.value ? (kpiValues[kpi.value.plot_id] ?? null) : null;

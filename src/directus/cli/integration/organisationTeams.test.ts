@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
 import pg from "pg";
-import { migrateOrganisationTeams } from "../migrateOrganisationTeams.ts";
+import { migrateOrganisationTeams, preflightOrganisationTeams } from "../migrateOrganisationTeams.ts";
 
 const connectionString = process.env.SLK_TEAM_TEST_DATABASE_URL;
 test(
@@ -33,19 +33,24 @@ test(
       await db.query(
         "INSERT INTO organisation_teams(team_key,label,email) VALUES ('board','Other','other@example.org')",
       );
+      await assert.rejects(preflightOrganisationTeams(db), /Conflicting email on vorstand and board/);
       await assert.rejects(migrateOrganisationTeams(db), /Conflicting email on vorstand and board/);
       await db.query("DELETE FROM organisation_teams WHERE team_key='board'");
       await db.query("UPDATE organisation_teams SET description=team_key WHERE team_key IN ('vorstand','kassenwart')");
+      await assert.rejects(preflightOrganisationTeams(db), /Conflicting description/);
       await assert.rejects(migrateOrganisationTeams(db), /Conflicting description/);
       await db.query("UPDATE organisation_teams SET description=NULL");
       await db.query("UPDATE organisation_teams SET email='invalid' WHERE team_key='kassenwart'");
+      await assert.rejects(preflightOrganisationTeams(db), /Invalid board or treasurer email/);
       await assert.rejects(migrateOrganisationTeams(db), /Invalid board or treasurer email/);
       await db.query("UPDATE organisation_teams SET email='treasurer@example.org' WHERE team_key='kassenwart'");
       await db.query("UPDATE organisation_teams SET contacts=$1 WHERE team_key='vorstand'", [
         JSON.stringify(Array.from({ length: 19 }, (_, i) => ({ type: "phone", value: "+491234" + i }))),
       ]);
+      await assert.rejects(preflightOrganisationTeams(db), /20 public contact limit/);
       await assert.rejects(migrateOrganisationTeams(db), /20 public contact limit/);
       await db.query("UPDATE organisation_teams SET contacts=NULL WHERE team_key='vorstand'");
+      await assert.rejects(preflightOrganisationTeams(db), /Unmapped/);
       await assert.rejects(migrateOrganisationTeams(db), /Unmapped/);
       assert.equal((await db.query("SELECT * FROM organisation_teams")).rowCount, 3);
       assert.deepEqual((await db.query("SELECT slk_team FROM directus_users")).rows[0].slk_team, [
@@ -54,6 +59,7 @@ test(
         "missing",
       ]);
       await db.query(`UPDATE directus_users SET slk_team='["technik","finance"]'`);
+      await preflightOrganisationTeams(db);
       await migrateOrganisationTeams(db);
       const assignments = async () =>
         (
@@ -103,6 +109,7 @@ test(
       await db.query(
         "DELETE FROM junction_directus_users_organisation_teams WHERE organisation_teams_id=(SELECT id FROM organisation_teams WHERE team_key='finances')",
       );
+      await preflightOrganisationTeams(db);
       await migrateOrganisationTeams(db);
       assert.deepEqual(await assignments(), ["board", "software_development"]);
       assert.deepEqual(
@@ -111,6 +118,7 @@ test(
       );
       assert.equal((await db.query("SELECT * FROM organisation_teams")).rowCount, 11);
       await db.query("ALTER TABLE directus_users DROP COLUMN slk_team");
+      await preflightOrganisationTeams(db);
       await migrateOrganisationTeams(db);
     } finally {
       await db.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);

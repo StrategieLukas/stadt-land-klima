@@ -6,7 +6,7 @@ import { EditorSessionResponseSchema, authErrorMessage } from "~/shared/contract
 let initialization: Promise<void> | undefined;
 export function useAuth() {
   const store = useAuthStore();
-  async function login(credentials: { email: string; password: string }) {
+  async function login(credentials: { email: string; password: string; otp?: string }) {
     if (import.meta.server) throw new Error("Authentication sessions are browser-only");
     store.setLoading(true);
     store.setError(null);

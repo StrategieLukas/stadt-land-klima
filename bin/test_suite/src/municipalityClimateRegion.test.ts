@@ -405,3 +405,31 @@ test("degraded lookups retain safe status and failure category without exposing 
     logging.mock.restore();
   }
 });
+
+test("prefer ADE6 only when a complete unfiltered subtree proves equal coverage", async (t) => {
+  const parent = "081235001000",
+    child = "081235001007";
+  let count = 1;
+  const f = fixture([city()]);
+  t.mock.method(globalThis, "fetch", async (input: string | URL | Request) => {
+    const url = new URL(String(input));
+    if (url.pathname === "/api/search/areas/")
+      return Response.json({
+        results: [{ name: "Münster", ars: parent, level: 5, is_reasonable_for_municipal_rating: true }],
+      });
+    if (url.pathname === "/api/areas/") {
+      assert.equal(url.searchParams.get("ars"), "081235001");
+      assert.equal(url.searchParams.get("level"), "6");
+      assert.equal(url.searchParams.has("is_reasonable_for_municipal_rating"), false);
+      assert.equal(url.searchParams.has("q"), false);
+      return Response.json({ count, results: [{ ars: child, level: 6, name: "Münster" }] });
+    }
+    return Response.json(climate("Test", url.searchParams.get("area")!));
+  });
+  await resolveMunicipalityById("city", f.context);
+  assert.equal(f.rows[0]!.ars, child);
+  count = 2;
+  const ambiguous = fixture([city()]);
+  await resolveMunicipalityById("city", ambiguous.context);
+  assert.equal(ambiguous.rows[0]!.ars, parent);
+});

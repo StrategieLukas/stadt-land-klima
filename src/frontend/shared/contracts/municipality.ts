@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { municipalitySizes } from "../municipalityClassification";
 import { SectorSchema, SectorSlugSchema } from "./sectors";
 import { CatalogSchema } from "./search";
 import { NullableTextSchema, AssetSchema } from "./content";
@@ -107,14 +108,23 @@ export const MunicipalityIdentitySchema = MunicipalitySchema.pick({
 export const MunicipalityDetailSchema = MunicipalitySchema.omit({ localteam_id: true }).extend({
   localteam_id: TeamIdentitySchema.nullable(),
 });
+export const RatingChangeSchema = z.object({
+  at: z.iso.datetime({ offset: true }),
+  measure: z.string(),
+  before: z.number().min(0).max(1),
+  after: z.number().min(0).max(1),
+});
+export type RatingChange = z.output<typeof RatingChangeSchema>;
 export const MunicipalityPageSchema = z.object({
   selectedCatalogVersion: CatalogSchema,
   municipality: MunicipalityIdentitySchema.nullable(),
   previewAuthorized: z.boolean(),
   directusData: z.object({
     municipalityScore: ScoreSchema.extend({
+      assessedAt: z.iso.datetime({ offset: true }).nullable().optional(),
+      changes: z.array(RatingChangeSchema).max(10).optional(),
       catalog_version: CatalogSchema,
-      municipality: MunicipalityDetailSchema,
+      municipality: MunicipalityDetailSchema.extend({ size_class: z.enum(municipalitySizes).nullable() }),
     }).optional(),
     sectors: z.array(SectorSchema).default([]).optional(),
     ratingsBySector: z.record(SectorSlugSchema, z.array(RatingSchema.extend({ measure: MeasureSchema }))).optional(),
@@ -124,7 +134,16 @@ const StatisticsMunicipalitySchema = MunicipalitySchema.transform((row) => ({
   ...row,
   localteam_id: row.localteam_id ? { id: row.localteam_id } : null,
 }));
+export const ParticipationSchema = z.object({
+  state: z.string().nullable(),
+  type: z.enum(["big_city", "small_city"]).nullable(),
+  total: z.number().int().nonnegative(),
+  completed: z.number().int().nonnegative(),
+  inProgress: z.number().int().nonnegative(),
+});
 export const StatisticsSchema = z.object({
+  participation: z.array(ParticipationSchema).optional(),
+  assessedAt: z.iso.datetime({ offset: true }).nullable().optional(),
   catalogVersion: CatalogSchema,
   municipalities: z.array(StatisticsMunicipalitySchema),
   scores: z.array(

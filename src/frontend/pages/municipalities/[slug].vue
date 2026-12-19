@@ -107,7 +107,7 @@
             >Zur aktuellen Bewertung →</NuxtLink
           >
           <NuxtLink
-            :to="`/contact?title=${encodeURIComponent('Bewertung aktualisieren: ' + directusData.municipalityScore.municipality.name)}&type=localteam_join&content=${encodeURIComponent('Ich möchte das Lokalteam in ' + directusData.municipalityScore.municipality.name + ' dabei unterstützen, die Bewertung auf den aktuellen Maßnahmenkatalog zu aktualisieren.\n\nMeine Kontaktdaten:\n')}`"
+            :to="`/contact?title=${encodeURIComponent('Bewertung aktualisieren: ' + directusData.municipalityScore.municipality.name)}&type=localteam&content=${encodeURIComponent('Ich möchte das Lokalteam in ' + directusData.municipalityScore.municipality.name + ' dabei unterstützen, die Bewertung auf den aktuellen Maßnahmenkatalog zu aktualisieren.\n\nMeine Kontaktdaten:\n')}`"
             class="text-gray underline underline-offset-4 hover:no-underline"
             >Lokalteam kontaktieren →</NuxtLink
           >
@@ -193,7 +193,7 @@
         tone="orange"
       >
         <CanonicalButton
-          :href="`/contact?title=${encodeURIComponent('Bewertung aktualisieren: ' + directusData.municipalityScore.municipality.name)}&type=localteam_join&content=${encodeURIComponent('Ich möchte das Lokalteam in ' + directusData.municipalityScore.municipality.name + ' dabei unterstützen, die Bewertung auf den aktuellen Maßnahmenkatalog zu aktualisieren.\n\nMeine Kontaktdaten:\n')}`"
+          :href="`/contact?title=${encodeURIComponent('Bewertung aktualisieren: ' + directusData.municipalityScore.municipality.name)}&type=localteam&content=${encodeURIComponent('Ich möchte das Lokalteam in ' + directusData.municipalityScore.municipality.name + ' dabei unterstützen, die Bewertung auf den aktuellen Maßnahmenkatalog zu aktualisieren.\n\nMeine Kontaktdaten:\n')}`"
           :label="$t('localteam.contact_action')"
           icon-slug="mdi:email-outline"
           color="orange"
@@ -312,11 +312,13 @@
 </template>
 
 <script setup lang="ts">
+import { previewPercent } from "~/shared/socialPreview";
 import type { Municipality } from "~/types/components/municipality";
 import { Icon } from "@iconify/vue";
 import { useMunicipalityPageState } from "~/composables/useMunicipalityPageState";
 import { useReferrer } from "~/composables/useReferrer";
 import { LocalGroupsResponseSchema, MunicipalityArsSchema } from "~/shared/contracts/localGroups";
+import { municipalitySize } from "~/shared/municipalityClassification";
 import { MunicipalityPageSchema } from "~/shared/contracts/municipality";
 import { parseGeoCenter } from "~/shared/contracts/geometry";
 import { routeSlug, singleRouteValue } from "~/shared/routeValues";
@@ -405,7 +407,8 @@ const slzAreaLookup = useAsyncData(`slz-area-${slug}`, async () => {
         prefix: data.prefix ?? "",
         state: stateArea?.name ?? data.state ?? null,
         ars: data.ars ?? slug!,
-        population: data.data_products?.population_data?.population ?? null,
+        population: data.data_products?.population_data?.population ?? data.population ?? null,
+        isMunicipality: data.is_reasonable_for_municipal_rating ?? data.isReasonableForMunicipalRating ?? false,
         geo_center: parseGeoCenter(data.geo_center),
       };
     }
@@ -430,6 +433,7 @@ const unratedMunicipality = computed<Municipality | null>(() => {
     ars: area.ars,
     state: area.state,
     population: area.population,
+    size_class: area.isMunicipality ? municipalitySize(area.population) : null,
     geolocation: area.geo_center ? { type: "Point", coordinates: [area.geo_center.lon, area.geo_center.lat] } : null,
   };
 });
@@ -513,6 +517,15 @@ const { $locale } = useNuxtApp();
 usePageSeo({
   title,
   description: () => seoText("seo.municipality.description", { ":name": title.value }),
+  imageAlt: () => {
+    const score = directusData?.municipalityScore;
+    if (!score?.published || Number(score.percentage_rated) < 100 || score.municipality.status !== "published")
+      return title.value;
+    return seoText("seo.preview.score_alt", {
+      ":name": title.value,
+      ":score": previewPercent(score.score_total ?? 0, $locale),
+    });
+  },
   socialImagePath: () => {
     const score = directusData?.municipalityScore;
     return score?.published === true &&

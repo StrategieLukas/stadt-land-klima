@@ -1,10 +1,13 @@
 import { cmsRecord } from "~/server/utils/cmsValue";
-import { StatisticsSchema } from "~/shared/contracts/municipality";
+import { z } from "zod";
+import { rateLimit } from "../../../utils/rateLimit";
+import { participationCounts } from "../../../utils/municipalityParticipation";
+import { StatisticsSchema, MunicipalitySchema, NumericSchema } from "~/shared/contracts/municipality";
 import { parseCms } from "~/server/utils/parseCms";
 import { defineEventHandler, getQuery, getRouterParam, createError, setResponseHeader } from "h3";
 import { createDirectusServerClient } from "../../../utils/directusServerClient";
 import { readPublicItems } from "../../../utils/publicItems";
-import { readMunicipalityCatalogs, publicMeasureFields } from "../../../utils/municipalityPageData";
+import { latestAssessment, readMunicipalityCatalogs, publicMeasureFields } from "../../../utils/municipalityPageData";
 
 import { projectMeasureSector } from "../../../utils/measureSectors";
 
@@ -50,6 +53,9 @@ const measureFields = publicMeasureFields;
 const ratingFields = ["measure_id", "rating", "applicable", "localteam_id"];
 
 export default defineEventHandler(async (event) => {
+  const includeParticipation = getQuery(event).view === "statistics";
+  if (includeParticipation && !(await rateLimit(event, "statistics-participation")))
+    throw createError({ statusCode: 429, statusMessage: "Too many requests" });
   setResponseHeader(event, "Cache-Control", "public, max-age=60");
   const client = createDirectusServerClient();
   const catalogName = getRouterParam(event, "catalog");
@@ -66,18 +72,21 @@ export default defineEventHandler(async (event) => {
 
   // The ranking only consumes scores. Keep the existing statistics response shape.
   const rankingOnly = getQuery(event).view === "ranking";
-  const [municipalities, scores, measures] = await Promise.all([
+  const team = { localteam_id: { admin_id: { _nnull: true } } };
+  const eligible = { status: { _in: ["draft", "published"] }, ...team };
+  const eligiblePublic = { status: { _eq: "published" }, ...(includeParticipation ? team : {}) };
+  const [municipalities, scores, measures, participants, progress, assessedAt] = await Promise.all([
     rankingOnly
       ? []
       : readPublicItems("municipalities", {
-          filter: { status: { _eq: "published" } },
+          filter: eligiblePublic,
           fields: municipalityFields,
         }),
     readPublicItems("municipality_scores", {
       filter: {
         catalog_version: { _eq: selectedCatalog.id },
         published: { _eq: true },
-        municipality: { status: { _eq: "published" } },
+        municipality: eligiblePublic,
       },
       fields: [...scoreFields, ...municipalityFields.map((field) => `municipality.${field}`)],
     }),
@@ -90,6 +99,19 @@ export default defineEventHandler(async (event) => {
           },
           fields: measureFields,
         }),
+    includeParticipation
+      ? readPublicItems("municipalities", {
+          filter: eligible,
+          fields: ["id", "state", "population", "municipality_type"],
+        })
+      : [],
+    includeParticipation
+      ? readPublicItems("municipality_scores", {
+          filter: { municipality: eligible, catalog_version: { _eq: selectedCatalog.id } },
+          fields: ["municipality", "percentage_rated"],
+        })
+      : [],
+    rankingOnly ? latestAssessment(client, selectedCatalog.id) : undefined,
   ]);
   const localteams = [
     ...new Set(scores.map((score) => cmsRecord(score.municipality ?? {}).localteam_id).filter(Boolean)),
@@ -109,6 +131,16 @@ export default defineEventHandler(async (event) => {
 
   return parseCms(StatisticsSchema, {
     catalogVersion: selectedCatalog,
+    assessedAt,
+    participation: includeParticipation
+      ? participationCounts(
+          parseCms(
+            z.array(MunicipalitySchema.pick({ id: true, state: true, population: true, municipality_type: true })),
+            participants,
+          ),
+          parseCms(z.array(z.object({ municipality: z.string(), percentage_rated: NumericSchema })), progress),
+        )
+      : undefined,
     municipalities: municipalities.map((m) => pick(m, municipalityFields)),
     scores: scores.map((s) => ({
       ...pick(s, scoreFields),

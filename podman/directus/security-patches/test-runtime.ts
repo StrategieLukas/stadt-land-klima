@@ -1,7 +1,7 @@
 /** Explicit, offline regressions against the actual rebuilt vendor bytes and resolved dependencies. */
 import { dependencyReplacements } from "./dependency-replacements.ts";
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, symlinkSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -45,6 +45,95 @@ async function check(name: string, run: () => Promise<void> | void) {
   console.info(`PASS ${name}`);
 }
 
+await check("raster uploads preserve resolution through 5 MB and only store a reduced image above it", async () => {
+  const sharp = api("sharp");
+  const writes: Buffer[] = [];
+  const names: string[] = [];
+  const disk = {
+    async write(name: string, stream: Readable) {
+      const chunks = [];
+      for await (const chunk of stream) chunks.push(chunk);
+      names.push(name);
+      writes.push(Buffer.concat(chunks));
+    },
+    stat: async () => ({ size: writes.at(-1)?.length }),
+  };
+  const { FilesService } = load("dist/services/files.js", {
+    useEnv: () => ({ ASSETS_TRANSFORM_IMAGE_MAX_DIMENSION: 6000 }),
+    slkSharp: sharp,
+    SLKReadable: Readable,
+    path,
+    toArray: () => ["local"],
+    clone: structuredClone,
+    getStorage: async () => ({ location: () => disk }),
+    ItemsService: class {
+      createOne() {
+        return "fixture";
+      }
+      updateOne() {}
+    },
+    extractMetadata: (_location: string, payload: Record<string, unknown>) => {
+      for (const key of ["width", "height", "metadata"]) assert.ok(!(key in payload));
+      return {};
+    },
+    InvalidPayloadError: Error,
+    ContentTooLargeError: Error,
+  });
+  const files = new FilesService({});
+  async function upload(bytes: Buffer, format: string, length = bytes.length, expectedWrites = 1) {
+    const before = writes.length;
+    await files.uploadOne(
+      Readable.from([bytes, Buffer.alloc(length - bytes.length)]),
+      { type: "image/" + format, filename_download: "test." + format, folder: null, width: 1, height: 2, metadata: {} },
+      undefined,
+      { emitEvents: false },
+    );
+    assert.equal(writes.length, before + expectedWrites);
+    const output = writes[before]!;
+    if (length > 5_000_000) assert.ok(output.length <= 5_000_000);
+    const data = await sharp(output, { animated: true }).metadata();
+    assert.equal(data.format, format);
+    assert.equal(data.exif, undefined);
+    return data;
+  }
+  const jpeg = await sharp({ create: { width: 3200, height: 800, channels: 3, background: "blue" } })
+    .withMetadata({ orientation: 6 })
+    .jpeg()
+    .toBuffer();
+  const atLimit = await upload(jpeg, "jpeg", 5_000_000);
+  assert.deepEqual([atLimit.width, atLimit.height], [800, 3200]);
+  const over = await upload(jpeg, "jpeg", 5_000_001);
+  assert.deepEqual([over.width, over.height], [640, 2560]);
+  const dense = await sharp(randomBytes(1280 * 1024 * 4), { raw: { width: 1280, height: 1024, channels: 4 } })
+    .png()
+    .toBuffer();
+  assert.ok(dense.length > 5_000_000);
+  const png = await upload(dense, "png");
+  assert.ok(png.hasAlpha && png.width < 1280 && png.height < 1024);
+  const frames = await sharp(Buffer.concat([Buffer.alloc(3000 * 300 * 3), Buffer.alloc(3000 * 300 * 3, 255)]), {
+    raw: { width: 3000, height: 600, channels: 3, pageHeight: 300 },
+  })
+    .webp({ loop: 2, delay: [30, 120] })
+    .toBuffer();
+  const animated = await upload(frames, "webp", 5_000_001);
+  assert.deepEqual(
+    [animated.pages, animated.width, animated.pageHeight, animated.loop, animated.delay],
+    [2, 2560, 256, 2, [30, 120]],
+  );
+  await assert.rejects(upload(jpeg, "png"));
+  await assert.rejects(upload(Buffer.from("invalid"), "jpeg"));
+  await assert.rejects(upload(jpeg, "jpeg", 20 * 1024 * 1024 + 1));
+  assert.equal(writes.length, 4);
+  const panorama = await sharp({ create: { width: 6400, height: 800, channels: 3, background: "blue" } })
+    .jpeg()
+    .toBuffer();
+  const preserved = await upload(panorama, "jpeg", panorama.length, 2);
+  assert.deepEqual([preserved.width, preserved.height], [6400, 800]);
+  assert.deepEqual(names.slice(-2), ["fixture.jpeg", "fixture__slk_web"]);
+  const display = await sharp(writes.at(-1)).metadata();
+  assert.deepEqual([display.width, display.height], [2560, 320]);
+});
+
 await check("legacy PNGs use the requested resize and derivative cache key after access checks", async () => {
   const sharp = api("sharp");
   const png = await sharp({ create: { width: 800, height: 284, channels: 3, background: "white" } })
@@ -55,11 +144,13 @@ await check("legacy PNGs use the requested resize and derivative cache key after
   let bytes = png;
   let allowed = true;
   const file = { type: "image/png", storage: "local", filesize: String(png.length), filename_disk: "PRIVATE.png" };
-  let current = file;
+  let current: typeof file & { width?: number; height?: number } = file;
   const cache = new Map<string, Buffer>();
+  let webSource: Buffer | undefined;
   const location = {
     exists: async (name: string) => name === file.filename_disk || cache.has(name),
     read: async (name: string, input: { range?: { end: number } }) => {
+      if (name === "id__slk_web" && webSource) return Readable.from([webSource]);
       if (name !== file.filename_disk) return Readable.from([cache.get(name)]);
       if (input.range) {
         assert.equal(input.range.end, bytes.length - 1);
@@ -72,10 +163,11 @@ await check("legacy PNGs use the requested resize and derivative cache key after
       for await (const chunk of stream) chunks.push(chunk);
       cache.set(name, Buffer.concat(chunks));
     },
-    stat: async () => ({}),
+    stat: async (name: string) => ({ size: name === "id__slk_web" ? webSource?.length : undefined }),
   };
   const { AssetsService } = load("dist/services/assets.js", {
     ...load("dist/utils/transformations.js"),
+    SLKReadable: Readable,
     path,
     sharp,
     hash: api("object-hash"),
@@ -145,6 +237,20 @@ await check("legacy PNGs use the requested resize and derivative cache key after
   assert.match(JSON.stringify(messages.at(-1)), /oversized_source/);
   assert.match(JSON.stringify(messages.at(-2)), /missing_dimensions/);
   assert.doesNotMatch(JSON.stringify(messages), /PRIVATE/);
+  current = { ...file, width: 6400, height: 800 };
+  await assert.rejects(inspect({ width: 480 }));
+  webSource = bytes;
+  await assert.rejects(inspect({ width: 480 }));
+  webSource = await sharp({ create: { width: 2560, height: 320, channels: 3, background: "green" } })
+    .png()
+    .toBuffer();
+  allowed = false;
+  await assert.rejects(inspect({ width: 480 }));
+  allowed = true;
+  assert.deepEqual(await inspect({ width: 480 }), [480, 60]);
+  webSource = undefined;
+  assert.deepEqual(await inspect({ width: 480 }), [480, 60]);
+  await assert.rejects(inspect({ width: 960 }));
 });
 
 await check("mail flows await transport acceptance and sanitize rejected or cancelled sends", async () => {

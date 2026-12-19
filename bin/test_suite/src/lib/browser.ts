@@ -1,3 +1,4 @@
+import { visitPage } from "./browserPacing.js";
 import { chromium, type Browser, type BrowserContext, type BrowserContextOptions, type Page } from "playwright";
 import { createHash, X509Certificate } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -60,7 +61,7 @@ export function collectPublicPageErrors(page: Page): string[] {
 }
 
 export async function loginDirectus(page: Page, backendUrl: string, email: string, password: string): Promise<void> {
-  await page.goto(`${backendUrl}/admin/login`, { waitUntil: "networkidle" });
+  await visitPage(page, `${backendUrl}/admin/login`, { waitUntil: "networkidle" });
   await page.getByPlaceholder("E-Mail").fill(email);
   await page.getByPlaceholder("Passwort").fill(password);
   await page.getByRole("button", { name: /login/i }).click();
@@ -75,7 +76,7 @@ export async function gotoDirectusContent(
   id?: string | number,
 ): Promise<string> {
   const path = id === undefined ? `/admin/content/${collection}` : `/admin/content/${collection}/${id}`;
-  await page.goto(`${backendUrl}${path}`, { waitUntil: "domcontentloaded" });
+  await visitPage(page, `${backendUrl}${path}`, { waitUntil: "domcontentloaded" });
   await page.waitForLoadState("networkidle").catch(() => undefined);
   await page.waitForTimeout(600);
   return visibleText(page);

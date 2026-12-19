@@ -56,6 +56,11 @@
 		header_up -Authorization
 		header_up -Cookie
 		method GET
+		# The maintenance document must never look like a healthy page or sitemap.
+		@maintenance_document header Content-Type text/html*
+		replace_status @maintenance_document 503
+		header_down Cache-Control no-store
+		header_down Retry-After 60
 		transport http {
 			dial_timeout 3s
 			response_header_timeout 10s
@@ -114,6 +119,12 @@
 		vars slk_referrer_policy strict-origin-when-cross-origin
 		@private_referrer expression `path('/api/candidate', '/api/candidate/*', '/elections/thesen', '/elections/thesen/*') || query({'preview':'*'}) || query({'preview_token':'*'}) || query({'blokkliPreview':'*'}) || query({'access_token':'*'}) || query({'token':'*'})`
 		vars @private_referrer slk_referrer_policy no-referrer
+		# Keep legacy Wahlcheck answers out of same-origin subresource referrers before hydration.
+		@shared_wahlcheck {
+			path /elections/wahlcheck /elections/wahlcheck/* /embed/wahlcheck /embed/wahlcheck/*
+			query share=*
+		}
+		vars @shared_wahlcheck slk_referrer_policy no-referrer
 		import slk_security_headers
 		vars slk_maintenance false
 		@blocked_cms path /backend/graphql /backend/graphql/* /backend/utils/hash /backend/utils/hash/*
@@ -242,6 +253,9 @@
 			}
 		}
 		handle /_nuxt/* {
+			# Negotiate compression only for public build assets, outside personalized HTML and APIs.
+			@bundles path *.js *.mjs *.css
+			encode @bundles zstd gzip
 			request_body {
 				max_size 1048576
 			}

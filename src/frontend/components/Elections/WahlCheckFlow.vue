@@ -57,16 +57,26 @@
       </div>
 
       <!-- Error State -->
-      <div v-else-if="error" class="my-12 border border-red bg-solid-red-10 p-8 text-center text-red">
+      <div v-else-if="error" role="alert" class="my-12 border border-red bg-solid-red-10 p-8 text-center text-red">
         <h2 class="mb-4 text-2xl font-bold">{{ $t("generic.loading_error") }}</h2>
         <p class="mb-4">{{ errorMessage }}</p>
-        <CanonicalButton
-          href="/"
-          :label="$t('generic.back_to_home')"
-          icon-slug="mdi:home"
-          :color="isLocalzero ? 'yellow' : 'bright-green'"
-          text-color="black"
-        />
+        <div class="flex flex-wrap justify-center gap-3">
+          <CanonicalButton
+            data-testid="wahlcheck-retry"
+            :label="$t('generic.try_again')"
+            icon-slug="mdi:refresh"
+            :color="isLocalzero ? 'yellow' : 'bright-green'"
+            text-color="black"
+            @click="loadElectionData"
+          />
+          <CanonicalButton
+            :href="overviewHref"
+            :label="$t('elections.back_to_wahlcheck_overview')"
+            icon-slug="mdi:arrow-left"
+            :color="isLocalzero ? 'yellow' : 'dark'"
+            variant="outline"
+          />
+        </div>
       </div>
 
       <!-- Not Found / Not Public -->
@@ -88,7 +98,7 @@
       </div>
 
       <!-- Steps with transition (Requirement 3) -->
-      <Transition name="step-fade" mode="out-in">
+      <Transition name="step-fade" mode="out-in" @before-leave="rememberFocus" @enter="restoreFocus">
         <!-- Step 1: Answer Questions -->
         <ElectionsWahlCheckQuestions
           v-if="currentStep === 1 && electionData"
@@ -98,6 +108,8 @@
           :localteam="electionData.localteam"
           :user-answers="userAnswers"
           :initial-question-index="initialQuestionIndex"
+          :initial-skipped="skipped"
+          @progress="recordProgress"
           @next="handleQuestionsNext"
           @prev="handlePrev"
         />
@@ -141,17 +153,18 @@
 import { clientDiagnostic, clientFailure } from "~/shared/securityLog";
 
 import type { WahlcheckCompletionRequest } from "~/shared/contracts/submissions";
-import { computed, ref, onMounted, watch } from "vue";
+import { computed, ref, onMounted } from "vue";
 import { useRoute, useRouter } from "vue-router";
 
 import { routeSlug } from "~/shared/routeValues";
-import { checkedWahlcheckState } from "~/shared/contracts/elections";
+import { checkedWahlcheckState, checkedWahlcheckSession } from "~/shared/contracts/elections";
 import type { z } from "zod";
 import type { WahlcheckSchema } from "~/shared/contracts/elections";
 import type { UserAnswers } from "~/types/components/elections";
 const fetchContent = useContentFetch();
 withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false });
 const embedScroll = useWahlcheckEmbedScroll();
+const { rememberFocus, restoreFocus } = useWahlcheckFocus();
 
 const route = useRoute();
 const router = useRouter();
@@ -164,6 +177,7 @@ if (!municipalitySlug) throw createError({ statusCode: 404, statusMessage: "Not 
 // Step management
 const currentStep = ref(1);
 const initialQuestionIndex = ref(0);
+const skipped = ref<string[]>([]);
 const steps = [
   { id: 1, label: $t("elections.wahlcheck.steps.questions") },
   { id: 2, label: $t("elections.wahlcheck.steps.summary") },
@@ -231,12 +245,15 @@ function loadFromSessionStorage() {
   try {
     const savedData = sessionStorage.getItem(sessionStorageKey);
     if (savedData) {
-      const parsed = checkedWahlcheckState(
+      const parsed = checkedWahlcheckSession(
         JSON.parse(savedData),
         electionData.value?.election.id ?? "",
         electionData.value?.questions.map((q) => q.id) ?? [],
       );
       if (parsed) {
+        currentStep.value = parsed.step;
+        initialQuestionIndex.value = parsed.questionIndex;
+        skipped.value = parsed.skipped;
         userAnswers.value = parsed.answers;
         doubleWeightedQuestions.value = new Set(parsed.doubleWeighted);
       }
@@ -246,89 +263,33 @@ function loadFromSessionStorage() {
   }
 }
 
-// Update URL with shareable parameters when answers change
-function updateShareableUrl() {
-  if (currentStep.value !== 3) {
-    return;
-  }
-  if (typeof window === "undefined") {
-    return;
-  }
-
-  try {
-    // Check if we have election data
-    if (!electionData.value?.election?.id) {
-      return;
-    }
-
-    // Check if we have user answers
-    if (Object.keys(userAnswers.value).length === 0) {
-      return;
-    }
-
-    // Encode user answers and double-weighted questions
-    const doubleWeightedArray = Array.from(doubleWeightedQuestions.value);
-
-    const shareData = {
-      answers: userAnswers.value,
-      doubleWeighted: doubleWeightedArray,
-      electionId: electionData.value?.election?.id,
-    };
-
-    // Convert to JSON and encode
-    const jsonString = JSON.stringify(shareData);
-    const encoded = btoa(encodeURIComponent(jsonString));
-
-    // Update URL without reloading
-    const query =
-      wahlcheckTheme.value === "localzero"
-        ? new URLSearchParams({ share: encoded, theme: "localzero" }).toString()
-        : `share=${encoded}`;
-    const newUrl = `${window.location.pathname}?${query}`;
-    window.history.replaceState({}, "", newUrl);
-  } catch (error) {
-    clientFailure("app.pages.elections.wahlcheck._municipalitySlug_.updateShareableUrl.failed", error);
-  }
+// Read explicitly shared profiles locally and remove them from the address bar.
+function takeSharedResult(): string | null {
+  const url = new URL(window.location.href);
+  const fragment = new URLSearchParams(url.hash.slice(1));
+  const candidates = [...fragment.getAll("share"), ...url.searchParams.getAll("share")];
+  if (!candidates.length) return null;
+  if (fragment.has("share")) url.hash = "";
+  url.searchParams.delete("share");
+  window.history.replaceState(window.history.state, "", url);
+  return candidates.length === 1 && candidates[0]!.length <= 20_000 ? candidates[0]! : null;
 }
 
-// Check for shared results in URL and load them
-function checkForSharedResults() {
-  if (typeof window === "undefined") {
-    return;
-  }
-
+function checkForSharedResults(encoded: string | null) {
+  if (!encoded) return;
   try {
-    const urlParams = new URLSearchParams(window.location.search);
-    const shareParam = urlParams.get("share");
-
-    if (shareParam && shareParam.length <= 20000 && urlParams.getAll("share").length === 1) {
-      try {
-        const decoded = decodeURIComponent(atob(shareParam));
-        const shareData = checkedWahlcheckState(
-          JSON.parse(decoded),
-          electionData.value?.election.id ?? "",
-          electionData.value?.questions.map((q) => q.id) ?? [],
-        );
-        if (!shareData) return;
-
-        if (shareData.answers) {
-          userAnswers.value = shareData.answers;
-        }
-        if (shareData.doubleWeighted) {
-          doubleWeightedQuestions.value = new Set(shareData.doubleWeighted);
-        }
-
-        // Save to session storage as well
-        saveToSessionStorage();
-
-        // If we have answers, automatically go to results page
-        if (Object.keys(shareData.answers).length > 0) {
-          currentStep.value = 3;
-        }
-      } catch (error) {
-        clientFailure("app.pages.elections.wahlcheck._municipalitySlug_.checkForSharedResults.failed", error);
-      }
-    }
+    const shared = checkedWahlcheckState(
+      JSON.parse(decodeURIComponent(atob(encoded))),
+      electionData.value?.election.id ?? "",
+      electionData.value?.questions.map((question) => question.id) ?? [],
+    );
+    if (!shared || !Object.keys(shared.answers).length) return;
+    userAnswers.value = shared.answers;
+    doubleWeightedQuestions.value = new Set(shared.doubleWeighted);
+    currentStep.value = 3;
+    initialQuestionIndex.value = 0;
+    skipped.value = [];
+    saveToSessionStorage();
   } catch (error) {
     clientFailure("app.pages.elections.wahlcheck._municipalitySlug_.checkForSharedResults.failed", error);
   }
@@ -340,6 +301,10 @@ function saveToSessionStorage() {
     const dataToSave = {
       electionId: electionData.value?.election.id,
       answers: userAnswers.value,
+      step: currentStep.value,
+      questions: electionData.value?.questions.map((question) => question.id),
+      questionId: electionData.value?.questions[initialQuestionIndex.value]?.id,
+      skipped: skipped.value,
       doubleWeighted: Array.from(doubleWeightedQuestions.value),
     };
     sessionStorage.setItem(sessionStorageKey, JSON.stringify(dataToSave));
@@ -371,19 +336,25 @@ const electionData = ref<
     })
   | null
 >(null);
+// Render the public descriptor for crawlers. Restore personal answers only after mounting.
+const { data: initialElection } = await useAsyncData(`public-wahlcheck:${municipalitySlug}`, () =>
+  fetchContent(`/api/public/wahlcheck/${municipalitySlug}`),
+);
 const pending = ref(true);
 const error = ref(false);
 const errorMessage = ref("");
 
-// Load election data from server API
+// Keep a scrubbed link in memory across transient failures until its election can be verified.
+let sharedResult: string | null = null;
 async function loadElectionData() {
   pending.value = true;
   error.value = false;
   errorMessage.value = "";
 
   try {
-    const data = await fetchContent(`/api/public/wahlcheck/${municipalitySlug}`);
+    const data = initialElection.value ?? (await fetchContent(`/api/public/wahlcheck/${municipalitySlug}`));
 
+    if (!data) throw createError({ statusCode: 404, statusMessage: "Election not found" });
     electionData.value = {
       ...data,
       election: data.election,
@@ -401,6 +372,9 @@ async function loadElectionData() {
             })) || [],
         ) || [],
     };
+    loadFromSessionStorage();
+    checkForSharedResults(sharedResult);
+    sharedResult = null;
   } catch (err) {
     clientFailure("app.pages.elections.wahlcheck._municipalitySlug_.loadElectionData.failed", err);
     error.value = true;
@@ -424,22 +398,30 @@ function scrollToProgress() {
   }
 }
 
+function recordProgress(answers: UserAnswers, index: number, skippedIds: string[]) {
+  if (currentStep.value !== 1) return;
+  userAnswers.value = answers;
+  initialQuestionIndex.value = index;
+  skipped.value = skippedIds;
+  for (const id of doubleWeightedQuestions.value) {
+    if (answers[id] == null) doubleWeightedQuestions.value.delete(id);
+  }
+  saveToSessionStorage();
+}
+
 // Handle step navigation
 function handleQuestionsNext(answers: UserAnswers) {
   userAnswers.value = { ...answers };
   currentStep.value = 2;
+  saveToSessionStorage();
   scrollToProgress();
 }
 
 function handleSummaryNext() {
   currentStep.value = 3;
+  saveToSessionStorage();
   scrollToProgress();
   void trackWahlcheckCompletion();
-  // Update shareable URL when reaching results page
-  // Use setTimeout to ensure this runs after the step change is processed
-  setTimeout(() => {
-    updateShareableUrl();
-  }, 50);
 }
 
 function handlePrev() {
@@ -450,6 +432,7 @@ function handlePrev() {
       initialQuestionIndex.value = Math.max(0, totalQuestions - 1);
     }
     currentStep.value--;
+    saveToSessionStorage();
     scrollToProgress();
   }
 }
@@ -459,6 +442,7 @@ function handleRestart() {
   doubleWeightedQuestions.value = new Set();
   initialQuestionIndex.value = 0;
   currentStep.value = 1;
+  skipped.value = [];
   clearSessionStorage();
   scrollToProgress();
 }
@@ -471,39 +455,22 @@ function toggleDoubleWeight(questionId: string) {
     newSet.add(questionId);
   }
   doubleWeightedQuestions.value = newSet;
+  saveToSessionStorage();
 }
 
-// Load data on mount
-onMounted(async () => {
-  await loadElectionData();
-  loadFromSessionStorage();
-  checkForSharedResults();
-  // Update shareable URL if we're already at step 3 (e.g., page refresh)
-  updateShareableUrl();
+// Both the embedded and standalone pages remount the flow for each route path.
+onMounted(() => {
+  sharedResult = takeSharedResult();
+  void loadElectionData();
 });
 
-// Update data when route changes
-watch(
-  () => route.params.municipalitySlug,
-  () => {
-    void loadElectionData();
-  },
-);
-
-// Save to session storage and update URL when user data changes
-watch(
-  [userAnswers, doubleWeightedQuestions],
-  () => {
-    saveToSessionStorage();
-    updateShareableUrl();
-  },
-  { deep: true },
-);
-
+const descriptor = computed(() => (electionData.value ?? initialElection.value)?.election.descriptor);
 usePageSeo({
+  description: $t("elections.wahlcheck.meta_description"),
+  fallbackPath: () => (electionData.value || initialElection.value ? undefined : "/elections/wahlcheck"),
   title: computed(() =>
-    electionData.value?.election?.descriptor
-      ? $t("elections.wahlcheck.head_title_for", { ":descriptor": electionData.value.election.descriptor })
+    descriptor.value
+      ? $t("elections.wahlcheck.head_title_for", { ":descriptor": descriptor.value })
       : $t("elections.wahlcheck.title"),
   ),
 });
@@ -526,6 +493,19 @@ usePageSeo({
 .step-fade-leave-to {
   opacity: 0;
   transform: translateX(-30px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .step-fade-enter-active,
+  .step-fade-leave-active {
+    transition: none;
+  }
+
+  .step-fade-enter-from,
+  .step-fade-leave-to {
+    opacity: 1;
+    transform: none;
+  }
 }
 
 /* Custom scrollbar for the progress bar area */

@@ -1,5 +1,9 @@
 <template>
   <div v-if="isExistingRecord" class="election-actions">
+    <v-notice v-if="published" type="info" class="published-mail-lock">
+      {{ translate("directus.interfaces.election_actions.published_mail_lock") }}
+    </v-notice>
+
     <!-- Generate Theses card -->
     <div class="action-card">
       <div class="card-header">
@@ -37,7 +41,7 @@
         </v-button>
 
         <v-button
-          v-if="!reviewRequested"
+          v-if="!reviewRequested && canSendBeforePublication"
           :loading="loadingReview"
           :disabled="isAnyLoading || !alreadyGenerated"
           secondary
@@ -46,7 +50,7 @@
           <v-icon name="rate_review" left />
           Review der Thesen anfragen
         </v-button>
-        <v-button v-else secondary disabled>
+        <v-button v-else-if="reviewRequested" secondary disabled>
           <v-icon name="check" left />
           Review angefragt
         </v-button>
@@ -66,7 +70,7 @@
     </div>
 
     <!-- Send Emails card — only shown when election is approved -->
-    <div v-if="isApproved" class="action-card">
+    <div v-if="isApproved && canSendBeforePublication" class="action-card">
       <div class="card-header">
         <v-icon name="mail" class="card-icon" />
         <div class="card-title-group">
@@ -99,7 +103,7 @@
     </div>
 
     <!-- Reminder card — invitations must have been sent first -->
-    <div v-if="isApproved" class="action-card">
+    <div v-if="isApproved && canSendBeforePublication" class="action-card">
       <div class="card-header">
         <v-icon name="notifications_active" class="card-icon" />
         <div class="card-title-group">
@@ -212,7 +216,7 @@
             </div>
             <div class="mail-summary-count mail-summary-count--warning">
               <strong>{{ mailSummary.skippedCount ?? 0 }}</strong>
-              <span>Ohne E-Mail übersprungen</span>
+              <span>{{ translate("directus.interfaces.election_actions.skipped") }}</span>
             </div>
           </div>
 
@@ -245,7 +249,7 @@
             <section class="mail-summary-section">
               <h4>Übersprungen</h4>
               <p v-if="skippedCandidates.length === 0" class="mail-summary-empty">
-                Keine {{ participantPlural }} ohne E-Mail-Adresse.
+                {{ translate("directus.interfaces.election_actions.none_skipped") }}
               </p>
               <ul v-else>
                 <li v-for="candidate in skippedCandidates" :key="`skipped-${candidate.id}`">
@@ -300,6 +304,7 @@ const remote = ref({
   alreadySentThankYou: false,
   isApproved: false,
   reviewRequested: false,
+  published: null as boolean | null,
   isPartyElection: false,
 });
 
@@ -333,6 +338,10 @@ const reviewRequested = computed(
   () => sessionReviewRequested.value || remote.value.reviewRequested || !!props.values?.review_requested,
 );
 
+const published = computed(
+  () => props.values?.is_public === true || props.values?.has_been_public === true || remote.value.published === true,
+);
+const canSendBeforePublication = computed(() => !published.value && remote.value.published === false);
 const isApproved = computed(() => remote.value.isApproved || !!props.values?.is_approved);
 const isPartyElection = computed(() => remote.value.isPartyElection || props.values?.is_party_election === true);
 const participantPlural = computed(() => (isPartyElection.value ? "Parteien" : "Kandidat:innen"));
@@ -414,7 +423,7 @@ const mailSummarySubtitle = computed(() => {
   return [
     `${mailSummary.value.sentCount ?? 0} versendet`,
     `${mailSummary.value.failedCount ?? 0} fehlgeschlagen`,
-    `${mailSummary.value.skippedCount ?? 0} ohne E-Mail übersprungen`,
+    `${mailSummary.value.skippedCount ?? 0} übersprungen`,
   ].join(", ");
 });
 
@@ -428,6 +437,7 @@ function closeMailSummary() {
 
 async function fetchStatus() {
   if (!isExistingRecord.value) return;
+  const id = props.primaryKey;
 
   try {
     const { data } = await api.get(`/items/elections/${props.primaryKey}`, {
@@ -438,19 +448,27 @@ async function fetchStatus() {
           "already_sent_reminder_mails",
           "already_sent_thank_you_mails",
           "is_approved",
+          "is_public",
+          "has_been_public",
           "is_party_election",
           "review_requested",
         ],
       },
     });
 
-    if (data?.data) {
+    if (data?.data && id === props.primaryKey) {
       remote.value = {
         alreadyGenerated: !!data.data.already_generated_questions,
         alreadySent: !!data.data.already_sent_mails,
         alreadySentReminder: !!data.data.already_sent_reminder_mails,
         alreadySentThankYou: !!data.data.already_sent_thank_you_mails,
         isApproved: !!data.data.is_approved,
+        published:
+          data.data.is_public === true || data.data.has_been_public === true
+            ? true
+            : data.data.has_been_public === false && (data.data.is_public === false || data.data.is_public === null)
+              ? false
+              : null,
         isPartyElection: !!data.data.is_party_election,
         reviewRequested: !!data.data.review_requested,
       };
@@ -461,19 +479,31 @@ async function fetchStatus() {
 }
 
 onMounted(fetchStatus);
-watch(() => props.primaryKey, fetchStatus);
+watch(
+  () => props.primaryKey,
+  () => {
+    remote.value.published = null;
+    void fetchStatus();
+  },
+);
 
 // ---------------------------------------------------------------------------
 // Actions
 // ---------------------------------------------------------------------------
 
 async function callEndpoint<T extends Record<string, unknown> = Record<string, unknown>>(endpoint: string): Promise<T> {
-  const { data } = await api.post(`/election-actions/${endpoint}`, {
-    election_id: String(props.primaryKey),
-  });
+  try {
+    const { data } = await api.post(`/election-actions/${endpoint}`, {
+      election_id: String(props.primaryKey),
+    });
 
-  if (data?.error) throw new Error(data.error);
-  return data as T;
+    if (data?.error) throw new Error(data.error);
+    return data as T;
+  } catch (error) {
+    // Another editor may have published while this tab was open.
+    void fetchStatus();
+    throw error;
+  }
 }
 
 function extractErrorMessage(err: unknown): string {
@@ -595,7 +625,7 @@ async function handleBulkMail({
     } else {
       showFeedback(
         "danger",
-        `Keine E-Mails wurden versendet. ${skippedCount} ${participantPlural.value} ohne E-Mail wurden übersprungen.`,
+        `Keine E-Mails wurden versendet. ${skippedCount} ${participantPlural.value} wurden übersprungen.`,
         9000,
       );
     }

@@ -167,6 +167,8 @@ export type RenderElement = z.infer<typeof RenderElementSchema>;
 
 export const SummarySchema = z
   .object({
+    status: z.string().optional(),
+    reason: z.string().optional(),
     aggregate: z
       .object({
         id: z.number().optional(),
@@ -186,7 +188,8 @@ export const SummarySchema = z
           })
           .nullish(),
       })
-      .loose(),
+      .loose()
+      .nullable(),
     source_attributions: z.array(sourceAttribution).optional(),
     sourceAttributions: z.array(sourceAttribution).optional(),
     area: z.string().optional(),
@@ -213,7 +216,12 @@ export const SummarySchema = z
       )
       .optional(),
   })
-  .loose();
+  .loose()
+  .refine(
+    (value) =>
+      value.status === "no_data" ? value.aggregate === null && !!value.reason?.trim() : value.aggregate !== null,
+    { path: ["aggregate"], message: "Invalid summary availability" },
+  );
 export const CollectionsResponseSchema = z.object({ collections: z.array(CollectionSchema) });
 export const PipelineSchema = z
   .object({

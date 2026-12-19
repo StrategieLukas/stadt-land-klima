@@ -50,9 +50,10 @@
 </template>
 
 <script setup lang="ts">
+import "maplibre-gl/dist/maplibre-gl.css";
 import { fetchCollectionItems, isCollectionItemsUrl, type CollectionItems } from "~/utils/collectionItems";
 import mapLibreWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
-import { clientDiagnostic } from "~/shared/securityLog";
+import { clientDiagnostic, clientFailureCategory, type ClientOperation } from "~/shared/securityLog";
 
 import { checkedMapStyle, visualizationUrl } from "~/shared/visualizationSafety";
 import { asRecord } from "~/shared/visualization";
@@ -138,6 +139,7 @@ async function renderMap() {
   error.value = false;
   destroyMap();
 
+  let stage: ClientOperation = "map_import";
   try {
     const module = await import("maplibre-gl");
     // Register the emitted asset; the library's relative URL is lost when bundled.
@@ -145,6 +147,7 @@ async function renderMap() {
     maplibregl = module;
     didFitInitialBounds = false;
 
+    stage = "map_features";
     const mapSpec = structuredCloneSafe(spec.value);
     const source = mapSpec.sources?.features;
     if (source && typeof source.data === "string" && isCollectionItemsUrl(source.data)) {
@@ -156,6 +159,7 @@ async function renderMap() {
       source.data = data;
     }
 
+    stage = "map_create";
     map = new maplibregl.Map({
       container: containerRef.value,
       // MapLibre validates the complete style; component transformations retain opaque expression fields.
@@ -179,25 +183,49 @@ async function renderMap() {
       resizeMapAndRefreshHeatmaps();
     });
 
+    const renderingMap = map;
     map.once("load", () => {
       void (async () => {
         resizeMapAndRefreshHeatmaps();
         attachTooltipHandlers();
         await fitToFeatureData();
+        if (map !== renderingMap) return;
         await loadDensitySource();
+        if (map !== renderingMap) return;
         map?.on("moveend", scheduleDensityLoad);
         resizeMapAndRefreshHeatmaps();
         mapReady.value = true;
         loading.value = false;
-      })();
+      })().catch((cause: unknown) => {
+        if (map !== renderingMap || clientFailureCategory(cause) === "abort") return;
+        clientDiagnostic(
+          "app.components.MapLibreRenderElement.renderMap.degraded",
+          "warn",
+          clientFailureCategory(cause),
+          "map_load",
+        );
+        error.value = true;
+        loading.value = false;
+      });
     });
 
-    map.on("error", (_event) => {
-      clientDiagnostic("app.components.MapLibreRenderElement.renderMap.degraded", "warn");
+    map.on("error", (event) => {
+      if (map !== renderingMap || clientFailureCategory(event.error) === "abort") return;
+      clientDiagnostic(
+        "app.components.MapLibreRenderElement.renderMap.degraded",
+        "warn",
+        clientFailureCategory(event.error),
+        mapReady.value ? "map_runtime" : "map_load",
+      );
     });
   } catch (cause) {
     if (cause instanceof Error && cause.name === "AbortError") return;
-    clientDiagnostic("app.components.MapLibreRenderElement.renderMap.degraded", "warn");
+    clientDiagnostic(
+      "app.components.MapLibreRenderElement.renderMap.degraded",
+      "warn",
+      clientFailureCategory(cause),
+      stage,
+    );
     error.value = true;
     loading.value = false;
   }

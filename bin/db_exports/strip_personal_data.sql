@@ -308,6 +308,37 @@ SET
   content = 'Anonymisierter Inhalt',
   internal_response_summary = NULL;
 
+-- Omit private rating evidence, transient account quotas and screenshots, including on older installations.
+DO $$
+BEGIN
+  IF to_regclass('rating_documents') IS NOT NULL THEN
+    TRUNCATE rating_documents;
+  END IF;
+  IF to_regclass('rating_document_requests') IS NOT NULL THEN
+    TRUNCATE rating_document_requests;
+  END IF;
+  IF to_regclass('newsletter_requests') IS NOT NULL THEN
+    TRUNCATE newsletter_requests;
+  END IF;
+  IF EXISTS (SELECT FROM pg_attribute WHERE attrelid = 'feedback'::regclass
+             AND attname = 'screenshot' AND NOT attisdropped) THEN
+    UPDATE feedback SET screenshot = NULL WHERE screenshot IS NOT NULL;
+  END IF;
+END $$;
+
+-- Reporting evidence may contain user data, third-party details or sensitive URLs.
+DELETE FROM feedback WHERE type IN ('illegal_content', 'privacy_request');
+
+DO $$
+BEGIN
+  IF to_regclass('content_rights') IS NOT NULL THEN
+    TRUNCATE content_rights;
+  END IF;
+  IF to_regclass('election_mail_deliveries') IS NOT NULL THEN
+    TRUNCATE election_mail_deliveries, election_mail_approvals;
+  END IF;
+END $$;
+
 UPDATE localteams
 SET internal_comment = NULL;
 

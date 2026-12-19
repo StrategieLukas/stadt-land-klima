@@ -344,7 +344,7 @@ import {
   getCandidatePartyConfig as _getCandidatePartyConfig,
 } from "~/shared/candidateParties";
 import { useTheme } from "~/composables/useTheme";
-import { wahlcheckStandaloneUrl } from "~/shared/wahlcheckUrls";
+import { wahlcheckResultUrl, wahlcheckStandaloneUrl } from "~/shared/wahlcheckUrls";
 
 const props = defineProps({
   election: {
@@ -664,16 +664,26 @@ async function shareViaWebShare() {
 
 // Copy link to clipboard
 function copyLink() {
-  const url = getShareUrl();
-  if (!url) return;
-
-  void navigator.clipboard.writeText(url).then(() => {
-    linkCopied.value = true;
-    showToast($t("elections.wahlcheck.results.share.link_copied"));
-    setTimeout(() => {
-      linkCopied.value = false;
-    }, 2500);
+  const pageUrl = getShareUrl();
+  if (!pageUrl) return;
+  const url = wahlcheckResultUrl(pageUrl, {
+    electionId: props.election.id,
+    answers: props.userAnswers ?? {},
+    doubleWeighted: Array.from(props.doubleWeightedQuestions ?? []),
   });
+
+  void navigator.clipboard
+    .writeText(url)
+    .then(() => {
+      linkCopied.value = true;
+      showToast($t("elections.wahlcheck.results.share.link_copied"));
+      setTimeout(() => {
+        linkCopied.value = false;
+      }, 2500);
+    })
+    .catch(() => {
+      showToast($t("elections.wahlcheck.results.share.copy_error"));
+    });
 }
 
 // Toast notification helper

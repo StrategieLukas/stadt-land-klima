@@ -194,7 +194,9 @@ export interface SummaryAggregate {
 }
 
 export interface CollectionSummary {
-  aggregate: SummaryAggregate;
+  status?: string | undefined;
+  reason?: string | undefined;
+  aggregate: SummaryAggregate | null;
   kpi_values?:
     | Record<
         string,

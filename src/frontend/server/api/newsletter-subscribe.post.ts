@@ -18,11 +18,19 @@ export default defineEventHandler(async (event) => {
   const defaultListId = config.listmonkListId as string | undefined;
 
   if (!endpoint || !username || !token) {
+    requestLog(event, "error", "nuxt.newsletter.configuration_failed", {
+      outcome: "failed",
+      failureKind: "configuration",
+    });
     throw createError({ statusCode: 503, message: "Newsletter-Dienst nicht konfiguriert." });
   }
 
   const targetIds = listIds ?? [Number(defaultListId)];
   if (!listIds && (!Number.isSafeInteger(Number(defaultListId)) || Number(defaultListId) <= 0)) {
+    requestLog(event, "error", "nuxt.newsletter.configuration_failed", {
+      outcome: "failed",
+      failureKind: "configuration",
+    });
     throw createError({ statusCode: 503, statusMessage: "Newsletter configuration unavailable" });
   }
 
@@ -39,6 +47,7 @@ export default defineEventHandler(async (event) => {
       .parse(
         await $fetch<unknown>(`${endpoint}/api/lists`, {
           timeout: 10_000,
+          redirect: "error",
           headers: { Authorization: `Basic ${credentials}` },
           query: { page: 1, per_page: 100 },
         }),
@@ -52,7 +61,14 @@ export default defineEventHandler(async (event) => {
   // Only the server-owned default can target a private list.
   const listUuids = targetIds.map((id) => {
     const list = lists.find((item) => item.id === id && (!listIds || item.type === "public"));
-    if (!list) throw createError({ statusCode: listIds ? 400 : 503, statusMessage: "Invalid newsletter list" });
+    if (!list) {
+      if (!listIds)
+        requestLog(event, "error", "nuxt.newsletter.configuration_failed", {
+          outcome: "failed",
+          failureKind: "configuration",
+        });
+      throw createError({ statusCode: listIds ? 400 : 503, statusMessage: "Invalid newsletter list" });
+    }
     return list.uuid;
   });
 
@@ -60,6 +76,8 @@ export default defineEventHandler(async (event) => {
   try {
     const response = await $fetch<unknown>(`${endpoint}/api/public/subscription`, {
       method: "POST",
+      redirect: "error",
+      retry: 0,
       timeout: 10_000,
       headers: { "Content-Type": "application/json" },
       body: {
@@ -68,8 +86,8 @@ export default defineEventHandler(async (event) => {
         list_uuids: listUuids,
       },
     });
-    // Listmonk 6.2 reports opt-in metadata; older versions acknowledge with true.
-    z.object({ data: z.union([z.literal(true), z.object({ has_optin: z.boolean() })]) }).parse(response);
+    // A negative acknowledgement proves neither delivery nor existing membership.
+    z.object({ data: z.union([z.literal(true), z.object({ has_optin: z.literal(true) })]) }).parse(response);
   } catch (err: unknown) {
     const status = requestErrorStatus(err);
     if (status === 409) {

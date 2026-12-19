@@ -74,6 +74,27 @@
       <div class="animate-pulse">{{ $t("generic.loading") }}</div>
     </div>
   </div>
+  <nav
+    v-if="recommendations?.similar || recommendations?.different"
+    class="mb-10 flex flex-wrap gap-3"
+    :aria-label="$t('projects.explore')"
+  >
+    <CanonicalButton
+      v-if="recommendations.similar"
+      :href="'/projects/' + recommendations.similar"
+      :label="$t('projects.similar')"
+      color="dark-green"
+      icon-slug="mdi:layers-search-outline"
+    />
+    <CanonicalButton
+      v-if="recommendations.different"
+      :href="'/projects/' + recommendations.different"
+      :label="$t('projects.different')"
+      color="dark"
+      variant="outline"
+      icon-slug="mdi:shuffle-variant"
+    />
+  </nav>
 </template>
 
 <script setup lang="ts">
@@ -99,16 +120,16 @@ const { data: articleResult, error: detailError } = await useAsyncData(`article-
 );
 throwContentPageFetchError(detailError.value);
 const article = computed(() => articleResult.value?.article ?? null);
+const recommendations = computed(() => articleResult.value?.recommendations);
 
 if (!article.value) {
   throw createError({ statusCode: 404, statusMessage: $t("page_not_found"), fatal: true });
 }
 
 // Tour visits for this article
-const { data: tourVisitsResult } = await useAsyncData(`article-tour-visits-${article.value!.id}`, async () =>
+const visitsTask = useAsyncData(`article-tour-visits-${article.value!.id}`, async () =>
   fetchContent("/api/public/article-tour-visits", { query: { articleId: article.value!.id } }),
 );
-const tourVisits = computed(() => tourVisitsResult.value?.visits ?? []);
 
 const tourNow = useState(`project-tour-now-${slug}`, () => new Date().toISOString());
 onMounted(() => {
@@ -125,7 +146,7 @@ function visitMessage(visit: NonNullable<typeof tourVisits.value>[number]) {
 }
 
 // Municipality slug for the article
-const { data: municipalityResult } = await useAsyncData(
+const municipalityTask = useAsyncData(
   `municipality-by-name-${article.value!.municipality_name}`,
   async () => {
     if (!article.value!.municipality_name) return { municipality: null };
@@ -138,7 +159,12 @@ const { data: municipalityResult } = await useAsyncData(
 );
 
 // Get catalog version for municipality slug resolution
-const selectedCatalogVersion = await getCatalogVersion(route);
+const [{ data: tourVisitsResult }, { data: municipalityResult }, selectedCatalogVersion] = await Promise.all([
+  visitsTask,
+  municipalityTask,
+  getCatalogVersion(route),
+]);
+const tourVisits = computed(() => tourVisitsResult.value?.visits ?? []);
 const municipalitySlug = computed(() => {
   const m = municipalityResult.value?.municipality;
   if (!m) return null;
@@ -169,7 +195,6 @@ const title = computed(() => article.value!.title || "");
 usePageSeo({
   title,
   description: () => article.value?.abstract || article.value?.subtitle,
-  image: () => article.value?.image,
   type: "article",
 });
 </script>

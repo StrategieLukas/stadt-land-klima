@@ -1,0 +1,3 @@
+language: de-DE
+key: elections.wahlcheck.methodology.distance_v1
+value: "Methode 1. Für jede gemeinsam beantwortete These gibt es null bis vier Punkte, abhängig vom Abstand zwischen den Antworten. Doppelte Gewichtung verdoppelt die erreichten und möglichen Punkte. Fehlende Antworten werden ausgelassen. Die Übereinstimmung ist der gerundete Anteil der erreichten an den möglichen Punkten."

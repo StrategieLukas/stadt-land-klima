@@ -93,11 +93,19 @@ their fixtures and never call DeepL. See [setup and coverage](../../DYNAMIC_CONT
 and Vue search reactivity with transport boundaries replaced. Stadt.Land.Zahl
 fixtures cover current/older/incomplete/unpublished assessments and upstream
 failure without live credentials. `test:public` needs no environment file or CMS
-login. It opens eight public pages with two browser workers and blocks every
+login. It opens eight public pages with two local workers or one deployed worker and blocks every
 non-GET/HEAD request. It checks HTTP errors, hydrated content, measure links and
 Vue hydration mismatches. It works with the earlier staging deployment as well
 as the branch's same-origin public APIs; passing pages do not prove API parity
 between versions. It never runs the writable CMS fixture suite on staging.
+
+Browser tests use the actual destination to pace explicit page loads and reloads.
+On deployed SLK origins these start at least four seconds apart across tabs and
+themes within a process. Public smoke and layout checks already intercept reads.
+For these checks the deployed browser starts at most one API or backend read
+every 125 ms and one other resource read every 25 ms. Non-read requests remain
+blocked. Other suites retain normal browser caching. Local origins, including
+the loopback TLS proxy, keep their original parallelism and timing.
 
 `./bin/slk test staging` runs the **full, writable** staging workflow;
 it creates and removes CMS fixtures and must not be used as a read-only smoke test.

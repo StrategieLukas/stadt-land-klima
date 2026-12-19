@@ -2,7 +2,7 @@ import { clientDiagnostic } from "~/shared/securityLog";
 import { defineNuxtPlugin, useRuntimeConfig, useState } from "#app";
 import resolveFullLocaleCode from "~/shared/resolveFullLocaleCode";
 import createTranslator from "~/shared/createTranslator";
-import { TranslationsSchema, type TranslationEntry } from "~/shared/i18n";
+import { translationMessages, TranslationMessagesSchema, TranslationsSchema } from "~/shared/i18n";
 
 export default defineNuxtPlugin(async () => {
   const config = useRuntimeConfig();
@@ -11,13 +11,13 @@ export default defineNuxtPlugin(async () => {
   const locale = useState("slk-locale", () =>
     resolveFullLocaleCode(document.documentElement.getAttribute("lang")),
   ).value;
-  const state = useState<TranslationEntry[]>("directus-translations", () => []);
-  const parsed = TranslationsSchema.safeParse(state.value);
-  state.value = parsed.success ? parsed.data : [];
-  if (!state.value.length) {
+  const state = useState<Map<string, string>>("directus-translations", () => new Map<string, string>());
+  const parsed = TranslationMessagesSchema.safeParse(state.value);
+  state.value = parsed.success ? parsed.data : new Map<string, string>();
+  if (!state.value.size) {
     try {
       const response = await $fetch("/api/public/translations", { query: { language: locale } });
-      state.value = TranslationsSchema.parse(response.translations);
+      state.value = translationMessages(TranslationsSchema.parse(response.translations));
     } catch {
       clientDiagnostic("app.plugins.directus.client.degraded", "warn");
     }

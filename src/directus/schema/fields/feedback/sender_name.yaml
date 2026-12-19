@@ -14,7 +14,7 @@ meta:
   options:
     trim: true
   readonly: false
-  required: true
+  required: false
   searchable: true
   sort: 9
   special: null

@@ -1,3 +1,4 @@
+import { checkMailPublication } from "../mail-governance.ts";
 import { ActionValidationError } from "../validationError.ts";
 import { extensionLog, extensionError } from "../../../shared/securityLogger.ts";
 import generateQuestions from "../generate-questions/api.js";
@@ -144,13 +145,24 @@ function makeCompletionHandler(ctx: ActionContext) {
 
 async function requestReview(
   electionId: string | number,
-  { accountability, services, getSchema, logger, env }: ActionContext & { accountability: Accountability },
+  ctx: ActionContext & { accountability: Accountability },
+): Promise<RequestReviewResult> {
+  return ctx.database.transaction(async (trx) => {
+    const election = await trx("elections").where({ id: electionId }).forUpdate().first("is_public", "has_been_public");
+    checkMailPublication(election, "review", false);
+    return sendReviewRequest(electionId, { ...ctx, database: trx });
+  });
+}
+
+async function sendReviewRequest(
+  electionId: string | number,
+  { accountability, services, getSchema, logger, env, database }: ActionContext & { accountability: Accountability },
 ): Promise<RequestReviewResult> {
   const schema = await getSchema();
   const sysAcc = { ...accountability, admin: true };
   const { ItemsService, MailService } = services;
 
-  const electionSvc = new ItemsService("elections", { schema, accountability: sysAcc });
+  const electionSvc = new ItemsService("elections", { schema, accountability: sysAcc, knex: database });
   const mailSvc = new MailService({ schema, accountability: sysAcc });
 
   const election = (await electionSvc.readOne(electionId, {
@@ -216,7 +228,6 @@ async function requestReview(
       emailSent = false;
       extensionLog(logger, "warn", "app.election-check.endpoint.index.requestReview.degraded");
     } else {
-      await electionSvc.updateOne(electionId, { review_requested: false });
       throw err;
     }
   }
@@ -255,8 +266,11 @@ export default {
       "/send-mails",
       makeActionHandler(
         "send-mails",
-        (election_id, { accountability, services, getSchema, logger, env }) =>
-          sendCandidateMails.handler({ election_id }, { logger, accountability, services, getSchema, env, data: {} }),
+        (election_id, { accountability, services, getSchema, logger, env, database }) =>
+          sendCandidateMails.handler(
+            { election_id },
+            { logger, accountability, services, getSchema, env, database, data: {} },
+          ),
         ctx,
       ),
     );
@@ -265,10 +279,10 @@ export default {
       "/send-reminders",
       makeActionHandler(
         "send-reminders",
-        (election_id, { accountability, services, getSchema, logger, env }) =>
+        (election_id, { accountability, services, getSchema, logger, env, database }) =>
           sendCandidateMails.handler(
             { election_id, mail_type: "reminder" },
-            { logger, accountability, services, getSchema, env, data: {} },
+            { logger, accountability, services, getSchema, env, database, data: {} },
           ),
         ctx,
       ),
@@ -278,10 +292,10 @@ export default {
       "/send-thank-you-mails",
       makeActionHandler(
         "send-thank-you-mails",
-        (election_id, { accountability, services, getSchema, logger, env }) =>
+        (election_id, { accountability, services, getSchema, logger, env, database }) =>
           sendCandidateMails.handler(
             { election_id, mail_type: "thank_you" },
-            { logger, accountability, services, getSchema, env, data: {} },
+            { logger, accountability, services, getSchema, env, database, data: {} },
           ),
         ctx,
       ),
@@ -291,10 +305,10 @@ export default {
       "/test-mail",
       makeActionHandler(
         "test-mail",
-        (election_id, { accountability, services, getSchema, logger, env }) =>
+        (election_id, { accountability, services, getSchema, logger, env, database }) =>
           sendCandidateMails.handler(
             { election_id, test_mode: true },
-            { logger, accountability, services, getSchema, env, data: {} },
+            { logger, accountability, services, getSchema, env, database, data: {} },
           ),
         ctx,
       ),

@@ -1,0 +1,3 @@
+language: de-DE
+key: measure_rating.documents.invalid
+value: "Wähle eine PDF-Datei mit höchstens 5 MiB aus."

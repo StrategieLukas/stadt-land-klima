@@ -194,6 +194,30 @@ Keep the original centered two-column grid at desktop widths, stacked layout
 on small screens, orange CanonicalButton and Betterplace iframe with its
 visible fallback link. Preserve the existing translated copy for unset fields.
 
+## Social link artwork
+
+Keep the full horizontal SLK logo and a 48px safe area for meaningful
+content on 1200×630 share images. Use a fixed light canvas, Roboto Condensed
+Bold for the title and Inter for supporting text. The homepage pairs its
+translated headline with the full flower. Section illustrations and accent
+colors distinguish landing pages. Use a large, bold topic label on detail
+cards. Keep ranking lime (`#AFCA0B`), success projects and tours light blue
+(`#16BAE7`), measures gray (`#505050`), statistics and data orange
+(`#F39200`) and news green (`#339737`). Contain editorial and measure covers
+in a square tinted panel to preserve the entire image. Without a teaser,
+fill the right half with a full-height rectangular tint behind the round
+section icon, flower or Wahlcheck logo. Keep the title separate and measure
+long compounds before wrapping or truncating them.
+
+Municipality shares use the same polar score colors, area scaling and ring
+layout as the page, with the localized total in a lime box. Label the catalogue
+version with the translated “Maßnahmenkatalog” prefix. Use the public municipal
+teaser as a background, fading to white behind text and keeping an opaque
+chart backing. Preserve the white fallback when there is no photo. Use only a
+published complete assessment. Never infer a score for unrated areas.
+The [route inventory](../FEATURES.md#social-preview-types-by-route) records
+the fallbacks and checks. Job download formats retain their own safe areas.
+
 ## Catalogue sectors
 
 Municipality polar charts and their rings display the sectors assigned to published
@@ -207,6 +231,29 @@ the strong text colour in both themes, falling back to the regular icon when it
 is the only one available. Other counts and longer labels use the slice midpoint.
 Keep the ring opening aligned with the 58% chart diameter. See the [polar ring](../src/frontend/components/RingPolar.client.vue)
 and its [layout](../src/frontend/utils/polarRing.ts).
+
+The municipality summary and election checklist PDFs use the same polar ring
+layout, sector order, light-theme colours and square-root scaling. Keep the
+large cover diagram and the compact table diagram aligned. Fit label lines
+inside their slots with the bundled Roboto Condensed font. Use the transparent
+sector artwork in dark ink, with the regular icon as a fallback. The table
+keeps its own report order and regular artwork. Centre the rank inside the pin.
+Reserve a column for the QR code so long municipality URLs wrap beside it.
+See the [PDF sector data](../src/directus/extensions/endpoint-pdf-service/src/polarChart.ts)
+and [Typst chart](../src/directus/extensions/endpoint-pdf-service/typst/visualization/circular_barplot.typ).
+
+Keep the catalogue-wide rank in both pins. Use the space below the cover
+chart for the size group, population threshold and rank within that group.
+Highlight the selected municipality, preserve tied ranks and mark any gaps
+between leaders and the closest higher and lower scores. Link the QR code
+to the selected catalogue. Keep the compact chart and table together on
+page two for the normal 37 measures. Repeat table headings on overflow
+pages so longer catalogues and names stay readable. A labelled checkbox below the progress bar on
+the detail card adds sector pages to the native PDF export. Leave it
+unchecked by default. Each populated sector starts on a new page in report
+order, with a score bar, a count, its share of the applicable measure
+weight and any available introduction. Pair tinted rows with icons and
+labels. Underline measure names that link to the original assessment.
 
 Sector cards retain the original SVG artwork where configured and use the
 transparent themed mask for dark variants. The ring and cards share a
@@ -227,6 +274,21 @@ zero is a score and displays an empty meter.
 
 References: [measure details](../src/frontend/components/StaticMeasureDetails.vue),
 [indicator](../src/frontend/components/FeasibilityBarChart.vue).
+
+## Rating history, practice and project discovery
+
+Show the last substantive assessment date only when there is a verified edit
+for the visible catalogue. Place the same compact history above the sector
+accordions on both layouts. Use translated direction labels and the original
+rating markers with text so changes remain understandable without colour.
+Show three entries initially and offer a disclosure for up to ten.
+
+The practice action in the measures header opens an inline example above the
+filters. Keep the exercise separate from real assessments. Use native radio
+controls, visible focus, announced hints and a focusable completion heading.
+On project details, keep the existing return navigation and place the canonical
+similar and contrasting project links after the article. Omit a link when its
+recommendation is unavailable.
 
 ## Standard page heroes
 
@@ -260,6 +322,14 @@ under their current labels.
 
 Reference: [thesis listing](../src/frontend/pages/abschlussarbeiten/index.vue).
 
+## Data product availability
+
+For a checked no-data summary, keep the product title and show the localized
+no-data message in the reserved space. Avoid presenting a zero, an endless
+loading state or an empty comparison chart. A valid aggregate remains useful
+when a comparison is absent. Malformed or unavailable responses retain a
+separate loading-error state.
+
 ## Loading stability
 
 - Avoid page layout jitter or motion while content loads. Reserve space for asynchronous images, maps, and other content using known dimensions, aspect ratios, or stable containers.
@@ -282,8 +352,9 @@ Reference: [thesis listing](../src/frontend/pages/abschlussarbeiten/index.vue).
 - Wahlcheck statement text uses its natural height, capped at 20rem on mobile and 14rem from 640px, with a compact 0.75rem gap above the agreement controls. Short statements must not reserve an empty fixed-height area; long statements remain keyboard-scrollable. This replaces the fixed-height rule introduced on November 19 after the excess space was reported. Advance question cards out to the left and in from the right using viewport-width travel; reverse when going back. Clip only at the viewport, not the question panel or page gutters. Outgoing cards are inert; reduced-motion preferences disable the slide and answer sparkle.
 - The question navigation has no answered-count text or separator above the controls. From 640px, compact official LocalZero and SLK logos occupy the left side of that row; below 640px they remain in the project footer. Later steps retain the project footer. Show the cooperation credit and both project logos only for elections whose `date_created` is on or after 23 November 2026 at 00:00 Europe/Berlin. Never use `date_updated`; hide this branding when the creation date is missing or invalid. Keep unbranded desktop question actions right aligned. The shared branding has no background or separator and places a subdued, translated cooperation credit above the logos, left aligned beside desktop question navigation and centered in the footer. Keep SLK on the left and LocalZero on the right in both placements. Keep the official LocalZero logo yellow on every surface. Use standard SLK artwork on light surfaces (including LocalZero’s palette), and light SLK artwork on the normal dark surface. Links open the project websites in new tabs and retain visible theme-aware keyboard focus. Back actions use CanonicalButton’s filled variant. Embeds never restore the global site footer. Embedded Wahlchecks use German translations, independent of the browser language and website locale cookie; regular pages retain their existing locale selection.
 - Personal results story graphics retain their earlier gradient backgrounds, soft glows, rounded ranking cards and callout. This artwork is an exception to the flat page-panel styling; retain the reserved story safe area and all five results at narrow preview widths. Preserve supplied official artwork and LocalZero's palette, Fabrikat fonts and logos. The fallback wizard wordmark uses white lettering in normal dark mode, retaining the green mark; LocalZero keeps dark lettering.
-- Retain answer sparkles, completion confetti and functional question/step transitions. Render completion confetti through a body-level portal so transformed wizard steps and panel spacing cannot constrain the fixed viewport overlay; embedded Wahlchecks use their own document body. Remove the overlay when leaving results. Do not add decorative entrance sequences, glowing page backgrounds or pulsing share badges.
-- The checked weighting control in the normal theme shows only white “2×” on its orange circle, without DaisyUI’s black tick. The LocalZero theme alone retains the tick and navy “2×” on yellow. Keep the native checkbox interaction and keyboard semantics.
+- Retain answer sparkles, completion confetti and functional question/step transitions. Render completion confetti through a body-level portal so transformed wizard steps and panel spacing cannot constrain the fixed viewport overlay; embedded Wahlchecks use their own document body. Remove the overlay when leaving results. With reduced motion enabled, skip the confetti and step transition as well as the question slide and sparkle. Do not add decorative entrance sequences, glowing page backgrounds or pulsing share badges.
+- The checked weighting control in the normal theme shows only white “2×” on its orange circle, without DaisyUI’s black tick. The LocalZero theme alone retains the tick and navy “2×” on yellow. Use a single labelled checkbox per answered row. Space and Enter toggle it, and keyboard focus outlines the whole row.
+- After keyboard navigation, focus follows the new statement or step heading without scrolling the surrounding document. Initial page loads and pointer answers leave focus alone. If a ballot fails to load, offer an in-place retry and a link back to the themed overview. Preserve a shared result in memory for retry after stripping it from the address bar.
 - The active question marker stays solid green with white content even when
   already answered; keep its checkmark and `aria-current`. Active, completed and
   unanswered treatments are mutually exclusive. Forward/weighting/show-results
@@ -338,6 +409,19 @@ Reference: [thesis listing](../src/frontend/pages/abschlussarbeiten/index.vue).
   catalogue version, rank marker, full-width rating progress and compact native
   PDF control on rated pages. Desktop keeps two-thirds content/one-third sticky
   sidebar; mobile stacks the same information.
+- Place the translated city type immediately below the population in the
+  shared facts card. Keep an unrated municipality’s administrative designation
+  separate. For unrated areas, show the city type only when Stadt.Land.Zahl
+  explicitly marks the area as eligible for municipal rating, including
+  eligible city-states. Show the legacy type only when the population cannot
+  determine a size. Keep the two existing ranking groups and filter icons.
+- Show the municipality teaser between the collapsible description and facts.
+  Keep its credit visible and wrapping in both themes. Omit the figure and
+  credit together when the image is missing or fails. Keep the existing
+  Markdown sanitization and interpret simple legacy line breaks as newlines.
+- In an incomplete preview, match the faded unrated icon to a translated
+  legend entry and label the expanded assessment. Explicitly inapplicable
+  measures keep their neutral surface and explanation.
 - Municipality notices and lower actions remain compact bordered orange/green
   tinted boxes with small semantic icons and canonical actions. Reuse
   `MunicipalityActionBox`; keep older-catalogue notices pale blue with text links
@@ -475,7 +559,13 @@ References: [diagram](../src/frontend/components/Organisation/FlowerDiagram.vue)
   smaller screens use `clamp(320px, 60svh, 520px)`. Keep the gray initial loading
   pulse and reduced-motion support. Missing published overview capability has a
   static translated pending screen; errors retain a distinct recovery state.
-- Chart SSR previews exist in both palettes and swap atomically to the live
+- After the CMS visibility check, render the `/data` introduction and dashboard
+  frames without waiting for SLZ. Use the same responsive product matrix and
+  104px card height for placeholders. Show loading, empty and error states
+  separately. Enable state and district selectors independently as their options
+  arrive. The histogram must never hold back the map or the rest of the page.
+  Keep the translated construction notice free of dashboard requests.
+- Detail chart SSR previews exist in both palettes and swap atomically to the live
   chart inside its reserved frame. Theme changes update the existing chart
   without blanking, refetching, recompiling or losing zoom/selection. Histogram
   loading reserves the chart height without an extra visible loading row.
@@ -548,10 +638,10 @@ In dark mode, canonical fills mix 65% accent with the theme surface. Their 1px i
 
 ## Contact form onboarding guidance
 
-When the localteam founding-help category is selected on `/contact`, show a translated warning
+When the combined localteam category is selected on `/contact`, show a translated warning
 immediately below the category selector. Offer the existing `/register_localteam`
-route and a dark-green CanonicalButton calendar action, then explain that contact
-messages are reserved for technical registration problems. Other categories hide
+route and a dark-green CanonicalButton calendar action, then invite joining inquiries
+and technical registration questions. Other categories hide
 this guidance. Keep the existing form layout and shared button styling.
 
 The registration page keeps the centered form width, municipality search, selected
@@ -589,6 +679,27 @@ flow references and manual-only gaps current when these designs change.
 Regional travel-time KPIs use inclusive upper bands at 20, 40, 60 and 90 minutes,
 from dark green to red as travel time rises. KPI cards, collection tiles and the
 threshold bar share this direction; missing values retain their neutral state.
+
+## Privacy and notice interactions
+
+- Keep the ordinary Wahlcheck result address free of answers. Copying the result
+  link requires an explicit action and a disclosure that recipients can see the
+  answers. Link-only social actions retain the general election link.
+- Refresh restores the Wahlcheck stage, active question by ID, answers, skips
+  and weights in the current tab. Restart clears that progress. Keep navigation
+  state out of shared links and never count restoration as a new completion.
+- Contact links update the category even on the contact page. Keep ordinary,
+  localteam, privacy and notice drafts separate in memory. Clear declarations,
+  contact exceptions and notice locations when leaving the notice.
+- The contact form keeps its standard controls and anti-abuse flow. Structured
+  notices add a labelled location and good-faith declaration, an email
+  alternative, and an inline case reference.
+- Offer a single optional screenshot only for bugs and suggestions. Show the
+  preview and a keyboard-accessible removal action, and clear the image
+  whenever the category changes.
+- Configured Plausible analytics runs automatically on eligible pages without
+  a footer preference. External video blocks reserve their existing aspect
+  ratio and wait for an explicit action before loading a provider.
 
 ## Local climate groups
 

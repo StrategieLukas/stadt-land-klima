@@ -1,3 +1,4 @@
+import { visitPage } from "../lib/browserPacing.js";
 import { assertPageComposition } from "./pageComposition.js";
 import { solveMathChallenge, solveNativeAltcha } from "../lib/captcha.js";
 import { randomUUID } from "node:crypto";
@@ -230,6 +231,8 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
       title: `Published ordinary event ${config.runId}`,
       slug: `${slug}-series-visible`,
       status: "published",
+      image: projectImage.id,
+      image_credits: "Public regression image",
       series: ordinarySeries.id,
       start_date: `${timelineDay}T12:00:00`,
     });
@@ -369,7 +372,7 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
       const mobile = await newContext(browser, { viewport: { width: 390, height: 844 } });
       try {
         const page = await mobile.newPage();
-        await page.goto(`${config.frontendUrl}/tools`, { waitUntil: "domcontentloaded" });
+        await visitPage(page, `${config.frontendUrl}/tools`, { waitUntil: "domcontentloaded" });
         await waitForHydration(page);
         const link = page.locator(".slk-dock button").filter({ hasText: `Public blocks ${config.runId}` });
         const icon = await link.locator("svg").boundingBox();
@@ -465,7 +468,7 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
         const page = await context.newPage();
         try {
           await page.setViewportSize({ width, height: 1000 });
-          await page.goto(`${config.frontendUrl}/municipalities/${fixture.municipality.slug}?v=${slug}`, {
+          await visitPage(page, `${config.frontendUrl}/municipalities/${fixture.municipality.slug}?v=${slug}`, {
             waitUntil: "domcontentloaded",
           });
           await waitForHydration(page);
@@ -640,6 +643,10 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
         ordinary.events.length === 1 && ordinary.events[0].slug === `${slug}-series-visible`,
         "A public ordinary series includes only its published events",
       );
+      assert(
+        ordinary.events[0].image?.id === projectImage.id && ordinary.events[0].image.type === "image/svg+xml",
+        "Published series events expose a checked card image",
+      );
       assertNotIncludes(
         JSON.stringify(ordinary),
         hidden,
@@ -674,7 +681,7 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
         try {
           const page = await newsContext.newPage();
           const errors = collectPublicPageErrors(page);
-          await page.goto(`${config.frontendUrl}/news`, { waitUntil: "domcontentloaded" });
+          await visitPage(page, `${config.frontendUrl}/news`, { waitUntil: "domcontentloaded" });
           await waitForHydration(page);
           await page.getByText(newsTitle, { exact: true }).first().waitFor();
           const order = await page
@@ -694,7 +701,7 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
     await runner.step("Public CAPTCHA: native widget solves challenges with signed purpose and expiry", async () => {
       const page = await context.newPage();
       try {
-        await page.goto(`${config.frontendUrl}/contact`, { waitUntil: "domcontentloaded" });
+        await visitPage(page, `${config.frontendUrl}/contact`, { waitUntil: "domcontentloaded" });
         await waitForHydration(page);
         const payload = await page.evaluate(async () => {
           await customElements.whenDefined("altcha-widget");
@@ -781,7 +788,7 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
         const page = await context.newPage();
         let responseId: string | number | undefined;
         try {
-          await page.goto(`${config.frontendUrl}/${slug}-form`, { waitUntil: "domcontentloaded" });
+          await visitPage(page, `${config.frontendUrl}/${slug}-form`, { waitUntil: "domcontentloaded" });
           await waitForHydration(page);
           await page.locator('[name="message"]').fill("<b>Stored as submitted</b>");
           await solveMathChallenge(page);
@@ -821,7 +828,7 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
       async () => {
         const page = await context.newPage();
         const errors = collectPublicPageErrors(page);
-        await page.goto(`${config.frontendUrl}/tools`, { waitUntil: "domcontentloaded" });
+        await visitPage(page, `${config.frontendUrl}/tools`, { waitUntil: "domcontentloaded" });
         await waitForHydration(page);
         await page.getByText(`Public tool ${config.runId}`, { exact: true }).first().waitFor();
         assertIncludes(
@@ -835,6 +842,24 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
         await page.locator('a[href="/measures"]').first().click();
         await page.waitForURL((url) => url.pathname === "/measures" && Boolean(url.searchParams.get("v")));
         await waitForHydration(page);
+        const practiceToggle = page.locator('button[aria-controls="rating-practice"]');
+        await practiceToggle.click();
+        await page.locator('button[aria-controls="rating-practice"][aria-expanded="true"]').waitFor();
+        const practice = page.getByTestId("practice");
+        const choices = practice.getByRole("radio");
+        await choices.last().check();
+        await practice.getByRole("button").click();
+        assertIncludes(
+          await practice.getByRole("status").innerText(),
+          "Bewilligtes Geld",
+          "Premature credit gets a hint",
+        );
+        await choices.nth(1).check();
+        await practice.getByRole("button").click();
+        await practice.getByRole("heading", { name: /Geschafft/ }).waitFor();
+        await practice.getByRole("button", { name: "Noch einmal üben" }).click();
+        assert(!(await choices.nth(1).isChecked()), "Replay clears practice answers");
+        await practiceToggle.click();
         await page.evaluate(() => {
           (window as unknown as Record<string, unknown>).publicNavigationMarker = true;
         });
@@ -919,19 +944,34 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
       "Public UI: municipality hero, sidebar history, themed toggles and statistics deep links",
       async () => {
         await admin.updateItem("municipalities", fixture.municipality.id, { population: 50000 });
+        const detail = await json(`/api/public/municipalities/${fixture.municipality.slug}?v=${slug}`);
+        const municipality = detail.directusData.municipalityScore.municipality;
+        assert(
+          municipality.size_class === "medium_city" && municipality.municipality_type === "big_city",
+          "The detail API derives size from population independently of the legacy type",
+        );
         const ssr = await fetch(`${config.frontendUrl}/municipalities/${fixture.municipality.slug}?v=${slug}`, {
           headers: { "Accept-Language": "de-DE" },
         });
+        const html = await ssr.text();
         assert(
-          /data-testid="municipality-population"[^>]*>50\.000<\/span>/.test(await ssr.text()),
+          /data-testid="municipality-size"[^>]*>Mittelstadt<\/span>/.test(html),
+          "SSR must show the population-based size",
+        );
+        assert(
+          /data-testid="municipality-population"[^>]*>50\.000<\/span>/.test(html),
           "SSR must format the population using the page locale",
         );
         const page = await context.newPage();
         const errors = collectPublicPageErrors(page);
         try {
-          await page.goto(`${config.frontendUrl}/municipalities/${fixture.municipality.slug}?v=${slug}#sector-energy`, {
-            waitUntil: "domcontentloaded",
-          });
+          await visitPage(
+            page,
+            `${config.frontendUrl}/municipalities/${fixture.municipality.slug}?v=${slug}#sector-energy`,
+            {
+              waitUntil: "domcontentloaded",
+            },
+          );
           await waitForHydration(page);
           await page.getByRole("heading", { level: 1, name: fixture.municipalityName, exact: true }).waitFor();
           await assertMunicipalityDetailLayout(page);
@@ -971,6 +1011,13 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
             (await page.getByTestId("municipality-population").filter({ visible: true }).innerText()) === "50.000",
             "Hydrated population must match SSR",
           );
+          const facts = page.getByTestId("municipality-facts").filter({ visible: true });
+          assert(
+            (await facts.getByTestId("municipality-size").innerText()) === "Mittelstadt" &&
+              (await facts.getByText("Stadttyp", { exact: true }).count()) === 1 &&
+              (await facts.getByText("Großstadt", { exact: true }).count()) === 0,
+            "The hydrated facts card must show only the population-based city type",
+          );
           const hero = page.locator("header").filter({ has: page.locator("h1") });
           assert(
             (await hero.locator("nav, a.canonical-button").count()) === 0,
@@ -991,7 +1038,7 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
             await sector.locator('input[type="checkbox"]').first().isChecked(),
             "Sector hashes must open the matching accordion",
           );
-          await page.goto(`${config.frontendUrl}/stats?v=${slug}`, { waitUntil: "domcontentloaded" });
+          await visitPage(page, `${config.frontendUrl}/stats?v=${slug}`, { waitUntil: "domcontentloaded" });
           await waitForHydration(page);
           const toggle = page.locator('.canonical-toggle-group[data-roundedness="medium"]').first();
           await toggle.getByRole("radio").last().click();
@@ -1015,6 +1062,48 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
       },
     );
 
+    await runner.step("Public UI: only eligible unrated areas show a city type", async () => {
+      const page = await context.newPage();
+      try {
+        await visitPage(page, `${config.frontendUrl}/tools`, { waitUntil: "domcontentloaded" });
+        await waitForHydration(page);
+        await page.evaluate(() => {
+          (window as unknown as Record<string, unknown>).publicNavigationMarker = true;
+        });
+        await page.route("**/bordering-municipalities/", (route) =>
+          route.fulfill({ json: { bordering_municipalities: [] } }),
+        );
+        const areas = [
+          { prefix: "Landkreis", level: 4, is_reasonable_for_municipal_rating: false, size: null },
+          { prefix: "Bundesland", level: 2, size: null },
+          { prefix: "Stadtstaat", level: 2, is_reasonable_for_municipal_rating: true, size: "Großstadt" },
+          { prefix: "Gemeinde", level: 6, isReasonableForMunicipalRating: true, size: "Großstadt" },
+        ];
+        for (const [index, { size, ...area }] of areas.entries()) {
+          const areaSlug = `${slug}-area-${index}`;
+          await page.route(
+            (url) => url.pathname === "/api/area-by-slug" && url.searchParams.get("slug") === areaSlug,
+            (route) =>
+              route.fulfill({ json: { ...area, name: areaSlug, ars: `09999999999${index}`, population: 150000 } }),
+          );
+          await clientNavigate(page, `/municipalities/${areaSlug}?v=${slug}`);
+          const facts = page.getByTestId("municipality-facts");
+          await facts.getByText(area.prefix, { exact: true }).waitFor();
+          assert(
+            (await facts.getByTestId("municipality-population").innerText()) === "150.000",
+            `Population must remain visible for ${area.prefix}`,
+          );
+          const cityType = facts.getByTestId("municipality-size");
+          assert(
+            size ? (await cityType.innerText()) === size : (await cityType.count()) === 0,
+            `Unexpected city type for ${area.prefix}`,
+          );
+        }
+      } finally {
+        await page.close();
+      }
+    });
+
     await runner.step("Organisation: retry loads a large team index and follows the requested team link", async () => {
       const page = await context.newPage();
       try {
@@ -1035,7 +1124,7 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
                   })),
                 }),
         );
-        await page.goto(`${config.frontendUrl}/tools`, { waitUntil: "domcontentloaded" });
+        await visitPage(page, `${config.frontendUrl}/tools`, { waitUntil: "domcontentloaded" });
         await waitForHydration(page);
         await page.evaluate(() => {
           (window as unknown as Record<string, unknown>).publicNavigationMarker = true;
@@ -1095,7 +1184,7 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
             ],
           }),
       );
-      await page.goto(`${config.frontendUrl}/tools`, { waitUntil: "domcontentloaded" });
+      await visitPage(page, `${config.frontendUrl}/tools`, { waitUntil: "domcontentloaded" });
       await waitForHydration(page);
       await page.evaluate(() => {
         (window as unknown as Record<string, unknown>).publicNavigationMarker = true;
@@ -1294,7 +1383,7 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
             (url) => url.pathname === `/api/public/pages${path}`,
             (route) => route.fulfill({ status: 503, json: { statusCode: 503, statusMessage: "Service Unavailable" } }),
           );
-          await page.goto(`${config.frontendUrl}/${slug}`, { waitUntil: "domcontentloaded" });
+          await visitPage(page, `${config.frontendUrl}/${slug}`, { waitUntil: "domcontentloaded" });
           await waitForHydration(page);
           await page.evaluate(() => {
             (window as unknown as Record<string, unknown>).publicNavigationMarker = true;

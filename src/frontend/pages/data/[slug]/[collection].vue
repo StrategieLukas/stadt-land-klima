@@ -37,6 +37,11 @@
       </div>
     </div>
 
+    <template v-else-if="collectionSummary?.status === 'no_data'">
+      <p role="status" class="py-16 text-center text-sm text-gray">{{ $t("generic.no_data") }}</p>
+      <AttributionBlock :summary="collectionSummary" :collection="collection" />
+    </template>
+
     <!-- ── Error ─────────────────────────────────────────────────────────── -->
     <div v-else-if="renderError" class="py-16 text-center text-sm text-gray-400">
       Dieser Datensatz konnte nicht geladen werden.
@@ -169,9 +174,11 @@ const pageLoading = computed(() => productData.status.value === "pending");
 let stepObserver: IntersectionObserver | null = null;
 
 const initialData = productData.data.value;
-if (initialData?.render) seedRender(initialData.render);
-else if (collection.value) await load(collectionSlug.value, collection.value);
-else renderError.value = true;
+if (initialData?.summary?.status !== "no_data") {
+  if (initialData?.render) seedRender(initialData.render);
+  else if (collection.value) await load(collectionSlug.value, collection.value);
+  else renderError.value = true;
+}
 stopDataRouteFeedback();
 onMounted(initStepObserver);
 

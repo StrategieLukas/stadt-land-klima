@@ -1,3 +1,4 @@
+import { visitPage } from "./lib/browserPacing.js";
 import assert from "node:assert/strict";
 import { launchBrowser, newContext, waitForHydration } from "./lib/browser.js";
 import { waitFor } from "./lib/wait.js";
@@ -14,7 +15,7 @@ try {
       const context = await newContext(browser, { viewport: { width, height: 1000 }, colorScheme: theme });
       try {
         const page = await context.newPage();
-        await page.goto(base, { waitUntil: "domcontentloaded" });
+        await visitPage(page, base, { waitUntil: "domcontentloaded" });
         await waitForHydration(page);
         const hero = page.locator("section").filter({ has: page.locator("h1") });
         assert.equal(await hero.locator(".uppercase").count(), 0);
@@ -29,7 +30,7 @@ try {
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
 
         for (const path of ["news", "events"]) {
-          await page.goto(`${base}/${path}`, { waitUntil: "domcontentloaded" });
+          await visitPage(page, `${base}/${path}`, { waitUntil: "domcontentloaded" });
           await waitForHydration(page);
           assert.equal(await page.locator('main a[href="/municipalities/updates"]').count(), 0);
           const navigation = page.locator(".slk-timeline-navigation");
@@ -90,7 +91,7 @@ try {
           }
         }
 
-        await page.goto(`${base}/municipalities/${city.slug}?v=${encodeURIComponent(map.catalogVersion.name)}`, {
+        await visitPage(page, `${base}/municipalities/${city.slug}?v=${encodeURIComponent(map.catalogVersion.name)}`, {
           waitUntil: "domcontentloaded",
         });
         await waitForHydration(page);
@@ -122,7 +123,7 @@ try {
       if (response.status() >= 400 && new URL(response.url()).pathname.includes("/admin/assets/"))
         failures.push(`${response.status()} ${new URL(response.url()).pathname}`);
     });
-    await page.goto(`${base}/backend`, { waitUntil: "networkidle" });
+    await visitPage(page, `${base}/backend`, { waitUntil: "networkidle" });
     await page.locator('input[type="email"]').waitFor({ timeout: 30_000 });
     assert.equal(failures.length, 0, failures.join("\n"));
     assert(new URL(page.url()).pathname.includes("/admin/"));

@@ -241,9 +241,31 @@ do not replace an existing private dotenv with the empty example during deployme
 Run diagnostic commands through the runtime environment loader: a bare container
 `exec` does not inherit the mounted dotenv values loaded by the server process.
 
-Subscription acknowledgement accepts both legacy `data: true` and Listmonk 6's
-`data: { has_optin: boolean }`. Actual confirmation-email delivery remains a
-separate acceptance check requiring an explicitly approved test recipient.
+The website accepts the legacy `data: true` or Listmonk 6's positive
+`data: { has_optin: true }`. A negative acknowledgement cannot establish
+whether someone already subscribes or a message was sent.
+
+### Directus newsletter management
+
+Set the same four `LISTMONK_*` keys in the private **Directus** runtime dotenv.
+Use the HTTPS base URL without `/api`, the numeric ID of the intended active
+public double opt-in list and a dedicated API user. Keep Nuxt's credentials
+read-only. In Listmonk enable both the public subscription page
+(`app.enable_public_subscription_page`) and confirmation emails
+(`app.send_optin_confirmation`). For Listmonk 6.2, allow
+subscriber lookup across lists (`subscribers:get_all` with full list visibility)
+and `subscribers:manage` with list management restricted to the intended list.
+The subscriber lookup must see people who have only joined other lists. No SQL
+query permission is needed. Exclude query strings from provider and proxy logs
+because the lookup searches for the account address.
+
+Import the schema including `newsletter_requests` and restart Directus with
+the configured environment. Without it, terms acceptance still works and the
+newsletter panel reports an unavailable service. Use an isolated test provider
+and an explicitly approved test recipient outside production. Verify signup,
+confirmation, refresh, withdrawal and receipt of the actual email separately.
+See [newsletter operations](docs/COMPLIANCE_OPERATIONS.md#newsletter-management)
+and [failure logs](docs/CENTRAL_LOGGING.md#newsletter-synchronisation).
 
 ## Local-team registration mail
 
@@ -281,13 +303,20 @@ The contact categories, new local-team notifications and Erfolgsprojekte
 notifications support overrides in the frontend's private dotenv. Each value in
 `NUXT_MAIL_RECIPIENTS` is either a single email address or a key from
 `NUXT_AUTHENTIK_MAIL_GROUPS`. Supported routes are `legal`, `inaccuracy`, `bug`,
-`suggestion`, `cooperation`, `press`, `onboarding`, `localteam_join`, `thesis`,
-`other`, `localteam_registration`, and `erfolgsprojekte`. Unspecified join,
-onboarding and new-team routes go to `community@stadt-land-klima.de`.
+`suggestion`, `cooperation`, `press`, `localteam`, `thesis`,
+`other`, `localteam_registration`, and `erfolgsprojekte`. Unspecified local-team inquiries and registrations go to `community@stadt-land-klima.de`.
 `ERFOLGSPROJEKTE_NOTIFICATION_EMAIL` remains the fallback for article submissions.
 
+The contact form uses one `localteam` category for joining and founding.
+Legacy `localteam_join` and `onboarding` links and submissions map to it.
+Set the `localteam` recipient explicitly if the former routes used different
+addresses. The fallback order is `localteam_join`, then `onboarding`, then the
+community mailbox. The normal YAML import also runs `migrateFeedbackCategories.ts`
+to reclassify existing inquiries without sending notifications. Registration
+continues to use its own route.
+
 For example, configure the local-team department once in Authentik and route all
-three requests to its primary address. Use the department or project group's
+inquiries and registrations to its primary address. Use the department or project group's
 UUID as the value and the Directus Team's `team_key` as the key when linking a
 public Team on `/organisation`. Keys written for the former organisation chart
 (`lokalteams`, `technik`, `kommunikation`, `massnahmen`, `finance`, `steuerkreis`,
@@ -295,7 +324,7 @@ public Team on `/organisation`. Keys written for the former organisation chart
 settings keep working until they are updated.
 
 ```dotenv
-NUXT_MAIL_RECIPIENTS='{"localteam_join":"localteams","onboarding":"localteams","localteam_registration":"localteams","press":"presse@example.org"}'
+NUXT_MAIL_RECIPIENTS='{"localteam":"localteams","localteam_registration":"localteams","press":"presse@example.org"}'
 NUXT_AUTHENTIK_MAIL_GROUPS='{"localteams":"6a4135c0-a7f2-428a-bca3-408e26ca3709"}'
 NUXT_AUTHENTIK_URL=https://identity.example.org
 NUXT_AUTHENTIK_TOKEN=

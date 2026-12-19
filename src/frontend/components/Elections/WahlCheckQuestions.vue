@@ -37,6 +37,7 @@
         <Transition
           :name="transitionDirection"
           @before-enter="activateQuestion"
+          @enter="restoreFocus"
           @before-leave="retireQuestion"
           @leave-cancelled="activateQuestion"
         >
@@ -46,6 +47,7 @@
           >
             <div
               class="question-content mb-3 flex max-h-80 items-start gap-3 overflow-y-auto overscroll-contain sm:max-h-56 sm:gap-4"
+              data-wahlcheck-focus
               role="region"
               :aria-label="currentQuestion.title || $t('elections.wahlcheck.questions.title')"
               tabindex="0"
@@ -222,13 +224,18 @@ const props = defineProps({
     type: Object as PropType<UserAnswers | undefined>,
     default: () => ({}),
   },
+  initialSkipped: { type: Array as PropType<string[]>, default: () => [] },
   initialQuestionIndex: {
     type: Number as PropType<number | undefined>,
     default: 0,
   },
 });
 
-const emit = defineEmits<{ next: [answers: UserAnswers]; prev: [] }>();
+const emit = defineEmits<{
+  next: [answers: UserAnswers];
+  prev: [];
+  progress: [answers: UserAnswers, index: number, skipped: string[]];
+}>();
 
 const { $t } = useNuxtApp();
 const { isLocalzero } = useWahlcheckTheme();
@@ -240,7 +247,7 @@ const ratingOptions = computed(() => {
 });
 
 const userAnswers = ref({ ...props.userAnswers });
-const skippedQuestions = ref<Record<string, boolean>>({});
+const skippedQuestions = ref<Record<string, boolean>>(Object.fromEntries(props.initialSkipped.map((id) => [id, true])));
 const currentQuestionIndex = ref(
   Math.min(Math.max(0, props.initialQuestionIndex || 0), Math.max(0, props.questions.length - 1)),
 );
@@ -249,7 +256,10 @@ const transitionDirection = ref("question-forward");
 const sparklingOption = ref<AnswerValue | null>(null);
 let advanceTimeout: ReturnType<typeof setTimeout> | null = null;
 
+const { rememberFocus, restoreFocus } = useWahlcheckFocus();
+
 function retireQuestion(element: Element) {
+  rememberFocus(element);
   element.setAttribute("inert", "");
   element.setAttribute("aria-hidden", "true");
 }
@@ -457,22 +467,11 @@ function _handleSubmit() {
   handleNext();
 }
 
-// Watch for changes to userAnswers prop and update internal state
+// Save each answer immediately, including the interval before auto-advance.
 watch(
-  () => props.userAnswers,
-  (newUserAnswers) => {
-    // Only update if we're not in the middle of answering questions
-    if (Object.keys(newUserAnswers).length > 0 && completedQuestions.value.size === 0) {
-      userAnswers.value = { ...newUserAnswers };
-
-      // Update completed questions
-      completedQuestions.value.clear();
-      props.questions.forEach((question) => {
-        if (newUserAnswers[question.id] !== undefined) {
-          completedQuestions.value.add(question.id);
-        }
-      });
-    }
+  [userAnswers, currentQuestionIndex, skippedQuestions],
+  () => {
+    emit("progress", { ...userAnswers.value }, currentQuestionIndex.value, Object.keys(skippedQuestions.value));
   },
   { deep: true },
 );

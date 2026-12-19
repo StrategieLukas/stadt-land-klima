@@ -159,6 +159,7 @@ permissions:
   - date_created
   - date_updated
   - descriptor
+  - has_been_public
   - id
   - is_approved
   - is_party_election
@@ -183,11 +184,33 @@ permissions:
   - '*'
 - collection: feedback
   action: read
-  permissions: {}
+  permissions:
+    type:
+      _nin: [illegal_content, privacy_request]
   validation: {}
   presets: null
   fields:
-  - '*'
+  - case_reference
+  - content
+  - content_location
+  - date_created
+  - date_updated
+  - decision_automation
+  - decision_basis
+  - decision_redress
+  - decision_scope
+  - id
+  - internal_response_summary
+  - notice_contact_exception
+  - notice_good_faith
+  - notification_email
+  - send_copy
+  - sender_contact
+  - sender_name
+  - status
+  - title
+  - type
+  - user_updated
 - collection: form_responses
   action: read
   permissions: {}

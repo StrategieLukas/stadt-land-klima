@@ -1,4 +1,13 @@
+import { categoryComparison } from "../../../src/directus/extensions/endpoint-pdf-service/src/comparison.ts";
+import { directusUrl } from "../../../src/directus/extensions/custom-slk-interfaces/src/directus-url.ts";
+import { isUnrated } from "../../../src/frontend/shared/ratingIcons.js";
 import assert from "node:assert/strict";
+import { participationCounts } from "../../../src/frontend/server/utils/municipalityParticipation.ts";
+import {
+  ProjectSignals,
+  recommendProjects,
+  isProjectDestination,
+} from "../../../src/frontend/server/utils/projectRecommendations.ts";
 import { test } from "node:test";
 import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
@@ -11,8 +20,12 @@ import {
 import { municipalityRanks } from "../../../src/directus/extensions/hook-calc-score-and-ranks/src/ranks.ts";
 import {
   historyFingerprint,
+  markAssessmentEdit,
   recordRatingHistory,
 } from "../../../src/directus/extensions/hook-calc-score-and-ranks/src/history.ts";
+import { fileURLToPath } from "node:url";
+import { socialSvg } from "../../../src/frontend/server/utils/socialArtwork.ts";
+import { previewPercent } from "../../../src/frontend/shared/socialPreview.ts";
 import { sectorPreviewSvg } from "../../../src/frontend/server/utils/sectorPreview.ts";
 import { createMapProgressFormatter } from "../../../src/frontend/shared/leafletMarker.js";
 
@@ -68,7 +81,175 @@ test("canonical ranks exclude drafts and incomplete assessments, compare numeric
   );
 });
 
-test("assessment history seeds once, retains future changes and ignores metadata and unpublished assessments", async () => {
+test("PDF category ranks show the leaders and immediate neighbours once, without a separate bottom list", () => {
+  const town = (id: number, population = 100000) => ({
+    id,
+    rank: id + 30,
+    published: true,
+    percentage_rated: 100,
+    score_total: 100 - id,
+    municipality: {
+      slug: String(id),
+      name: "City " + id,
+      population,
+      status: "published",
+      municipality_type: "small_city",
+    },
+  });
+  const cities = Array.from({ length: 10 }, (_, index) => town(index + 1)).reverse();
+  const data = [...cities, town(0, 99999), { ...town(-1), published: false }, { ...town(-2), percentage_rated: 99 }];
+  const ranks = (id: number) => categoryComparison(data, String(id))?.rows.map((row) => row.rank);
+  assert.deepEqual(ranks(1), [1, 2, 3]);
+  assert.deepEqual(ranks(3), [1, 2, 3, 4]);
+  assert.deepEqual(ranks(4), [1, 2, 3, 4, 5]);
+  assert.deepEqual(ranks(7), [1, 2, 3, 6, 7, 8]);
+  assert.deepEqual(ranks(10), [1, 2, 3, 9, 10]);
+  assert.deepEqual(ranks(0), [1]);
+  const comparison = categoryComparison(data, "7")!;
+  assert.equal(comparison.total, 10);
+  assert.equal(comparison.category, "big_city");
+  assert.equal(comparison.rank, 7);
+  assert.deepEqual(
+    comparison.rows.filter((row) => row.gap).map((row) => row.rank),
+    [6],
+  );
+  assert.deepEqual(
+    comparison.rows.filter((row) => row.current).map((row) => row.name),
+    ["City 7"],
+  );
+  assert.equal(categoryComparison(data, "-1"), null);
+  assert.equal(categoryComparison(data, "missing"), null);
+  const cluster = cities.map((city) => ([5, 6, 7].includes(city.id) ? { ...city, score_total: 94 } : city));
+  assert.deepEqual(
+    categoryComparison(cluster, "6")?.rows.map((row) => [row.name, row.rank, row.gap]),
+    [
+      ["City 1", 1, false],
+      ["City 2", 2, false],
+      ["City 3", 3, false],
+      ["City 4", 4, false],
+      ["City 6", 5, true],
+      ["City 8", 8, true],
+    ],
+  );
+  const tie = categoryComparison([town(3), { ...town(2), score_total: "99.00" }, town(1)], "2")!;
+  assert.deepEqual(
+    tie.rows.map((row) => [row.name, row.rank]),
+    [
+      ["City 1", 1],
+      ["City 2", 1],
+      ["City 3", 3],
+    ],
+  );
+  assert.equal(tie.rank, 1);
+});
+
+test("participation includes partial percentages below one, counts each municipality once and exposes only grouped totals", () => {
+  const counts = participationCounts(
+    [
+      { id: "first", state: "A", population: 100000 },
+      { id: "second", state: "A", municipality_type: "big_city" },
+      { id: "third", state: "B", population: 99999 },
+      { id: "missing", state: "B", population: 1 },
+    ],
+    [
+      { municipality: "first", percentage_rated: 0.01 },
+      { municipality: "second", percentage_rated: 100 },
+      { municipality: "second", percentage_rated: 75 },
+      { municipality: "third", percentage_rated: null },
+      { municipality: "ineligible", percentage_rated: 100 },
+    ],
+  );
+  assert.deepEqual(counts, [
+    { state: "A", type: "big_city", total: 2, completed: 1, inProgress: 1 },
+    { state: "B", type: "small_city", total: 2, completed: 0, inProgress: 0 },
+  ]);
+});
+
+test("dashboard progress predicates scope each percentage to the same catalogue and require an administrator", () => {
+  const yaml = frontend("yaml");
+  const dashboard = yaml.parse(
+    readFileSync(new URL("../../../src/directus/dashboards/Allgemein.yaml", import.meta.url), "utf8"),
+  );
+  for (const catalog of ["aktuell", "beta"]) {
+    const catalog_version = catalog === "beta" ? { name: { _eq: "beta" } } : { isCurrentFrontend: { _eq: true } };
+    function progressFilter(state: string) {
+      const { filter } = dashboard.panels.find(
+        (p: { name: string }) => p.name === `Davon ${state} (${catalog})`,
+      ).options;
+      assert.deepEqual(filter.localteam_id, { admin_id: { _nnull: true } });
+      assert.deepEqual(filter.status, { _in: ["draft", "published"] });
+      return filter;
+    }
+    assert.deepEqual(progressFilter("fertig").scores, { catalog_version, percentage_rated: { _gte: 100 } });
+    assert.deepEqual(progressFilter("in Arbeit").scores, { catalog_version, percentage_rated: { _gt: 0, _lt: 100 } });
+    assert.deepEqual(progressFilter("noch nicht angefangen")._or, [
+      { scores: { _none: { catalog_version } } },
+      { scores: { catalog_version, percentage_rated: { _null: true } } },
+      { scores: { catalog_version, percentage_rated: { _lte: 0 } } },
+    ]);
+  }
+});
+
+test("project recommendations select distinct published neighbours and alternatives using real metadata", () => {
+  const project = (slug: string, more = {}) => ProjectSignals.parse({ slug, status: "published", ...more });
+  const seed = project("seed", {
+    sectors: ["solar"],
+    state: "A",
+    organisation: 12,
+    public_impact_effects: ["role_model"],
+  });
+  const same = project("same", { sectors: ["solar"] });
+  const impact = project("impact", { public_impact_effects: ["role_model"] });
+  const organisation = project("team", { organisation: 12 });
+  const other = project("other", { sectors: ["mobility"] });
+  const preview = project("preview", { profile_stage: "preview", sectors: ["solar"] });
+  const pool = [seed, seed, same, impact, organisation, other, preview, project("empty")];
+  assert.deepEqual(
+    recommendProjects("seed", pool, () => 0.6),
+    { similar: "same", different: "other" },
+  );
+  assert.equal(recommendProjects("seed", pool, () => 0.99).similar, "team");
+  assert.equal(recommendProjects("seed", [seed, impact]).similar, "impact");
+  assert.deepEqual(recommendProjects("seed", [seed, preview, project("empty")]), { similar: null, different: null });
+  assert.deepEqual(recommendProjects("unknown", pool), { similar: null, different: null });
+  assert.deepEqual(
+    [same, preview, project("submit"), project("tours")].filter(isProjectDestination).map((row) => row.slug),
+    ["same"],
+  );
+  assert(!ProjectSignals.safeParse({ ...seed, status: "draft" }).success);
+  assert(!ProjectSignals.safeParse({ ...seed, slug: "../register" }).success);
+});
+
+test("the assessment filter rejects injected dates and tracks real edits through review", async () => {
+  const context = {
+    getSchema: async () => ({
+      collections: { ratings_measures: { fields: { assessment_edited_at: {}, rating_cleared_at: {} } } },
+    }),
+    services: {
+      ItemsService: class {
+        async readByQuery() {
+          return [{ rating: "0.5", source: "same" }];
+        }
+      },
+    },
+  } as unknown as Parameters<typeof markAssessmentEdit>[3];
+  async function edit(payload: Record<string, unknown>, keys = ["one"]) {
+    await markAssessmentEdit(payload, keys, undefined, context);
+    return payload;
+  }
+  assert.deepEqual(
+    await edit({ internal_note: "hidden", assessment_edited_at: "forged", rating_cleared_at: "forged" }),
+    { internal_note: "hidden" },
+  );
+  assert.equal((await edit({ rating: 0.5, source: "same" })).assessment_edited_at, undefined);
+  assert.ok((await edit({ source: "new" })).assessment_edited_at);
+  assert.ok((await edit({ rating: "0" }, [])).assessment_edited_at);
+  assert.ok((await edit({ rating: null })).rating_cleared_at);
+  assert.equal((await edit({ rating: "1" })).is_correction, false);
+  assert.equal((await edit({ rating: "1", is_correction: true })).is_correction, true);
+});
+
+function assessmentFixture() {
   const score = {
     id: "score",
     published: true,
@@ -81,12 +262,14 @@ test("assessment history seeds once, retains future changes and ignores metadata
   };
   const rating = {
     id: "rating",
-    rating: "0.5",
+    rating: "0.5" as string | null,
+    rating_cleared_at: null as string | null,
     applicable: true,
     current_progress: "Published text",
     source: null,
     why_not_applicable: null,
     date_updated: "2026-01-02T12:00:00Z",
+    assessment_edited_at: null as string | null,
     date_created: null,
     measure_id: { id: "measure", sector: "energy", weight: "1" },
   };
@@ -99,6 +282,15 @@ test("assessment history seeds once, retains future changes and ignores metadata
       if (query.filter.event_key) return entries.filter((entry) => entry.event_key === query.filter.event_key._eq);
       return entries.slice(-1);
     }
+    async updateOne(id: string, patch: Record<string, unknown>, options: { emitEvents: boolean }) {
+      assert.equal(this.collection, "municipality_rating_updates");
+      assert.deepEqual(Object.keys(patch), ["assessment_snapshot"]);
+      assert.equal(options.emitEvents, false);
+      Object.assign(
+        entries.find((entry) => entry.id === id)!,
+        patch,
+      );
+    }
     async createOne(entry: Record<string, any>) {
       entries.push({ ...entry, id: String(entries.length + 1) });
     }
@@ -108,12 +300,67 @@ test("assessment history seeds once, retains future changes and ignores metadata
     services: { ItemsService },
     getSchema: async () => ({ collections: { municipality_rating_updates: {} } }),
   } as unknown as Context;
+  return { score, rating, entries, context };
+}
+
+test("restoring an identical assessment resumes comparisons without a public history entry", async () => {
+  for (const mode of ["update", "startup"] as const) {
+    const { score, rating, entries, context } = assessmentFixture();
+    await recordRatingHistory(context, {}, "initial");
+    const { assessment_snapshot: initial, ...original } = entries[0]!;
+    rating.rating = null;
+    rating.rating_cleared_at = "2026-01-03T09:00:00Z";
+    score.percentage_rated = 50;
+    await recordRatingHistory(context);
+    assert.equal(entries.length, 1);
+    assert.equal(initial.measure.cleared, null);
+
+    rating.rating = "0.5";
+    rating.assessment_edited_at = "2026-01-04T09:00:00Z";
+    score.percentage_rated = 100;
+    await recordRatingHistory(context, {}, mode);
+    await recordRatingHistory(context, {}, mode);
+    assert.equal(entries.length, 1);
+    const { assessment_snapshot: restored, ...unchanged } = entries[0]!;
+    assert.deepEqual(unchanged, original);
+    assert.equal(restored.measure.cleared, rating.rating_cleared_at);
+
+    rating.rating = "0.75";
+    rating.assessment_edited_at = "2026-01-05T09:00:00Z";
+    score.score_total = 75;
+    await recordRatingHistory(context);
+    await recordRatingHistory(context);
+    assert.equal(entries.length, 2);
+    assert.deepEqual(entries[1]?.measure_changes, [
+      { measure: "measure", before: 0.5, after: 0.75, at: "2026-01-05T09:00:00.000Z" },
+    ]);
+  }
+});
+
+test("startup never substitutes a changed assessment for a stored baseline", async () => {
+  const { score, rating, entries, context } = assessmentFixture();
+  await recordRatingHistory(context, {}, "initial");
+  const original = JSON.stringify(entries);
+  rating.rating = "0.75";
+  rating.rating_cleared_at = "2026-01-03T09:00:00Z";
+  score.score_total = 75;
+  await recordRatingHistory(context, {}, "startup");
+  assert.equal(JSON.stringify(entries), original);
+  await recordRatingHistory(context);
+  assert.equal(entries.length, 2);
+  assert.equal(entries[1]?.measure_changes, null, "A different first value after a reset is not a movement");
+});
+
+test("assessment history seeds once, retains future changes and ignores metadata and unpublished assessments", async () => {
+  const { score, rating, entries, context } = assessmentFixture();
   await recordRatingHistory(context, {}, "initial");
   await recordRatingHistory(context, {}, "initial");
   assert.equal(entries.length, 1);
   assert.equal(entries[0]?.kind, "initial");
   assert.equal(entries[0]?.occurred_at, "2026-01-02T12:00:00.000Z");
   assert.equal(entries[0]?.previous_total, null);
+  assert.equal(entries[0]?.assessed_at, null);
+  assert.equal(entries[0]?.measure_changes, null);
   const fingerprint = historyFingerprint(score, [rating]);
   rating.date_updated = "2026-01-03T12:00:00Z";
   score.date_updated = "2026-01-03T12:00:00Z";
@@ -124,8 +371,12 @@ test("assessment history seeds once, retains future changes and ignores metadata
   await recordRatingHistory(context);
   assert.equal(entries.length, 2);
   assert.equal(entries[1]?.previous_total, 50);
+  assert.equal(entries[1]?.assessed_at, "2026-01-03T12:00:00.000Z");
+  assert.equal(entries[1]?.measure_changes, null);
+  assert(!JSON.stringify(entries).includes("Revised published text"));
   score.score_total = 60;
   rating.rating = "0.6";
+  rating.assessment_edited_at = "2026-01-04T09:00:00Z";
   rating.date_updated = "2026-01-04T12:00:00Z";
   await recordRatingHistory(context);
   score.score_total = 50;
@@ -136,6 +387,12 @@ test("assessment history seeds once, retains future changes and ignores metadata
     entries.map((entry) => entry.score_total),
     [50, 50, 60, 50],
   );
+  assert.deepEqual(entries[2]?.measure_changes, [
+    { measure: "measure", before: 0.5, after: 0.6, at: "2026-01-04T09:00:00.000Z" },
+  ]);
+  assert.deepEqual(entries[3]?.measure_changes, [
+    { measure: "measure", before: 0.6, after: 0.5, at: "2026-01-05T12:00:00.000Z" },
+  ]);
   score.published = false;
   rating.current_progress = "Secret";
   await recordRatingHistory(context);
@@ -145,6 +402,30 @@ test("assessment history seeds once, retains future changes and ignores metadata
   assert.equal(entries[4]?.kind, "published");
   assert.equal(entries[0]?.score_total, 50);
   assert.ok(entries.every((entry) => !JSON.stringify(entry).includes("Secret")));
+  score.date_updated = "2026-01-06T12:00:00Z";
+  await recordRatingHistory(context, {}, "published");
+  assert.equal(entries.at(-1)?.assessed_at, null);
+  assert.equal(entries.at(-1)?.measure_changes, null);
+  Object.assign(rating, { rating: "0", is_correction: true });
+  await recordRatingHistory(context);
+  assert.equal(entries.at(-1)?.measure_changes, null);
+  Object.assign(rating, { rating: "1", is_correction: false });
+  await recordRatingHistory(context);
+  assert.deepEqual(entries.at(-1)?.measure_changes, [
+    { measure: "measure", before: 0, after: 1, at: "2026-01-05T12:00:00.000Z" },
+  ]);
+  Object.assign(rating, { rating: null, applicable: false });
+  await recordRatingHistory(context);
+  assert.equal(entries.at(-1)?.measure_changes, null);
+  Object.assign(rating, { rating: "1", applicable: true });
+  await recordRatingHistory(context);
+  assert.equal(entries.at(-1)?.measure_changes, null);
+  Object.assign(rating, { rating: "0", rating_cleared_at: "2026-01-05T18:00:00Z" });
+  await recordRatingHistory(context);
+  assert.equal(entries.at(-1)?.measure_changes, null, "An unpublished reset breaks the comparison");
+  rating.measure_id.weight = "2";
+  await recordRatingHistory(context);
+  assert.equal(entries.at(-1)?.assessed_at, null);
 });
 
 function publicHistory(rows: unknown[], allowed = true) {
@@ -238,22 +519,111 @@ test("history API checks current publication, strips internal fields, and pagina
 });
 
 test("sector social preview is a real 1200×630 PNG with bounded scores and escaped names", () => {
-  const svg = sectorPreviewSvg(
-    "Town <script>alert(1)</script>",
-    "v2026 & next",
-    150,
-    [
-      { label: "<Energy>", score: -4 },
-      { label: "Buildings", score: 75 },
-    ],
-    "Assessment",
+  const fontFiles = ["RobotoCondensed-Regular", "RobotoCondensed-Bold", "Inter-Regular"].map((file) =>
+    fileURLToPath(new URL(`../../../src/frontend/server/assets/fonts/${file}.ttf`, import.meta.url)),
   );
-  assert.doesNotMatch(svg, /<script|<Energy>|href=|NaN/);
+  const font = { font: { fontFiles, loadSystemFonts: false } };
+  const logo =
+    "data:image/svg+xml;base64," +
+    readFileSync(new URL("../../../src/frontend/assets/images/Stadt-Land-Klima-Logo.svg", import.meta.url), "base64");
+  const art = { logo, flower: logo, wahlcheck: logo, font };
+  const sectors = Array.from({ length: 7 }, (_, i) => ({ label: i ? "Buildings" : "<Energy>", score: i ? 75 : -4 }));
+  const svg = socialSvg(
+    {
+      title: "Town <script>alert(1)</script>",
+      section: "municipalities",
+      caption: "Assessment",
+      assessment: { percent: previewPercent(150, "en-GB"), catalog: "v2026 & next", sectors },
+    },
+    art,
+  );
+  assert.doesNotMatch(svg, /<script|<Energy>|href="https?:|NaN/);
   assert.match(svg, /&lt;script&gt;/);
   assert.match(svg, /100.0%/);
+  assert.ok(svg.includes(logo));
+  assert.equal(svg.match(/fill="#AFCA0B" d=/g)?.length, 6);
+  assert.equal(svg.match(/stroke="#969696"/g)?.length, 7);
+  for (const [section, accent] of [
+    ["municipalities", "#AFCA0B"],
+    ["projects", "#16BAE7"],
+    ["tour", "#16BAE7"],
+    ["measures", "#505050"],
+    ["stats", "#F39200"],
+    ["data", "#F39200"],
+    ["news", "#339737"],
+  ] as const) {
+    const card = socialSvg({ section, caption: "Topic", title: "Long headline ".repeat(10) }, art);
+    assert.ok(card.includes(`fill="${accent}"`), section);
+    assert.ok(card.includes('<rect x="600" y="0" width="600" height="630"'));
+    assert.match(card, /font-size="42">Topic</);
+    assert.match(card, /…<\/text>/);
+  }
+  const cover = socialSvg({ section: "measures", title: "Test", photo: logo }, art);
+  const frame = 'x="616" y="48" width="518" height="518"';
+  assert.ok(cover.includes(`<rect ${frame}`));
+  assert.ok(cover.includes(`${frame} preserveAspectRatio="xMidYMid meet"`));
+  const background = socialSvg(
+    {
+      section: "municipalities",
+      title: "Berlin",
+      photo: logo,
+      assessment: { percent: "50 %", catalog: "Maßnahmenkatalog v1.0", sectors },
+    },
+    art,
+  );
+  assert.match(background, /linearGradient id="wash"/);
+  assert.match(background, /Maßnahmenkatalog v1.0/);
+  const quarter = sectorPreviewSvg([{ label: "Energy", score: 25 }], () => 30);
+  assert.match(quarter, /r="46.4" fill="#F27C00"/);
   const { Resvg } = frontend("@resvg/resvg-js");
-  const png = new Resvg(svg).render().asPng() as Buffer;
+  const png = new Resvg(svg, font).render().asPng() as Buffer;
   assert.equal(png.subarray(1, 4).toString(), "PNG");
   assert.equal(png.readUInt32BE(16), 1200);
   assert.equal(png.readUInt32BE(20), 630);
+});
+
+test("municipality previews use the CMS asset origin and distinguish missing ratings from zero and N/A", () => {
+  for (const baseURL of ["/backend", "https://cms.example.org", "https://cms.example.org/backend"]) {
+    assert.equal(directusUrl({ defaults: { baseURL: baseURL + "/" } }, "assets/id"), baseURL + "/assets/id");
+  }
+  assert(isUnrated({ rating: null, applicable: null }));
+  assert(isUnrated({ rating: null, applicable: true }));
+  assert(!isUnrated({ rating: null, applicable: false }));
+  assert(!isUnrated({ rating: 0, applicable: true }));
+});
+
+test("rating source documents accept bounded PDF files and only explicit citation fields", async () => {
+  const { readCitation, isPdf } =
+    await import("../../../src/directus/extensions/custom-slk-interfaces/src/rating-documents/validation.ts");
+  const { MAX_DOCUMENT_BYTES, citationText } =
+    await import("../../../src/directus/extensions/custom-slk-interfaces/src/rating-documents/document.ts");
+  const citation = { title: "Klimaplan", document_date: "2026-02-28", locator: "Seite 4" };
+  const encoded = (value: unknown) => encodeURIComponent(JSON.stringify(value));
+  assert.deepEqual(readCitation(encoded(citation)), citation);
+  assert.equal(citationText(citation), "Klimaplan, 2026-02-28, Seite 4");
+  assert.equal(
+    citationText({ ...citation, document_date: "2026-02-28T00:00:00.000Z" }),
+    "Klimaplan, 2026-02-28, Seite 4",
+  );
+  assert.equal(citationText({ ...citation, document_date: null, locator: null }), "Klimaplan");
+  for (const fields of [
+    { title: " " },
+    { locator: "s".repeat(161) },
+    { title: "name\r\nheader" },
+    { document_date: "2026-02-30" },
+    { payload: "private" },
+    { team: "other" },
+    { title: "<script>" },
+  ]) {
+    assert.equal(readCitation(encoded({ ...citation, ...fields })), null);
+  }
+  assert.equal(readCitation("%"), null);
+  const file = Buffer.from("%PDF-1.7\nxref\n0 1\n0000000000 65535 f \ntrailer\n<< /Size 1 >>\nstartxref\n9\n%%EOF\n");
+  assert.equal(isPdf(file), true);
+  assert.equal(isPdf(Buffer.from(file.toString().replace("startxref\n9", "startxref\n45"))), false);
+  assert.equal(isPdf(Buffer.from(file.toString().replace("xref\n0 1", "1 0 obj\n0 1"))), true);
+  assert.equal(isPdf(Buffer.from("<html>Document</html>")), false);
+  assert.equal(isPdf(file.subarray(0, -6)), false);
+  assert.equal(isPdf(Buffer.concat([file, Buffer.from("other data")])), false);
+  assert.equal(isPdf(Buffer.concat([file, Buffer.alloc(MAX_DOCUMENT_BYTES), file])), false);
 });

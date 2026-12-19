@@ -4,7 +4,7 @@
  * Each key corresponds to a rate-limited endpoint. Values define the maximum
  * number of requests allowed per IP within the sliding window (in seconds).
  *
- * Nuxt routes use `rateLimit(event, 'key')`. Directus invitation/translation
+ * Nuxt routes use `rateLimit(event, 'key')`. Directus invitation, consent, newsletter and translation
  * endpoints reuse these presets with their transactional database limiter.
  * Adjust these values without modifying endpoint code.
  */
@@ -17,12 +17,21 @@ export interface RateLimitPreset {
 }
 
 export const RATE_LIMIT_CONFIG: Record<string, RateLimitPreset> = {
+  "rating-document-write": { max: 5, windowSeconds: 60 },
+  "rating-document-read": { max: 10, windowSeconds: 60 },
+  "landing-page": { max: 10, windowSeconds: 60 },
+  "area-municipality-ars": { max: 10, windowSeconds: 60 },
   "localteam-locations": { max: 10, windowSeconds: 60 },
   "local-group-logo": { max: 10, windowSeconds: 60 },
   "local-group-area-search": { max: 10, windowSeconds: 60 },
   "municipality-updates": { max: 10, windowSeconds: 60 },
   "municipality-social-image": { max: 10, windowSeconds: 60 },
+  "page-social-image": { max: 10, windowSeconds: 60 },
   "job-social-image": { max: 10, windowSeconds: 60 },
+  "consent-accept": { max: 5, windowSeconds: 60 },
+  "newsletter-status": { max: 10, windowSeconds: 60 },
+  "newsletter-manage": { max: 5, windowSeconds: 60 },
+  "newsletter-confirmation": { max: 1, windowSeconds: 60 },
   "role-invitation": { max: 5, windowSeconds: 60 },
   "role-invitation-roles": { max: 10, windowSeconds: 60 },
   "content-translation-control": { max: 5, windowSeconds: 60 },
@@ -40,7 +49,7 @@ export const RATE_LIMIT_CONFIG: Record<string, RateLimitPreset> = {
   // ========================================================================
 
   /** Newsletter subscription */
-  newsletter: { max: 10, windowSeconds: 60 },
+  newsletter: { max: 5, windowSeconds: 60 },
   /** Feedback form submission */
   feedback: { max: 30, windowSeconds: 60 },
   "feedback-delivery": { max: 10, windowSeconds: 3600 },
@@ -76,6 +85,8 @@ export const RATE_LIMIT_CONFIG: Record<string, RateLimitPreset> = {
   stadtlandzahl: { max: 300, windowSeconds: 60 },
   "municipality-overview": { max: 10, windowSeconds: 60 },
   "region-municipalities": { max: 10, windowSeconds: 60 },
+  "statistics-participation": { max: 10, windowSeconds: 60 },
+  "project-recommendations": { max: 10, windowSeconds: 60 },
   "project-feed": { max: 10, windowSeconds: 60 },
   "municipality-overview-regions": { max: 10, windowSeconds: 60 },
   "municipality-overview-members": { max: 10, windowSeconds: 60 },

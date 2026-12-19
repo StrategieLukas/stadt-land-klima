@@ -4,7 +4,7 @@ Public Nuxt landing pages, published jobs, tools, event series, tours and stops,
 
 ## Directus collections
 
-The development metadata inventory on 18 November 2026 contains **83 collections: all 54 repository-managed collections (47 tables and 7 navigation folders), plus 29 system collections**. There are no extra or missing managed collection names relative to `src/directus/schema/collections`. Development Meilisearch contains one index, `site_content`; no separate local collection indexes exist.
+The development metadata inventory on 18 December 2026 contains **96 collections**, including all 67 repository-managed collections (60 tables and 7 navigation folders) and 29 system collections. There are no extra or missing managed collection names relative to `src/directus/schema/collections`. Development Meilisearch contains one index, `site_content`; no separate local collection indexes exist.
 
 “Indexed” describes an explicit projected subset, never all collection fields. “Public gap” identifies content displayed publicly that is not yet searchable as its own record. Relation/configuration/private rows do not need independent documents.
 
@@ -55,6 +55,8 @@ The development metadata inventory on 18 November 2026 contains **83 collections
 | `pages`                               | Partial                   | 21 published page documents with legacy HTML contents, plus eligible blocks. A page without contents has no page-level document; a block-only page is discoverable only through supported text blocks. |
 | `questions`                           | Excluded raw records      | Only published questions belonging to eligible public elections may appear in Wahlcheck. No separate search document; token editing routes stay excluded.                                              |
 | `rating`                              | Folder                    | Directus navigation group without a database table; no documents to index.                                                                                                                             |
+| `rating_document_requests`            | Private                   | Account request limits, excluded from indexing.                                                                                                                                                        |
+| `rating_documents`                    | Private                   | Team-only evidence and metadata, excluded from search, files and public APIs.                                                                                                                          |
 | `ratings_measures`                    | Excluded raw records      | Checked public assessments appear within municipality/measure views. Raw records can contain internal notes and research; never index all fields.                                                      |
 | `role_invitation_requests`            | Private                   | Invitation rate-limit state; no public access or indexing.                                                                                                                                             |
 | `success_project_tour_media`          | Relation or media         | Tour stop media ordering, credits and captions; no dedicated document. Not a standalone search destination.                                                                                            |

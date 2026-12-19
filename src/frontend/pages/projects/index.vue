@@ -250,14 +250,13 @@ const router = useRouter();
 const isMapView = computed(() => route.query.view === "map");
 
 // Use server routes — $directus is only available during SSR, not on client
-const { data: projectList } = await useAsyncData("articles-index", async () => {
+const projectsTask = useAsyncData("articles-index", async () => {
   const result = await fetchContent("/api/public/articles");
   return result.articles ?? [];
 });
 
-const { data: tourData } = await useAsyncData("project-tour-options", async () => {
-  return await fetchContent("/api/public/projects-tours");
-});
+const toursTask = useAsyncData("project-tour-options", () => fetchContent("/api/public/projects-tours"));
+const [{ data: projectList }, { data: tourData }] = await Promise.all([projectsTask, toursTask]);
 
 const featuredTours = computed(() => (tourData.value?.series ?? []).filter((tour) => tour.featured_on_projects));
 const tourProjectIds = computed(() => {

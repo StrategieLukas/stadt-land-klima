@@ -1,3 +1,4 @@
+import { visitPage } from "../lib/browserPacing.js";
 import { assert, assertEqual, assertIncludes, assertNotIncludes } from "../lib/assert.js";
 import { DirectusClient } from "../lib/directus.js";
 import type { TestFixture } from "../lib/fixture.js";
@@ -112,7 +113,7 @@ export async function runErfolgsprojekteInviteDashboardFlow(
           });
           const page = await context.newPage();
           await loginDirectus(page, fixture.config.backendUrl, email!, password);
-          await page.goto(`${fixture.config.backendUrl}/admin/insights/${dashboard.id}`, {
+          await visitPage(page, `${fixture.config.backendUrl}/admin/insights/${dashboard.id}`, {
             waitUntil: "domcontentloaded",
           });
           const panels = page.locator(".slk-rest-panel");
