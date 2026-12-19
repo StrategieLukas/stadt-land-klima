@@ -1,4 +1,3 @@
 language: de-DE
 key: consent_accepted_message
-value: Danke für das Akzeptieren der Vereinbarungen. Du kannst nun die
-  Plattform nutzen.
+value: "Du hast alle aktuellen Dokumente bestätigt."

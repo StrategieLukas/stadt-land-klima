@@ -1,5 +1,9 @@
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
+import {
+  currentAgreements,
+  assertAccess,
+} from "../../../src/directus/extensions/consent-management/src/consent/agreements.ts";
 import consent from "../../../src/directus/extensions/consent-management/src/consent/endpoint/index.ts";
 import { createHash } from "node:crypto";
 import { syncAccountNewsletter } from "../../../src/directus/extensions/consent-management/src/consent/endpoint/newsletter.js";
@@ -35,7 +39,7 @@ test(
     assert.notEqual(env.SLK_ENV, "production");
     const connection = {
       host: "127.0.0.1",
-      port: Number(env.DB_PORT || 5432),
+      port: Number(process.env.SLK_PODMAN_DB_PORT || env.DB_PORT || 5432),
       database: env.DB_DATABASE,
       user: env.DB_USER,
       password: env.DB_PASSWORD,
@@ -87,7 +91,10 @@ test(
         CREATE TABLE candidate(id int primary key, access_token uuid);
         INSERT INTO candidate VALUES (1,NULL),(2,NULL);
         CREATE TABLE directus_users(id uuid PRIMARY KEY,status text,email text);
-        CREATE TABLE agreement_versions(id uuid PRIMARY KEY,type text,"isCurrentVersion" boolean, legal_text text, language text);
+        CREATE TABLE directus_extensions(id int PRIMARY KEY,bundle int,folder text,enabled boolean DEFAULT true);
+        INSERT INTO directus_extensions(id,bundle,folder) VALUES (1,NULL,'consent-management'),(2,1,'hook-consent-check'),
+          (3,1,'module-consent'),(4,1,'endpoint-consent');
+        CREATE TABLE agreement_versions(id uuid PRIMARY KEY,type text,version text,"isCurrentVersion" boolean, legal_text text, language text);
         CREATE TABLE user_consent(user_id uuid, consent_target uuid, date_created timestamp, accepted_language text, accepted_text_hash text, id serial);
         CREATE TABLE newsletter_requests(id uuid, subject text, created_at timestamp);
         CREATE TABLE feedback(id int PRIMARY KEY,type text,title text,content text, sender_name text,
@@ -164,6 +171,8 @@ test(
       );
       assert.equal((await database("newsletter_requests").where({ subject: "newsletter-status:" + actor })).length, 1);
 
+      const studio = { user: actor, app: true } as Parameters<typeof assertAccess>[1];
+      await assertAccess(database, studio);
       const termsId = randomUUID();
       await database("agreement_versions").insert({
         id: termsId,
@@ -171,6 +180,25 @@ test(
         isCurrentVersion: true,
         legal_text: "Current terms",
       });
+      await assert.rejects(assertAccess(database, studio), { code: "CONSENT_NOT_ACCEPTED" });
+      const operator = { ...studio, admin: true } as Parameters<typeof assertAccess>[1];
+      await assertAccess(database, operator);
+      await assert.rejects(assertAccess(database, operator, true), { code: "CONSENT_NOT_ACCEPTED" });
+      for (const id of [1, 2, 3, 4]) {
+        await database("directus_extensions").where({ id }).update({ enabled: false });
+        await assertAccess(database, studio);
+        await database("directus_extensions").where({ id }).update({ enabled: true });
+      }
+      const privacyId = randomUUID();
+      await database("agreement_versions").insert({
+        id: privacyId,
+        type: "data_protection",
+        isCurrentVersion: true,
+        legal_text: "Privacy",
+      });
+      const terms = { id: termsId, hash: createHash("sha256").update("Current terms").digest("hex") };
+      const privacy = { id: privacyId, hash: createHash("sha256").update("Privacy").digest("hex") };
+      const both = { terms_of_service: terms, data_protection: privacy };
       let accept!: (req: unknown, res: unknown) => Promise<unknown>;
       const router = {
         get() {},
@@ -181,7 +209,7 @@ test(
       };
       type ConsentArgs = Parameters<typeof consent.handler>;
       consent.handler(router as unknown as ConsentArgs[0], { database, services: {} } as ConsentArgs[1]);
-      const submit = async () => {
+      const submit = async (body: object) => {
         let status = 0;
         const response = {
           setHeader() {},
@@ -194,14 +222,44 @@ test(
         await accept(
           {
             accountability: { user: actor },
-            body: { termsId, termsHash: createHash("sha256").update("Current terms").digest("hex") },
+            body: { account: actor, ...body },
+            is: () => true,
           },
           response,
         );
         return status;
       };
-      assert.deepEqual((await Promise.all(Array.from({ length: 6 }, submit))).sort(), [200, 200, 200, 200, 201, 429]);
-      assert.equal((await database("user_consent")).length, 1);
+      assert.equal(await submit({ ...both, account: randomUUID() }), 409);
+      assert.equal(await submit({ terms_of_service: terms }), 409);
+      assert.equal(await submit({ ...both, data_protection: { ...privacy, hash: terms.hash } }), 409);
+      assert.equal((await database("user_consent")).length, 0);
+      assert.deepEqual((await Promise.all(Array.from({ length: 4 }, () => submit(both)))).sort(), [200, 200, 201, 429]);
+      const receipts = await database("user_consent").where({ user_id: actor });
+      assert.deepEqual(receipts.map((row) => row.accepted_text_hash).sort(), [privacy.hash, terms.hash].sort());
+      await assertAccess(database, studio);
+      await database("newsletter_requests")
+        .where({ subject: "consent-accept:" + actor })
+        .delete();
+      await database("agreement_versions").where({ id: privacyId }).update({ isCurrentVersion: false });
+      await assertAccess(database, studio);
+      const updated = { id: randomUUID(), hash: createHash("sha256").update("Updated").digest("hex") };
+      await database("agreement_versions").insert({
+        id: updated.id,
+        type: "data_protection",
+        isCurrentVersion: true,
+        legal_text: "Updated",
+      });
+      await assert.rejects(assertAccess(database, studio), { code: "CONSENT_NOT_ACCEPTED" });
+      assert.equal(await submit(both), 409);
+      assert.equal(await submit({ data_protection: updated }), 201);
+      await assertAccess(database, studio);
+      assert.equal((await database("user_consent")).length, 3);
+      await database("agreement_versions").where({ id: privacyId }).update({ isCurrentVersion: true });
+      await assert.rejects(currentAgreements(database, actor), { code: "CONSENT_CONFIGURATION_ERROR" });
+      await database("agreement_versions").where({ type: "terms_of_service" }).update({ isCurrentVersion: false });
+      await database("agreement_versions").where({ id: privacyId }).update({ isCurrentVersion: false });
+      await database("agreement_versions").where({ id: updated.id }).update({ legal_text: " " });
+      await assert.rejects(assertAccess(database, studio), { code: "CONSENT_CONFIGURATION_ERROR" });
       assert.equal(await migrateFeedbackCategories(client), 2);
       assert.equal(await migrateFeedbackCategories(client), 0);
       assert.deepEqual(await database("feedback").where({ type: "localteam" }).orderBy("id").pluck("content"), [

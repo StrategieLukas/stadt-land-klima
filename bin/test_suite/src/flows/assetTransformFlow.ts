@@ -47,7 +47,6 @@ export async function runAssetTransformFlow(runner: TestRunner, fixture: TestFix
   });
 
   await runner.step("Assets: normal uncached transform burst works and oversized output is refused", async () => {
-    const token = await fixture.admin.login(fixture.config.env.ADMIN_EMAIL!, fixture.config.env.ADMIN_PASSWORD!);
     const file = await fixture.admin.uploadFile<{ id: string }>(
       `asset-limits-${fixture.config.runId}.png`,
       "image/png",
@@ -55,11 +54,9 @@ export async function runAssetTransformFlow(runner: TestRunner, fixture: TestFix
       "Disposable transform fixture",
     );
     try {
-      const base = fixture.config.backendUrl + "/assets/" + file.id;
-      const headers = { Authorization: `Bearer ${token}` };
       const results = await Promise.all(
         Array.from({ length: 8 }, async (_, index) => {
-          const response = await fetch(base + `?width=${240 + index}&height=160&fit=cover`, { headers });
+          const response = await fixture.admin.readAsset(file.id, 240 + index, 160);
           const bytes = await response.arrayBuffer();
           return {
             status: response.status,
@@ -73,7 +70,7 @@ export async function runAssetTransformFlow(runner: TestRunner, fixture: TestFix
         "Normal image bursts must not fail: " + JSON.stringify(results),
       );
       // 4097×1 is harmless even on an unpatched server; never probe giant rasters.
-      const oversized = await fetch(base + "?width=4097&height=1", { headers });
+      const oversized = await fixture.admin.readAsset(file.id, 4097, 1);
       await oversized.arrayBuffer();
       assert(oversized.status === 400, "The pinned-runtime guard rejects output dimensions above 4096");
     } finally {

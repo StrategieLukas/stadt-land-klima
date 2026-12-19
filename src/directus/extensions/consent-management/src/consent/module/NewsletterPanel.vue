@@ -8,12 +8,6 @@
         {{ $t("agreement.newsletter.requested") }}
       </v-notice>
       <p role="status">{{ $t(stateLabels[current.state]) }}</p>
-      <v-checkbox
-        v-if="showCheckbox"
-        v-model="optIn"
-        :disabled="submitting || busy"
-        :label="$t('agreement.newsletter.opt_in')"
-      />
       <v-notice v-if="otherPending" type="warning">
         {{ $t("agreement.newsletter.other_pending") }}
       </v-notice>
@@ -21,8 +15,8 @@
     </template>
     <div class="newsletter-actions">
       <v-button
-        v-if="current?.canRequest && !showCheckbox"
-        :disabled="busy || submitting || coolingDown"
+        v-if="current?.canRequest"
+        :disabled="busy || coolingDown"
         :loading="active === 'subscribe' || active === 'resend'"
         @click="sync(current.state === 'pending' ? 'resend' : 'subscribe')"
       >
@@ -39,18 +33,13 @@
       <v-button
         v-if="current?.state === 'subscribed' || current?.state === 'pending'"
         secondary
-        :disabled="busy || submitting"
+        :disabled="busy"
         :loading="active === 'unsubscribe'"
         @click="sync('unsubscribe')"
       >
         {{ $t(current.state === "pending" ? "agreement.newsletter.cancel" : "agreement.newsletter.unsubscribe") }}
       </v-button>
-      <v-button
-        secondary
-        :disabled="busy || submitting || optIn"
-        :loading="active === 'status'"
-        @click="sync('status')"
-      >
+      <v-button secondary :disabled="busy" :loading="active === 'status'" @click="sync('status')">
         {{ $t("agreement.newsletter.refresh") }}
       </v-button>
     </div>
@@ -62,12 +51,10 @@ import { computed, onMounted, onUnmounted, ref } from "vue";
 import { useApi } from "@directus/extensions-sdk";
 import type { NewsletterAction, NewsletterStatus } from "../newsletter";
 
-const props = defineProps<{ accepted: boolean; submitting: boolean }>();
 const api = useApi();
 const current = ref<NewsletterStatus>();
 const active = ref<NewsletterAction | "status">();
 const busy = computed(() => !!active.value);
-const optIn = ref(false);
 const errorKey = ref("");
 const coolingDown = ref(false);
 let timer: ReturnType<typeof setTimeout>;
@@ -78,7 +65,6 @@ const stateLabels = {
   unsubscribed: "agreement.newsletter.unsubscribed",
   blocked: "agreement.newsletter.blocked",
 };
-const showCheckbox = computed(() => !props.accepted && current.value?.canRequest && current.value.state !== "pending");
 const otherPending = computed(
   () => current.value && !current.value.canRequest && !["subscribed", "blocked"].includes(current.value.state),
 );
@@ -93,7 +79,6 @@ async function sync(action: NewsletterAction | "status") {
         ? await api.get<NewsletterStatus>("/consent/newsletter")
         : await api.post<NewsletterStatus>("/consent/newsletter", { action });
     current.value = data;
-    if (!showCheckbox.value) optIn.value = false;
     if (data.confirmationRequested) {
       coolingDown.value = true;
       clearTimeout(timer);
@@ -104,7 +89,6 @@ async function sync(action: NewsletterAction | "status") {
   } catch (error) {
     // A write may have reached Listmonk. Require a fresh read before retrying.
     current.value = undefined;
-    optIn.value = false;
     errorKey.value =
       (error as { response?: { status?: number } })?.response?.status === 429
         ? "agreement.newsletter.wait"
@@ -115,7 +99,7 @@ async function sync(action: NewsletterAction | "status") {
 }
 
 function refreshPending() {
-  if (current.value?.state === "pending" && !props.submitting) void sync("status");
+  if (current.value?.state === "pending") void sync("status");
 }
 onMounted(() => {
   void sync("status");
@@ -124,13 +108,6 @@ onMounted(() => {
 onUnmounted(() => {
   clearTimeout(timer);
   window.removeEventListener("focus", refreshPending);
-});
-
-defineExpose({
-  afterAcceptance() {
-    if (optIn.value) void sync("subscribe");
-    optIn.value = false;
-  },
 });
 </script>
 

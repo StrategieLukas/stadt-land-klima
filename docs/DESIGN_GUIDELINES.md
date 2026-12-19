@@ -682,6 +682,13 @@ threshold bar share this direction; missing values retain their neutral state.
 
 ## Privacy and notice interactions
 
+- Explain the final confirmation step on both registration success screens.
+  Studio opens a standalone review page before any workspace content. Keep
+  each outstanding text and version next to its own unchecked control, with
+  visible keyboard focus and a single confirmation action. Keep sign-out
+  available. Newsletter choices belong in the unlocked agreements module.
+  The website editor sign-in dialog links to Studio when confirmation is due.
+
 - Keep the ordinary Wahlcheck result address free of answers. Copying the result
   link requires an explicit action and a disclosure that recipients can see the
   answers. Link-only social actions retain the general election link.

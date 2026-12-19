@@ -278,7 +278,7 @@ test("local-team registration reports founding mail acceptance only with a reset
   }
 });
 
-test("registration validates CAPTCHA, rate limit, explicit consent and stale actions before exposing any result", async () => {
+test("registration validates CAPTCHA, rate limit, member notification and stale actions before exposing any result", async () => {
   for (const notifyMembers of [true, false]) {
     const handler = registrationRoute(async (url, options) => {
       assert.equal(new URL(url).pathname, "/localteam-registration");

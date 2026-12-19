@@ -1,106 +1,59 @@
-import type { RegisterFunctions, HookExtensionContext, SchemaOverview } from "@directus/types";
+import type { RegisterFunctions, HookExtensionContext, Accountability } from "@directus/types";
+import type { Request, Router } from "express";
+import { assertAccess, AgreementRequired } from "../agreements.ts";
+import { studioGate } from "./studio.ts";
 
-// ─── Types ────────────────────────────────────────────────────────────────────
-
-interface DirectusRole {
-  id: string;
-  name: string;
-}
-
-// ─── Error ────────────────────────────────────────────────────────────────────
-
-class ConsentNotAcceptedError extends Error {
-  override name = "DirectusError";
-  code = "CONSENT_NOT_ACCEPTED";
-  status = 400;
-
-  constructor() {
-    super("Bitte akzeptiere die aktuellen AGB im Consent Management Modul, um Beiträge zu bearbeiten.");
-  }
-}
-
-class ConsentConfigurationError extends Error {
-  override name = "DirectusError";
-  code = "CONSENT_CONFIGURATION_ERROR";
-  status = 500;
-
-  constructor() {
-    super("Die aktuellen AGB sind nicht eindeutig konfiguriert. Bitte prüfe die veröffentlichten Vereinbarungen.");
-  }
-}
-
-// ─── Collections that must always be readable regardless of consent status ───
-//
-// Using a Set instead of an array makes the lookup O(1). Add any collection
-// that the consent flow itself needs to read (e.g. the module's own tables).
-
-const CONSENT_COLLECTIONS = new Set(["user_consent", "agreement_versions"]);
-
-// Role names whose members are exempt from the consent gate. Keep in sync with
-// your Directus role configuration.
-const EXEMPT_ROLE_NAMES = [
-  "Administrator",
-  "Frontend",
-  "Frontend-Public",
-  "Frontend-Server",
-  "Frontend-Preview",
-  "frontend",
-] as const;
-
-// ─── Hook ─────────────────────────────────────────────────────────────────────
-
-export default ({ filter }: Pick<RegisterFunctions, "filter">, { services, getSchema }: HookExtensionContext) => {
-  const { ItemsService } = services;
-
-  // ── Helpers ────────────────────────────────────────────────────────────────
-
-  async function getIgnoredRoleIds(schema: SchemaOverview): Promise<Set<string>> {
-    const rolesService = new ItemsService<DirectusRole>("directus_roles", {
-      accountability: null,
-      schema,
+export default ({ filter, init, embed }: RegisterFunctions, { database }: HookExtensionContext) => {
+  embed("head", '<script src="../consent/studio.js"></script>');
+  init("app.before", ({ app }) => {
+    (app as Router).get("/consent/studio.js", (_req, res) => {
+      res.setHeader("Cache-Control", "no-store");
+      res.type("application/javascript").send("(" + studioGate.toString() + ")()");
     });
+  });
+  // Directus has verified the session at routes.before. This covers system,
+  // GraphQL and custom endpoints as well as item routes. API caching is off.
+  init("routes.before", ({ app }) => {
+    (app as Router).use(
+      async (req: Request & { accountability?: Accountability; token?: string | null }, res, next) => {
+        const path = req.path.replace(/\/$/, "");
+        if (
+          (req.method === "GET" && ["/consent/review", "/consent/status"].includes(path)) ||
+          (req.method === "POST" && ["/consent/accept", "/auth/login", "/auth/refresh", "/auth/logout"].includes(path))
+        )
+          return next();
+        // The Studio bootstrap can check its session without requesting workspace
+        // data or retrieving the legal texts a second time.
+        const probe = req.method === "HEAD" && path === "/consent/status";
+        if (probe) res.setHeader("Cache-Control", "private, no-store");
+        try {
+          // Authentication already validated the credential. Directus issues JWTs
+          // for password logins, and opaque static tokens for automation.
+          await assertAccess(database, req.accountability, req.token?.includes(".") === true);
+        } catch (error) {
+          res.setHeader("Cache-Control", "private, no-store");
+          res.setHeader("X-SLK-Agreement", "required");
+          if (probe) return res.sendStatus(204);
+          const pending = error instanceof AgreementRequired;
+          return res.status(pending ? 403 : 503).json({
+            errors: [
+              {
+                message: "Agreement check required",
+                extensions: { code: pending ? "CONSENT_NOT_ACCEPTED" : "CONSENT_CONFIGURATION_ERROR" },
+              },
+            ],
+          });
+        }
+        if (probe) return res.sendStatus(204);
+        return next();
+      },
+    );
+  });
 
-    const roles = (await rolesService.readByQuery({
-      fields: ["id"],
-      filter: { name: { _in: [...EXEMPT_ROLE_NAMES] } },
-    })) as DirectusRole[];
-
-    return new Set(roles.map((r) => r.id));
-  }
-
-  async function userHasAcceptedTerms(userId: string | number, schema: SchemaOverview): Promise<boolean> {
-    const versions = await new ItemsService("agreement_versions", { accountability: null, schema }).readByQuery({
-      filter: { isCurrentVersion: { _eq: true }, type: { _eq: "terms_of_service" } },
-      fields: ["id"],
-      limit: 2,
-    });
-    if (versions.length !== 1) throw new ConsentConfigurationError();
-    const consents = await new ItemsService("user_consent", { accountability: null, schema }).readByQuery({
-      filter: { user_id: { _eq: userId }, consent_target: { _eq: versions[0]!.id } },
-      fields: ["id"],
-      limit: 1,
-    });
-    return consents.length > 0;
-  }
-
-  async function isUserRoleExempt(userId: string | number, schema: SchemaOverview): Promise<boolean> {
-    const [ignoredRoleIds, usersService] = await Promise.all([
-      getIgnoredRoleIds(schema),
-      Promise.resolve(new ItemsService("directus_users", { accountability: null, schema })),
-    ]);
-
-    // readOne throws if the user doesn't exist, which is the correct behaviour —
-    // a missing user should not silently pass the consent gate.
-    const user = await usersService.readOne(userId as string, { fields: ["role"] });
-    const roleId = user.role as string | undefined;
-
-    return Boolean(roleId && ignoredRoleIds.has(roleId));
-  }
-
-  for (const event of ["items.create", "items.update", "items.delete"] as const) {
+  for (const event of ["items.create", "items.update", "items.delete", "items.read"] as const) {
     filter(event, async (payload, meta, context) => {
       const { collection, keys } = meta as { collection: string; keys?: (string | number)[] };
-      if (collection === "agreement_versions") {
+      if (collection === "agreement_versions" && event !== "items.read") {
         const input = payload as Record<string, unknown>;
         const publish = input.isCurrentVersion === true || input.isCurrentVersion === "true";
         const retire = input.isCurrentVersion === false || input.isCurrentVersion === "false";
@@ -146,12 +99,8 @@ export default ({ filter }: Pick<RegisterFunctions, "filter">, { services, getSc
         return payload;
       }
 
-      if (CONSENT_COLLECTIONS.has(collection) || collection.startsWith("directus_")) return payload;
-      const user = context.accountability?.user;
-      if (!user || context.accountability?.admin) return payload;
-      const schema = context.schema ?? (await getSchema());
-      if (await isUserRoleExempt(user, schema)) return payload;
-      if (!(await userHasAcceptedTerms(user, schema))) throw new ConsentNotAcceptedError();
+      // Also enforce for event-emitting service calls outside HTTP (e.g. live reads).
+      if (!collection.startsWith("directus_")) await assertAccess(context.database, context.accountability);
       return payload;
     });
   }

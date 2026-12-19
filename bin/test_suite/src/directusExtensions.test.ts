@@ -299,29 +299,25 @@ test("every maintained Directus extension has a strict source-complete compiler 
   assert.ok(sources >= 62);
 });
 
-test("consent endpoints reject anonymous callers and resolve a missing request schema before service reads", async () => {
+test("consent routes reject anonymous and shared access and require both current documents", async () => {
   const routes = new Map<string, Handler>();
-  const schema = { collections: {} };
-  const serviceOptions: Record<string, unknown>[] = [];
-  let schemaReads = 0;
-  class ItemsService {
-    constructor(
-      readonly collection: string,
-      options: Record<string, unknown>,
-    ) {
-      serviceOptions.push(options);
-    }
-    async readByQuery() {
-      return this.collection === "agreement_versions"
-        ? [
-            { id: "terms", type: "terms_of_service", version: "1", legal_text: "Terms" },
-            { id: "privacy", type: "data_protection", version: "2" },
-          ]
-        : [{ consent_target: "terms" }, { consent_target: "privacy" }];
-    }
-  }
+  const versions = [
+    { id: "terms", type: "terms_of_service", legal_text: "Terms", accepted: true },
+    { id: "privacy", type: "data_protection", legal_text: "Privacy", accepted: false },
+  ];
   const extension = load<{ default: { id: string; handler: (router: unknown, context: unknown) => void } }>(
     "consent-management/src/consent/endpoint/index.ts",
+    {},
+    {
+      "../agreements.ts": {
+        requiredTypes: versions.map((v) => v.type),
+        agreementHash: () => "hash",
+        currentAgreements: (_db: unknown, user: string) => {
+          assert.equal(user, "fixture-user");
+          return versions;
+        },
+      },
+    },
   );
   assert.equal(extension.default.id, "consent");
   extension.default.handler(
@@ -330,33 +326,29 @@ test("consent endpoints reject anonymous callers and resolve a missing request s
       post: (path: string, handler: Handler) => routes.set("POST " + path, handler),
       delete: (path: string, handler: Handler) => routes.set(path, handler),
     },
-    {
-      services: { ItemsService },
-      getSchema: async () => {
-        schemaReads++;
-        return schema;
-      },
-    },
+    {},
   );
-  assert.equal(routes.size, 5);
+  assert.equal(routes.size, 6);
   for (const handler of routes.values()) {
-    const reply = response();
-    await handler({}, reply);
-    assert.equal(reply.code, 401);
+    for (const accountability of [null, { user: "shared", share: "link" }]) {
+      const reply = response();
+      await handler({ accountability }, reply);
+      assert.equal(reply.code, 401);
+    }
   }
-  assert.equal(schemaReads, 0);
-  assert.equal(serviceOptions.length, 0);
+  for (const accepted of [false, true]) {
+    versions[1]!.accepted = accepted;
+    const reply = Object.assign(response(), { setHeader() {} });
+    await routes.get("/status")!({ accountability: { user: "fixture-user" } }, reply);
+    assert.equal(reply.code, 200);
+    assert.equal((reply.body as { hasAccepted: boolean }).hasAccepted, accepted);
+  }
   const reply = response();
-  await routes.get("/status")!({ accountability: { user: "fixture-user" } }, reply);
-  assert.equal(schemaReads, 1);
-  assert.equal(reply.code, 200);
-  assert.equal((reply.body as { hasAccepted: boolean }).hasAccepted, true);
-  for (const options of serviceOptions) {
-    assert.equal(options.schema, schema);
-    assert.equal(options.accountability, null);
-  }
-  await routes.get("/status")!({ accountability: { user: "fixture-user" }, schema }, response());
-  assert.equal(schemaReads, 1, "reuse the request schema when Directus provides it");
+  await routes.get("POST /accept")!(
+    { accountability: { user: "fixture-user" }, is: () => true, body: { accepted: true } },
+    reply,
+  );
+  assert.equal(reply.code, 400);
 });
 
 test("weekly rating report uses the extension database through the supported knex option", async () => {
@@ -494,53 +486,124 @@ test("weekly rating reports support both production hostnames and recheck before
   }
 });
 
-test("consent hook retains service-role exemptions and protects contribution writes", async () => {
+test("agreement bootstrap precedes Studio hydration and protects API routes even without the browser script", async () => {
+  type Middleware = (req: unknown, res: unknown, next: () => void) => Promise<unknown>;
+  type Registrar = (options: { app: { use: (handler: Middleware) => void } }) => void;
+  let middleware!: Middleware;
+  class Required extends Error {}
+  let blocked = true;
+  const extension = load<{ default: (registrar: unknown, context: unknown) => void }>(
+    "consent-management/src/consent/hook/index.ts",
+    {},
+    {
+      "../agreements.ts": {
+        AgreementRequired: Required,
+        assertAccess: async () => {
+          if (blocked) throw new Required();
+        },
+      },
+    },
+  );
+  extension.default(
+    {
+      filter() {},
+      embed(position: string, html: string) {
+        assert.equal(position, "head");
+        assert.match(html, /src="\.\.\/consent\/studio\.js"/);
+      },
+      init(phase: string, register: Registrar) {
+        if (phase === "routes.before")
+          register({
+            app: {
+              use: (handler) => {
+                middleware = handler;
+              },
+            },
+          });
+      },
+    },
+    {},
+  );
+  async function invoke(method: string, path: string) {
+    const headers = new Map<string, string>();
+    let continued = false;
+    const reply = Object.assign(response(), {
+      setHeader: (key: string, value: string) => headers.set(key, value),
+      sendStatus(code: number) {
+        reply.status(code);
+      },
+    });
+    await middleware({ method, path }, reply, () => {
+      continued = true;
+    });
+    return {
+      continued,
+      code: reply.code,
+      required: headers.get("X-SLK-Agreement"),
+      cache: headers.get("Cache-Control"),
+    };
+  }
+  for (const [method, path] of [
+    ["GET", "/consent/status"],
+    ["GET", "/consent/review"],
+    ["POST", "/auth/refresh"],
+    ["POST", "/auth/logout"],
+    ["POST", "/consent/accept"],
+  ] as const) {
+    assert.equal((await invoke(method, path)).continued, true);
+  }
+  for (const [method, path] of [
+    ["GET", "/users/me"],
+    ["POST", "/graphql"],
+    ["GET", "/items/localteams"],
+    ["POST", "/consent/newsletter"],
+    ["POST", "/consent/status"],
+  ] as const) {
+    assert.deepEqual(await invoke(method, path), {
+      continued: false,
+      code: 403,
+      required: "required",
+      cache: "private, no-store",
+    });
+  }
+  assert.deepEqual(await invoke("HEAD", "/consent/status"), {
+    continued: false,
+    code: 204,
+    required: "required",
+    cache: "private, no-store",
+  });
+  blocked = false;
+  assert.equal((await invoke("HEAD", "/consent/status")).required, undefined);
+  assert.equal((await invoke("GET", "/users/me")).continued, true);
+});
+
+test("consent hook gates Studio reads and writes, including administrator sessions, and leaves service identities alone", async () => {
   type Filter = (items: unknown, meta: { collection: string }, context: unknown) => Promise<unknown>;
   const filters = new Map<string, Filter>();
-  let role = "ordinary-role";
-  let accepted: string[] = [];
-  let configured = true;
-  class ItemsService {
-    constructor(readonly collection: string) {}
-    async readOne() {
-      return { role };
-    }
-    async readByQuery(query: { filter?: { name?: { _in: string[] } } }) {
-      if (this.collection === "directus_roles") {
-        for (const name of ["Frontend-Public", "Frontend-Server", "Frontend-Preview"])
-          assert.ok(query.filter?.name?._in.includes(name));
-        return [{ id: "frontend-role" }];
-      }
-      if (this.collection === "agreement_versions")
-        return configured ? [{ id: "terms", type: "terms_of_service" }] : [];
-      return accepted.filter((target) => target === "terms").map((id) => ({ id }));
-    }
-  }
   const extension = load<{ default: (registrar: unknown, context: unknown) => void }>(
     "consent-management/src/consent/hook/index.ts",
   );
   extension.default(
-    { filter: (event: string, handler: Filter) => filters.set(event, handler) },
-    { services: { ItemsService } },
+    { filter: (event: string, handler: Filter) => filters.set(event, handler), init() {}, embed() {} },
+    {},
   );
-  assert.equal(filters.size, 3);
+  assert.deepEqual([...filters.keys()].sort(), ["items.create", "items.delete", "items.read", "items.update"]);
   const items = { fixture: true };
-  const context = { accountability: { user: "fixture-user" }, schema: {} };
+  const meta = { collection: "ratings_measures" };
+  const user = "fixture-user";
   for (const handler of filters.values()) {
-    assert.equal(await handler(items, { collection: "user_consent" }, context), items);
-    assert.equal(await handler(items, { collection: "ratings_measures" }, { accountability: null }), items);
-    role = "frontend-role";
-    assert.equal(await handler(items, { collection: "ratings_measures" }, context), items);
-    role = "ordinary-role";
-    accepted = ["privacy"];
-    await assert.rejects(handler(items, { collection: "ratings_measures" }, context), { code: "CONSENT_NOT_ACCEPTED" });
-    accepted = ["terms"];
-    assert.equal(await handler(items, { collection: "ratings_measures" }, context), items);
-    configured = false;
-    await assert.rejects(handler(items, { collection: "ratings_measures" }, context), {
-      code: "CONSENT_CONFIGURATION_ERROR",
-    });
-    configured = true;
+    for (const accountability of [null, { user, app: false }, { user, app: true, admin: true }]) {
+      assert.equal(await handler(items, meta, { accountability }), items);
+    }
+    for (const accountability of [
+      { user, app: true },
+      { user, app: true, admin: true, session: "studio" },
+    ]) {
+      const database = () => {
+        throw new Error("agreement lookup");
+      };
+      await assert.rejects(handler(items, meta, { accountability, database }), /agreement lookup/);
+    }
   }
 });
 
