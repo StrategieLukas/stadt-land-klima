@@ -90,9 +90,9 @@ test("the v1.0 catalogue produces the expected colour for each written level", (
     for (const [index, example] of examples.entries()) {
       const answers: Answers = {};
       for (const yn of example) {
-        const { path, rating, review, exclusion } = evaluate(tree, answers, facts);
+        const { visiblePath, rating, review, exclusion } = evaluate(tree, answers, facts);
         assert.ok(!rating && !review && !exclusion, code + " " + example);
-        const step = path.at(-1)!;
+        const step = visiblePath.at(-1)!;
         assert.ok(!step.fact && !Object.hasOwn(answers, step.id));
         answers[step.id] = yn === "Y";
       }
@@ -108,6 +108,11 @@ test("every branch terminates, uses translated labels and only keeps reachable r
     const visit = (answers: Answers, state: string | null, population: number | null) => {
       const result = evaluate(tree, answers, { state, population });
       assert.deepEqual(result.answers, answers);
+      // Display rules may suppress context, never a question the editor must answer.
+      assert.deepEqual(
+        result.visiblePath.filter((step) => !step.fact),
+        result.path.filter((step) => !step.fact),
+      );
       for (const step of result.path) {
         keys.add(step.label);
         reached.add(step.id);
@@ -146,7 +151,7 @@ test("automated steps check municipal facts, abstain on ambiguous cutoffs and ig
     evaluate(offices, { senior: false, size: true }, { state: null, population });
   assert.equal(next(19_999).path.at(-1)?.id, "small");
   assert.equal(next(20_001).path.at(-1)?.id, "large");
-  assert.equal(next(20_000).review, "assessment.review_gap");
+  assert.equal(next(20_000).review, "measure_rating.dialogue.review_gap");
   assert.equal(next(null).path.at(-1)?.id, "check");
   assert.equal(next(0).path.at(-1)?.id, "check");
   const repair = treeFor("IWK_10", "v1.0")!;
@@ -190,6 +195,49 @@ test("rating dialogue scopes the tree by catalogue and measure, and prefills Bav
   assert.equal(changed.rating, null);
 });
 
+test("population rules show only the applicable guidance or a single manual fallback", () => {
+  for (const [code, cutoff, prefix, fallback] of [
+    ["KV_08", 20_000, { senior: false }, "check"],
+    ["IWK_10", 50_000, { promoted: true, supported: true, joint: false }, "shared"],
+  ] as const) {
+    const tree = treeFor(code, "v1.0")!;
+    const run = (population: number | null) => evaluate(tree, prefix, { state: "Hessen", population });
+    for (const population of [null, 0, -1, 1.5]) {
+      const result = run(population);
+      assert.equal(result.visiblePath.at(-1)?.id, fallback);
+      assert.ok(!result.visiblePath.some((step) => step.fact));
+      assert.equal(result.path.at(-2)?.id, "size");
+      assert.deepEqual(result.answers, prefix);
+    }
+    for (const [count, branch] of [
+      [cutoff - 1, "small"],
+      [cutoff, "boundary"],
+      [cutoff + 1, "large"],
+    ] as const) {
+      const result = run(count);
+      const automatic = result.visiblePath.filter((step) => step.fact);
+      assert.equal(automatic.length, 1);
+      assert.equal(automatic[0].label, "criteria." + code.toLowerCase() + ".population_" + branch);
+      assert.equal(automatic[0].automatic, count);
+      if (branch === "boundary") assert.ok(result.allowManual && result.review);
+      else assert.equal(result.visiblePath.at(-1)?.id, branch);
+    }
+  }
+  const joint = evaluate(
+    treeFor("IWK_10", "v1.0")!,
+    { promoted: true, supported: true, joint: true, small: true },
+    facts,
+  );
+  assert.deepEqual(
+    joint.visiblePath.map((step) => step.id),
+    ["promoted", "supported", "joint", "shared"],
+  );
+  assert.ok(!Object.hasOwn(joint.answers, "small"));
+  const senior = evaluate(treeFor("KV_08", "v1.0")!, { senior: true }, facts);
+  assert.equal(senior.visiblePath.length, 1);
+  assert.equal(senior.rating, "1");
+});
+
 test("conditional visibility keeps hidden checks in the draft and numbers only the displayed questions", () => {
   const tree = treeFor("IWK_11", "v1.0")!;
   const bavaria = evaluate(tree, {}, { state: "Bayern" });
@@ -216,6 +264,7 @@ test("conditional visibility keeps hidden checks in the draft and numbers only t
   const size = offices.questions.size;
   assert.ok(size.fact === "population");
   const run = (population: number | null) => evaluate(offices, { senior: false }, { state: null, population });
+  delete size.visibleWhen;
   for (const population of [10_000, 20_000, 30_000, null]) {
     const result = run(population);
     assert.deepEqual(result.visiblePath, result.path);

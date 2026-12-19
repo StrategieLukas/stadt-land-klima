@@ -49,7 +49,7 @@
         "rating": "0"
       },
       "review": {
-        "review": "assessment.review_gap",
+        "review": "measure_rating.dialogue.review_gap",
         "allowManual": true
       },
       "orange": {
@@ -121,7 +121,7 @@
     },
     "outcomes": {
       "review": {
-        "review": "assessment.review_gap",
+        "review": "measure_rating.dialogue.review_gap",
         "allowManual": true
       },
       "red": {
@@ -263,7 +263,7 @@
         "rating": "0"
       },
       "review": {
-        "review": "assessment.review_gap",
+        "review": "measure_rating.dialogue.review_gap",
         "allowManual": true
       },
       "yellow": {

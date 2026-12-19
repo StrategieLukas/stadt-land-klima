@@ -1,25 +1,25 @@
 <template>
   <section class="dialogue" data-testid="rating-dialogue" @focusout="flushText">
     <div class="split">
-      <strong>{{ $t("assessment.title") }}</strong>
-      <span v-if="!editable">{{ $t("assessment.readonly") }}</span>
+      <strong>{{ $t("measure_rating.dialogue.title") }}</strong>
+      <span v-if="!editable">{{ $t("measure_rating.dialogue.readonly") }}</span>
       <span v-else role="status" class="save-state">
         <v-icon :name="saveState === 'failed' ? 'error' : saveState === 'saving' ? 'sync' : 'cloud_done'" small />
-        {{ $t("assessment." + saveState) }}
+        {{ $t("measure_rating.dialogue." + saveState) }}
         <button v-if="saveState === 'failed'" type="button" @click="writer.flush">{{ $t("generic.try_again") }}</button>
       </span>
     </div>
-    <p v-if="conflict" role="alert">{{ $t("assessment.conflict") }}</p>
+    <p v-if="conflict" role="alert">{{ $t("measure_rating.dialogue.conflict") }}</p>
     <template v-if="editable">
       <label v-if="!automaticOnly" class="inline">
         <input type="checkbox" :checked="form.applicable" @change="setApplicable(!form.applicable)" />
-        {{ $t("assessment.applies") }}
+        {{ $t("measure_rating.dialogue.applies") }}
       </label>
       <template v-if="showPath && result">
         <div v-if="!automaticOnly" class="split">
-          <span>{{ $t("assessment.questions") }}</span>
+          <span>{{ $t("measure_rating.dialogue.questions") }}</span>
           <button type="button" v-if="hasAnswers" @click="reset">
-            <v-icon name="restart_alt" small />{{ $t("assessment.reset") }}
+            <v-icon name="restart_alt" small />{{ $t("measure_rating.dialogue.reset") }}
           </button>
         </div>
         <div v-for="(step, index) in result.visiblePath" :key="step.id" class="step" :data-question="step.id">
@@ -29,7 +29,8 @@
           >
           <span v-if="step.fact" class="automatic inline">
             <v-icon name="rule" small />
-            {{ $t("assessment.automatic") }} · {{ step.automatic ?? $t("assessment.missing") }}
+            {{ $t("measure_rating.dialogue.automatic") }} ·
+            {{ step.automatic ?? $t("measure_rating.dialogue.missing") }}
           </span>
           <div v-else class="options" role="radiogroup" :aria-labelledby="uid + step.id">
             <label v-for="choice in [true, false]" :key="String(choice)">
@@ -40,13 +41,17 @@
                 :checked="result.answers[step.id] === choice"
                 @change="answer(step.id, choice)"
               />
-              <span>{{ $t(choice ? "assessment.yes" : "assessment.no") }}</span>
+              <span>{{ $t(choice ? "measure_rating.dialogue.yes" : "measure_rating.dialogue.no") }}</span>
             </label>
           </div>
         </div>
         <div v-if="result.path.some((step) => step.points)" class="points">
-          <span>{{ result.points }} / {{ maxPoints }} {{ $t("assessment.points") }}</span>
-          <progress :max="maxPoints" :value="result.points" :aria-label="$t('assessment.points')"></progress>
+          <span>{{ result.points }} / {{ maxPoints }} {{ $t("measure_rating.dialogue.points") }}</span>
+          <progress
+            :max="maxPoints"
+            :value="result.points"
+            :aria-label="$t('measure_rating.dialogue.points')"
+          ></progress>
           <small v-if="scale">{{ scale }}</small>
         </div>
         <div v-if="result.exclusion" class="notice">
@@ -60,7 +65,9 @@
           >
             {{ $t(result.exclusion.law) }} <v-icon name="open_in_new" small />
           </a>
-          <button v-if="form.applicable" type="button" @click="applyExclusion">{{ $t("assessment.apply") }}</button>
+          <button v-if="form.applicable" type="button" @click="applyExclusion">
+            {{ $t("measure_rating.dialogue.apply") }}
+          </button>
         </div>
         <p v-if="result.review" role="status" class="notice">{{ $t(result.review) }}</p>
       </template>
@@ -68,7 +75,7 @@
         v-if="form.applicable && (!result || result.allowManual)"
         class="palette"
         role="radiogroup"
-        :aria-label="$t('assessment.title')"
+        :aria-label="$t('measure_rating.dialogue.title')"
       >
         <label v-for="rating in [...palette, null]" :key="String(rating)">
           <input type="radio" :name="uid" :checked="form.rating === rating" @change="setRating(rating)" />
@@ -89,22 +96,22 @@
         {{
           $t(
             !form.applicable
-              ? "assessment.justify"
+              ? "measure_rating.dialogue.justify"
               : form.rating === null
-                ? "assessment.continue"
+                ? "measure_rating.dialogue.continue"
                 : result && !result.rating && !result.allowManual
-                  ? "assessment.existing"
-                  : "assessment.evidence",
+                  ? "measure_rating.dialogue.existing"
+                  : "measure_rating.dialogue.evidence",
           )
         }}
       </p>
       <p v-else-if="form.applicable && !form.rating">{{ $t("measure_rating.choices.not_rated") }}</p>
     </div>
     <details v-if="editable">
-      <summary>{{ $t("assessment.options") }} · {{ $t(form.status) }}</summary>
+      <summary>{{ $t("measure_rating.dialogue.options") }} · {{ $t(form.status) }}</summary>
       <div class="settings">
         <label class="inline"
-          >{{ $t("assessment.status") }}
+          >{{ $t("measure_rating.dialogue.status") }}
           <select
             :value="form.status"
             :disabled="form.applicable && form.rating === null"
@@ -116,11 +123,11 @@
         </label>
         <label class="inline"
           ><input type="checkbox" :checked="form.is_correction" @change="set('is_correction', !form.is_correction)" />{{
-            $t("assessment.correction")
+            $t("measure_rating.dialogue.correction")
           }}</label
         >
         <label v-if="form.applicable"
-          >{{ $t("assessment.internal") }}
+          >{{ $t("measure_rating.dialogue.internal") }}
           <textarea
             rows="2"
             :value="form.internal_note ?? ''"
@@ -129,7 +136,7 @@
         </label>
       </div>
     </details>
-    <small v-if="editable">{{ $t("assessment.save_hint") }}</small>
+    <small v-if="editable">{{ $t("measure_rating.dialogue.save_hint") }}</small>
   </section>
 </template>
 
@@ -234,7 +241,7 @@ const writer = draftWriter(
 function label(rating: Rating | null) {
   return t(
     rating === "1" && props.tree
-      ? "assessment.dark_green"
+      ? "measure_rating.dialogue.dark_green"
       : "measure_rating.choices." + (rating === null ? "not_rated" : colours[rating]),
   );
 }

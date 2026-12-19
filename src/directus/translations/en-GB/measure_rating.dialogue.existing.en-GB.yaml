@@ -1,0 +1,3 @@
+language: en-GB
+key: measure_rating.dialogue.existing
+value: "The previous rating stays in place until you reach a new result."

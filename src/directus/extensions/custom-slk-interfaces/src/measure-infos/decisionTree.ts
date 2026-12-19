@@ -7,12 +7,13 @@ import industry from "./trees/industry.json";
 import transport from "./trees/transport.json";
 
 export type Facts = { state: string | null; population?: number | null };
-type Question = { label: string; yes: string; no: string; points?: number } & (
-  | { fact?: undefined }
-  | ({ missing: string; visibleWhen?: "yes" | "no" } & (
-      { fact: "state"; equals: string } | { fact: "population"; below: number; equal: string }
-    ))
-);
+type AutomaticBranch = "yes" | "no" | "equal" | "missing";
+type AutomaticCheck = {
+  missing: string;
+  visibleWhen?: AutomaticBranch | AutomaticBranch[];
+  branchLabels?: Partial<Record<AutomaticBranch, string>>;
+} & ({ fact: "state"; equals: string } | { fact: "population"; below: number; equal: string });
+type Question = { label: string; yes: string; no: string; points?: number } & ({ fact?: undefined } | AutomaticCheck);
 type Exclusion = { reason: string; law?: string; url?: string };
 type Outcome =
   | { rating: string }
@@ -88,10 +89,17 @@ const states = new Set([
 export type Answers = Record<string, boolean>;
 export type Step = Question & { id: string; automatic?: string | number | null; hidden?: boolean };
 
-function automaticStep(question: Question & { fact: keyof Facts }, facts: Facts) {
+function automaticStep(
+  question: Question & AutomaticCheck,
+  facts: Facts,
+): {
+  value: string | number | null;
+  next: string;
+  branch: AutomaticBranch;
+} {
   const decide = (value: string | number, matches: boolean) => {
     const branch = matches ? "yes" : "no";
-    return { value, next: question[branch], branch };
+    return { value, next: question[branch], branch } as const;
   };
   if (question.fact === "state") {
     const state = facts.state;
@@ -124,8 +132,12 @@ export function evaluate(tree: Tree, input: Answers, facts: Facts) {
       const question = tree.questions[id];
       if (question.fact) {
         const { value, next, branch } = automaticStep(question, facts);
-        const hidden = question.visibleWhen !== undefined && question.visibleWhen !== branch;
-        path.push({ ...question, id, automatic: value, hidden });
+        const { visibleWhen, branchLabels } = question;
+        const hidden = Array.isArray(visibleWhen)
+          ? !visibleWhen.includes(branch)
+          : visibleWhen !== undefined && visibleWhen !== branch;
+        const label = branchLabels?.[branch] ?? question.label;
+        path.push({ ...question, id, label, automatic: value, hidden });
         id = next;
         continue;
       }

@@ -43,7 +43,7 @@
     },
     "outcomes": {
       "review": {
-        "review": "assessment.review_gap",
+        "review": "measure_rating.dialogue.review_gap",
         "allowManual": true
       },
       "green": {
@@ -191,7 +191,7 @@
         ]
       },
       "review": {
-        "review": "assessment.review_gap",
+        "review": "measure_rating.dialogue.review_gap",
         "allowManual": true
       }
     }
@@ -239,7 +239,7 @@
         "rating": "0.75"
       },
       "review": {
-        "review": "assessment.review_gap",
+        "review": "measure_rating.dialogue.review_gap",
         "allowManual": true
       },
       "red": {
@@ -285,7 +285,7 @@
         "rating": "0.25"
       },
       "review": {
-        "review": "assessment.review_gap",
+        "review": "measure_rating.dialogue.review_gap",
         "allowManual": true
       },
       "red": {

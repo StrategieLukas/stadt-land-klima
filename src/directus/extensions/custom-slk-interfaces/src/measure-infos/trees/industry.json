@@ -225,6 +225,12 @@
         "yes": "small",
         "no": "large",
         "fact": "population",
+        "visibleWhen": ["yes", "no", "equal"],
+        "branchLabels": {
+          "yes": "criteria.iwk_10.population_small",
+          "no": "criteria.iwk_10.population_large",
+          "equal": "criteria.iwk_10.population_boundary"
+        },
         "below": 50000,
         "equal": "review",
         "missing": "shared"
@@ -268,7 +274,7 @@
         "rating": "0.25"
       },
       "review": {
-        "review": "assessment.review_gap",
+        "review": "measure_rating.dialogue.review_gap",
         "allowManual": true
       },
       "green": {

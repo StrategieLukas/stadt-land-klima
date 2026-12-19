@@ -172,6 +172,12 @@
         "yes": "small",
         "no": "large",
         "fact": "population",
+        "visibleWhen": ["yes", "no", "equal"],
+        "branchLabels": {
+          "yes": "criteria.kv_08.population_small",
+          "no": "criteria.kv_08.population_large",
+          "equal": "criteria.kv_08.population_boundary"
+        },
         "below": 20000,
         "equal": "review",
         "missing": "check"
@@ -212,7 +218,7 @@
         "rating": "1"
       },
       "review": {
-        "review": "assessment.review_gap",
+        "review": "measure_rating.dialogue.review_gap",
         "allowManual": true
       },
       "lime": {
@@ -263,7 +269,7 @@
         "rating": "0"
       },
       "review": {
-        "review": "assessment.review_gap",
+        "review": "measure_rating.dialogue.review_gap",
         "allowManual": true
       },
       "orange": {
