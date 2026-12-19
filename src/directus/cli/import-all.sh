@@ -18,6 +18,9 @@ npm --prefix "$SCRIPT_DIR" run typecheck
 # Link legacy members before the YAML snapshot removes duplicate email storage.
 "$SCRIPT_DIR/node_modules/.bin/tsx" "$SCRIPT_DIR/migrateEditorUsers.ts"
 
+# Move users before removal of the old role can null their primary role.
+"$SCRIPT_DIR/node_modules/.bin/tsx" "$SCRIPT_DIR/migrateLocalteamMemberships.ts" --consolidate-roles
+
 # Use the new import:all command which clears cache once and imports sequentially
 "$SCRIPT_DIR/index.mjs" -f -r import:all
 "$SCRIPT_DIR/node_modules/.bin/tsx" "$SCRIPT_DIR/migrateLocalteamMemberships.ts"

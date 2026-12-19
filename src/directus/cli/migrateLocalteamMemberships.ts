@@ -1,6 +1,7 @@
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
+import { inspectLocalteamRoles, consolidateLocalteamRoles, installLocalteamSuccession } from "./localteamRoles.ts";
 import clearDirectusCache from "./tasks/shared/clearDirectusCache.ts";
 
 const memberships = "junction_directus_users_localteams";
@@ -122,9 +123,15 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     if (process.argv[2] === "--preflight") {
       await db.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
       await preflightLocalteamMemberships(db);
+      await inspectLocalteamRoles(db);
       await db.query("COMMIT");
+    } else if (process.argv[2] === "--consolidate-roles") {
+      const moved = await consolidateLocalteamRoles(db);
+      if (moved) await clearDirectusCache();
+      console.info(`Moved ${moved} account(s) to the shared local team role.`);
     } else {
       const removed = await migrateLocalteamMemberships(db);
+      await installLocalteamSuccession(db);
       if (removed) await clearDirectusCache();
       console.info(`Verified optional localteam membership. Removed ${removed} identical duplicate(s).`);
     }

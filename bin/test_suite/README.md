@@ -111,7 +111,7 @@ the loopback TLS proxy, keep their original parallelism and timing.
 it creates and removes CMS fixtures and must not be used as a read-only smoke test.
 
 Mail webhook authorization is part of the full suite. It checks anonymous,
-Frontend, LokalteamMitglied and LokalteamAdmin rejection before any mail operation,
+Frontend, local team members and designated administrators rejection before any mail operation,
 and administrator access. Without an SMTP capture, the administrator probe uses
 empty recipients to avoid sending test messages and checks the flow's execution
 steps instead. `npm run test:mail-client` separately tests the Nuxt caller's

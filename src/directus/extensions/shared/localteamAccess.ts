@@ -17,7 +17,7 @@ export function authorizedLocalteams(db: Database, actor: Accountability, action
   // service identities, reviewers and category-scoped administrators stay out.
   teams
     .where({ "account.id": actor.user, "account.status": "active", "account.role": actor.role })
-    .whereIn("primary_role.name", ["LokalteamMitglied", "LokalteamAdmin", "ErfolgsprojekteRedaktion"]);
+    .whereIn("primary_role.name", ["LokalteamMitglied", "ErfolgsprojekteRedaktion"]);
 
   function grant(policy: string, collection: string, operation: string, field: string) {
     return (

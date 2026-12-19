@@ -30,6 +30,12 @@ permissions:
     action: read
     permissions:
       _and:
+        # Keep the designated administrator's address out of the roster
+        # even though all team accounts can now share a primary role.
+        - administered_localteams:
+            _none:
+              id:
+                _nnull: true
         - _or:
             - _and:
                 - role:
