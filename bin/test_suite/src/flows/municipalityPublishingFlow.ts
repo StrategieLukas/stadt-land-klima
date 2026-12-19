@@ -164,9 +164,7 @@ export async function runMunicipalityPublishingFlow(runner: TestRunner, fixture:
           await unrated.locator('input[type="checkbox"]').check();
           await unrated.getByText("Noch nicht bewertet", { exact: true }).waitFor();
           assert(
-            !(await page.locator("body").innerText()).includes(
-              "Diese Gemeinde wird aktuell durch ein Lokalteam eingerichtet",
-            ),
+            (await page.getByTestId("municipality-locked-assessment").count()) === 0,
             "Enabled incomplete preview must render instead of the locked page",
           );
         } finally {
@@ -339,6 +337,11 @@ export async function runMunicipalityPublishingFlow(runner: TestRunner, fixture:
       await waitFor(
         "incomplete assessment after clearing",
         async () => Number((await score()).percentage_rated) === 50,
+      );
+      assertEqual(
+        await detail(),
+        undefined,
+        "Incomplete published assessments must disappear from the public response",
       );
       await admin.updateItem("ratings_measures", ratings[0]!.id, { rating: "1" });
       await waitFor("restored private assessment baseline", async () => {
