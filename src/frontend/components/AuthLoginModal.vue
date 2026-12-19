@@ -110,7 +110,13 @@
               />
             </label>
 
-            <div v-if="errorMessage" role="alert" class="rounded-md border border-red-200 bg-red-50 p-3">
+            <p v-if="requiresAgreements" role="alert" class="text-sm text-(--slk-text)">
+              {{ $t("agreement.editor_required") }}
+              <a :href="studioLogin" class="font-semibold underline" target="_blank" rel="noopener noreferrer">{{
+                $t("agreement.open_studio")
+              }}</a>
+            </p>
+            <div v-else-if="errorMessage" role="alert" class="rounded-md border border-red-200 bg-red-50 p-3">
               <p class="flex items-center text-sm text-red-600">
                 <svg class="mr-2 h-4 w-4 shrink-0" fill="currentColor" viewBox="0 0 20 20">
                   <path
@@ -163,6 +169,8 @@ const email = ref("");
 const password = ref("");
 const showPassword = ref(false);
 const errorMessage = ref("");
+const studioLogin = (useRuntimeConfig().public.clientDirectusUrl || "/backend").replace(/\/$/, "") + "/admin/login";
+const requiresAgreements = ref(false);
 const requiresOtp = ref(false);
 const otp = ref("");
 const otpInput = ref<HTMLInputElement | null>(null);
@@ -174,6 +182,7 @@ const isFormValid = computed(() => {
 watch(
   () => props.isOpen,
   (newValue) => {
+    requiresAgreements.value = false;
     if (newValue) {
       errorMessage.value = "";
     } else {
@@ -190,6 +199,7 @@ async function handleSubmit() {
   if (!isFormValid.value || isLoading.value) return;
 
   errorMessage.value = "";
+  requiresAgreements.value = false;
 
   try {
     const result = await login({
@@ -206,6 +216,12 @@ async function handleSubmit() {
     }
   } catch (err) {
     const upstream = err instanceof Error ? (err.cause as { data?: { data?: { code?: string } } }) : undefined;
+    if (upstream?.data?.data?.code === "AGREEMENTS_REQUIRED") {
+      requiresAgreements.value = true;
+      password.value = "";
+      otp.value = "";
+      return;
+    }
     if (upstream?.data?.data?.code === "OTP_REQUIRED") {
       errorMessage.value = requiresOtp.value ? $t("auth.otp.invalid") : "";
       requiresOtp.value = true;

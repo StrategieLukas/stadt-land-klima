@@ -30,6 +30,14 @@ export default defineEventHandler(async (event) => {
     if (upstream.success && upstream.data.data.errors.some(({ extensions }) => extensions.code === "INVALID_OTP")) {
       throw createError({ statusCode: 401, data: { code: "OTP_REQUIRED" } });
     }
+    if (
+      upstream.success &&
+      upstream.data.data.errors.some(({ extensions }) =>
+        ["CONSENT_NOT_ACCEPTED", "CONSENT_CONFIGURATION_ERROR"].includes(extensions.code),
+      )
+    ) {
+      throw createError({ statusCode: 403, data: { code: "AGREEMENTS_REQUIRED" } });
+    }
     throw createError({ statusCode: 401, statusMessage: "Invalid user credentials" });
   }
   const result = await openEditorSession(event, session);

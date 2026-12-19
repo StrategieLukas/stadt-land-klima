@@ -1,3 +1,4 @@
+import { checkAgreementOnboarding } from "./agreementFlow.js";
 import { visitPage } from "../lib/browserPacing.js";
 import { rejects } from "node:assert/strict";
 import { solveMathChallenge } from "../lib/captcha.js";
@@ -405,6 +406,7 @@ export async function runRegisterLocalteamFlow(
   const staleSlugMunicipalityName = `Automated Register No Team ${fixture.config.runId}`;
   const newUserEmail = `automated-register-new-${fixture.config.runId}@stadt-land-klima.de`;
   const newLocalteamName = `Stadt.Land.Klima! ${newMunicipalityName}`;
+  let founderActivation: string | undefined;
   let newUserId: string | null = null;
   let newLocalteamId: string | null = null;
 
@@ -510,6 +512,11 @@ export async function runRegisterLocalteamFlow(
           `Willkommen bei Stadt.Land.Klima! – Dein Lokalteam für ${newMunicipalityName} ist eingerichtet`,
         );
         assertIncludes(welcome.HTML, "token=", "Welcome email must retain the password activation link");
+        founderActivation = welcome.HTML.match(/href=["']([^"']+\/admin\/reset-password\?[^"']+)["']/)?.[1]?.replaceAll(
+          "&amp;",
+          "&",
+        );
+        assert(founderActivation, "Password setup link required");
         assertIncludes(welcome.HTML, "Automated", "Welcome email must retain the recipient name");
         const notification = await capturedMail(
           fixture.config.env,
@@ -589,6 +596,11 @@ export async function runRegisterLocalteamFlow(
       async () => (await readCurrentBackendScore(fixture.admin, municipality.id)) ?? false,
       { timeoutMs: 30_000 },
     );
+  });
+
+  await runner.step("Register localteam: first login requires terms and privacy before Studio", async () => {
+    assert(newUserId, "Founder ID required");
+    await checkAgreementOnboarding(browser, fixture, newUserId, newUserEmail, founderActivation);
   });
 
   await runner.step("Register localteam: Directus preview uses the configured frontend URL", async () => {
@@ -764,6 +776,10 @@ export async function runRegisterLocalteamFlow(
         if (process.env.TEST_MAILPIT_URL) {
           const invitation = await capturedMail(fixture.config.env, "Willkommen bei Stadt.Land.Klima!");
           assertIncludes(invitation.HTML, "/admin/accept-invite", "Join uses the Directus acceptance link");
+          const link = invitation.HTML.match(/href=["']([^"']+\/admin\/accept-invite\?[^"']+)["']/)?.[1];
+          assert(link, "Invitation link required");
+          if (notifyMembers)
+            await checkAgreementOnboarding(browser, fixture, user.id, joiningEmail, link.replaceAll("&amp;", "&"));
           const notification = await capturedMail(
             fixture.config.env,
             `Neuer Lokalteam-Beitritt: ${existingMunicipalityName}`,

@@ -1,79 +1,84 @@
 import { consumeAccountQuota, maxWindow, pruneAccountQuotas } from "./quota.ts";
 import { registerNewsletter } from "./newsletter.ts";
-import { createHash } from "node:crypto";
 import { extensionDiagnostic } from "../../../../shared/securityLogger.ts";
 import type { Request, Router } from "express";
-import type { Accountability, SchemaOverview, ApiExtensionContext } from "@directus/types";
+import type { Accountability, ApiExtensionContext } from "@directus/types";
+import { z } from "zod";
+import { agreementHash, currentAgreements, ConfigurationError, requiredTypes } from "../agreements.ts";
+import { renderReview } from "./review.ts";
 
 interface ConsentRequest extends Request {
   accountability?: Accountability;
-  schema?: SchemaOverview;
 }
 
-type AgreementVersion = {
-  id: string;
-  type: "terms_of_service" | "data_protection" | "newsletter";
-  version: string;
-  language: string | null;
-  legal_text: string;
-};
-
-function agreementHash(text: string) {
-  return createHash("sha256").update(text, "utf8").digest("hex");
-}
+const receipt = z.strictObject({ id: z.uuid(), hash: z.string().regex(/^[a-f0-9]{64}$/) });
+const confirmation = z
+  .strictObject({
+    account: z.uuid(),
+    terms_of_service: receipt.optional(),
+    data_protection: receipt.optional(),
+  })
+  .refine((value) => requiredTypes.some((type) => value[type]));
 
 function registerConsent(
   router: Router,
   context: Pick<ApiExtensionContext, "services" | "getSchema" | "database" | "env" | "logger">,
 ) {
-  const { services, getSchema, database } = context;
-  const { ItemsService } = services;
+  const { database } = context;
   registerNewsletter(router, context);
 
-  router.get("/status", async (req: ConsentRequest, res) => {
-    const user = req.accountability?.user;
-    if (!user || req.accountability?.share) return res.status(401).json({ error: "Unauthorized" });
-
-    try {
-      const schema = req.schema ?? (await getSchema());
-      const versions = (await new ItemsService("agreement_versions", { accountability: null, schema }).readByQuery({
-        filter: { isCurrentVersion: { _eq: true }, type: { _in: ["terms_of_service", "data_protection"] } },
-        fields: ["id", "type", "version", "language", "legal_text"],
-        limit: 3,
-      })) as AgreementVersion[];
-      const termsVersions = versions.filter(({ type }) => type === "terms_of_service");
-      const privacyVersions = versions.filter(({ type }) => type === "data_protection");
-      const [terms] = termsVersions;
-      if (termsVersions.length !== 1 || privacyVersions.length > 1 || !terms?.legal_text)
-        return res.status(503).json({ code: "agreement_unavailable" });
-      const accepted = await new ItemsService("user_consent", { accountability: null, schema }).readByQuery({
-        filter: { user_id: { _eq: user }, consent_target: { _eq: terms.id } },
-        fields: ["id"],
-        limit: 1,
-      });
-      return res.json({
-        hasAccepted: accepted.length > 0,
-        terms: { ...terms, hash: agreementHash(terms.legal_text) },
-        privacy: privacyVersions[0] ?? null,
-      });
-    } catch {
-      extensionDiagnostic("error", "app.consent-management.consent.endpoint.index.failed");
-      return res.status(500).json({ error: "Internal server error" });
-    }
-  });
+  for (const path of ["/status", "/review"]) {
+    router.get(path, async (req: ConsentRequest, res) => {
+      const user = req.accountability?.user;
+      if (!user || req.accountability?.share) return res.status(401).json({ error: "Unauthorized" });
+      res.setHeader("Cache-Control", "private, no-store");
+      try {
+        if (path === "/review") {
+          res.setHeader("Referrer-Policy", "no-referrer");
+          res.setHeader(
+            "Content-Security-Policy",
+            "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'",
+          );
+          const versions = await currentAgreements(database, user, true).catch((error: unknown) => {
+            if (error instanceof ConfigurationError) return null;
+            throw error;
+          });
+          // Caddy replaces upstream 503 pages with the site-wide maintenance screen.
+          return res
+            .status(versions ? 200 : 409)
+            .type("html")
+            .send(await renderReview(database, user, versions, req.query.changed === "1"));
+        }
+        const versions = await currentAgreements(database, user, true);
+        const documents = versions.map(({ id, type, version, language, legal_text, accepted }) => ({
+          id,
+          type,
+          version,
+          language,
+          legal_text,
+          accepted,
+          hash: agreementHash(legal_text),
+        }));
+        return res.json({
+          hasAccepted: documents.every((v) => v.accepted),
+          terms: documents.find((v) => v.type === "terms_of_service") ?? null,
+          privacy: documents.find((v) => v.type === "data_protection") ?? null,
+        });
+      } catch (error) {
+        extensionDiagnostic("error", "app.consent-management.consent.endpoint.index.failed");
+        return res.status(error instanceof ConfigurationError ? 503 : 500).json({ code: "agreement_unavailable" });
+      }
+    });
+  }
 
   router.post("/accept", async (req: ConsentRequest, res) => {
     const user = req.accountability?.user;
     if (!user || req.accountability?.share) return res.status(401).json({ error: "Unauthorized" });
-    const body = req.body as { termsId?: unknown; termsHash?: unknown } | null;
-    if (
-      typeof body?.termsId !== "string" ||
-      !/^[a-f0-9-]{36}$/i.test(body.termsId) ||
-      typeof body.termsHash !== "string" ||
-      !/^[a-f0-9]{64}$/.test(body.termsHash)
-    )
-      return res.status(400).json({ code: "agreement_required" });
-
+    const parsed = confirmation.safeParse(req.body);
+    if (!req.is("application/json") || !parsed.success) return res.status(400).json({ code: "agreement_required" });
+    const body = parsed.data;
+    // The browser may have switched accounts in another tab since rendering.
+    if (body.account !== user) return res.status(409).json({ code: "agreement_changed" });
     try {
       // Charge retries and stale versions before taking the agreement and account locks.
       const allowed = await database.transaction(async (trx) => {
@@ -88,32 +93,30 @@ function registerConsent(
       }
       const result = await database.transaction(async (trx) => {
         await trx.raw("LOCK TABLE agreement_versions IN SHARE MODE");
-        const versions: AgreementVersion[] = await trx("agreement_versions")
-          .where({ type: "terms_of_service", isCurrentVersion: true })
-          .select("id", "legal_text", "language")
-          .limit(2);
-        const [terms] = versions;
-        if (
-          versions.length !== 1 ||
-          !terms?.legal_text ||
-          terms.id !== body.termsId ||
-          agreementHash(terms.legal_text) !== body.termsHash
-        )
-          return "stale";
-
         const account = await trx("directus_users").where({ id: user, status: "active" }).forUpdate().first("id");
         if (!account) return "inactive";
-
-        const existing = await trx("user_consent").where({ user_id: user, consent_target: terms.id }).first("id");
-        if (existing) return "accepted";
-
-        await trx("user_consent").insert({
-          user_id: user,
-          consent_target: terms.id,
-          date_created: trx.fn.now(),
-          accepted_language: terms.language || "de-DE",
-          accepted_text_hash: body.termsHash,
-        });
+        const versions = await currentAgreements(trx, user, true);
+        for (const type of requiredTypes) {
+          const version = versions.find((v) => v.type === type);
+          const sent = body[type];
+          if (
+            sent
+              ? !version || version.id !== sent.id || agreementHash(version.legal_text) !== sent.hash
+              : version && !version.accepted
+          )
+            return "stale";
+        }
+        const entries = versions
+          .filter((v) => !v.accepted)
+          .map((v) => ({
+            user_id: user,
+            consent_target: v.id,
+            date_created: trx.fn.now(),
+            accepted_language: v.language || "de-DE",
+            accepted_text_hash: agreementHash(v.legal_text),
+          }));
+        if (!entries.length) return "accepted";
+        await trx("user_consent").insert(entries);
         return "created";
       });
       if (result === "stale") return res.status(409).json({ code: "agreement_changed" });

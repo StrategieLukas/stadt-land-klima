@@ -798,6 +798,51 @@ test("editor cookie holds only an opaque identity and CSRF; tokens live in revoc
   );
 });
 
+test("pending agreements direct website editors to Studio without opening a session or leaking a refresh token", async () => {
+  const calls: string[] = [];
+  let code = "CONSENT_NOT_ACCEPTED";
+  const { loginEditor } = utility(
+    "editorUpstream.ts",
+    {
+      "~/shared/contracts/auth": frontend("./shared/contracts/auth.ts"),
+      "./editorSession": {},
+      "./protectionRedis": {},
+    },
+    {
+      useRuntimeConfig: () => ({ directusServerUrl: "http://cms" }),
+      $fetch: async (url: string, options: Row) => {
+        calls.push(url);
+        if (url.endsWith("/logout")) {
+          assert.equal(options.body.refresh_token, "temporary");
+          return;
+        }
+        if (url.endsWith("/users/me")) throw { data: { errors: [{ extensions: { code } }] } };
+        return { data: { access_token: "access", refresh_token: "temporary", expires: 600000 } };
+      },
+    },
+  );
+  const { default: login } = load("src/frontend/server/api/editor/session/login.post.ts", {
+    "../../../utils/editorUpstream": { loginEditor },
+    "../../../utils/editorSession": {
+      editorMutationOrigin() {},
+      openEditorSession() {
+        assert.fail("Blocked session");
+      },
+    },
+    "../../../utils/rateLimit": { rateLimit: async () => true },
+    "../../../utils/readRequestBody": {
+      readRequestBody: async () => ({ email: "user@example.org", password: "secret" }),
+    },
+  });
+  await assert.rejects(
+    login({}),
+    (error: Row) => error.statusCode === 403 && error.data.code === "AGREEMENTS_REQUIRED",
+  );
+  assert.deepEqual(calls, ["http://cms/auth/login", "http://cms/users/me", "http://cms/auth/logout"]);
+  code = "FORBIDDEN";
+  await assert.rejects(login({}), { statusCode: 401 });
+});
+
 test("editor refresh rotates exactly once across concurrent requests and revocation wins an in-flight refresh", async () => {
   let session: Row | null = { accessToken: "old", refreshToken: "old-refresh", expiresAt: 0, user: { id: "personal" } };
   let lock = false,

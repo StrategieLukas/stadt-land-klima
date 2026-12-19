@@ -132,11 +132,27 @@ translations, processors and copies as applicable. Maintain a minimal deletion
 ledger with record references and status. Reapply the ledger to any restore
 before reopening it. Verify the outcome with a second reviewer.
 
-The application records acceptance of the exact displayed terms with the
-account, version, language, SHA-256 and server time. Uploaded or imported old
-consent records are historic evidence with unknown text hash where absent.
-Present the privacy notice as information. Do not interpret newsletter consent
-or distribution rights from agreement acceptance.
+A founder sets a password through the welcome link. An invited member follows
+the invitation. The first authenticated Studio session and any later session
+missing a current receipt open the same review page. Users must accept the terms
+and acknowledge the privacy notice individually. They can sign out at any time.
+The website editor links to Studio for this step. The public website and API
+service identities remain available.
+
+Publish one nonempty version per type after approval. Archive the previous
+version before activating its replacement during the maintenance window. A gap
+with no current version removes that requirement. Multiple current versions
+of one type or an empty current text block access until corrected. Run the
+[readiness check](COMPLIANCE_IMPLEMENTATION.md) before reopening Studio.
+Interactive administrators also need receipts. Retain the administrative
+automation credential for import and configuration recovery.
+
+The application records each confirmation with account, version, language,
+SHA-256 and server time. Historic receipts for a current version still count,
+including records with an unknown hash. Review the evidence before reusing a
+version. To collect fresh acknowledgement, issue a new version. Review notice
+obligations separately when documents change. A privacy acknowledgement
+confers no newsletter consent or distribution rights.
 
 ### Newsletter management
 
@@ -146,9 +162,9 @@ consume the request quota and emit a sanitized failure event. Verify provider
 state after an ambiguous timeout before retrying.
 
 Listmonk owns subscription and withdrawal for the configured list. The CMS
-agreement screen checks the signed-in account's current address. Its optional
-checkbox starts unchecked. Only an explicit choice after successful acceptance
-requests confirmation. Existing accounts can subscribe, resend a pending
+agreements module checks the signed-in account's current address after
+workspace access is granted. The mandatory page never contacts Listmonk.
+Only an explicit subscription request starts confirmation. Existing accounts can subscribe, resend a pending
 confirmation, refresh after following the email link, cancel or unsubscribe.
 The older opt-out route also checks delivery state before clearing local history.
 An address change does not transfer a subscription. Use the unsubscribe link
