@@ -463,7 +463,7 @@ test("complete export preserves portable configuration while stripping settings 
       relations: [],
     },
     "/policies": [
-      { id: "public", name: "Public", permissions: [] },
+      { id: "public", name: "Public", admin_access: false, app_access: false, permissions: [] },
       { id: "personal", name: "Personal", permissions: [] },
       {
         id: "policy-1",
@@ -599,11 +599,21 @@ test("role export never synthesizes public access from a personal grant or a res
     { id: "a", role: null, user: "person", policy: "duty" },
   ];
   reset((call) => ({
-    data: call.path === "/policies" ? [{ id: "duty", name: "Duty" }] : call.path === "/access" ? access : roles,
+    data:
+      call.path === "/policies"
+        ? [
+            { id: "duty", name: "Duty" },
+            { id: "public", name: "Public" },
+          ]
+        : call.path === "/access"
+          ? access
+          : roles,
   }));
   const exported = await command("export:roles", dest, "--force");
-  assert.equal(exported.code, 0, exported.output);
+  assert.notEqual(exported.code, 0);
+  assert.match(exported.output, /Unexpected Public role policies/);
   assert.deepEqual(readdirSync(dest), []);
+  access.push({ id: "public", user: null, role: null, policy: "public" });
   roles.push({ id: "role-1", name: "public" });
   assert.notEqual((await command("export:roles", dest, "--force")).code, 0);
   roles.pop();
@@ -624,6 +634,64 @@ test("all role import paths refuse a contaminated Public definition before writi
     assert.match(result.output, /Unexpected Public role policies/);
   }
   assert.ok(requests.every((call) => call.method === "GET" || call.path === "/utils/cache/clear"));
+});
+
+test("complete imports require an explicit Public role before any configuration writes", async () => {
+  const src = folder("missing-public");
+  const roles = join(src, "roles");
+  mkdirSync(roles);
+  mkdirSync(join(src, "policies"));
+  writeFileSync(join(roles, "local.yaml"), stringify({ name: "Local" }));
+  reset(() => ({ data: [] }));
+  for (const [commandName, source] of [
+    ["import:all", src],
+    ["import:roles-and-policies", src],
+    ["import:roles", roles],
+  ] as const) {
+    const result = await command(commandName, source, "--remove-orphans");
+    assert.notEqual(result.code, 0);
+    assert.match(result.output, /Missing Public role definition/);
+  }
+  writeFileSync(join(roles, "public.yaml"), stringify({ name: "Public", policies: ["Public"] }));
+  for (const policy of [
+    undefined,
+    { name: "Public" },
+    { name: "Public", admin_access: true, app_access: false },
+    { name: "Public", admin_access: false, app_access: true },
+  ]) {
+    if (policy) writeFileSync(join(src, "policies/public.yaml"), stringify(policy));
+    const result = await command("import:all", src, "--force");
+    assert.notEqual(result.code, 0);
+    assert.match(result.output, /Missing or privileged Public policy/);
+  }
+  assert.ok(requests.every((call) => call.path === "/utils/cache/clear"));
+});
+
+test("duplicate named roles and policies in nested YAML stop every affected import before writes", async () => {
+  for (const kind of ["role", "policy"]) {
+    const src = folder("duplicate-" + kind);
+    const dir = join(src, kind === "role" ? "roles" : "policies");
+    for (const part of ["roles", "policies"]) mkdirSync(join(src, part));
+    writeFileSync(join(src, "roles/public.yaml"), stringify({ name: "Public", policies: ["Public"] }));
+    mkdirSync(join(dir, "nested"));
+    writeFileSync(join(dir, "one.yaml"), stringify({ name: "Editor" }));
+    writeFileSync(join(dir, "nested/two.yaml"), stringify({ name: "Editor", description: "Another definition" }));
+    reset(() => ({ data: [] }));
+    for (const task of [
+      kind === "role" ? "import:roles" : "import:policies",
+      "import:roles-and-policies",
+      "import:all",
+    ]) {
+      const result = await command(
+        task,
+        task === "import:all" || task === "import:roles-and-policies" ? src : dir,
+        "--force",
+      );
+      assert.notEqual(result.code, 0);
+      assert.match(result.output, new RegExp("Duplicate Directus " + kind + " names"));
+    }
+    assert.ok(requests.every((call) => call.path === "/utils/cache/clear"));
+  }
 });
 
 test("ambiguous Public policy IDs cannot be exported or assigned by name", async () => {
@@ -765,11 +833,16 @@ test("policy creation precedes permission writes and import-all stops on a polic
       permissions: [{ collection: "articles", action: "read", fields: ["*"] }],
     }),
   );
+  writeFileSync(join(source, "roles/public.yaml"), stringify({ name: "Public", policies: ["Public"] }));
+  writeFileSync(
+    join(source, "policies/public.yaml"),
+    stringify({ name: "Public", admin_access: false, app_access: false }),
+  );
   let created = false;
   let permissionWrites = 0;
   reset((call) => {
     if (call.path === "/policies" && call.method === "GET")
-      return { data: created ? [{ id: "policy-1", name: "Editor" }] : [] };
+      return { data: [{ id: "public", name: "Public" }, ...(created ? [{ id: "policy-1", name: "Editor" }] : [])] };
     if (call.path === "/policies" && call.method === "POST") {
       assert.equal(call.rows[0]?.name, "Editor");
       created = true;
@@ -792,7 +865,9 @@ test("policy creation precedes permission writes and import-all stops on a polic
         ? { status: 500, errors: [{ message: "fixture policy failure" }] }
         : { data: [] },
   );
-  assert.notEqual((await command("import:all", source, "--force")).code, 0);
+  const failure = await command("import:all", source, "--force");
+  assert.notEqual(failure.code, 0);
+  assert.match(failure.output, /fixture policy failure/);
   assert.equal(
     requests.filter((call) => ["/roles", "/flows", "/settings", "/dashboards"].includes(call.path)).length,
     0,

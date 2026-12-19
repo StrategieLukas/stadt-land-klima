@@ -7,6 +7,8 @@ cd "$SCRIPT_DIR/.." || exit 1
 # Refuse administrative writes when the maintained tooling no longer type-checks.
 npm --prefix "$SCRIPT_DIR" run typecheck
 
+"$SCRIPT_DIR/node_modules/.bin/tsx" "$SCRIPT_DIR/scripts/preflightAccess.ts"
+
 # Inspect legacy team conflicts before schema or policy writes. Revalidate under lock at migration time.
 "$SCRIPT_DIR/node_modules/.bin/tsx" "$SCRIPT_DIR/migrateOrganisationTeams.ts" --preflight
 "$SCRIPT_DIR/node_modules/.bin/tsx" "$SCRIPT_DIR/migrateLocalteamMemberships.ts" --preflight

@@ -30,43 +30,27 @@ permissions:
     action: read
     permissions:
       _and:
-        - _or:
-            - _and:
-                - role:
-                    name:
-                      _eq: LokalteamMitglied
-                - status:
-                    _in:
-                      - active
-                      - invited
-            - _and:
-                - role:
-                    name:
-                      _eq: ErfolgsprojekteRedaktion
-                - status:
-                    _eq: active
-                # Directus 11.17.4 can skip a compound _some filter here.
-                # Match all conditions on the target user's own assignment.
-                - policies:
-                    _and:
-                      - policy:
-                          name:
-                            _eq: Lokalteam-Mitglied
-                      - role:
-                          _null: true
-                      - user:
-                          _nnull: true
-                      - policy:
-                          admin_access:
-                            _eq: false
+        - status:
+            _eq: active
+        # The same membership must identify the caller and prove verification.
+        # Directus 11.17.4 can skip a compound _some in a permission filter.
         - localteams:
             localteam_id:
-              _in:
-                - $CURRENT_USER.localteams.localteam_id
+              memberships:
+                directus_users_id:
+                  _and:
+                    - id:
+                        _eq: $CURRENT_USER
+                    - verified:
+                        _eq: true
+                    - status:
+                        _eq: active
     validation: null
     presets: null
     fields:
       - id
+      - first_name
+      - last_name
       - email
   - collection: editors
     action: read

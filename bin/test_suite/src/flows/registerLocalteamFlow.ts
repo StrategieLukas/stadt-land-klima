@@ -333,6 +333,61 @@ async function createExistingLocalteamFixture(
   return { localteam, municipality };
 }
 
+async function withCurrentRatings(
+  fixture: TestFixture,
+  teamId: string,
+  score: MunicipalityScore,
+  check: (ratings: { id: string }[]) => Promise<void>,
+) {
+  const catalogueId = relationId(score.catalog_version);
+  assert(catalogueId, "A current backend catalogue is required for the partial rating fixture");
+  const publishedMeasures = await fixture.admin.readItems<{ id: string }>("measures", {
+    filter: { catalog_version: { _eq: catalogueId }, status: { _eq: "published" } },
+    fields: ["id"],
+    limit: 2,
+  });
+  const testMeasures: string[] = [];
+  try {
+    // Fresh development databases can ship with fewer than two published measures.
+    // Use disposable measures so losing one rating produces real partial completion.
+    for (let index = publishedMeasures.length; index < 2; index++) {
+      const measure = await fixture.admin.createItem<{ id: string }>("measures", {
+        name: `Registration measure ${index} ${fixture.config.runId}`,
+        measure_id: `REG-${fixture.config.runId}-${index}`,
+        slug: `registration-${fixture.config.runId}-${index}`,
+        catalog_version: catalogueId,
+        status: "published",
+        sector: "energy",
+        weight: 1,
+        choices_rating: "0",
+        must_be_rated_again: false,
+        description_about: "Registration progress fixture",
+        description_evaluation_criteria: "Registration progress criteria",
+        description_verification: "Registration progress verification",
+      });
+      testMeasures.push(measure.id);
+    }
+    const ratings = await waitFor(
+      "ratings initialized for the current catalogue",
+      async () => {
+        const rows = await fixture.admin.readItems<{ id: string }>("ratings_measures", {
+          filter: {
+            localteam_id: { _eq: teamId },
+            measure_id: { catalog_version: { _eq: catalogueId }, status: { _eq: "published" } },
+          },
+          fields: ["id"],
+          limit: -1,
+        });
+        return rows.length > 1 ? rows : false;
+      },
+      { timeoutMs: 45_000 },
+    );
+    await check(ratings);
+  } finally {
+    for (const id of testMeasures) await fixture.admin.deleteItem("measures", id);
+  }
+}
+
 export async function runRegisterLocalteamFlow(
   runner: TestRunner,
   fixture: TestFixture,
@@ -796,7 +851,7 @@ export async function runRegisterLocalteamFlow(
   });
 
   await runner.step("Register localteam: started current rating is shown as in progress", async () => {
-    const { municipality } = await createExistingLocalteamFixture(
+    const { localteam, municipality } = await createExistingLocalteamFixture(
       fixture,
       inProgressMunicipalityName,
       inProgressArs,
@@ -807,25 +862,44 @@ export async function runRegisterLocalteamFlow(
       async () => readCurrentBackendScore(fixture.admin, municipality.id) ?? false,
       { timeoutMs: 30_000 },
     );
-    await fixture.admin.updateItem<MunicipalityScore>("municipality_scores", score.id, {
-      percentage_rated: 25,
-    });
+    // The initializer can overwrite a synthetic percentage after the score is created.
+    // Assess one measure and wait for the real unpublished progress instead.
+    await withCurrentRatings(fixture, localteam.id, score, async (ratings) => {
+      await fixture.admin.updateItem("ratings_measures", ratings[0]!.id, {
+        applicable: true,
+        rating: "1",
+        status: "published",
+      });
+      await waitFor("unpublished score reflects the first assessment", async () => {
+        const row = await fixture.admin.readItem<MunicipalityScore>("municipality_scores", score.id);
+        return !row.published && Number(row.percentage_rated) > 0 && Number(row.percentage_rated) < 100;
+      });
 
-    const context = await newContext(browser);
-    const page = await context.newPage();
-    try {
-      await mockStadtlandzahlArea(page, inProgressArs, inProgressMunicipalityName);
-      const text = await openRegisterPage(page, fixture.config.frontendUrl, inProgressArs, inProgressMunicipalityName);
-      assertIncludes(
-        text,
-        "Lokalteam aktiv - Bewertung läuft",
-        "A started unpublished current rating must be in progress",
-      );
-      assertNotIncludes(text, "Bewertung abgeschlossen", "An unpublished current rating must not be complete");
-      assertNotIncludes(text, "Bewertung noch nicht begonnen", "A started rating must not show the not-started state");
-    } finally {
-      await context.close();
-    }
+      const context = await newContext(browser);
+      const page = await context.newPage();
+      try {
+        await mockStadtlandzahlArea(page, inProgressArs, inProgressMunicipalityName);
+        const text = await openRegisterPage(
+          page,
+          fixture.config.frontendUrl,
+          inProgressArs,
+          inProgressMunicipalityName,
+        );
+        assertIncludes(
+          text,
+          "Lokalteam aktiv - Bewertung läuft",
+          "A started unpublished current rating must be in progress",
+        );
+        assertNotIncludes(text, "Bewertung abgeschlossen", "An unpublished current rating must not be complete");
+        assertNotIncludes(
+          text,
+          "Bewertung noch nicht begonnen",
+          "A started rating must not show the not-started state",
+        );
+      } finally {
+        await context.close();
+      }
+    });
   });
 
   await runner.step(
@@ -842,50 +916,8 @@ export async function runRegisterLocalteamFlow(
         async () => readCurrentBackendScore(fixture.admin, municipality.id) ?? false,
         { timeoutMs: 30_000 },
       );
-      const catalogueId = relationId(score.catalog_version);
-      assert(catalogueId, "A current backend catalogue is required for the partial rating fixture");
-      const publishedMeasures = await fixture.admin.readItems<{ id: string }>("measures", {
-        filter: { catalog_version: { _eq: catalogueId }, status: { _eq: "published" } },
-        fields: ["id"],
-        limit: 2,
-      });
-      const testMeasures: string[] = [];
-      try {
-        // Fresh development databases can ship with fewer than two published measures.
-        // Use disposable measures so losing one rating produces real partial completion.
-        for (let index = publishedMeasures.length; index < 2; index++) {
-          const measure = await fixture.admin.createItem<{ id: string }>("measures", {
-            name: `Registration measure ${index} ${fixture.config.runId}`,
-            measure_id: `REG-${fixture.config.runId}-${index}`,
-            slug: `registration-${fixture.config.runId}-${index}`,
-            catalog_version: catalogueId,
-            status: "published",
-            sector: "energy",
-            weight: 1,
-            choices_rating: "0",
-            must_be_rated_again: false,
-            description_about: "Registration progress fixture",
-            description_evaluation_criteria: "Registration progress criteria",
-            description_verification: "Registration progress verification",
-          });
-          testMeasures.push(measure.id);
-        }
+      await withCurrentRatings(fixture, localteam.id, score, async (ratings) => {
         const progressMember = await fixture.createMemberForTeam(localteam.id, "progress");
-        const ratings = await waitFor(
-          "ratings initialized for the incomplete published fixture",
-          async () => {
-            const rows = await fixture.admin.readItems<{ id: string }>("ratings_measures", {
-              filter: {
-                localteam_id: { _eq: localteam.id },
-                measure_id: { catalog_version: { _eq: catalogueId }, status: { _eq: "published" } },
-              },
-              fields: ["id"],
-              limit: -1,
-            });
-            return rows.length > 1 ? rows : false;
-          },
-          { timeoutMs: 45_000 },
-        );
         const actor = await fixture.admin.request<{ verified: boolean }>("GET", `/users/${progressMember.id}`, {
           query: { fields: "verified" },
         });
@@ -936,9 +968,7 @@ export async function runRegisterLocalteamFlow(
         } finally {
           await context.close();
         }
-      } finally {
-        for (const id of testMeasures) await fixture.admin.deleteItem("measures", id);
-      }
+      });
     },
   );
 

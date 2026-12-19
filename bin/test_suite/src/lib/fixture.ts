@@ -626,6 +626,15 @@ export class TestFixture {
     }
 
     if (userIds.length > 0) {
+      const invitationRows = await this.admin.readItems<{ id: string }>("role_invitation_requests", {
+        filter: { subject: { _in: userIds.map((id) => "role-invitation:" + id) } },
+        fields: ["id"],
+        limit: -1,
+      });
+      if (invitationRows.length)
+        await ignore("invitation quotas", () =>
+          this.admin.request("DELETE", "/items/role_invitation_requests", { body: invitationRows.map(({ id }) => id) }),
+        );
       const consentRows = await this.admin
         .readItems<{ id: number }>("user_consent", {
           filter: { user_id: { _in: userIds } },

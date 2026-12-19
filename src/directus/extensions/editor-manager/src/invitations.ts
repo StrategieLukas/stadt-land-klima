@@ -20,6 +20,7 @@ export async function createLocalteamUser(
   data: { email: string; first_name?: string; last_name?: string; phone?: string },
   roleName: "LokalteamMitglied" | "LokalteamAdmin",
   localteamId?: string,
+  reserveInvitation?: () => Promise<void>,
 ) {
   const users = new services.UsersService(options);
   const native = users as unknown as Users;
@@ -34,6 +35,7 @@ export async function createLocalteamUser(
   const role = roles.length === 1 && roles[0]?.id;
   if (typeof role !== "string") throw new Error("Localteam role is missing or ambiguous.");
 
+  await reserveInvitation?.();
   const id = await users.createOne({
     ...data,
     role,

@@ -1,23 +1,17 @@
 import { directusUrl } from "./createDirectusClient.ts";
-import { AccessResponseSchema, type NamedRecord, relationId } from "./models.ts";
+import { AccessResponseSchema, relationId } from "./models.ts";
 
-export function assertUniquePolicyNames(policies: NamedRecord[]) {
-  const policiesByName = new Map<string, string[]>();
-
-  for (const policy of policies) {
-    if (!policy.name) continue;
-
-    const existing = policiesByName.get(policy.name) || [];
-    existing.push(policy.id);
-    policiesByName.set(policy.name, existing);
+export function assertUniqueNames(kind: "policy" | "role", entries: { name: string; id?: string | null }[]) {
+  const byName = new Map<string, string[]>();
+  for (const { name, id } of entries) {
+    const ids = byName.get(name) ?? [];
+    ids.push(id ?? "YAML");
+    byName.set(name, ids);
   }
-
-  const duplicates = Array.from(policiesByName.entries()).filter(([, ids]) => ids.length > 1);
-
-  if (duplicates.length > 0) {
+  const duplicates = [...byName].filter(([, ids]) => ids.length > 1);
+  if (duplicates.length) {
     const details = duplicates.map(([name, ids]) => `"${name}" (${ids.join(", ")})`).join("; ");
-
-    throw new Error(`Duplicate Directus policy names found. Policy names must be unique: ${details}`);
+    throw new Error(`Duplicate Directus ${kind} names found: ${details}`);
   }
 }
 

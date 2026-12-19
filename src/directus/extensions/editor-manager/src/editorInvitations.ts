@@ -1,10 +1,17 @@
-import { createError } from "@directus/errors";
-import type { RegisterFunctions, HookExtensionContext } from "@directus/types";
+import { createError, ForbiddenError, InvalidPayloadError, ServiceUnavailableError } from "@directus/errors";
+import type { Request, Response, NextFunction } from "express";
+import { reserveInvitations } from "../../shared/invitationQuota.ts";
+import type { Accountability, RegisterFunctions, HookExtensionContext } from "@directus/types";
 import { authorizedLocalteams } from "../../shared/localteamAccess.ts";
 import { extensionLog } from "../../shared/securityLogger.ts";
 import { z } from "zod";
 import { createLocalteamUser, emailAddress, sendLocalteamInvitation } from "./invitations.ts";
 
+const InvitationLimit = createError<{ retryAfter: number }>(
+  "INVITATION_LIMIT_EXCEEDED",
+  "Das Einladungslimit ist erreicht. Bitte versuche es später erneut.",
+  429,
+);
 const InvalidInvitation = createError("INVALID_LOCALTEAM_INVITATION", "Enter an email and select a localteam.", 400);
 const ForbiddenTeam = createError(
   "LOCALTEAM_ACCESS_DENIED",
@@ -18,7 +25,38 @@ const InvitationFields = z.strictObject({
   internal_comment: z.string().trim().max(5000).nullish(),
 });
 
-export default ({ filter }: RegisterFunctions, { services, getSchema, logger }: HookExtensionContext) => {
+export default (
+  { filter, init }: RegisterFunctions,
+  { services, getSchema, logger, database }: HookExtensionContext,
+) => {
+  // Native Directus also allows administrators to invite a list or resend
+  // without creating a user. Reserve the entire batch before its first email.
+  init("routes.before", ({ app }) => {
+    app.post(
+      "/users/invite",
+      async (req: Request & { accountability?: Accountability }, res: Response, next: NextFunction) => {
+        const actor = req.accountability;
+        if (!actor?.user || actor.share || !actor.admin) return next(new ForbiddenError());
+        const recipients = req.body?.email;
+        const count = Array.isArray(recipients) ? recipients.length : 1;
+        if (!recipients || !count)
+          return next(new InvalidPayloadError({ reason: "An invitation requires at least one recipient." }));
+        try {
+          const retryAfter = await database.transaction((db) => reserveInvitations(db, actor, count));
+          if (retryAfter) {
+            res.setHeader("Retry-After", String(retryAfter));
+            return next(new InvitationLimit({ retryAfter }));
+          }
+          return next();
+        } catch {
+          return next(
+            new ServiceUnavailableError({ service: "Invitations", reason: "The sender quota could not be checked." }),
+          );
+        }
+      },
+    );
+  });
+
   filter<Record<string, unknown>>("editors.items.create", async (payload, _meta, event) => {
     const actor = event.accountability;
     if (!actor?.user || actor.share) throw new ForbiddenTeam();
@@ -43,7 +81,12 @@ export default ({ filter }: RegisterFunctions, { services, getSchema, logger }: 
     const sender = await new services.UsersService(options).readOne(actor.user, {
       fields: ["first_name", "last_name"],
     });
-    const user = await createLocalteamUser(services, options, { email }, "LokalteamMitglied", localteamId);
+    const user = await createLocalteamUser(services, options, { email }, "LokalteamMitglied", localteamId, async () => {
+      // A later failure in a bulk items request cannot recall mail already
+      // sent. Keep the reservation independent of the outer item transaction.
+      const retryAfter = await database.transaction((db) => reserveInvitations(db, actor));
+      if (retryAfter) throw new InvitationLimit({ retryAfter });
+    });
     await sendLocalteamInvitation(services, options, {
       email,
       url: user.inviteUrl(),

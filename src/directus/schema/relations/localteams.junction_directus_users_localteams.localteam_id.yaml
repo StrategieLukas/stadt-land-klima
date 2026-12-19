@@ -9,7 +9,7 @@ meta:
   one_collection: localteams
   one_collection_field: null
   one_deselect_action: nullify
-  one_field: null
+  one_field: memberships
   sort_field: null
 schema:
   table: junction_directus_users_localteams

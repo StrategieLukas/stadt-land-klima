@@ -9,7 +9,7 @@ import readYamlFiles from "../shared/readYamlFiles.ts";
 import resolvePolicyByName from "../shared/resolvePolicyByName.ts";
 import resolveRoleByName from "../shared/resolveRoleByName.ts";
 import syncRolePolicies from "../shared/syncRolePolicies.ts";
-import { assertPublicPolicies, assertUniquePolicyNames } from "../shared/roleAccess.ts";
+import { assertPublicPolicies, assertUniqueNames } from "../shared/roleAccess.ts";
 
 /**
  * Import roles for Directus v11+
@@ -110,15 +110,16 @@ async function resolveRoleRef(ref: string | null, client: CliClient, existingRol
   throw new Error(`Could not resolve parent role reference by name: ${ref}`);
 }
 
-export function readRoleDefinitions(src: string) {
+export function readRoleDefinitions(src: string, requirePublic = false) {
   const roles = readYamlFiles(path.join(src), RoleSchema);
-  const publicRoles = roles.filter((role) => role.name === "Public");
-  if (publicRoles.length > 1) throw new Error("Duplicate Public role definitions.");
-  if (publicRoles[0]) assertPublicPolicies(publicRoles[0].policies ?? []);
+  assertUniqueNames("role", roles);
+  const publicRole = roles.find((role) => role.name === "Public");
+  if (!publicRole && requirePublic) throw new Error("Missing Public role definition in complete role import.");
+  if (publicRole) assertPublicPolicies(publicRole.policies ?? []);
   return roles;
 }
 
-async function importRoles(src: string, options: TaskOptions = {}, roles = readRoleDefinitions(src)) {
+async function importRoles(src: string, options: TaskOptions = {}, roles = readRoleDefinitions(src, options.remove)) {
   const client = createDirectusClient();
 
   try {
@@ -128,8 +129,9 @@ async function importRoles(src: string, options: TaskOptions = {}, roles = readR
         fields: ["*"],
       }),
     );
+    assertUniqueNames("role", existingRoles);
     let existingPolicies = await client.request(readPolicies({ limit: -1 }));
-    assertUniquePolicyNames(existingPolicies);
+    assertUniqueNames("policy", existingPolicies);
 
     // Validate the whole reference graph before changing metadata or creating roles.
     const roleNames = new Set([...existingRoles, ...roles].map((role) => role.name));
@@ -280,8 +282,9 @@ async function importRoles(src: string, options: TaskOptions = {}, roles = readR
         fields: ["*"],
       }),
     );
+    assertUniqueNames("role", updatedRoles);
     existingPolicies = await client.request(readPolicies({ limit: -1 }));
-    assertUniquePolicyNames(existingPolicies);
+    assertUniqueNames("policy", existingPolicies);
 
     // Parents may appear later in alphabetical YAML order. Resolve them only
     // after every role exists; preserve users and unrelated metadata.

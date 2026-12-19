@@ -6,13 +6,14 @@ import { stringify } from "yaml";
 import createDirectusClient from "../shared/createDirectusClient.ts";
 import type { TaskOptions } from "../shared/models.ts";
 import { relationId } from "../shared/models.ts";
-import { assertPublicPolicies, assertUniquePolicyNames, readAccess } from "../shared/roleAccess.ts";
+import { assertPublicPolicies, assertUniqueNames, readAccess } from "../shared/roleAccess.ts";
 
 export default async function exportRoles(dest: string, options: TaskOptions = {}) {
   const client = createDirectusClient();
   const policies = await client.request(readPolicies({ limit: -1 }));
-  assertUniquePolicyNames(policies);
+  assertUniqueNames("policy", policies);
   const roles = await client.request(readRoles({ limit: -1 }));
+  assertUniqueNames("role", roles);
   const policyNames = new Map(policies.map((policy) => [policy.id, policy.name]));
   const roleNames = new Map(roles.map((role) => [role.id, role.name]));
   const access = await readAccess("roles");
@@ -28,7 +29,7 @@ export default async function exportRoles(dest: string, options: TaskOptions = {
     return [...result].sort();
   }
   const publicPolicies = attachedPolicies(null);
-  if (publicPolicies.length) assertPublicPolicies(publicPolicies);
+  assertPublicPolicies(publicPolicies);
   fs.mkdirSync(dest, { recursive: true });
   function write(name: string, value: object, isPublic = false) {
     const label = name === "$t:public_label" || name === "Public" ? "public" : name.replace(/^\$t:/, "");
@@ -57,15 +58,14 @@ export default async function exportRoles(dest: string, options: TaskOptions = {
     if (attached.length) output.policies = attached;
     write(role.name, output);
   }
-  if (publicPolicies.length)
-    write(
-      "Public",
-      {
-        name: "Public",
-        icon: "globe",
-        description: "Öffentlicher Zugriff",
-        policies: publicPolicies,
-      },
-      true,
-    );
+  write(
+    "Public",
+    {
+      name: "Public",
+      icon: "globe",
+      description: "Öffentlicher Zugriff",
+      policies: publicPolicies,
+    },
+    true,
+  );
 }

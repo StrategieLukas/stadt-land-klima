@@ -70,12 +70,17 @@ editorial permission.
 
 Role import and export use [both recipient fields](src/directus/cli/tasks/shared/roleAccess.ts)
 in `directus_access`. Public links have a null user and a null role. Individual
-grants stay out of role YAML. See the [membership and profile guide](docs/MULTIPLE_ROLES.md)
+grants stay out of role YAML. Duplicate names block synchronization. Complete
+imports require an explicit Public role with its single non-privileged public
+policy. See the [membership and profile guide](docs/MULTIPLE_ROLES.md)
 for rollout and revocation. Administrators assign additional duties in the
 existing user profile. The editorial policy includes deletion and organisation
 management. Only the two local primary roles and the editorial primary role
 are eligible for non-administrator team invitations and private rating documents.
 Each requires a current membership and the relevant local policies.
+An active, verified viewer with the local membership policy can read the names
+and email addresses of every active member of the same team, including its
+administrator. Teammate verification is irrelevant to this read permission.
 Studio invitations additionally require the team’s designated administrator
 and manual account verification. Public self-registration stays separate. The startup
 check accepts sensitive personal membership and invitation rules only for the
@@ -133,7 +138,13 @@ same role; never reassign an active, suspended, archived or differently assigned
 account. Use Directus's native invitation URL and acceptance/password flow.
 The shared helper awaits mail because the pinned native generic sender does not;
 new account creation rolls back on send failure. Advisory locks prevent duplicate
-invites. Persistent rate limits are shared across both invitation interfaces.
+invites. The [sender quota](src/directus/extensions/shared/invitationQuota.ts)
+counts each recipient and resend across Studio, editorial, role and native
+invitations. Effective site administrators get 20 slots in a rolling 24 hours.
+Other authorized senders get 10 in a rolling seven days. Role changes preserve
+the sender history. Native and local Studio sends reserve slots before delivery
+because a later failure can occur after mail leaves the server. Public
+self-registration has its own limits.
 Local-team invitations share their implementation between Directus Studio and
 website registration. See [the registration specification](docs/LOCALTEAM_REGISTRATION.md).
 The pinned mail flow operation is source-hash patched to await `MailService.send`

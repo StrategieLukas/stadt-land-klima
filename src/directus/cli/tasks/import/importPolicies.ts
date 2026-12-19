@@ -9,14 +9,13 @@ import {
   updatePolicy,
 } from "@directus/sdk";
 import find from "lodash/find.js";
-import path from "path";
 import clearDirectusCache from "../shared/clearDirectusCache.ts";
 import createDirectusClient from "../shared/createDirectusClient.ts";
 import type { CliClient, NamedRecord, Permission, Policy, TaskOptions } from "../shared/models.ts";
 import { errorMessages, PolicySchema, relationId, requiredId } from "../shared/models.ts";
 import readYamlFiles from "../shared/readYamlFiles.ts";
 import resolvePolicyByName from "../shared/resolvePolicyByName.ts";
-import { assertUniquePolicyNames, readAccess } from "../shared/roleAccess.ts";
+import { assertUniqueNames, readAccess } from "../shared/roleAccess.ts";
 
 function getPermissionPayload(permission: Permission, policyId: string) {
   const { id, policy, role, ...payload } = permission;
@@ -86,7 +85,7 @@ async function createPermissionsForPolicy(
     await clearDirectusCache({ verbose: options.verbose });
 
     const refreshedPolicies = await client.request(readPolicies({ limit: -1 }));
-    assertUniquePolicyNames(refreshedPolicies);
+    assertUniqueNames("policy", refreshedPolicies);
     resolvedPolicy = await resolvePolicyByName(client, policyName, refreshedPolicies, options);
 
     if (!resolvedPolicy) {
@@ -110,6 +109,12 @@ async function createPermissionsForPolicy(
   }
 }
 
+export function readPolicyDefinitions(src: string) {
+  const policies = readYamlFiles(src, PolicySchema);
+  assertUniqueNames("policy", policies);
+  return policies;
+}
+
 /**
  * Import policies and permissions for Directus v11+
  *
@@ -126,16 +131,13 @@ async function createPermissionsForPolicy(
  * - app_access: Optional boolean
  * - permissions: Array of permission objects
  */
-async function importPolicies(src: string, options: TaskOptions = {}) {
+async function importPolicies(src: string, options: TaskOptions = {}, policies = readPolicyDefinitions(src)) {
   const client = createDirectusClient();
 
   try {
     // Get existing policies and permissions
     const existingPolicies = await client.request(readPolicies({ limit: -1 }));
-    assertUniquePolicyNames(existingPolicies);
-
-    // Read policy YAML files
-    const policies = readYamlFiles(path.join(src), PolicySchema);
+    assertUniqueNames("policy", existingPolicies);
 
     // Deleting an untracked policy can also delete a user's personal grant.
     // Check before replacing permissions and again just before orphan cleanup.
@@ -214,7 +216,7 @@ async function importPolicies(src: string, options: TaskOptions = {}) {
     // --- Refresh policies list to get all IDs ---
     await clearDirectusCache({ verbose: options.verbose });
     const updatedPolicies = await client.request(readPolicies({ limit: -1 }));
-    assertUniquePolicyNames(updatedPolicies);
+    assertUniqueNames("policy", updatedPolicies);
     const existingPermissions = await client.request(readPermissions({ limit: -1 }));
 
     // --- Replace permissions for each managed policy ---

@@ -1,4 +1,5 @@
-import { randomUUID } from "node:crypto";
+import { reserveInvitations } from "../../../shared/invitationQuota.ts";
+import { consumeAccountQuota } from "../../../shared/accountQuota.ts";
 import type { Accountability, ApiExtensionContext } from "@directus/types";
 import { z } from "zod";
 import { RATE_LIMIT_CONFIG } from "../../../../../frontend/server/utils/rateLimitConfig.ts";
@@ -12,6 +13,7 @@ export class InvitationError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    readonly retryAfter?: number,
   ) {
     super(message);
   }
@@ -60,23 +62,18 @@ export async function listInvitationRoles(
   });
 }
 
-/** Database time and an atomic sliding window work across Directus replicas without a local fallback. */
-export async function invitationRateLimit(database: Database, user: string, read = false): Promise<void> {
-  const key = read ? "role-invitation-roles" : "role-invitation";
-  const preset = RATE_LIMIT_CONFIG[key]!;
-  const subject = `${key}:${user}`;
-  await database.transaction(async (db) => {
-    await db.raw("SELECT pg_advisory_xact_lock(hashtext(?), hashtext(?))", ["role-invitation-rate", subject]);
-    const time = (await db.raw("SELECT clock_timestamp() AS now")) as { rows: { now: Date }[] };
-    const now = time.rows[0]!.now;
+export async function limitRoleList(database: Database, user: string) {
+  const key = "role-invitation-roles";
+  const { windowSeconds } = RATE_LIMIT_CONFIG[key]!;
+  const allowed = await database.transaction(async (db) => {
+    await db.raw("SELECT pg_advisory_xact_lock(hashtext(?), hashtext(?))", [key, user]);
     await db(TABLE)
-      .where("created_at", "<", new Date(now.getTime() - preset.windowSeconds * 1000))
+      .where({ subject: key + ":" + user })
+      .where("created_at", "<", db.raw("clock_timestamp() - ? * interval '1 second'", [windowSeconds]))
       .delete();
-    const row = await db(TABLE).where({ subject }).count({ count: "id" }).first();
-    if (Number(row?.count ?? 0) >= preset.max)
-      throw new InvitationError(429, "Zu viele Einladungsversuche. Bitte warte eine Minute.");
-    await db(TABLE).insert({ id: randomUUID(), subject, created_at: now });
+    return consumeAccountQuota(db, user, [key], TABLE);
   });
+  if (!allowed) throw new InvitationError(429, "Zu viele Anfragen. Bitte warte eine Minute.", windowSeconds);
 }
 
 interface UsersService {
@@ -94,13 +91,16 @@ const UserSchema = z.object({
 /** Native Directus token/acceptance, custom awaited mail. Only pending accounts in the exact same role may be resent. */
 export async function sendRoleInvitation(
   context: InvitationContext,
-  accountability: Accountability,
+  actor: Accountability,
   role: InvitableRole,
   input: InvitationInput,
   editorialEmail = false,
 ) {
   if (input.action === "invite" && (!input.first_name || !input.last_name))
     throw new InvitationError(400, "Vorname und Nachname sind erforderlich.");
+  if (!actor.user || actor.share) throw new InvitationError(403, "Keine Berechtigung.");
+  // The endpoint has authorized the exact role. Only the services need elevated privileges.
+  const accountability = { ...actor, admin: true };
   const schema = await context.getSchema();
   // The transaction serializes duplicate requests and rolls back a new invited account on mail failure.
   return context.database.transaction(async (db) => {
@@ -137,6 +137,15 @@ export async function sendRoleInvitation(
       );
     if (!user && input.action === "resend")
       throw new InvitationError(404, "Für diese E-Mail-Adresse und Rolle besteht keine offene Einladung.");
+    const retryAfter = await reserveInvitations(db, actor);
+    if (retryAfter)
+      throw new InvitationError(
+        429,
+        actor.admin
+          ? "Du kannst innerhalb von 24 Stunden höchstens 20 Einladungen verschicken."
+          : "Du kannst innerhalb von sieben Tagen höchstens 10 Einladungen verschicken.",
+        retryAfter,
+      );
     if (!user) {
       const id = await users.createOne({
         email: input.email,
