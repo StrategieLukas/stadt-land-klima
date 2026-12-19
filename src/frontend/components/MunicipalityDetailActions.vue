@@ -23,7 +23,7 @@
       class="w-full"
     />
     <CanonicalButton
-      v-if="complete"
+      v-if="historyHref"
       :href="historyHref"
       :label="$t('municipality.updates.title')"
       icon-slug="icon_history"
@@ -35,15 +35,14 @@
   </nav>
 </template>
 <script setup lang="ts">
-import type { MunicipalityScore } from "~/types/components/municipality";
+import type { Municipality, MunicipalityScore } from "~/types/components/municipality";
 import { isMunicipalityScoreComplete } from "~/shared/municipality-score-publishing";
 import { getStateMunicipalElectionYear } from "~/shared/utils";
-const props = defineProps<{ score: MunicipalityScore }>();
-const municipality = computed(() => props.score.municipality);
-const complete = computed(() => isMunicipalityScoreComplete(props.score));
-const municipalElectionYear = computed(() => getStateMunicipalElectionYear(municipality.value.state));
-const historyHref = computed(
-  () =>
-    `/municipalities/updates?${new URLSearchParams({ municipality: municipality.value.slug, v: props.score.catalog_version.name })}`,
-);
+
+const props = defineProps<{ municipality: Municipality; score?: MunicipalityScore }>();
+const municipalElectionYear = computed(() => getStateMunicipalElectionYear(props.municipality.state));
+const historyHref = computed(() => {
+  if (!props.score || !isMunicipalityScoreComplete(props.score)) return null;
+  return `/municipalities/updates?${new URLSearchParams({ municipality: props.municipality.slug, v: props.score.catalog_version.name })}`;
+});
 </script>

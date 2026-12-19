@@ -98,12 +98,19 @@ export const RatingSchema = z.object({
   date_updated: NullableTextSchema,
 });
 export const TeamIdentitySchema = z.object({ id: z.string(), date_created: NullableTextSchema });
+// Only structured facts may accompany a locked assessment. Team-authored
+// descriptions, contact details, images and comments belong to the full view.
 export const MunicipalityIdentitySchema = MunicipalitySchema.pick({
   id: true,
   name: true,
   slug: true,
   ars: true,
   status: true,
+  state: true,
+  population: true,
+  municipality_type: true,
+  climate_region_type: true,
+  geolocation: true,
 }).extend({ localteam_id: TeamIdentitySchema.nullable() });
 export const MunicipalityDetailSchema = MunicipalitySchema.omit({ localteam_id: true }).extend({
   localteam_id: TeamIdentitySchema.nullable(),

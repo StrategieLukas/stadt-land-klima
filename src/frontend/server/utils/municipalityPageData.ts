@@ -2,6 +2,7 @@ import { coalescePublicRead } from "./coalescePublicRead";
 import { cmsRows } from "~/server/utils/cmsValue";
 import { z } from "zod";
 import { CatalogSchema, type Catalog } from "~/shared/contracts/search";
+import { isMunicipalityScoreComplete } from "~/shared/municipality-score-publishing";
 import { municipalitySize } from "~/shared/municipalityClassification";
 import { CONTENT_LOCALE_QUERY } from "~/shared/contentTranslation";
 import {
@@ -182,8 +183,24 @@ export async function loadMunicipalityPageData(
   const rows = await client
     .request(
       readItems("municipalities", {
-        filter: { _or: [{ slug: { _eq: slug } }, { ars: { _eq: slug } }] },
-        fields: ["id", "name", "slug", "ars", "status", "localteam_id.id", "localteam_id.date_created"],
+        filter: {
+          _or: [{ slug: { _eq: slug } }, { ars: { _eq: slug } }],
+          ...(!previewToken ? { status: { _in: ["draft", "published"] } } : {}),
+        },
+        fields: [
+          "id",
+          "name",
+          "slug",
+          "ars",
+          "status",
+          "state",
+          "population",
+          "municipality_type",
+          "climate_region_type",
+          "geolocation",
+          "localteam_id.id",
+          "localteam_id.date_created",
+        ],
         limit: 1,
       }),
     )
@@ -207,15 +224,15 @@ export async function loadMunicipalityPageData(
     if (!previewAuthorized) throw createError({ statusCode: 404, statusMessage: "Preview not found" });
   }
 
-  const safeIdentity = municipality;
-  const result = { ...empty, municipality: safeIdentity, previewAuthorized };
+  const result = { ...empty, municipality, previewAuthorized };
+  if (!previewAuthorized && municipality.status !== "published") return result;
   const scores = await client
     .request(
       readItems("municipality_scores", {
         filter: {
           municipality: { _eq: municipality.id },
           catalog_version: { _eq: selectedCatalogVersion.id },
-          ...(!previewAuthorized ? { published: { _eq: true } } : {}),
+          ...(!previewAuthorized ? { published: { _eq: true }, percentage_rated: { _gte: 100 } } : {}),
         },
         fields: scoreFields,
         limit: 1,
@@ -226,9 +243,11 @@ export async function loadMunicipalityPageData(
   if (previewAuthorized && score?.preview_enabled !== true) {
     throw createError({ statusCode: 404, statusMessage: "Preview not enabled" });
   }
-  if (!score) return result;
+  // Stop before fetching measures, ratings or history, including for a
+  // previously published catalogue whose assessment is now incomplete.
+  if (!score || (!previewAuthorized && !isMunicipalityScoreComplete(score))) return result;
 
-  const publicHistory = score.published && Number(score.percentage_rated) >= 100 && municipality.status === "published";
+  const publicHistory = isMunicipalityScoreComplete(score) && municipality.status === "published";
   const [details, measures, ratings, assessedAt, changes] = await Promise.all([
     client
       .request(
@@ -318,7 +337,7 @@ export async function loadMunicipalityPageData(
   }
   const detail = parseCms(MunicipalityDetailSchema, {
     ...(details[0] ?? municipality),
-    localteam_id: safeIdentity.localteam_id,
+    localteam_id: municipality.localteam_id,
   });
   return parseCms(MunicipalityPageSchema, {
     ...result,

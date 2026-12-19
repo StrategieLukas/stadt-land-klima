@@ -1145,7 +1145,7 @@ export async function runRatingWahlcheckFlow(
       );
       assertIncludes(
         lockedText,
-        "Diese Gemeinde wird aktuell durch ein Lokalteam eingerichtet",
+        "Bewertung läuft",
         "Unverified unpublished municipality must be locked without preview token",
       );
 
@@ -1237,16 +1237,12 @@ export async function runRatingWahlcheckFlow(
       try {
         const url = `${fixture.config.frontendUrl}/municipalities/${fixture.municipality.slug}?v=${encodeURIComponent(currentCatalogName)}`;
         const lockedText = await openFrontendPage(page, url);
-        assertIncludes(
-          lockedText,
-          "Bewertung noch in Bearbeitung",
-          "Published incomplete score must show the locked view",
-        );
+        assertIncludes(lockedText, "Bewertung läuft", "Published incomplete score must show the locked view");
         const previewText = await openFrontendPage(page, `${url}&preview=true`);
         assertIncludes(
           previewText,
           "Lokalteam unterstützen",
-          "Published incomplete score must keep its in-progress preview",
+          "A bare preview flag must retain the locked support action",
         );
         assertIncludes(previewText, fixture.municipalityName, "In-progress preview must show the municipality");
       } finally {

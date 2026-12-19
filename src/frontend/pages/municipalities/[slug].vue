@@ -1,68 +1,61 @@
 <template>
-  <!-- PREVIEW_LOCKED: unverified creator, no valid token -->
-  <div v-if="pageView === PV.PREVIEW_LOCKED" class="mt-10 mb-8">
-    <NuxtLink :to="backHref" class="font-heading text-h4 text-light-blue"> &larr; {{ backLabel }} </NuxtLink>
-    <div class="mt-6 flex items-start gap-3 border border-(--slk-border) bg-(--slk-orange-tint) p-4">
-      <Icon icon="mdi:lock-outline" class="mt-0.5 h-6 w-6 shrink-0 text-(--slk-orange)" :ariaHidden="true" />
-      <div class="min-w-0 flex-1">
-        <p class="mb-1 font-heading text-base leading-snug font-bold text-gray">
-          Zugriff eingeschränkt: „{{ previewMuniName }}“
-        </p>
-        <p class="mb-3 text-sm leading-snug text-mid-gray">
-          {{ $t("municipalities.preview_locked") }}
-        </p>
-        <div class="flex flex-wrap gap-2">
-          <CanonicalButton
-            :label="copiedState.preview ? $t('generic.link_copied') : $t('generic.copy_link')"
-            :icon-slug="copiedState.preview ? 'mdi:check' : 'mdi:content-copy'"
-            color="orange"
-            @click="copyShareLink('preview')"
-          />
-          <CanonicalButton
-            :href="`/contact?title=${encodeURIComponent('Verifizierung Lokalteam ' + previewMuniName)}&type=cooperation&content=${encodeURIComponent('Ich bitte um Verifizierung meines Lokalteam-Accounts für ' + previewMuniName + '.\n\nMeine Kontaktdaten:\n')}`"
-            :label="$t('generic.contact')"
-            icon-slug="mdi:email-outline"
-            color="orange"
-          />
+  <div v-if="pageView === PV.LOCKED && lockedMunicipality">
+    <NuxtLink :to="backHref" class="font-heading text-h4 text-light-blue"> ← {{ backLabel }} </NuxtLink>
+    <article class="mt-5 mb-8">
+      <MunicipalityDetailHero
+        :name="lockedMunicipality.name"
+        :introduction="$t('municipality.hero.locked_introduction')"
+      />
+      <div class="grid w-full gap-6 lg:grid-cols-3 lg:gap-8">
+        <MunicipalityLockedAssessment class="lg:col-span-2" />
+        <div class="min-w-0 lg:col-start-3 lg:row-span-3 lg:row-start-1">
+          <div class="space-y-6 lg:sticky lg:top-24">
+            <DetailMunicipalityQuickInfoDesktop
+              :municipality="lockedMunicipality"
+              :municipality-type-label="slzArea?.prefix ?? ''"
+            />
+            <MunicipalityDetailActions :municipality="lockedMunicipality" />
+          </div>
+        </div>
+        <MunicipalityProjects
+          v-if="lockedProjects.length"
+          :projects="lockedProjects"
+          :municipality-name="lockedMunicipality.name"
+          grid
+          class="min-w-0 lg:col-span-2"
+        />
+        <div class="min-w-0 lg:col-span-2">
+          <MunicipalityActionBox
+            :title="$t('localteam.support')"
+            :description="$t('municipality.callout.support_body', { ':name': lockedMunicipality.name })"
+            icon="mdi:account-group-outline"
+            tone="orange"
+          >
+            <CanonicalButton
+              :href="localteamContactHref(lockedMunicipality.name)"
+              :label="$t('localteam.contact_action')"
+              icon-slug="mdi:email-outline"
+              color="orange"
+            />
+            <CanonicalButton
+              :label="copiedState.public ? $t('generic.link_copied') : $t('generic.copy_link')"
+              :icon-slug="copiedState.public ? 'mdi:check' : 'mdi:content-copy'"
+              color="orange"
+              @click="copyShareLink('public')"
+            />
+          </MunicipalityActionBox>
+          <LocalGroupLinks :groups="localGroups" invite />
         </div>
       </div>
-    </div>
-    <LocalGroupLinks :groups="localGroups" invite />
-  </div>
-
-  <!-- IN_PROGRESS_LOCKED: incomplete rating, requires ?preview=true -->
-  <div v-else-if="pageView === PV.IN_PROGRESS_LOCKED && directusData.municipalityScore" class="mt-10 mb-8">
-    <NuxtLink :to="backHref" class="font-heading text-h4 text-light-blue"> &larr; {{ backLabel }} </NuxtLink>
-    <div class="mt-6 flex items-start gap-3 border border-(--slk-border) bg-(--slk-orange-tint) p-4">
-      <Icon icon="mdi:progress-pencil" class="mt-0.5 h-6 w-6 shrink-0 text-(--slk-orange)" :ariaHidden="true" />
-      <div class="min-w-0 flex-1">
-        <p class="mb-1 font-heading text-base leading-snug font-bold text-gray">
-          Bewertung noch in Bearbeitung: „{{ directusData.municipalityScore.municipality.name }}"
-        </p>
-        <p class="mb-3 text-sm leading-snug text-mid-gray">
-          Diese Gemeinde bewertet gerade ihren kommunalen Klimaschutz – die Bewertung ist noch nicht abgeschlossen und
-          daher noch nicht öffentlich sichtbar. Du kannst das Lokalteam unterstützen oder eine benachbarte Gemeinde
-          erkunden.
-        </p>
-        <div class="flex flex-wrap gap-2">
-          <CanonicalButton
-            :href="localteamContactHref(directusData.municipalityScore.municipality.name)"
-            :label="$t('localteam.contact_action')"
-            icon-slug="mdi:email-outline"
-            color="orange"
-          />
-        </div>
-      </div>
-    </div>
-    <LocalGroupLinks :groups="localGroups" invite />
+    </article>
     <NearbyMunicipalitiesCarousel
-      v-if="directusData.municipalityScore.municipality.ars"
-      :ars="directusData.municipalityScore.municipality.ars"
+      v-if="lockedMunicipality.ars"
+      :ars="lockedMunicipality.ars"
       :catalog-version-id="selectedCatalogVersion.id"
       :catalog-version-name="selectedCatalogVersion.name"
       class="my-8"
     />
-    <NuxtLink :to="backHref" class="font-heading text-h4 text-light-blue"> &larr; {{ backLabel }} </NuxtLink>
+    <NuxtLink :to="backHref" class="font-heading text-h4 text-light-blue"> ← {{ backLabel }} </NuxtLink>
   </div>
 
   <!-- RATED_*: all states that render <detail-municipality> -->
@@ -156,7 +149,7 @@
         />
       </MunicipalityActionBox>
 
-      <!-- RATED_IN_PROGRESS / RATED_DRAFT: help the team complete the rating -->
+      <!-- RATED_DRAFT: help the team complete the rating -->
       <MunicipalityActionBox
         v-else-if="pageView === PV.RATED_DRAFT"
         :title="$t('localteam.support')"
@@ -318,6 +311,7 @@ import { Icon } from "@iconify/vue";
 import { useMunicipalityPageState } from "~/composables/useMunicipalityPageState";
 import { useReferrer } from "~/composables/useReferrer";
 import { LocalGroupsResponseSchema, MunicipalityArsSchema } from "~/shared/contracts/localGroups";
+import { getStateFromArs } from "~/shared/utils";
 import { municipalitySize } from "~/shared/municipalityClassification";
 import { MunicipalityPageSchema } from "~/shared/contracts/municipality";
 import { parseGeoCenter } from "~/shared/contracts/geometry";
@@ -392,15 +386,20 @@ if (import.meta.client && route.query.v != selectedCatalogVersion.name) {
   });
 }
 
-// If no Directus data, fetch the area through the Nuxt server endpoint so the
-// same lookup works during SSR and client-side navigation.
+// Prefer the official area code over a potentially ambiguous municipality name.
+const municipalityArs = MunicipalityArsSchema.safeParse(directusMuniBySlug.value?.ars);
 const slzAreaLookup = useAsyncData(`slz-area-${slug}`, async () => {
-  if (directusData?.municipalityScore?.published) return null;
+  const identity = directusMuniBySlug.value;
+  if (
+    directusData.municipalityScore ||
+    (municipalityArs.success && identity?.state && identity.population && identity.geolocation)
+  )
+    return null;
   try {
     const data = await $fetch("/api/area-by-slug", {
-      query: { slug },
+      query: { slug: municipalityArs.data ?? slug },
     });
-    if (data?.name) {
+    if (data?.name && (!municipalityArs.success || data.ars === municipalityArs.data)) {
       const stateArea = data.contained_by?.find((area) => area.level === 2);
       return {
         name: data.name,
@@ -409,7 +408,7 @@ const slzAreaLookup = useAsyncData(`slz-area-${slug}`, async () => {
         ars: data.ars ?? slug!,
         population: data.data_products?.population_data?.population ?? data.population ?? null,
         isMunicipality: data.is_reasonable_for_municipal_rating ?? data.isReasonableForMunicipalRating ?? false,
-        geo_center: parseGeoCenter(data.geo_center),
+        geo_center: parseGeoCenter(data.geo_center ?? data.geoCenter),
       };
     }
     return null;
@@ -438,7 +437,6 @@ const unratedMunicipality = computed<Municipality | null>(() => {
   };
 });
 
-// Centralised page-view state. All 9 cases are documented in useMunicipalityPageState.js.
 const {
   pageView,
   isRatedView,
@@ -454,13 +452,25 @@ const {
   previewAuthorized,
 });
 
-// A verified public area or a published score supplies the ARS. The curated
-// alias is used only when the municipality route would otherwise return 404.
+const ars = MunicipalityArsSchema.safeParse(municipalityArs.data ?? slzArea.value?.ars);
+const lockedMunicipality = computed<Municipality | null>(() => {
+  const identity = directusMuniBySlug.value;
+  if (pageView.value !== PV.LOCKED || !identity) return null;
+  const area = unratedMunicipality.value;
+  const population = identity.population ?? area?.population;
+  return {
+    ...identity,
+    ars: ars.data,
+    state: identity.state ?? area?.state ?? getStateFromArs(ars.data),
+    population,
+    size_class: identity.population != null ? municipalitySize(identity.population) : area?.size_class,
+    geolocation: identity.geolocation ?? area?.geolocation,
+  };
+});
+const lockedProjects = useMunicipalityProjects(lockedMunicipality.value?.name);
+
+// Only use a curated alias when the route would otherwise return 404.
 const missing = pageView.value === PV.NOT_FOUND && !directusMuniBySlug.value;
-const ars = MunicipalityArsSchema.safeParse(
-  (directusData.municipalityScore?.published ? directusData.municipalityScore.municipality.ars : null) ??
-    slzArea.value?.ars,
-);
 const groupSelector = ars.success ? ars.data : missing ? slug : null;
 const { data: groupData } = await useAsyncData(`municipality-local-groups-${groupSelector}`, async () => {
   if (!groupSelector) return { area: null, groups: [] };
@@ -488,10 +498,12 @@ if (missing) {
 }
 
 // Copy-to-clipboard state for share buttons
-const copiedState = reactive({ preview: false, draft: false });
-function copyShareLink(key: "preview" | "draft") {
+const copiedState = reactive({ public: false, draft: false });
+function copyShareLink(key: "public" | "draft") {
   if (import.meta.client) {
-    void navigator.clipboard.writeText(window.location.href).then(() => {
+    const url = new URL(window.location.href);
+    if (key === "public") url.search = new URLSearchParams({ v: selectedCatalogVersion.name }).toString();
+    void navigator.clipboard.writeText(url.href).then(() => {
       copiedState[key] = true;
       setTimeout(() => {
         copiedState[key] = false;
@@ -500,23 +512,22 @@ function copyShareLink(key: "preview" | "draft") {
   }
 }
 
-// Display name for the municipality on locked/preview pages (score may not always exist)
-const previewMuniName = computed(
-  () =>
-    directusData?.municipalityScore?.municipality?.name ??
-    (directusMuniBySlug.value && directusMuniBySlug.value.name) ??
-    String(route.params.slug),
-);
-
 // MetaTags
 const pageTitle =
-  directusData?.municipalityScore?.municipality?.name ?? slzArea.value?.name ?? groupData.value?.area?.name ?? slug;
+  directusData?.municipalityScore?.municipality?.name ??
+  lockedMunicipality.value?.name ??
+  slzArea.value?.name ??
+  groupData.value?.area?.name ??
+  slug;
 const title = ref(pageTitle);
 const seoText = useSeoText();
 const { $locale } = useNuxtApp();
 usePageSeo({
   title,
-  description: () => seoText("seo.municipality.description", { ":name": title.value }),
+  description: () =>
+    lockedMunicipality.value
+      ? $t("municipalities.preview_locked")
+      : seoText("seo.municipality.description", { ":name": title.value }),
   imageAlt: () => {
     const score = directusData?.municipalityScore;
     if (!score?.published || Number(score.percentage_rated) < 100 || score.municipality.status !== "published")

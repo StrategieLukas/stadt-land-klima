@@ -419,6 +419,12 @@ separate loading-error state.
   Keep its credit visible and wrapping in both themes. Omit the figure and
   credit together when the image is missing or fails. Keep the existing
   Markdown sanitization and interpret simple legacy line breaks as newlines.
+- While an assessment is locked, keep the municipality hero, facts, public
+  projects and navigation visible on phones and desktops. Use a static grey
+  polar grid with a central lock and translated explanation. Keep the illustration
+  independent of the catalogue and results. Omit chart controls, ranks, scores,
+  progress, PDF export, history, sectors and measure disclosures. Keep the
+  authorized preview separate from this public view.
 - In an incomplete preview, match the faded unrated icon to a translated
   legend entry and label the expanded assessment. Explicitly inapplicable
   measures keep their neutral surface and explanation.
