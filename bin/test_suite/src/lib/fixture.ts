@@ -201,10 +201,23 @@ export class TestFixture {
     return client;
   }
 
-  private async addUserToLocalteam(userId: string): Promise<void> {
+  async createMemberForTeam(teamId: string, label: string): Promise<FixtureUser> {
+    const member = await this.createUser(
+      `automated-localteam-${label}-${this.config.runId}@stadt-land-klima.de`,
+      this.memberPassword,
+      "LokalteamMitglied",
+      false,
+    );
+    await this.addUserToLocalteam(member.id, teamId);
+    await this.acceptCurrentAgreements([member.id]);
+    member.client = await this.authenticatedClient(member.email, member.password);
+    return member;
+  }
+
+  private async addUserToLocalteam(userId: string, teamId = this.localteam.id): Promise<void> {
     await this.admin.createItem("junction_directus_users_localteams", {
       directus_users_id: userId,
-      localteam_id: this.localteam.id,
+      localteam_id: teamId,
     });
   }
 

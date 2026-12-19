@@ -61,6 +61,18 @@ policies are compatibility/deployment state, not templates for new access.
 | Recruiter, WahlcheckAdmin               | Named editorial responsibilities defined by their checked policies.                                                                                                                                                                                     |
 | API and remaining roles                 | Keep the exact checked allowlists in `src/directus/{roles,policies}`; do not infer administrator access from a role label.                                                                                                                              |
 
+An account may have zero or one local team. Each team retains its full roster.
+[Membership migration](src/directus/cli/migrateLocalteamMemberships.ts) preserves
+the existing Directus junction and its mail preference. It enforces uniqueness
+on complete links and prevents a conflicting administrator designation. Shared
+draft editing follows the author's current team. Publishing requires separate
+editorial permission.
+
+Role import and export use [both recipient fields](src/directus/cli/tasks/shared/roleAccess.ts)
+in `directus_access`. Public links have a null user and a null role. Individual
+grants stay out of role YAML. See the [migration and role plan](docs/MULTIPLE_ROLES.md)
+for rollout, primary-role checks and the proposed additional-role workflow.
+
 Wahlcheck administration is split by the non-null boolean `is_localzero` on
 `elections` and `directus_users` (default `false`, meaning SLK). Administrators
 assign the user flag; personal profile updates cannot change it. The

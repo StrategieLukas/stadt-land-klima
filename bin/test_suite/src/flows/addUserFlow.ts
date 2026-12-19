@@ -1,4 +1,4 @@
-import { rejects } from "node:assert/strict";
+import { deepStrictEqual, rejects } from "node:assert/strict";
 import type { Browser } from "playwright";
 import { assert, assertEqual, assertIncludes, assertNotIncludes } from "../lib/assert.js";
 import { gotoDirectusContent, loginDirectus, newContext, visibleText } from "../lib/browser.js";
@@ -89,6 +89,39 @@ export async function runAddUserFlow(runner: TestRunner, fixture: TestFixture, b
     } finally {
       await context.close();
     }
+  });
+
+  await runner.step("Add user: optional membership rejects duplicate, second-team and nested assignments", async () => {
+    assert(hiddenLocalteamId, "Hidden localteam setup did not run");
+    const links = "junction_directus_users_localteams";
+    const member = fixture.localteamMember.id;
+    const assignments = (id: string) =>
+      fixture.admin.readItems<LocalteamUserJunction>(links, {
+        filter: { directus_users_id: { _eq: id } },
+        fields: ["id", "directus_users_id", "localteam_id", "receive_mail"],
+        limit: -1,
+      });
+    const before = await assignments(member);
+    assertEqual(before.length, 1, "The existing membership must be unique");
+    assertEqual((await assignments(fixture.wahlcheckAdmin.id)).length, 0, "Other roles need no localteam");
+    for (const team of [fixture.localteam.id, hiddenLocalteamId]) {
+      await rejects(
+        fixture.admin.createItem(links, { directus_users_id: member, localteam_id: team }),
+        /failed with (400|409)/,
+      );
+    }
+    await rejects(
+      fixture.admin.updateUser(member, {
+        localteams: { create: [{ localteam_id: hiddenLocalteamId }] },
+      }),
+      /failed with (400|409)/,
+    );
+    await rejects(fixture.admin.updateItem("localteams", hiddenLocalteamId, { admin_id: member }), /failed with 400/);
+    const hidden = await fixture.admin.readItem<{ admin_id: string | null }>("localteams", hiddenLocalteamId, [
+      "admin_id",
+    ]);
+    assertEqual(hidden.admin_id, null, "A member cannot administer another team");
+    deepStrictEqual(await assignments(member), before);
   });
 
   await runner.step("Add user: editor create screen exposes the required visible fields", async () => {

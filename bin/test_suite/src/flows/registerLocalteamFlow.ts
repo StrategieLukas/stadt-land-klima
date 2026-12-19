@@ -623,10 +623,7 @@ export async function runRegisterLocalteamFlow(
         existingArs,
         "not-started",
       );
-      await fixture.admin.createItem("junction_directus_users_localteams", {
-        directus_users_id: fixture.localteamMember.id,
-        localteam_id: localteam.id,
-      });
+      const notificationMember = await fixture.createMemberForTeam(localteam.id, "notification");
 
       for (const notifyMembers of [true, false]) {
         const joiningEmail = `automated-register-join-${notifyMembers}-${fixture.config.runId}@stadt-land-klima.de`;
@@ -721,7 +718,7 @@ export async function runRegisterLocalteamFlow(
           if (notifyMembers) {
             const memberMail = await capturedMail(
               `Verstärkung für dein Lokalteam ${existingMunicipalityName}`,
-              fixture.localteamMember.email,
+              notificationMember.email,
             );
             assertIncludes(memberMail.HTML, firstName, "Notification tells the team the new member’s first name");
             assertIncludes(memberMail.HTML, joiningEmail, "Notification gives the team the new member’s email");
@@ -873,10 +870,7 @@ export async function runRegisterLocalteamFlow(
           });
           testMeasures.push(measure.id);
         }
-        await fixture.admin.createItem("junction_directus_users_localteams", {
-          directus_users_id: fixture.localteamMember.id,
-          localteam_id: localteam.id,
-        });
+        const progressMember = await fixture.createMemberForTeam(localteam.id, "progress");
         const ratings = await waitFor(
           "ratings initialized for the incomplete published fixture",
           async () => {
@@ -892,26 +886,22 @@ export async function runRegisterLocalteamFlow(
           },
           { timeoutMs: 45_000 },
         );
-        const actor = await fixture.admin.request<{ verified: boolean }>(
-          "GET",
-          `/users/${fixture.localteamMember.id}`,
-          {
-            query: { fields: "verified" },
-          },
-        );
-        await fixture.admin.updateUser(fixture.localteamMember.id, { verified: true });
+        const actor = await fixture.admin.request<{ verified: boolean }>("GET", `/users/${progressMember.id}`, {
+          query: { fields: "verified" },
+        });
+        await fixture.admin.updateUser(progressMember.id, { verified: true });
         try {
           await fixture.admin.request("PATCH", "/items/ratings_measures", {
             body: { keys: ratings.map((row) => row.id), data: { applicable: true, rating: "1", status: "published" } },
           });
           // Publish through the real verified-actor/full-assessment gate, then
           // model subsequent assessment loss without bypassing that boundary.
-          await fixture.localteamMember.client.updateItem<MunicipalityScore>("municipality_scores", score.id, {
+          await progressMember.client.updateItem<MunicipalityScore>("municipality_scores", score.id, {
             published: true,
           });
           await fixture.admin.updateItem("ratings_measures", ratings[0]!.id, { rating: null });
         } finally {
-          await fixture.admin.updateUser(fixture.localteamMember.id, { verified: actor.verified });
+          await fixture.admin.updateUser(progressMember.id, { verified: actor.verified });
         }
         await waitFor("published score retains partial progress after an assessment is cleared", async () => {
           const row = await fixture.admin.readItem<MunicipalityScore>("municipality_scores", score.id);
