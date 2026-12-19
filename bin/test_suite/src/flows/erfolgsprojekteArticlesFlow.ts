@@ -740,6 +740,26 @@ export async function runErfolgsprojekteArticlesFlow(
       "Other teams cannot change a shared draft",
     );
 
+    const revoke = await fixture.grantProfilePolicy(outsider, "Erfolgsprojekte-Redaktion");
+    try {
+      const published = await outsider.client.updateItem<Article>("articles", contributorArticle.id, {
+        status: "published",
+      });
+      assertEqual(published.status, "published", "A member with a personal editorial grant can publish");
+      await outsider.client.updateItem("articles", contributorArticle.id, { status: "draft" });
+      await rejects(
+        outsider.client.request("GET", "/users/" + fixture.localteamMember.id, { query: { fields: "email" } }),
+        /failed with 403/,
+      );
+    } finally {
+      await revoke();
+    }
+    await rejects(outsider.client.readItem("articles", contributorArticle.id, ["title"]), /failed with 403/);
+    await rejects(
+      outsider.client.updateItem("articles", contributorArticle.id, { status: "published" }),
+      /failed with 403/,
+    );
+
     let publishRejected = false;
     try {
       await fixture.localteamMember.client.updateItem<Article>("articles", contributorArticle.id, {

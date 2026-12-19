@@ -70,8 +70,14 @@ editorial permission.
 
 Role import and export use [both recipient fields](src/directus/cli/tasks/shared/roleAccess.ts)
 in `directus_access`. Public links have a null user and a null role. Individual
-grants stay out of role YAML. See the [migration and role plan](docs/MULTIPLE_ROLES.md)
-for rollout, primary-role checks and the proposed additional-role workflow.
+grants stay out of role YAML. See the [membership and profile guide](docs/MULTIPLE_ROLES.md)
+for rollout and revocation. Administrators assign additional duties in the
+existing user profile. The editorial policy includes deletion and organisation
+management. Only the two local primary roles and the editorial primary role
+are eligible for non-administrator team invitations and private rating documents.
+Each requires a current membership and the relevant local policies. The startup
+check accepts sensitive personal membership and invitation rules only for the
+editorial primary role and compares them with the checked-in policy definitions.
 
 Wahlcheck administration is split by the non-null boolean `is_localzero` on
 `elections` and `directus_users` (default `false`, meaning SLK). Administrators
@@ -107,7 +113,11 @@ Native Insights metric/chart query callbacks use GraphQL, which Caddy intentiona
 blocks on both CMS origins. Maintained Allgemein/Maßnahmen panels therefore use
 `slk-rest-metric` / `slk-rest-pie-chart` from the community-activity bundle. These
 reuse native query builders, options and renderers with the current CMS user's
-REST authority; no service credentials or new server endpoint are involved.
+REST authority. The editorial count uses a fixed, rate-limited
+[aggregate](src/directus/extensions/community-activity/src/endpoint/editorCount.ts)
+for administrators and authorized planning staff. It counts each account with
+the editorial policy once without granting planning staff read access to policy
+assignments. The local count uses distinct users with a team link.
 Requests are serialized to respect gateway budgets, stale queries are cancelled,
 and failed reads show an error/retry rather than a false zero. Dashboard variables
 remain resolved by Directus. Native dashboard refresh/auto-refresh is retained

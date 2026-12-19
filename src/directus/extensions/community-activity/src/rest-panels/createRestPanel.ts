@@ -37,7 +37,8 @@ export function createRestPanel(type: "metric" | "pie-chart") {
 
         async function load(force = false) {
           const query = native.value?.query?.(attrs);
-          const next = JSON.stringify(query);
+          const editorial = type === "metric" && attrs.collection === "directus_users" && attrs.editorialCount === true;
+          const next = JSON.stringify([editorial, query]);
           if (!query || (!force && signature === next)) return;
           signature = next;
           controller?.abort();
@@ -54,11 +55,13 @@ export function createRestPanel(type: "metric" | "pie-chart") {
                   await pause();
                   if (request.signal.aborted) throw new Error("Cancelled panel query");
                   const collection = item.collection;
-                  const endpoint = collection.startsWith("directus_")
-                    ? `/${collection.slice(9)}`
-                    : `/items/${encodeURIComponent(collection)}`;
+                  const endpoint = editorial
+                    ? "/community-activity/editor-count"
+                    : collection.startsWith("directus_")
+                      ? `/${collection.slice(9)}`
+                      : `/items/${encodeURIComponent(collection)}`;
                   const response = await api.get<{ data: unknown }>(endpoint, {
-                    params: item.query,
+                    params: editorial ? undefined : item.query,
                     signal: request.signal,
                   });
                   if (!Array.isArray(response.data.data)) throw new Error("Invalid panel response");

@@ -1,5 +1,6 @@
 import { createError } from "@directus/errors";
 import type { RegisterFunctions, HookExtensionContext } from "@directus/types";
+import { authorizedLocalteams } from "../../shared/localteamAccess.ts";
 import { extensionLog } from "../../shared/securityLogger.ts";
 import { z } from "zod";
 import { createLocalteamUser, emailAddress, sendLocalteamInvitation } from "./invitations.ts";
@@ -20,20 +21,16 @@ const InvitationFields = z.strictObject({
 export default ({ filter }: RegisterFunctions, { services, getSchema, logger }: HookExtensionContext) => {
   filter<Record<string, unknown>>("editors.items.create", async (payload, _meta, event) => {
     const actor = event.accountability;
-    if (!actor?.user) throw new ForbiddenTeam();
+    if (!actor?.user || actor.share) throw new ForbiddenTeam();
     if ("user_id" in payload) throw new InvalidInvitation();
     const input = InvitationFields.safeParse(payload);
     if (!input.success) throw new InvalidInvitation();
     const { invite_email: email, localteam_id: localteamId } = input.data;
 
     if (!actor.admin) {
-      const membership = await event
-        .database("junction_directus_users_localteams as membership")
-        .join("directus_users as users", "membership.directus_users_id", "users.id")
-        .join("directus_roles as roles", "users.role", "roles.id")
-        .where({ "membership.localteam_id": localteamId, "users.id": actor.user, "users.status": "active" })
-        .whereIn("roles.name", ["LokalteamMitglied", "LokalteamAdmin"])
-        .first("membership.id");
+      const membership = await authorizedLocalteams(event.database, actor, "invite")
+        .where("membership.localteam_id", localteamId)
+        .first();
       if (!membership || input.data.internal_comment != null) throw new ForbiddenTeam();
     }
 

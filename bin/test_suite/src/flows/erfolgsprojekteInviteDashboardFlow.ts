@@ -1,3 +1,4 @@
+import { deepStrictEqual, rejects } from "node:assert/strict";
 import { visitPage } from "../lib/browserPacing.js";
 import { assert, assertEqual, assertIncludes, assertNotIncludes } from "../lib/assert.js";
 import { DirectusClient } from "../lib/directus.js";
@@ -75,6 +76,7 @@ export async function runErfolgsprojekteInviteDashboardFlow(
   const planningEmail = `automated-planning-${fixture.config.runId}@stadt-land-klima.de`;
   const measuresEmail = `automated-measures-${fixture.config.runId}@stadt-land-klima.de`;
   const invitedEmail = `automated-editorial-invite-${fixture.config.runId}@stadt-land-klima.de`;
+  const countPath = "/community-activity/editor-count";
   let planningClient: DirectusClient;
   let measuresClient: DirectusClient;
 
@@ -100,6 +102,10 @@ export async function runErfolgsprojekteInviteDashboardFlow(
         assert(dashboard, "Required dashboard exists");
         const context = await newContext(browser);
         let graphqlCalls = 0;
+        let editorCounts = 0;
+        context.on("response", (response) => {
+          if (new URL(response.url()).pathname === countPath && response.status() === 200) editorCounts++;
+        });
         let denyAggregates = false;
         try {
           await context.route(/\/graphql(?:\/system)?(?:\?|$)/, (route) => {
@@ -128,6 +134,7 @@ export async function runErfolgsprojekteInviteDashboardFlow(
             "Dashboard reads succeed",
           );
           if (dashboardName === "Allgemein") {
+            assert(editorCounts > 0, "Editorial metric must load its fixed aggregate");
             assertEqual(
               await panels.locator(".metric-text").count(),
               15,
@@ -158,6 +165,63 @@ export async function runErfolgsprojekteInviteDashboardFlow(
       }
     },
   );
+
+  await runner.step("CMS dashboards: count each editor once without exposing policy assignments", async () => {
+    const count = async () => {
+      const result = await planningClient.request<{ countDistinct: { id: number } }[]>("GET", countPath, {
+        query: { fields: "*", filter: JSON.stringify({ id: { _eq: fixture.localteamMember.id } }) },
+      });
+      const total = result[0]?.countDistinct.id;
+      assert(typeof total === "number" && Number.isInteger(total), "Expected an editor count");
+      deepStrictEqual(result, [{ countDistinct: { id: total } }], "Only a single total may leave the server");
+      return total;
+    };
+    for (const client of [measuresClient, fixture.localteamMember.client, fixture.wahlcheckAdmin.client])
+      await rejects(client.request("GET", countPath), /403/);
+    await rejects(planningClient.request("GET", "/access"), /403/);
+    await rejects(
+      planningClient.readUsers({
+        fields: ["id"],
+        filter: { policies: { policy: { name: { _eq: "Erfolgsprojekte-Redaktion" } } } },
+      }),
+      /403/,
+    );
+    const [panel] = await planningClient.request<{ options: { filter: unknown } }[]>("GET", "/panels", {
+      query: {
+        fields: "options",
+        filter: JSON.stringify({ name: { _eq: "# Lokalteam-Nutzer" }, dashboard: { name: { _eq: "Allgemein" } } }),
+      },
+    });
+    assert(panel?.options.filter, "The team metric must have a membership filter");
+    const localCount = async () => {
+      const [row] = await planningClient.request<{ countDistinct: { id: number | string } }[]>("GET", "/users", {
+        query: { "aggregate[countDistinct]": "id", filter: JSON.stringify(panel.options.filter) },
+      });
+      return Number(row?.countDistinct.id);
+    };
+    const teamsBefore = await localCount();
+    const before = await count();
+    const editor = await fixture.createMemberForTeam(fixture.localteam.id, "count", "ErfolgsprojekteRedaktion");
+    await rejects(editor.client.request("GET", countPath), /403/);
+    assertEqual(await count(), before + 1, "Primary editorial account counts once");
+    assertEqual(await localCount(), teamsBefore + 1, "Team membership counts even with an editorial primary role");
+    const revokeDuplicate = await fixture.grantProfilePolicy(editor, "Erfolgsprojekte-Redaktion");
+    assertEqual(await count(), before + 1, "An overlapping personal policy cannot count twice");
+    const revokeMember = await fixture.grantProfilePolicy(fixture.localteamMember, "Erfolgsprojekte-Redaktion");
+    try {
+      assertEqual(await count(), before + 2, "A local member with an editorial policy counts too");
+      const profile = await planningClient.readUsers({
+        fields: ["id", "policies.policy.name"],
+        filter: { id: { _eq: fixture.localteamMember.id } },
+      });
+      deepStrictEqual(profile, [{ id: fixture.localteamMember.id }], "Directus must omit the personal assignment");
+      await rejects(fixture.localteamMember.client.request("GET", countPath), /403/);
+    } finally {
+      await revokeMember();
+      await revokeDuplicate();
+    }
+    assertEqual(await count(), before + 1, "Revocation leaves only the primary editorial account");
+  });
 
   await runner.step("Erfolgsprojekte dashboard: only planning team sees the invitation dashboard", async () => {
     const planningDashboards = await planningClient.request<Dashboard[]>("GET", "/dashboards", {
@@ -191,6 +255,10 @@ export async function runErfolgsprojekteInviteDashboardFlow(
       for (const panel of dashboard.panels) {
         if (panel.type !== "slk-rest-metric") continue;
         const options = panel.options;
+        if (options.editorialCount === true) {
+          await client.request("GET", countPath);
+          continue;
+        }
         const collection = String(options.collection);
         const path = collection === "directus_users" ? "/users" : `/items/${collection}`;
         await client.request("GET", path, {

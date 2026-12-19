@@ -271,6 +271,62 @@ export async function runAddUserFlow(runner: TestRunner, fixture: TestFixture, b
     assertEqual((await readInvitedUser(fixture.admin, fixture.invitedEmail))?.id, user.id, "Account survives");
   });
 
+  await runner.step("Add user: profile grants scope roster emails and invitations to one team", async () => {
+    assert(hiddenLocalteamId, "Hidden localteam setup did not run");
+    const member = fixture.localteamMember;
+    const editor = await fixture.createMemberForTeam(fixture.localteam.id, "profile", "ErfolgsprojekteRedaktion");
+    const other = await fixture.createMemberForTeam(hiddenLocalteamId, "outside");
+    const email = `automated-profile-invite-${fixture.config.runId}@stadt-land-klima.de`;
+    const invite = (team: string, fields = {}) =>
+      editor.client.createItem<Editor>("editors", {
+        invite_email: email,
+        localteam_id: team,
+        ...fields,
+      });
+    const visibleEmail = async (viewer: DirectusClient, id: string) => {
+      const [user] = await viewer.readUsers<{ email?: string }>({
+        fields: ["id", "email"],
+        filter: { id: { _eq: id } },
+      });
+      return user?.email ?? null;
+    };
+    const [policy] = await fixture.admin.request<{ id: string }[]>("GET", "/policies", {
+      query: { fields: "id", filter: JSON.stringify({ name: { _eq: "Lokalteam-Mitglied" } }) },
+    });
+    assert(policy, "Local policy must exist");
+    await rejects(editor.client.updateUser(editor.id, { policies: { create: [{ policy: policy.id }] } }), /403/);
+    await rejects(invite(fixture.localteam.id), /403/);
+    assertEqual(await visibleEmail(member.client, editor.id), null, "A link alone must not disclose email");
+    assertEqual(await visibleEmail(editor.client, member.id), null, "An editorial role cannot read the roster");
+    const revokeUnrelated = await fixture.grantProfilePolicy(editor, "Lokalteam-Bewertung");
+    assertEqual(await visibleEmail(member.client, editor.id), null, "Another personal policy cannot expose an address");
+    await revokeUnrelated();
+    const revokeLocal = await fixture.grantProfilePolicy(editor, "Lokalteam-Mitglied");
+    assertEqual(await visibleEmail(member.client, editor.id), editor.email, "An active teammate is visible");
+    assertEqual(await visibleEmail(editor.client, member.id), member.email, "Member email is visible to teammates");
+    assertEqual(await visibleEmail(editor.client, other.id), null, "Another team's email stays private");
+    assertEqual(await visibleEmail(other.client, editor.id), null, "Other teams cannot see the editor's address");
+    assertEqual(await visibleEmail(editor.client, fixture.localteamAdmin.id), null, "Admin email stays private");
+    await rejects(invite(fixture.localteam.id), /403/);
+    const revokeInvite = await fixture.grantProfilePolicy(editor, "Lokalteam-Einladung-Mitglieder");
+    await rejects(invite(hiddenLocalteamId), /403/);
+    await rejects(invite(fixture.localteam.id, { internal_comment: "Restricted" }), /403/);
+    assertEqual(await readInvitedUser(fixture.admin, email), undefined, "Denied invites must leave no account");
+    const created = await invite(fixture.localteam.id);
+    const invited = await readInvitedUser(fixture.admin, email);
+    assert(invited, "Team invite must create an account");
+    assertEqual(relationId(created.user_id), invited.id, "Invitation must link the new user");
+    assertEqual(roleName(invited), "LokalteamMitglied", "Only an ordinary member can be invited");
+    assertEqual(await visibleEmail(editor.client, invited.id), email, "Pending member invitations remain visible");
+    await revokeLocal();
+    await rejects(invite(fixture.localteam.id), /403/);
+    assertEqual(await visibleEmail(member.client, editor.id), null, "Revocation must remove roster visibility");
+    assertEqual(await visibleEmail(editor.client, member.id), null, "Old sessions must lose email access");
+    await revokeInvite();
+    await fixture.admin.updateUser(invited.id, { status: "suspended" });
+    assertEqual(await visibleEmail(member.client, invited.id), null, "Suspended accounts leave the roster");
+  });
+
   runner.addManualCheck(
     "add_user_flows",
     `Verify an invitation email to ${fixture.invitedEmail} with subject "Willkommen bei Stadt.Land.Klima!" and an accept-invite link for the Directus backend ${fixture.config.backendUrl}.`,
