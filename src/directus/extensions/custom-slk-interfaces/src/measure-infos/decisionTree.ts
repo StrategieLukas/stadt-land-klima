@@ -1,19 +1,44 @@
 import packagingTax from "./packagingTax.json";
+import administration from "./trees/administration.json";
+import agriculture from "./trees/agriculture.json";
+import buildings from "./trees/buildings.json";
+import energy from "./trees/energy.json";
+import industry from "./trees/industry.json";
+import transport from "./trees/transport.json";
 
-type Question = { label: string; yes: string; no: string; points?: number };
-type Outcome = { rating: string } | { review: string } | { bands: { min: number; rating: string }[] };
+export type Facts = { state: string | null; population?: number | null };
+type Question = { label: string; yes: string; no: string; points?: number } & (
+  | { fact?: undefined }
+  | { fact: "state"; equals: string; missing: string }
+  | { fact: "population"; below: number; equal: string; missing: string }
+);
+type Exclusion = { reason: string; law?: string; url?: string };
+type Outcome =
+  | { rating: string }
+  | { review: string; allowManual?: boolean }
+  | Exclusion
+  | { bands: { min: number; next: string }[] };
 
 export type Tree = {
   measure: string;
   catalogue: string;
   version: number;
-  exclude?: { state: string; reason: string; law: string; url: string };
   start: string;
   questions: Record<string, Question>;
   outcomes: Record<string, Outcome>;
 };
 
-const trees: Tree[] = [packagingTax];
+// Static data bundled with the extension. All node types and transitions are
+// exercised in the catalogue tests, including the missing-data branches.
+export const trees = [
+  ...administration,
+  ...agriculture,
+  ...buildings,
+  ...energy,
+  ...industry,
+  ...transport,
+  packagingTax,
+] as Tree[];
 export function treeFor(measure: unknown, catalogue: unknown) {
   return trees.find((tree) => tree.measure === measure && tree.catalogue === catalogue);
 }
@@ -59,39 +84,71 @@ const states = new Set([
   "Thüringen",
 ]);
 
-export function jurisdiction(tree: Tree | undefined, state: string | null) {
-  if (!tree?.exclude) return "allowed";
-  if (!state || !states.has(state)) return "unknown";
-  return state === tree.exclude.state ? "excluded" : "allowed";
+export type Answers = Record<string, boolean>;
+export type Step = Question & { id: string; automatic?: string | number | null };
+
+function automaticStep(question: Question & { fact: keyof Facts }, facts: Facts) {
+  if (question.fact === "state") {
+    const state = facts.state && states.has(facts.state) ? facts.state : null;
+    return {
+      value: state,
+      next: !state ? question.missing : state === question.equals ? question.yes : question.no,
+    };
+  }
+  const count = facts.population;
+  if (!count || !Number.isSafeInteger(count) || count < 0) return { value: null, next: question.missing };
+  return {
+    value: count,
+    next: count === question.below ? question.equal : count < question.below ? question.yes : question.no,
+  };
 }
 
-export type Answers = Record<string, boolean>;
-export type Step = Question & { id: string };
-// Replay from the root on every edit. Only the reachable prefix belongs to this draft.
-export function evaluate(tree: Tree, input: Answers) {
+// Replay from the root on every edit. Only the reachable prefix belongs to this
+// draft. Automatic transitions always use current facts, never stored answers.
+export function evaluate(tree: Tree, input: Answers, facts: Facts) {
   const path: Step[] = [];
   const answers: Answers = {};
+  const visited = new Set<string>();
   let id = tree.start;
   let points = 0;
   let rating: Rating | null = null;
   let review: string | null = null;
-  while (Object.hasOwn(tree.questions, id)) {
-    if (path.some((step) => step.id === id)) throw new Error("Cyclic decision tree");
-    const question = tree.questions[id];
-    path.push({ ...question, id });
-    const answer = input[id];
-    if (typeof answer !== "boolean") return { answers, path, points, rating, review };
-    answers[id] = answer;
-    if (answer) points += question.points ?? 0;
-    id = answer ? question.yes : question.no;
+  let allowManual = false;
+  let exclusion: Exclusion | null = null;
+  for (;;) {
+    if (visited.has(id)) throw new Error("Cyclic decision tree");
+    visited.add(id);
+    if (Object.hasOwn(tree.questions, id)) {
+      const question = tree.questions[id];
+      if (question.fact) {
+        const { value, next } = automaticStep(question, facts);
+        path.push({ ...question, id, automatic: value });
+        id = next;
+        continue;
+      }
+      path.push({ ...question, id });
+      const answer = input[id];
+      if (typeof answer !== "boolean") break;
+      answers[id] = answer;
+      if (answer) points += question.points ?? 0;
+      id = answer ? question.yes : question.no;
+      continue;
+    }
+    const outcome = tree.outcomes[id];
+    if (!outcome) throw new Error("Unknown decision outcome");
+    if ("bands" in outcome) {
+      const band = outcome.bands.find((candidate) => points >= candidate.min);
+      if (!band) throw new Error("Uncovered score");
+      id = band.next;
+      continue;
+    }
+    if ("review" in outcome) {
+      review = outcome.review;
+      allowManual = !!outcome.allowManual;
+    } else if ("reason" in outcome) exclusion = outcome;
+    else if (Object.hasOwn(colours, outcome.rating)) rating = outcome.rating as Rating;
+    else throw new Error("Unknown decision rating");
+    break;
   }
-  const outcome = tree.outcomes[id];
-  if (!outcome) throw new Error("Unknown decision outcome");
-  if ("review" in outcome) review = outcome.review;
-  else {
-    const value = "rating" in outcome ? outcome.rating : outcome.bands.find((band) => points >= band.min)?.rating;
-    if (!value || !Object.hasOwn(colours, value)) throw new Error("Unknown decision rating");
-    rating = value as Rating;
-  }
-  return { answers, path, points, rating, review };
+  return { answers, path, points, rating, review, allowManual, exclusion };
 }

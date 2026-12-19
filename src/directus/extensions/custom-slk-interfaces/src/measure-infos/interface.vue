@@ -70,6 +70,7 @@
         :measure="String(resolvedMeasureId)"
         :tree="treeFor(measureData.measure_id, asRecord(measureData.catalog_version)?.name)"
         :state="municipalityState"
+        :population="municipalityPopulation"
         @set-field-value="emit('setFieldValue', $event)"
       />
     </div>
@@ -166,6 +167,7 @@ const fieldsToDisplay = computed(
 const resolvedMeasureId: Ref<string | number | null> = ref(null);
 const measureData: Ref<Record<string, unknown>> = ref({});
 const municipalityName: Ref<string | null> = ref(null);
+const municipalityPopulation = ref<number | null>(null);
 const municipalityState = ref<string | null>(null);
 const loading: Ref<boolean> = ref(false);
 const error: Ref<string | null> = ref(null);
@@ -218,6 +220,7 @@ watch(
     // A reused form must never show the prior municipality's assessment.
     measureData.value = {};
     municipalityName.value = municipalityState.value = null;
+    municipalityPopulation.value = null;
     resolvedMeasureId.value = null;
     scheduleFetch();
   },
@@ -239,14 +242,17 @@ async function ensureMeasureLoaded(request: number): Promise<void> {
       if (request !== generation) return;
       municipalityName.value = extractMunicipalityName(parent);
       const municipalities = asRecord(parent.localteam_id)?.municipality_id;
-      const state =
-        Array.isArray(municipalities) && municipalities.length !== 1 ? null : firstRecord(municipalities)?.state;
+      const municipality =
+        Array.isArray(municipalities) && municipalities.length !== 1 ? null : firstRecord(municipalities);
+      const state = municipality?.state;
+      municipalityPopulation.value = typeof municipality?.population === "number" ? municipality.population : null;
       municipalityState.value = typeof state === "string" ? state.trim() : null;
       if (props.field !== measureField.value) id = parent[measureField.value];
     } catch (err) {
       if (request !== generation) return;
       clientFailure("app.custom-slk-interfaces.measure-infos.interface.ensureMeasureLoaded.failed", err);
       municipalityName.value = municipalityState.value = null;
+      municipalityPopulation.value = null;
     }
   }
   if (!id || (typeof id !== "string" && typeof id !== "number") || !api) {
@@ -282,6 +288,7 @@ async function fetchParentItem(pk: string | number): Promise<Record<string, unkn
         "localteam_id.municipality_name",
         "localteam_id.municipality_id.name",
         "localteam_id.municipality_id.state",
+        "localteam_id.municipality_id.population",
       ].join(","),
     },
   });

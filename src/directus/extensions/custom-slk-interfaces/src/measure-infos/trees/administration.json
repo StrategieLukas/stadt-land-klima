@@ -1,0 +1,377 @@
+[
+  {
+    "measure": "KV_02",
+    "catalogue": "v1.0",
+    "version": 1,
+    "start": "participation",
+    "questions": {
+      "participation": {
+        "label": "criteria.kv_02.participation",
+        "yes": "independent",
+        "no": "red"
+      },
+      "independent": {
+        "label": "criteria.kv_02.independent",
+        "yes": "membership",
+        "no": "membership",
+        "points": 1
+      },
+      "membership": {
+        "label": "criteria.kv_02.membership",
+        "yes": "rights",
+        "no": "rights",
+        "points": 1
+      },
+      "rights": {
+        "label": "criteria.kv_02.rights",
+        "yes": "score",
+        "no": "score",
+        "points": 1
+      }
+    },
+    "outcomes": {
+      "red": {
+        "rating": "0"
+      },
+      "green": {
+        "rating": "1"
+      },
+      "lime": {
+        "rating": "0.75"
+      },
+      "yellow": {
+        "rating": "0.5"
+      },
+      "orange": {
+        "rating": "0.25"
+      },
+      "score": {
+        "bands": [
+          {
+            "min": 3,
+            "next": "green"
+          },
+          {
+            "min": 2,
+            "next": "lime"
+          },
+          {
+            "min": 1,
+            "next": "yellow"
+          },
+          {
+            "min": 0,
+            "next": "orange"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "measure": "KV_03",
+    "catalogue": "v1.0",
+    "version": 1,
+    "start": "exists",
+    "questions": {
+      "exists": {
+        "label": "criteria.kv_03.exists",
+        "yes": "active",
+        "no": "red"
+      },
+      "active": {
+        "label": "criteria.kv_03.active",
+        "yes": "completed",
+        "no": "orange"
+      },
+      "completed": {
+        "label": "criteria.kv_03.completed",
+        "yes": "rules",
+        "no": "implementing"
+      },
+      "rules": {
+        "label": "criteria.kv_03.rules",
+        "yes": "green",
+        "no": "implementing"
+      },
+      "implementing": {
+        "label": "criteria.kv_03.implementing",
+        "yes": "lime",
+        "no": "orange"
+      }
+    },
+    "outcomes": {
+      "red": {
+        "rating": "0"
+      },
+      "orange": {
+        "rating": "0.25"
+      },
+      "green": {
+        "rating": "1"
+      },
+      "lime": {
+        "rating": "0.75"
+      }
+    }
+  },
+  {
+    "measure": "KV_07",
+    "catalogue": "v1.0",
+    "version": 1,
+    "start": "practice",
+    "questions": {
+      "practice": {
+        "label": "criteria.kv_07.practice",
+        "yes": "relevant",
+        "no": "decision"
+      },
+      "relevant": {
+        "label": "criteria.kv_07.relevant",
+        "yes": "all",
+        "no": "decision"
+      },
+      "all": {
+        "label": "criteria.kv_07.all",
+        "yes": "green",
+        "no": "lime"
+      },
+      "decision": {
+        "label": "criteria.kv_07.decision",
+        "yes": "orange",
+        "no": "red"
+      }
+    },
+    "outcomes": {
+      "green": {
+        "rating": "1"
+      },
+      "lime": {
+        "rating": "0.75"
+      },
+      "orange": {
+        "rating": "0.25"
+      },
+      "red": {
+        "rating": "0"
+      }
+    }
+  },
+  {
+    "measure": "KV_08",
+    "catalogue": "v1.0",
+    "version": 1,
+    "start": "senior",
+    "questions": {
+      "senior": {
+        "label": "criteria.kv_08.senior",
+        "yes": "green",
+        "no": "size"
+      },
+      "size": {
+        "label": "criteria.kv_08.size",
+        "yes": "small",
+        "no": "large",
+        "fact": "population",
+        "below": 20000,
+        "equal": "review",
+        "missing": "check"
+      },
+      "check": {
+        "label": "criteria.kv_08.check",
+        "yes": "small",
+        "no": "larger"
+      },
+      "larger": {
+        "label": "criteria.kv_08.larger",
+        "yes": "large",
+        "no": "review"
+      },
+      "small": {
+        "label": "criteria.kv_08.small",
+        "yes": "lime",
+        "no": "contact"
+      },
+      "contact": {
+        "label": "criteria.kv_08.contact",
+        "yes": "orange",
+        "no": "red"
+      },
+      "large": {
+        "label": "criteria.kv_08.large",
+        "yes": "lime",
+        "no": "manager"
+      },
+      "manager": {
+        "label": "criteria.kv_08.manager",
+        "yes": "orange",
+        "no": "red"
+      }
+    },
+    "outcomes": {
+      "green": {
+        "rating": "1"
+      },
+      "review": {
+        "review": "assessment.review_gap",
+        "allowManual": true
+      },
+      "lime": {
+        "rating": "0.75"
+      },
+      "orange": {
+        "rating": "0.25"
+      },
+      "red": {
+        "rating": "0"
+      }
+    }
+  },
+  {
+    "measure": "KV_09",
+    "catalogue": "v1.0",
+    "version": 1,
+    "start": "monitor",
+    "questions": {
+      "monitor": {
+        "label": "criteria.kv_09.monitor",
+        "yes": "independent",
+        "no": "red"
+      },
+      "independent": {
+        "label": "criteria.kv_09.independent",
+        "yes": "annual",
+        "no": "review"
+      },
+      "annual": {
+        "label": "criteria.kv_09.annual",
+        "yes": "binding",
+        "no": "orange"
+      },
+      "binding": {
+        "label": "criteria.kv_09.binding",
+        "yes": "public",
+        "no": "lime"
+      },
+      "public": {
+        "label": "criteria.kv_09.public",
+        "yes": "green",
+        "no": "review"
+      }
+    },
+    "outcomes": {
+      "red": {
+        "rating": "0"
+      },
+      "review": {
+        "review": "assessment.review_gap",
+        "allowManual": true
+      },
+      "orange": {
+        "rating": "0.25"
+      },
+      "lime": {
+        "rating": "0.75"
+      },
+      "green": {
+        "rating": "1"
+      }
+    }
+  },
+  {
+    "measure": "KV_10",
+    "catalogue": "v1.0",
+    "version": 1,
+    "start": "concept",
+    "questions": {
+      "concept": {
+        "label": "criteria.kv_10.concept",
+        "yes": "by2045",
+        "no": "red"
+      },
+      "by2045": {
+        "label": "criteria.kv_10.by2045",
+        "yes": "by2040",
+        "no": "red"
+      },
+      "by2040": {
+        "label": "criteria.kv_10.by2040",
+        "yes": "detail",
+        "no": "orange"
+      },
+      "detail": {
+        "label": "criteria.kv_10.detail",
+        "yes": "by2035",
+        "no": "orange"
+      },
+      "by2035": {
+        "label": "criteria.kv_10.by2035",
+        "yes": "costs",
+        "no": "lime"
+      },
+      "costs": {
+        "label": "criteria.kv_10.costs",
+        "yes": "green",
+        "no": "lime"
+      }
+    },
+    "outcomes": {
+      "red": {
+        "rating": "0"
+      },
+      "orange": {
+        "rating": "0.25"
+      },
+      "lime": {
+        "rating": "0.75"
+      },
+      "green": {
+        "rating": "1"
+      }
+    }
+  },
+  {
+    "measure": "KV_11",
+    "catalogue": "v1.0",
+    "version": 1,
+    "start": "nationwide",
+    "questions": {
+      "nationwide": {
+        "label": "criteria.kv_11.nationwide",
+        "yes": "green",
+        "no": "regional"
+      },
+      "regional": {
+        "label": "criteria.kv_11.regional",
+        "yes": "lime",
+        "no": "subsidy"
+      },
+      "subsidy": {
+        "label": "criteria.kv_11.subsidy",
+        "yes": "yellow",
+        "no": "resolution"
+      },
+      "resolution": {
+        "label": "criteria.kv_11.resolution",
+        "yes": "orange",
+        "no": "red"
+      }
+    },
+    "outcomes": {
+      "green": {
+        "rating": "1"
+      },
+      "lime": {
+        "rating": "0.75"
+      },
+      "yellow": {
+        "rating": "0.5"
+      },
+      "orange": {
+        "rating": "0.25"
+      },
+      "red": {
+        "rating": "0"
+      }
+    }
+  }
+]

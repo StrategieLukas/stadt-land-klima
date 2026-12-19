@@ -37,6 +37,7 @@ const draftSchema = z.object({
     catalogue: z.string().nullable(),
     treeVersion: z.number().nullable(),
     state: z.string().nullable(),
+    population: z.number().nullable().optional(),
     choices: z.string(),
   }),
   base: fields,
@@ -54,8 +55,27 @@ export function readDraft(value: unknown, scope: Draft["scope"], current: Fields
   const parsed = draftSchema.safeParse(value);
   if (!parsed.success) return null;
   const draft = parsed.data;
+  // Legacy palette drafts identify the exact measure record, but predate
+  // its tree. Carry the fields across without inferring any answers.
   if (
-    (Object.keys(draft.scope) as (keyof Draft["scope"])[]).some((key) => draft.scope[key] !== scope[key]) ||
+    draft.scope.tree === null &&
+    draft.scope.catalogue === null &&
+    draft.scope.treeVersion === null &&
+    scope.tree &&
+    draft.path.length === 0 &&
+    !Object.keys(draft.answers).length
+  ) {
+    Object.assign(draft.scope, {
+      tree: scope.tree,
+      catalogue: scope.catalogue,
+      treeVersion: scope.treeVersion,
+      population: scope.population,
+    });
+  }
+  if (
+    (Object.keys({ ...scope, ...draft.scope }) as (keyof Draft["scope"])[]).some(
+      (key) => draft.scope[key] !== scope[key],
+    ) ||
     (!sameFields(draft.base, current) && !sameFields(draft.fields, current))
   )
     return null;

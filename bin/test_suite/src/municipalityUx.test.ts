@@ -1,7 +1,7 @@
 import {
   choicesFor,
   evaluate,
-  jurisdiction,
+  trees,
   treeFor,
   type Answers,
 } from "../../../src/directus/extensions/custom-slk-interfaces/src/measure-infos/decisionTree.ts";
@@ -41,24 +41,151 @@ import { createMapProgressFormatter } from "../../../src/frontend/shared/leaflet
 
 const frontend = createRequire(new URL("../../../src/frontend/package.json", import.meta.url));
 
+const facts = { state: "Hessen", population: 12_000 };
+
+test("the v1.0 catalogue produces the expected colour for each written level", () => {
+  // One representative sequence of yes/no answers per level in the measure's
+  // palette, from red to dark green. Automatic facts consume no user input.
+  const routes: Record<string, string[]> = {
+    EN_02: ["NN", "YNN", "YNY", "YYN", "YYY"],
+    EN_03: ["NNN", "NNY", "NYY", "Y"],
+    EN_05: ["NN", "NY", "YYN", "YYY"],
+    EN_06: ["YY", "YNNN", "YNNY", "N"],
+    EN_07: ["N", "YNY", "YYN", "YYY"],
+    EN_09: ["YN", "YY", "NY"],
+    EN_10: ["N", "YN", "YYN", "YYY"],
+    EN_11: ["NNN", "YYNY", "NYN", "NYYN", "YYYYY"],
+    EN_13: ["NN", "NY", "YN", "YYN", "YYY"],
+    GW_02: ["YN", "YYYN", "YYYYYN", "YYYYYYN", "YYYYYYY"],
+    GW_03: ["NN", "YYNNNNN", "YYYNNNN", "YYYYYNN", "YYYYYYN"],
+    GW_04: ["N", "YYN", "YYYYN", "YYYYY"],
+    GW_05: ["NNY", "NY", "YYN", "YYYYYN", "YYYYYY"],
+    IWK_03: ["NNNNNNN", "NNNNNNY", "NNNY", "NNY", "Y"],
+    IWK_05: ["N", "YYN", "YYYYYYN", "YYYYYYY"],
+    IWK_08: ["NYNNNN", "NYYNNN", "NYYYNN", "NYYYYN", "Y"],
+    IWK_10: ["N", "YN", "YYNNY", "YYNY"],
+    IWK_11: ["NN", "YN", "YYNNNNNNN", "YYYYYYNNN", "YYYYYYYYY"],
+    KV_02: ["N", "YNNN", "YYNN", "YYYN", "YYYY"],
+    KV_03: ["N", "YN", "YYNY", "YYYY"],
+    KV_07: ["NN", "NY", "YYN", "YYY"],
+    KV_08: ["NNN", "NNY", "NY", "Y"],
+    KV_09: ["N", "YYN", "YYYN", "YYYYY"],
+    KV_10: ["N", "YYN", "YYYYYN", "YYYYYY"],
+    KV_11: ["NNNN", "NNNY", "NNY", "NY", "Y"],
+    LNE_02: ["NNN", "YNN", "YYN", "YYY"],
+    LNE_05: ["N", "YN", "YYN", "YYYYN", "YYYYY"],
+    LNE_08: ["NN", "NY", "YYYNNNN", "YYYYNNN", "YYYYYYN"],
+    VK_03: ["NNY", "NY", "YNY", "YYYY"],
+    VK_04: ["N", "YN", "YYYN", "YYYY"],
+    VK_06: ["NN", "NY", "YYYNNN", "YYYYNN", "YYYYYN"],
+    VK_08: ["NNN", "NYN", "NYYY", "Y"],
+    VK_20: ["NNN", "NY", "YN", "YY"],
+  };
+  assert.deepEqual(trees.map((t) => t.measure).sort(), Object.keys(routes).sort());
+  for (const manual of ["EN_01", "VK_01", "VK_05", "VK_16"]) assert.equal(treeFor(manual, "v1.0"), undefined);
+  for (const [code, examples] of Object.entries(routes)) {
+    assert.equal(treeFor(code, "beta"), undefined);
+    const tree = treeFor(code, "v1.0")!;
+    const expected = choicesFor(examples.length === 5 ? "4" : examples.length === 4 ? "7" : "6");
+    for (const [index, example] of examples.entries()) {
+      const answers: Answers = {};
+      for (const yn of example) {
+        const { path, rating, review, exclusion } = evaluate(tree, answers, facts);
+        assert.ok(!rating && !review && !exclusion, code + " " + example);
+        const step = path.at(-1)!;
+        assert.ok(!step.fact && !Object.hasOwn(answers, step.id));
+        answers[step.id] = yn === "Y";
+      }
+      assert.equal(evaluate(tree, answers, facts).rating, expected[index], code + " " + example);
+    }
+  }
+});
+
+test("every branch terminates, uses translated labels and only keeps reachable responses", () => {
+  const keys = new Set<string>();
+  for (const tree of trees) {
+    const reached = new Set<string>();
+    const visit = (answers: Answers, state: string | null, population: number | null) => {
+      const result = evaluate(tree, answers, { state, population });
+      assert.deepEqual(result.answers, answers);
+      for (const step of result.path) {
+        keys.add(step.label);
+        reached.add(step.id);
+        if (step.fact) assert.equal(result.answers[step.id], undefined);
+      }
+      if (result.review) keys.add(result.review);
+      if (result.exclusion) {
+        keys.add(result.exclusion.reason);
+        if (result.exclusion.law) keys.add(result.exclusion.law);
+      }
+      if (result.rating || result.review || result.exclusion) return;
+      const last = result.path.at(-1)!;
+      assert.ok(!last.fact && !Object.hasOwn(answers, last.id));
+      for (const choice of [true, false]) visit({ ...answers, [last.id]: choice }, state, population);
+    };
+    visit({}, "Hessen", 12_000);
+    if (Object.values(tree.questions).some((q) => q.fact)) {
+      visit({}, "Bayern", 123_456);
+      visit({}, null, null);
+      for (const population of [20_000, 50_000]) visit({}, "Berlin", population);
+    }
+    assert.deepEqual([...reached].sort(), Object.keys(tree.questions).sort(), tree.measure);
+  }
+  for (const lang of ["de-DE", "en-GB", "it-IT"])
+    for (const key of keys) {
+      const file = new URL(`../../../src/directus/translations/${lang}/${key}.${lang}.yaml`, import.meta.url);
+      const row = frontend("yaml").parse(readFileSync(file, "utf8"));
+      assert.equal(row.key, key);
+      assert.ok(row.value.trim());
+    }
+});
+
+test("automated steps check municipal facts, abstain on ambiguous cutoffs and ignore forged answers", () => {
+  const offices = treeFor("KV_08", "v1.0")!;
+  const next = (population: number | null) =>
+    evaluate(offices, { senior: false, size: true }, { state: null, population });
+  assert.equal(next(19_999).path.at(-1)?.id, "small");
+  assert.equal(next(20_001).path.at(-1)?.id, "large");
+  assert.equal(next(20_000).review, "assessment.review_gap");
+  assert.equal(next(null).path.at(-1)?.id, "check");
+  assert.equal(next(0).path.at(-1)?.id, "check");
+  const repair = treeFor("IWK_10", "v1.0")!;
+  const answers = { promoted: true, supported: true, joint: false };
+  for (const [population, id] of [
+    [49_999, "small"],
+    [50_001, "large"],
+  ] as const) {
+    const result = evaluate(repair, answers, { state: null, population });
+    assert.equal(result.path.at(-1)?.id, id);
+    assert.equal(result.path.at(-2)?.automatic, population);
+  }
+  assert.equal(evaluate(repair, answers, { state: null, population: 50_000 }).allowManual, true);
+  assert.equal(evaluate(repair, { ...answers, joint: true }, facts).path.at(-1)?.id, "shared");
+  const heating = treeFor("GW_02", "v1.0")!;
+  assert.equal(evaluate(heating, { network: false }, facts).exclusion?.reason, "criteria.gw_02.reason");
+  assert.equal(evaluate(heating, { network: true, plan: false }, facts).rating, "0");
+});
+
 test("rating dialogue scopes the tree by catalogue and measure, and prefills Bavaria only there", () => {
   const tree = treeFor("IWK_11", "v1.0");
   assert.ok(tree);
   assert.equal(treeFor("IWK_11", "v2.0"), undefined);
-  assert.equal(treeFor("IWK_10", "v1.0"), undefined);
-  assert.equal(jurisdiction(undefined, "Bayern"), "allowed");
-  assert.equal(jurisdiction(tree, "Bayern"), "excluded");
-  assert.equal(jurisdiction(tree, "Hessen"), "allowed");
-  for (const state of [null, "", "BY", "Unknown"]) assert.equal(jurisdiction(tree, state), "unknown");
-  assert.equal(evaluate(tree, {}).rating, null);
-  assert.equal(evaluate(tree, { adopted: false, planned: false }).rating, "0");
-  assert.equal(evaluate(tree, { adopted: false, planned: true }).review, "packaging_tax.review");
-  assert.equal(evaluate(tree, { adopted: true, active: false }).rating, "0.25");
-  const changed = evaluate(tree, { adopted: false, active: true, revenue: true });
+  const bavaria = evaluate(tree, { jurisdiction: false, adopted: true }, { state: "Bayern" });
+  assert.equal(bavaria.exclusion?.reason, "packaging_tax.bavaria");
+  assert.deepEqual(bavaria.answers, {});
+  assert.equal(bavaria.path.length, 1);
+  assert.equal(bavaria.path[0].automatic, "Bayern");
+  for (const state of [null, "", "BY", "Unknown"])
+    assert.equal(evaluate(tree, {}, { state }).review, "packaging_tax.unknown");
+  assert.equal(evaluate(tree, {}, facts).rating, null);
+  assert.equal(evaluate(tree, { adopted: false, planned: false }, facts).rating, "0");
+  assert.equal(evaluate(tree, { adopted: false, planned: true }, facts).review, "packaging_tax.review");
+  assert.equal(evaluate(tree, { adopted: true, active: false }, facts).rating, "0.25");
+  const changed = evaluate(tree, { adopted: false, active: true, revenue: true }, facts);
   assert.deepEqual(changed.answers, { adopted: false });
   assert.deepEqual(
     changed.path.map((step) => step.id),
-    ["adopted", "planned"],
+    ["jurisdiction", "adopted", "planned"],
   );
   assert.equal(changed.rating, null);
 });
@@ -70,13 +197,13 @@ test("packaging tax waits for the next answer and scores all 128 complete v1.0 c
     const answers: Answers = { adopted: true, active: true };
     let points = 0;
     for (const [index, [id, weight]] of Object.entries(weights).entries()) {
-      const pending = evaluate(tree, answers);
+      const pending = evaluate(tree, answers, facts);
       assert.equal(pending.rating, null);
       assert.equal(pending.path.at(-1)?.id, id);
       answers[id] = !!(mask & (1 << index));
       if (answers[id]) points += weight;
     }
-    const result = evaluate(tree, answers);
+    const result = evaluate(tree, answers, facts);
     assert.deepEqual(result.answers, answers);
     assert.equal(result.points, points);
     assert.equal(result.rating, points <= 7 ? "0.5" : points <= 11 ? "0.75" : "1");
@@ -130,6 +257,17 @@ test("rating drafts are bound to their record, configuration and saved assessmen
   assert.equal(readDraft(draft, scope, assessment({ rating: "1" })), null);
   assert.equal(readDraft({ ...draft, answers: { adopted: "true" } }, scope, base), null);
   assert.equal(readDraft({ ...draft, version: 2 }, scope, base), null);
+  const legacy = {
+    ...draft,
+    scope: { ...scope, tree: null, catalogue: null, treeVersion: null },
+    path: [],
+    answers: {},
+  };
+  const upgraded = readDraft(legacy, scope, base);
+  assert.deepEqual(upgraded?.fields, fields);
+  assert.deepEqual(upgraded?.answers, {});
+  assert.equal(readDraft(legacy, { ...scope, measure: "other" }, base), null);
+  assert.equal(readDraft(draft, { ...scope, population: 30_000 }, base), null);
 });
 
 test("rating draft autosave serializes queued changes, keeps the newest text and retries failures", async () => {

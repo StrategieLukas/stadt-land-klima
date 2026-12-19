@@ -1,0 +1,280 @@
+[
+  {
+    "measure": "GW_02",
+    "catalogue": "v1.0",
+    "version": 1,
+    "start": "network",
+    "questions": {
+      "network": {
+        "label": "criteria.gw_02.network",
+        "yes": "plan",
+        "no": "na"
+      },
+      "plan": {
+        "label": "criteria.gw_02.plan",
+        "yes": "target",
+        "no": "red"
+      },
+      "target": {
+        "label": "criteria.gw_02.target",
+        "yes": "deadline",
+        "no": "review"
+      },
+      "deadline": {
+        "label": "criteria.gw_02.deadline",
+        "yes": "milestones",
+        "no": "orange"
+      },
+      "milestones": {
+        "label": "criteria.gw_02.milestones",
+        "yes": "earlier",
+        "no": "review"
+      },
+      "earlier": {
+        "label": "criteria.gw_02.earlier",
+        "yes": "fastest",
+        "no": "yellow"
+      },
+      "fastest": {
+        "label": "criteria.gw_02.fastest",
+        "yes": "green",
+        "no": "lime"
+      }
+    },
+    "outcomes": {
+      "na": {
+        "reason": "criteria.gw_02.reason"
+      },
+      "red": {
+        "rating": "0"
+      },
+      "review": {
+        "review": "assessment.review_gap",
+        "allowManual": true
+      },
+      "orange": {
+        "rating": "0.25"
+      },
+      "yellow": {
+        "rating": "0.5"
+      },
+      "green": {
+        "rating": "1"
+      },
+      "lime": {
+        "rating": "0.75"
+      }
+    }
+  },
+  {
+    "measure": "GW_03",
+    "catalogue": "v1.0",
+    "version": 1,
+    "start": "adopted",
+    "questions": {
+      "adopted": {
+        "label": "criteria.gw_03.adopted",
+        "yes": "buildings",
+        "no": "planned"
+      },
+      "planned": {
+        "label": "criteria.gw_03.planned",
+        "yes": "review",
+        "no": "red"
+      },
+      "buildings": {
+        "label": "criteria.gw_03.buildings",
+        "yes": "annual",
+        "no": "annual",
+        "points": 1
+      },
+      "annual": {
+        "label": "criteria.gw_03.annual",
+        "yes": "tasks",
+        "no": "tasks",
+        "points": 1
+      },
+      "tasks": {
+        "label": "criteria.gw_03.tasks",
+        "yes": "schedule",
+        "no": "schedule",
+        "points": 1
+      },
+      "schedule": {
+        "label": "criteria.gw_03.schedule",
+        "yes": "audit",
+        "no": "audit",
+        "points": 1
+      },
+      "audit": {
+        "label": "criteria.gw_03.audit",
+        "yes": "training",
+        "no": "training",
+        "points": 1
+      },
+      "training": {
+        "label": "criteria.gw_03.training",
+        "yes": "score",
+        "no": "score",
+        "points": 1
+      }
+    },
+    "outcomes": {
+      "review": {
+        "review": "assessment.review_gap",
+        "allowManual": true
+      },
+      "red": {
+        "rating": "0"
+      },
+      "green": {
+        "rating": "1"
+      },
+      "lime": {
+        "rating": "0.75"
+      },
+      "yellow": {
+        "rating": "0.5"
+      },
+      "orange": {
+        "rating": "0.25"
+      },
+      "score": {
+        "bands": [
+          {
+            "min": 5,
+            "next": "green"
+          },
+          {
+            "min": 4,
+            "next": "lime"
+          },
+          {
+            "min": 2,
+            "next": "yellow"
+          },
+          {
+            "min": 0,
+            "next": "orange"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "measure": "GW_04",
+    "catalogue": "v1.0",
+    "version": 1,
+    "start": "resolution",
+    "questions": {
+      "resolution": {
+        "label": "criteria.gw_04.resolution",
+        "yes": "rate",
+        "no": "red"
+      },
+      "rate": {
+        "label": "criteria.gw_04.rate",
+        "yes": "higher",
+        "no": "red"
+      },
+      "higher": {
+        "label": "criteria.gw_04.higher",
+        "yes": "highest",
+        "no": "orange"
+      },
+      "highest": {
+        "label": "criteria.gw_04.highest",
+        "yes": "plan",
+        "no": "lime"
+      },
+      "plan": {
+        "label": "criteria.gw_04.plan",
+        "yes": "green",
+        "no": "lime"
+      }
+    },
+    "outcomes": {
+      "red": {
+        "rating": "0"
+      },
+      "orange": {
+        "rating": "0.25"
+      },
+      "lime": {
+        "rating": "0.75"
+      },
+      "green": {
+        "rating": "1"
+      }
+    }
+  },
+  {
+    "measure": "GW_05",
+    "catalogue": "v1.0",
+    "version": 1,
+    "start": "complete",
+    "questions": {
+      "complete": {
+        "label": "criteria.gw_05.complete",
+        "yes": "public",
+        "no": "working"
+      },
+      "working": {
+        "label": "criteria.gw_05.working",
+        "yes": "orange",
+        "no": "duty"
+      },
+      "duty": {
+        "label": "criteria.gw_05.duty",
+        "yes": "red",
+        "no": "review"
+      },
+      "public": {
+        "label": "criteria.gw_05.public",
+        "yes": "implementation",
+        "no": "review"
+      },
+      "implementation": {
+        "label": "criteria.gw_05.implementation",
+        "yes": "monitoring",
+        "no": "yellow"
+      },
+      "monitoring": {
+        "label": "criteria.gw_05.monitoring",
+        "yes": "full",
+        "no": "yellow"
+      },
+      "full": {
+        "label": "criteria.gw_05.full",
+        "yes": "target",
+        "no": "lime"
+      },
+      "target": {
+        "label": "criteria.gw_05.target",
+        "yes": "green",
+        "no": "lime"
+      }
+    },
+    "outcomes": {
+      "orange": {
+        "rating": "0.25"
+      },
+      "red": {
+        "rating": "0"
+      },
+      "review": {
+        "review": "assessment.review_gap",
+        "allowManual": true
+      },
+      "yellow": {
+        "rating": "0.5"
+      },
+      "lime": {
+        "rating": "0.75"
+      },
+      "green": {
+        "rating": "1"
+      }
+    }
+  }
+]
