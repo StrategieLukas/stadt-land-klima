@@ -3,6 +3,8 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import dotenv from "dotenv";
 import pg from "pg";
+import { type Policy, PolicySchema } from "../tasks/shared/models.ts";
+import readYamlFile from "../tasks/shared/readYamlFile.ts";
 
 const { Pool } = pg;
 const currentDirectory = path.dirname(fileURLToPath(import.meta.url));
@@ -22,6 +24,11 @@ type PermissionRow = {
 
 type EffectivePermissionRow = PermissionRow & {
   accessor_name: string;
+  personal_role?: string | null;
+  app_access?: boolean;
+  ip_access?: unknown;
+  validation?: unknown;
+  presets?: unknown;
   enforce_tfa: boolean;
   admin_access: boolean;
 };
@@ -371,8 +378,44 @@ const reviewerUpdates = new Set([
   "status",
 ]);
 
-/** This role is allowed only through its MFA policy, never through an additional role or direct user grant. */
+const reviewedPolicies = new Map<string, Policy>();
+
+// Allow only the reviewed reverse combination. A direct attachment is not a
+// generic substitute for its role. Check the actual rule, including fields
+// and validation, before accepting any sensitive permission through a profile.
+function isPersonalLocalPermission(row: EffectivePermissionRow) {
+  if (
+    row.personal_role !== "ErfolgsprojekteRedaktion" ||
+    !["Lokalteam-Mitglied", "Lokalteam-Einladung-Mitglieder"].includes(row.policy_name) ||
+    row.admin_access !== false ||
+    row.app_access !== false ||
+    row.enforce_tfa !== false ||
+    row.ip_access !== null ||
+    !isAllowedSensitiveAccessor(row.collection, row.action, "LokalteamMitglied")
+  )
+    return false;
+  let policy = reviewedPolicies.get(row.policy_name);
+  if (!policy) {
+    policy = readYamlFile(path.join(currentDirectory, "../../policies", row.policy_name + ".yaml"), PolicySchema);
+    reviewedPolicies.set(row.policy_name, policy);
+  }
+  const expected = policy.permissions?.find(
+    ({ collection, action }) => collection === row.collection && action === row.action,
+  );
+  return (
+    policy.name === row.policy_name &&
+    !!expected?.fields?.length &&
+    !expected.fields.includes("*") &&
+    jsonEquals(fieldsToArray(row.fields).sort(), [...expected.fields].sort()) &&
+    jsonEquals(row.permissions, expected.permissions) &&
+    jsonEquals(row.validation, expected.validation) &&
+    jsonEquals(row.presets, expected.presets)
+  );
+}
+
+/** Compliance review requires its own MFA policy and role. */
 export function isAllowedSensitivePermission(row: EffectivePermissionRow): boolean {
+  if (row.accessor_name.startsWith("User:")) return isPersonalLocalPermission(row);
   if (!isAllowedSensitiveAccessor(row.collection, row.action, row.accessor_name)) return false;
   if (row.accessor_name !== "Compliance-Reviewer" && row.policy_name !== "Compliance-Reviewer") return true;
   if (
@@ -497,6 +540,11 @@ async function checkSensitiveAccess(pool: InstanceType<typeof Pool>, failures: s
         pol.name AS policy_name,
         pol.enforce_tfa,
         pol.admin_access,
+        pol.app_access,
+        pol.ip_access,
+        p.validation,
+        p.presets,
+        personal.name AS personal_role,
         CASE
           WHEN a."user" IS NOT NULL THEN CONCAT('User:', a."user"::text)
           WHEN a.role IS NULL THEN 'Public'
@@ -506,6 +554,8 @@ async function checkSensitiveAccess(pool: InstanceType<typeof Pool>, failures: s
       INNER JOIN directus_policies pol ON pol.id = p.policy
       INNER JOIN directus_access a ON a.policy = pol.id
       LEFT JOIN directus_roles r ON r.id = a.role
+      LEFT JOIN directus_users u ON u.id = a."user" AND a.role IS NULL
+      LEFT JOIN directus_roles personal ON personal.id = u.role
       WHERE p.collection = ANY($1)
       ORDER BY p.collection, p.action, accessor_name, pol.name, p.id
     `,

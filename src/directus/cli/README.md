@@ -21,6 +21,11 @@ for fresh/restored databases. The wrapper also links legacy editor records befor
 removing the duplicate email field. The raw `import:all` command does not include
 these application-specific steps.
 
+Complete imports validate the roles and policies together before applying the snapshot.
+Duplicate names anywhere in the corresponding YAML tree stop the import. Include
+the explicit Public role and its single Public policy with both `admin_access`
+and `app_access` set to `false`. A partial roles-only import can omit Public when orphan removal is disabled.
+
 Inside the container, inspect commands and defaults with:
 
 ```bash

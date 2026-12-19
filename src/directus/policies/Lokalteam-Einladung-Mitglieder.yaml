@@ -1,6 +1,6 @@
 name: Lokalteam-Einladung-Mitglieder
 icon: badge
-description: Die Fähigkeit, neue Mitglieder in ein Lokalteam einzuladen
+description: Nur die verifizierte Leitung kann Mitglieder ins eigene Lokalteam einladen.
 enforce_tfa: false
 admin_access: false
 app_access: false
@@ -12,6 +12,13 @@ permissions:
         - localteam_id:
             _in:
               - $CURRENT_USER.localteams.localteam_id
+        - localteam_id:
+            admin_id:
+              _and:
+                - id:
+                    _eq: $CURRENT_USER
+                - verified:
+                    _eq: true
     validation:
       _and:
         - localteam_id:

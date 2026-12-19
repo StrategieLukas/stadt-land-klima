@@ -134,3 +134,44 @@ test("consent readiness requires all components and one populated version per ag
   assert.equal((await check([], [])).length, 5);
   assert.equal((await check(components, [terms, terms, { ...privacy, populated: false }])).length, 2);
 });
+
+test("only reviewed personal local-team rules on editorial profiles pass the sensitive-access guard", () => {
+  for (const name of ["Lokalteam-Mitglied", "Lokalteam-Einladung-Mitglieder"]) {
+    const policy = parse(readFileSync(new URL("../../policies/" + name + ".yaml", import.meta.url), "utf8"));
+    for (const grant of policy.permissions) {
+      if (!["directus_users", "editors", "localteams"].includes(grant.collection)) continue;
+      const row = {
+        ...grant,
+        accessor_name: "User:fixture",
+        personal_role: "ErfolgsprojekteRedaktion",
+        policy_name: policy.name,
+        admin_access: false,
+        app_access: false,
+        enforce_tfa: false,
+        ip_access: null,
+        fields: grant.fields.join(","),
+      };
+      assert.ok(isAllowedSensitivePermission(row), name + " " + row.collection + " " + row.action);
+      for (const change of [
+        { personal_role: null },
+        { personal_role: "Frontend-Server" },
+        { personal_role: "WahlcheckAdmin" },
+        { personal_role: "Compliance-Reviewer" },
+        { accessor_name: "Public" },
+        { policy_name: "Read-Everything" },
+        { admin_access: true },
+        { app_access: true },
+        { enforce_tfa: true },
+        { ip_access: "10.0.0.1" },
+        { permissions: null },
+        { fields: "*" },
+        { fields: row.fields + ",token" },
+        { presets: { status: "active" } },
+        { validation: { unreviewed: true } },
+        { action: "delete" },
+        { collection: "directus_roles" },
+      ])
+        assert.equal(isAllowedSensitivePermission({ ...row, ...change }), false, JSON.stringify(change));
+    }
+  }
+});

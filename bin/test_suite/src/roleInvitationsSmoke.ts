@@ -153,12 +153,18 @@ try {
     action: "resend",
   });
   await expectStatus(operator.client, "POST", "/role-invitations/invite", 400, { ...body, role: me.role.id });
+  // Two deliveries above, then 17 editorial resends and one native invitation.
+  for (let i = 0; i < 17; i++) {
+    await operator.client.request("POST", "/erfolgsprojekte-users/invite", { body: { email, action: "resend" } });
+  }
+  await expectStatus(operator.client, "POST", "/users/invite", 429, { email: [email, email], role: editor.id });
+  await operator.client.request("POST", "/users/invite", { body: { email, role: editor.id } });
   await expectStatus(operator.client, "POST", "/role-invitations/invite", 429, {
     ...body,
     email: `${prefix}limited@example.org`,
   });
   assert.equal((await admin.readUsers<User>({ filter: { email: { _eq: `${prefix}limited@example.org` } } })).length, 0);
-  console.log("PASS duplicate and role-change refusal, explicit resend and persistent five-per-minute limit");
+  console.log("PASS duplicate and role-change refusal, explicit resend and shared 20-per-day administrator limit");
 
   await anon.request("POST", "/users/invite/accept", { body: { token, password } });
   await expectStatus(anon, "POST", "/users/invite/accept", 400, { token, password });
@@ -204,6 +210,14 @@ try {
   await expectStatus(planner.client, "POST", "/erfolgsprojekte-users/invite", 400, {
     email: legacyEmail,
     role: recruiter.id,
+    action: "resend",
+  });
+  for (let i = 1; i < 10; i++)
+    await planner.client.request("POST", "/erfolgsprojekte-users/invite", {
+      body: { email: legacyEmail, action: "resend" },
+    });
+  await expectStatus(planner.client, "POST", "/erfolgsprojekte-users/invite", 429, {
+    email: legacyEmail,
     action: "resend",
   });
   const restrictedPage = await browser.newPage({ locale: "de-DE" });

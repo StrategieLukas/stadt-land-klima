@@ -4,7 +4,6 @@ import { extensionError } from "../../../shared/securityLogger.ts";
 import {
   InvitationBodySchema,
   InvitationError,
-  invitationRateLimit,
   listInvitationRoles,
   sendRoleInvitation,
   type InvitationContext,
@@ -17,7 +16,7 @@ export default {
     router.post("/invite", async (req: Request & { accountability?: Accountability }, res: Response) => {
       res.setHeader("Cache-Control", "private, no-store");
       const actor = req.accountability;
-      if (!actor?.user) return res.status(401).json({ error: "Bitte melde dich an." });
+      if (!actor?.user || actor.share) return res.status(401).json({ error: "Bitte melde dich an." });
       try {
         if (!actor.admin) {
           if (!actor.role) return res.status(403).json({ error: "Keine Berechtigung, Redakteur:innen einzuladen." });
@@ -25,18 +24,17 @@ export default {
           if (sender?.name !== "Planungsteam")
             return res.status(403).json({ error: "Keine Berechtigung, Redakteur:innen einzuladen." });
         }
-        await invitationRateLimit(context.database, actor.user);
         const body = InvitationBodySchema.safeParse(req.body);
         if (!body.success) return res.status(400).json({ error: "Bitte prüfe E-Mail-Adresse, Namen und Aktion." });
         const scopedAccountability = { ...actor, admin: true };
         const roles = await listInvitationRoles(context, scopedAccountability);
         const role = roles.find((candidate) => candidate.name === "ErfolgsprojekteRedaktion");
         if (!role) throw new InvitationError(503, "Die Redaktionsrolle ist nicht verfügbar.");
-        const result = await sendRoleInvitation(context, scopedAccountability, role, body.data, true);
+        const result = await sendRoleInvitation(context, actor, role, body.data, true);
         return res.status(result.resent ? 200 : 201).json(result);
       } catch (error) {
         if (error instanceof InvitationError) {
-          if (error.status === 429) res.setHeader("Retry-After", "60");
+          if (error.retryAfter) res.setHeader("Retry-After", String(error.retryAfter));
           return res.status(error.status).json({ error: error.message });
         }
         extensionError(context.logger, "directus.role_invitation.failed", error);

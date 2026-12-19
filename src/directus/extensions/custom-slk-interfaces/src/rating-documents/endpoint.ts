@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Accountability, ApiExtensionContext } from "@directus/types";
 import type { Request, Response, Router } from "express";
 import { z } from "zod";
+import { authorizedLocalteams } from "../../../shared/localteamAccess.ts";
 import { consumeAccountQuota } from "../../../shared/accountQuota.ts";
 import { RATE_LIMIT_CONFIG } from "../../../../../frontend/server/utils/rateLimitConfig.ts";
 import { MAX_DOCUMENT_BYTES, MAX_DOCUMENTS } from "./document.ts";
@@ -27,7 +28,7 @@ async function allowed(database: Database, user: string, write: boolean) {
 
 // Never use the general asset library. Access follows current team membership
 // and is bound to the original team as well as the rating on every operation.
-async function teamFor(db: Database, rating: string, actor: Accountability, lock = false) {
+async function teamFor(db: Database, rating: string, actor: Accountability, access: "read" | "write" | "writeLocked") {
   const query = db("ratings_measures as r")
     .join("measures as m", "m.id", "r.measure_id")
     .join("measure_catalog as c", "c.id", "m.catalog_version")
@@ -40,14 +41,12 @@ async function teamFor(db: Database, rating: string, actor: Accountability, lock
     })
     .select("r.localteam_id as team");
   if (!actor.admin) {
-    query
-      .join("junction_directus_users_localteams as j", "j.localteam_id", "r.localteam_id")
-      .join("directus_users as u", "u.id", "j.directus_users_id")
-      .join("directus_roles as role", "role.id", "u.role")
-      .where({ "u.id": actor.user, "u.status": "active" })
-      .whereIn("role.name", ["LokalteamAdmin", "LokalteamMitglied"]);
+    query.whereIn(
+      "r.localteam_id",
+      authorizedLocalteams(db, actor, access === "read" ? "readDocuments" : "writeDocuments"),
+    );
   }
-  if (lock) query.forUpdate("r");
+  if (access === "writeLocked") query.forUpdate("r");
   const row = await query.first();
   return row?.team as string | undefined;
 }
@@ -68,7 +67,7 @@ async function receive(req: Request) {
 
 export default {
   id: "rating-documents",
-  handler(router: Router, { database }: ApiExtensionContext) {
+  handler(router: Router, { database, services, getSchema }: ApiExtensionContext) {
     async function handle(req: PersonalRequest, res: Response) {
       res.set({
         "Cache-Control": "private, no-store",
@@ -79,14 +78,29 @@ export default {
       const { rating, id } = req.params;
       const write = req.method === "POST" || req.method === "DELETE";
       const site = req.get("Sec-Fetch-Site");
-      if (!actor?.user || (site && site !== "same-origin") || req.get("X-SLK-Documents") !== "1")
+      if (!actor?.user || actor.share || (site && site !== "same-origin") || req.get("X-SLK-Documents") !== "1")
         return res.sendStatus(403);
       if (!z.uuid().safeParse(rating).success || (id !== undefined && !z.uuid().safeParse(id).success))
         return res.sendStatus(400);
       try {
         if (!(await allowed(database, actor.user, write))) return res.sendStatus(429);
-        const team = await teamFor(database, rating, actor);
+        const team = await teamFor(database, rating, actor, write ? "write" : "read");
         if (!team) return res.sendStatus(403);
+        if (!actor.admin) {
+          // Keep the private store subject to Directus item filters as well as
+          // the explicit team and document grants, including future restrictions.
+          const options = { schema: await getSchema(), knex: database, accountability: actor };
+          const ratings = new services.ItemsService("ratings_measures", options);
+          const visible = await ratings.readByQuery({ fields: ["id"], filter: { id: { _eq: rating } }, limit: 1 });
+          if (!visible.length) return res.sendStatus(403);
+          if (write) {
+            const permissions = await new services.PermissionsService(options).getItemPermissions(
+              "ratings_measures",
+              rating,
+            );
+            if (!permissions.update?.access) return res.sendStatus(403);
+          }
+        }
         if (!write) {
           const rows = database(table).where({ rating, team });
           if (!id)
@@ -100,7 +114,10 @@ export default {
           return res.send(Buffer.from(item.payload, "base64"));
         }
         if (req.method === "DELETE") {
-          const removed = await database(table).where({ id, rating, team }).delete();
+          const removed = await database.transaction(async (trx) => {
+            if ((await teamFor(trx, rating, actor, "writeLocked")) !== team) return 0;
+            return trx(table).where({ id, rating, team }).delete();
+          });
           return res.sendStatus(removed ? 204 : 404);
         }
         if (!req.is("application/pdf") || req.get("Content-Encoding")) return res.sendStatus(415);
@@ -110,7 +127,7 @@ export default {
         const file = await receive(req);
         if (!file) return res.sendStatus(400);
         const row = await database.transaction(async (trx) => {
-          if ((await teamFor(trx, rating, actor, true)) !== team) return null;
+          if ((await teamFor(trx, rating, actor, "writeLocked")) !== team) return null;
           const count = await trx(table).where({ rating }).count({ n: "id" }).first();
           if (Number(count?.n) >= MAX_DOCUMENTS) return null;
           const [item] = await trx(table)

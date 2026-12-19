@@ -48,6 +48,49 @@ export async function assertRatingDocuments(browser: Browser, fixture: TestFixtu
     const otherHeaders = { ...headers, Authorization: "Bearer " + token };
     for (const method of ["GET", "DELETE"])
       assert.equal((await fetch(fileUrl, { headers: otherHeaders, method })).status, 403);
+    const owner = fixture.localteamAdmin;
+    const ownerToken = await owner.client.login(owner.email, owner.password);
+    const inherited = await fetch(fileUrl, { headers: { ...headers, Authorization: "Bearer " + ownerToken } });
+    assert.equal(inherited.status, 200, "Team administrators retain inherited document access");
+    assert.deepEqual(Buffer.from(await inherited.arrayBuffer()), file);
+    const editor = await fixture.createMemberForTeam(fixture.localteam.id, "evidence", "ErfolgsprojekteRedaktion");
+    const editorToken = await editor.client.login(editor.email, editor.password);
+    const document = (method: string) =>
+      fetch(fileUrl, { method, headers: { ...headers, Authorization: "Bearer " + editorToken } });
+    assert.equal((await document("GET")).status, 403, "The team link grants no access by itself");
+    const revokeMembership = await fixture.grantProfilePolicy(editor, "Lokalteam-Mitglied");
+    assert.equal((await document("GET")).status, 403, "Roster permission cannot read private documents");
+    const revokeRatings = await fixture.grantProfilePolicy(editor, "Lokalteam-Bewertung");
+    const allowed = await document("GET");
+    assert.equal(allowed.status, 200);
+    assert.deepEqual(Buffer.from(await allowed.arrayBuffer()), file);
+    const upload = await fetch(url, {
+      method: "POST",
+      body: file,
+      headers: {
+        ...headers,
+        Authorization: "Bearer " + editorToken,
+        "Content-Type": "application/pdf",
+        "X-SLK-Citation": encodeURIComponent(
+          JSON.stringify({ title: "Profile evidence", document_date: null, locator: null }),
+        ),
+      },
+    });
+    assert.equal(upload.status, 201, "Rating editors can attach evidence");
+    const extra = await upload.json();
+    assert.equal(
+      (
+        await fetch(url + "/" + extra.data.id, {
+          method: "DELETE",
+          headers: { ...headers, Authorization: "Bearer " + editorToken },
+        })
+      ).status,
+      204,
+    );
+    await revokeRatings();
+    for (const method of ["GET", "DELETE"])
+      assert.equal((await document(method)).status, 403, "The old token must lose document access immediately");
+    await revokeMembership();
     await assert.rejects(member.client.readItem("rating_documents", data.id, ["payload"]), /403/);
     const request = page.waitForResponse((response) => response.url() === fileUrl);
     const download = page.waitForEvent("download");

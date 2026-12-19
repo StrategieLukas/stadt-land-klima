@@ -7,7 +7,7 @@ export async function consumeAccountQuota(
   trx: ApiExtensionContext["database"],
   user: string,
   limits: string[],
-  table: "newsletter_requests" | "rating_document_requests" = "newsletter_requests",
+  table: "newsletter_requests" | "rating_document_requests" | "role_invitation_requests" = "newsletter_requests",
 ) {
   const clock = (await trx.raw("SELECT clock_timestamp() AS now")) as { rows: { now: Date }[] };
   const now = clock.rows[0]!.now;

@@ -61,6 +61,31 @@ policies are compatibility/deployment state, not templates for new access.
 | Recruiter, WahlcheckAdmin               | Named editorial responsibilities defined by their checked policies.                                                                                                                                                                                     |
 | API and remaining roles                 | Keep the exact checked allowlists in `src/directus/{roles,policies}`; do not infer administrator access from a role label.                                                                                                                              |
 
+An account may have zero or one local team. Each team retains its full roster.
+[Membership migration](src/directus/cli/migrateLocalteamMemberships.ts) preserves
+the existing Directus junction and its mail preference. It enforces uniqueness
+on complete links and prevents a conflicting administrator designation. Shared
+draft editing follows the author's current team. Publishing requires separate
+editorial permission.
+
+Role import and export use [both recipient fields](src/directus/cli/tasks/shared/roleAccess.ts)
+in `directus_access`. Public links have a null user and a null role. Individual
+grants stay out of role YAML. Duplicate names block synchronization. Complete
+imports require an explicit Public role with its single non-privileged public
+policy. See the [membership and profile guide](docs/MULTIPLE_ROLES.md)
+for rollout and revocation. Administrators assign additional duties in the
+existing user profile. The editorial policy includes deletion and organisation
+management. Only the two local primary roles and the editorial primary role
+are eligible for non-administrator team invitations and private rating documents.
+Each requires a current membership and the relevant local policies.
+An active, verified viewer with the local membership policy can read the names
+and email addresses of every active member of the same team, including its
+administrator. Teammate verification is irrelevant to this read permission.
+Studio invitations additionally require the team’s designated administrator
+and manual account verification. Public self-registration stays separate. The startup
+check accepts sensitive personal membership and invitation rules only for the
+editorial primary role and compares them with the checked-in policy definitions.
+
 Wahlcheck administration is split by the non-null boolean `is_localzero` on
 `elections` and `directus_users` (default `false`, meaning SLK). Administrators
 assign the user flag; personal profile updates cannot change it. The
@@ -95,7 +120,11 @@ Native Insights metric/chart query callbacks use GraphQL, which Caddy intentiona
 blocks on both CMS origins. Maintained Allgemein/Maßnahmen panels therefore use
 `slk-rest-metric` / `slk-rest-pie-chart` from the community-activity bundle. These
 reuse native query builders, options and renderers with the current CMS user's
-REST authority; no service credentials or new server endpoint are involved.
+REST authority. The editorial count uses a fixed, rate-limited
+[aggregate](src/directus/extensions/community-activity/src/endpoint/editorCount.ts)
+for administrators and authorized planning staff. It counts each account with
+the editorial policy once without granting planning staff read access to policy
+assignments. The local count uses distinct users with a team link.
 Requests are serialized to respect gateway budgets, stale queries are cancelled,
 and failed reads show an error/retry rather than a false zero. Dashboard variables
 remain resolved by Directus. Native dashboard refresh/auto-refresh is retained
@@ -109,7 +138,13 @@ same role; never reassign an active, suspended, archived or differently assigned
 account. Use Directus's native invitation URL and acceptance/password flow.
 The shared helper awaits mail because the pinned native generic sender does not;
 new account creation rolls back on send failure. Advisory locks prevent duplicate
-invites. Persistent rate limits are shared across both invitation interfaces.
+invites. The [sender quota](src/directus/extensions/shared/invitationQuota.ts)
+counts each recipient and resend across Studio, editorial, role and native
+invitations. Effective site administrators get 20 slots in a rolling 24 hours.
+Other authorized senders get 10 in a rolling seven days. Role changes preserve
+the sender history. Native and local Studio sends reserve slots before delivery
+because a later failure can occur after mail leaves the server. Public
+self-registration has its own limits.
 Local-team invitations share their implementation between Directus Studio and
 website registration. See [the registration specification](docs/LOCALTEAM_REGISTRATION.md).
 The pinned mail flow operation is source-hash patched to await `MailService.send`
