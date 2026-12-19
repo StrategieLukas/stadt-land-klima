@@ -190,6 +190,55 @@ test("rating dialogue scopes the tree by catalogue and measure, and prefills Bav
   assert.equal(changed.rating, null);
 });
 
+test("conditional visibility keeps hidden checks in the draft and numbers only the displayed questions", () => {
+  const tree = treeFor("IWK_11", "v1.0")!;
+  const bavaria = evaluate(tree, {}, { state: "Bayern" });
+  assert.deepEqual(
+    bavaria.visiblePath.map((step) => step.id),
+    ["jurisdiction"],
+  );
+
+  const outside = evaluate(tree, { adopted: true, active: false }, { state: "Baden-Württemberg" });
+  assert.deepEqual(
+    outside.path.map((step) => step.id),
+    ["jurisdiction", "adopted", "active"],
+  );
+  assert.deepEqual(
+    outside.visiblePath.map((step) => step.id),
+    ["adopted", "active"],
+  );
+  assert.equal(outside.rating, "0.25");
+  const missing = evaluate(tree, {}, { state: null });
+  assert.deepEqual(missing.visiblePath, []);
+  assert.equal(missing.review, "packaging_tax.unknown");
+
+  const offices = structuredClone(treeFor("KV_08", "v1.0")!);
+  const size = offices.questions.size;
+  assert.ok(size.fact === "population");
+  const run = (population: number | null) => evaluate(offices, { senior: false }, { state: null, population });
+  for (const population of [10_000, 20_000, 30_000, null]) {
+    const result = run(population);
+    assert.deepEqual(result.visiblePath, result.path);
+  }
+  size.visibleWhen = "no";
+  assert.deepEqual(
+    run(30_000).visiblePath.map((step) => step.id),
+    ["senior", "size", "large"],
+  );
+  assert.deepEqual(
+    run(10_000).visiblePath.map((step) => step.id),
+    ["senior", "small"],
+  );
+  assert.deepEqual(
+    run(null).visiblePath.map((step) => step.id),
+    ["senior", "check"],
+  );
+  assert.deepEqual(
+    run(20_000).visiblePath.map((step) => step.id),
+    ["senior"],
+  );
+});
+
 test("packaging tax waits for the next answer and scores all 128 complete v1.0 combinations", () => {
   const tree = treeFor("IWK_11", "v1.0")!;
   const weights = { revenue: 3, materials: 2, events: 2, support: 2, drinks: 2, food: 2, cutlery: 1 };

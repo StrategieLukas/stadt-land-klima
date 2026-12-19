@@ -9,8 +9,9 @@ import transport from "./trees/transport.json";
 export type Facts = { state: string | null; population?: number | null };
 type Question = { label: string; yes: string; no: string; points?: number } & (
   | { fact?: undefined }
-  | { fact: "state"; equals: string; missing: string }
-  | { fact: "population"; below: number; equal: string; missing: string }
+  | ({ missing: string; visibleWhen?: "yes" | "no" } & (
+      { fact: "state"; equals: string } | { fact: "population"; below: number; equal: string }
+    ))
 );
 type Exclusion = { reason: string; law?: string; url?: string };
 type Outcome =
@@ -85,22 +86,23 @@ const states = new Set([
 ]);
 
 export type Answers = Record<string, boolean>;
-export type Step = Question & { id: string; automatic?: string | number | null };
+export type Step = Question & { id: string; automatic?: string | number | null; hidden?: boolean };
 
 function automaticStep(question: Question & { fact: keyof Facts }, facts: Facts) {
+  const decide = (value: string | number, matches: boolean) => {
+    const branch = matches ? "yes" : "no";
+    return { value, next: question[branch], branch };
+  };
   if (question.fact === "state") {
-    const state = facts.state && states.has(facts.state) ? facts.state : null;
-    return {
-      value: state,
-      next: !state ? question.missing : state === question.equals ? question.yes : question.no,
-    };
+    const state = facts.state;
+    if (!state || !states.has(state)) return { value: null, next: question.missing, branch: "missing" };
+    return decide(state, state === question.equals);
   }
   const count = facts.population;
-  if (!count || !Number.isSafeInteger(count) || count < 0) return { value: null, next: question.missing };
-  return {
-    value: count,
-    next: count === question.below ? question.equal : count < question.below ? question.yes : question.no,
-  };
+  if (!count || !Number.isSafeInteger(count) || count < 0)
+    return { value: null, next: question.missing, branch: "missing" };
+  if (count === question.below) return { value: count, next: question.equal, branch: "equal" };
+  return decide(count, count < question.below);
 }
 
 // Replay from the root on every edit. Only the reachable prefix belongs to this
@@ -121,8 +123,9 @@ export function evaluate(tree: Tree, input: Answers, facts: Facts) {
     if (Object.hasOwn(tree.questions, id)) {
       const question = tree.questions[id];
       if (question.fact) {
-        const { value, next } = automaticStep(question, facts);
-        path.push({ ...question, id, automatic: value });
+        const { value, next, branch } = automaticStep(question, facts);
+        const hidden = question.visibleWhen !== undefined && question.visibleWhen !== branch;
+        path.push({ ...question, id, automatic: value, hidden });
         id = next;
         continue;
       }
@@ -150,5 +153,7 @@ export function evaluate(tree: Tree, input: Answers, facts: Facts) {
     else throw new Error("Unknown decision rating");
     break;
   }
-  return { answers, path, points, rating, review, allowManual, exclusion };
+  // Drafts keep the full path, including any checks omitted from the numbered dialogue.
+  const visiblePath = path.filter((step) => !step.hidden);
+  return { answers, path, visiblePath, points, rating, review, allowManual, exclusion };
 }

@@ -37,6 +37,8 @@ The four direct selections each classify a single statistic or ratio. EN_02 also
 
 1. Add the measure to its sector JSON. Set `catalogue`, `measure`, `version` and the starting question ID in `start`. Add translated labels to the Directus YAML for German, English and Italian. Regenerate the shared translation keys.
 2. Each question defines a label and destinations for yes and no. Optional points count once for yes. An automatic state question tests `equals`. Population questions use `below` and a separate `equal` destination. Both specify a `missing` branch. The current municipality supplies these facts on every replay.
+   - Automatic steps are visible by default. Set `"visibleWhen": "yes"` or `"visibleWhen": "no"` to show the step only on the matching branch. Missing values and exact boundary cases match neither branch. Review and exclusion messages still appear independently.
+   - The editor numbers visible questions consecutively. Autosave retains every evaluated step. For IWK_11, only Bavarian municipalities see the state check. Elsewhere the adoption question appears first. No tree version change is needed for display-only changes.
 3. Outcomes specify a rating, an exclusion reason, a review message with optional manual selection, or descending score bands ending in zero. Each band routes to another node. Keep every path finite. Cover each level, exception and threshold in [municipalityUx.test.ts](../../../bin/test_suite/src/municipalityUx.test.ts).
 4. Bump the tree version for changes to the meaning of recorded answers or results. The existing packaging tax answers retain their original meaning. The automatic state check replays before them. Future catalogue text changes require explicit review of these bundled rules.
 

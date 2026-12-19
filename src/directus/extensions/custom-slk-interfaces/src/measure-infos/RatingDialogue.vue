@@ -22,7 +22,7 @@
             <v-icon name="restart_alt" small />{{ $t("assessment.reset") }}
           </button>
         </div>
-        <div v-for="(step, index) in result.path" :key="step.id" class="step" :data-question="step.id">
+        <div v-for="(step, index) in result.visiblePath" :key="step.id" class="step" :data-question="step.id">
           <span class="number">{{ index + 1 }}</span>
           <span :id="uid + step.id"
             >{{ $t(step.label) }} <b v-if="step.points" class="weight">+{{ step.points }}</b></span

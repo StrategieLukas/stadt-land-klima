@@ -7,6 +7,7 @@
     "jurisdiction": {
       "fact": "state",
       "equals": "Bayern",
+      "visibleWhen": "yes",
       "label": "packaging_tax.jurisdiction",
       "yes": "excluded",
       "no": "adopted",
