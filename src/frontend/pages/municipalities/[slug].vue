@@ -407,6 +407,7 @@ const slzAreaLookup = useAsyncData(`slz-area-${slug}`, async () => {
         state: stateArea?.name ?? data.state ?? null,
         ars: data.ars ?? slug!,
         population: data.data_products?.population_data?.population ?? data.population ?? null,
+        isMunicipality: data.is_reasonable_for_municipal_rating ?? data.isReasonableForMunicipalRating ?? false,
         geo_center: parseGeoCenter(data.geo_center),
       };
     }
@@ -431,7 +432,7 @@ const unratedMunicipality = computed<Municipality | null>(() => {
     ars: area.ars,
     state: area.state,
     population: area.population,
-    size_class: municipalitySize(area.population),
+    size_class: area.isMunicipality ? municipalitySize(area.population) : null,
     geolocation: area.geo_center ? { type: "Point", coordinates: [area.geo_center.lon, area.geo_center.lat] } : null,
   };
 });
