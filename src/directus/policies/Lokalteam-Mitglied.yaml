@@ -30,9 +30,35 @@ permissions:
     action: read
     permissions:
       _and:
-        - role:
-            name:
-              _eq: LokalteamMitglied
+        - _or:
+            - _and:
+                - role:
+                    name:
+                      _eq: LokalteamMitglied
+                - status:
+                    _in:
+                      - active
+                      - invited
+            - _and:
+                - role:
+                    name:
+                      _eq: ErfolgsprojekteRedaktion
+                - status:
+                    _eq: active
+                # Directus 11.17.4 can skip a compound _some filter here.
+                # Match all conditions on the target user's own assignment.
+                - policies:
+                    _and:
+                      - policy:
+                          name:
+                            _eq: Lokalteam-Mitglied
+                      - role:
+                          _null: true
+                      - user:
+                          _nnull: true
+                      - policy:
+                          admin_access:
+                            _eq: false
         - localteams:
             localteam_id:
               _in:

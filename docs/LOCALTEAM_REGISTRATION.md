@@ -9,6 +9,10 @@ The canonical public entry point is `/register_localteam`. Links from municipali
 
 Both actions ask for a first name, last name and email address. An optional phone number uses international format, for example `+4915112345678`. The user account holds these details. The Teammitglieder record holds the account and localteam references, the organisation and the internal comment, along with system metadata. Directus Studio uses a temporary invitation email input and resolves the displayed email from the referenced user.
 
+## Invitations in Studio
+
+The designated administrator must be an active, verified member of that team with the membership and invitation policies. Founders start unverified. An SLK administrator must verify them before they can invite colleagues. An editorial account with personal policies follows the same rule. Website visitors can still join through the public registration form.
+
 ## Email
 
 - A successful join or founding sends a signup notice to `info@stadt-land-klima.de`.
@@ -17,6 +21,8 @@ Both actions ask for a first name, last name and email address. An optional phon
 
 ## Server and schema
 
+Each user can have one local team or none. Each team can have many members. A designated administrator can only hold membership in the team they administer. The [migration and recovery procedure](MULTIPLE_ROLES.md#rollout-and-recovery) preserves existing links and stops on conflicting assignments or mail preferences.
+
 `GET /api/register-check` returns the team-existence flag and current rating summary without user identifiers. `POST /api/register-municipality` validates the request, checks both abuse challenges and limits writes to five requests per minute per IP. It calls the administrator-only `POST /localteam-registration` Directus endpoint. The browser never supplies a team or role ID. The server selects the team from the ARS, checks a trusted name for older municipality records without ARS, and rechecks the requested action before writing. A stale selection asks the visitor to refresh the choice. An existing account is left as-is. Creation uses an ARS lock and a database transaction so competing submissions cannot both found a team for the same municipality.
 
 Build the Directus application image and run `./bin/slk cms import --env development` when validating the feature locally. The importer adds the replacement field before the data backfill. Legacy editor rows link to an unambiguous account with the same team membership. Unmatched records keep their organisation and comment with an empty user reference. The migration removes the old copy from editor revisions. The schema import removes the old email column and deactivates the former editor flows. Development sends mail to its local logging transport.
@@ -24,5 +30,5 @@ Build the Directus application image and run `./bin/slk cms import --env develop
 ## Regression coverage
 
 - **REG** exercises the municipality selector, both signup actions, roles, membership records, optional phone and notification consent, stale selection, duplicate email, simultaneous founding. It also checks preview URLs and rating states.
-- **USR** exercises the Directus Studio invitation screen, the shared invitation path, the user relation and the team permission boundary.
+- **USR** exercises the Directus Studio invitation screen, the shared invitation path, the user relation, rejection of duplicate and cross-team assignments, and the team permission boundary.
 - **P6** checks input, CAPTCHA and rate-limit failures, conflict responses and signup mail status. Run with the readiness profile. SMTP message inspection runs when the development test suite has a `TEST_MAILPIT_URL` capture endpoint.

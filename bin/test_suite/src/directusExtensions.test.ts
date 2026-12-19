@@ -706,7 +706,12 @@ test("REST Insights panels preserve query permissions, variables, refresh and ex
       },
     },
   );
-  const attrs = { collection: "directus_users", dashboard: "dashboard-1", filter: { status: { _eq: "active" } } };
+  const attrs = {
+    collection: "directus_users",
+    editorialCount: false,
+    dashboard: "dashboard-1",
+    filter: { status: { _eq: "active" } },
+  };
   const render = createRestPanel("metric").component.setup({}, { attrs });
   const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
   mounted.forEach((callback) => callback());
@@ -729,6 +734,11 @@ test("REST Insights panels preserve query permissions, variables, refresh and ex
   onAction({ name: "refresh", args: ["dashboard-1"], after: (callback) => callback() });
   await tick();
   assert.equal(render().children[0]?.type, "native-metric", "Native refresh retries a failed read");
+  attrs.editorialCount = true;
+  updated.forEach((callback) => callback());
+  await tick();
+  assert.equal(requests.at(-1)?.path, "/community-activity/editor-count");
+  assert.equal(requests.at(-1)?.params, undefined, "No arbitrary filters on personal assignments");
   unmounted.forEach((callback) => callback());
   assert.equal(unsubscribed, true);
   assert.equal(requests.at(-1)?.signal.aborted, true);

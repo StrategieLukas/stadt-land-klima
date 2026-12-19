@@ -18,14 +18,9 @@ panels:
       function: countDistinct
       field: id
       filter:
-        _and:
-          - _or:
-              - role:
-                  name:
-                    _contains: Localteam
-              - role:
-                  name:
-                    _contains: Lokalteam
+        localteams:
+          localteam_id:
+            _nnull: true
   - name: "# Redaktions-Nutzer"
     icon: null
     color: null
@@ -38,11 +33,7 @@ panels:
     height: 5
     options:
       collection: directus_users
-      filter:
-        _and:
-          - role:
-              name:
-                _eq: ErfolgsprojekteRedaktion
+      editorialCount: true
       function: countDistinct
       field: id
   - name: "# Admins"

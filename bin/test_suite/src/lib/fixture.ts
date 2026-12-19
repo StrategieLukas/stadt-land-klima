@@ -201,10 +201,51 @@ export class TestFixture {
     return client;
   }
 
-  private async addUserToLocalteam(userId: string): Promise<void> {
+  async createMemberForTeam(
+    teamId: string,
+    label: string,
+    roleName: "LokalteamMitglied" | "ErfolgsprojekteRedaktion" = "LokalteamMitglied",
+  ): Promise<FixtureUser> {
+    const member = await this.createUser(
+      `automated-localteam-${label}-${this.config.runId}@stadt-land-klima.de`,
+      this.memberPassword,
+      roleName,
+      false,
+    );
+    await this.addUserToLocalteam(member.id, teamId);
+    await this.acceptCurrentAgreements([member.id]);
+    member.client = await this.authenticatedClient(member.email, member.password);
+    return member;
+  }
+
+  // Exercise the same nested policy links as the Directus profile. Never
+  // replace the full list, even for disposable accounts.
+  async grantProfilePolicy(user: FixtureUser, name: string) {
+    const matches = await this.admin.request<{ id: string }[]>("GET", "/policies", {
+      query: { fields: "id", filter: JSON.stringify({ name: { _eq: name } }) },
+    });
+    const policy = matches[0]?.id;
+    assert(policy && matches.length === 1, "Missing or ambiguous policy " + name);
+    const change = { policies: { create: [{ policy }] } };
+    await this.admin.updateUser(user.id, change);
+    const profile = await this.admin.request<{ role: { name: string }; policies: { id: string; policy: string }[] }>(
+      "GET",
+      "/users/" + user.id,
+      {
+        query: { fields: "role.name,policies.id,policies.policy" },
+      },
+    );
+    assert(profile.role.name === user.roleName, "A personal policy must preserve the primary role");
+    const links = profile.policies.filter((link) => link.policy === policy);
+    const id = links[0]?.id;
+    assert(id && links.length === 1, "Expected one personal grant for " + name);
+    return () => this.admin.updateUser(user.id, { policies: { delete: [id] } });
+  }
+
+  private async addUserToLocalteam(userId: string, teamId = this.localteam.id): Promise<void> {
     await this.admin.createItem("junction_directus_users_localteams", {
       directus_users_id: userId,
-      localteam_id: this.localteam.id,
+      localteam_id: teamId,
     });
   }
 

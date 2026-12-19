@@ -11,6 +11,7 @@ import type { ZodType } from "zod";
 import { provisionServiceUsers } from "./provisionServiceUsers.ts";
 import { provisionTranslationWorker } from "../provisionTranslationWorker.ts";
 import {
+  AccessResponseSchema,
   DashboardSchema,
   FlowSchema,
   PolicySchema,
@@ -462,6 +463,8 @@ test("complete export preserves portable configuration while stripping settings 
       relations: [],
     },
     "/policies": [
+      { id: "public", name: "Public", permissions: [] },
+      { id: "personal", name: "Personal", permissions: [] },
       {
         id: "policy-1",
         name: "Editor",
@@ -483,7 +486,11 @@ test("complete export preserves portable configuration while stripping settings 
       { id: "role-1", name: "Contributor", parent: null },
       { id: "role-2", name: "Editor", parent: "role-1" },
     ],
-    "/access": [{ role: "role-1", policy: "policy-1" }],
+    "/access": [
+      { id: "a", role: "role-1", user: null, policy: "policy-1" },
+      { id: "b", role: null, user: null, policy: { id: "public" } },
+      { id: "c", role: null, user: { id: "person" }, policy: "personal" },
+    ],
     "/flows": [{ id: "flow-1", name: "Flow", operation: "op-1", operations: ["op-1"] }],
     "/operations": [
       {
@@ -527,6 +534,9 @@ test("complete export preserves portable configuration while stripping settings 
     "repeated exports must work with existing destination directories: " + repeated.output,
   );
   const roles = join(dest, "roles");
+  const publicRole = RecordSchema.parse(parse(readFileSync(join(roles, "public.yaml"), "utf8")));
+  assert.deepEqual(publicRole.policies, ["Public"]);
+  assert.equal(requests.find((call) => call.path === "/access")?.url.searchParams.get("filter[user][_null]"), "true");
   const contributor = RecordSchema.parse(parse(readFileSync(join(roles, "Contributor.yaml"), "utf8")));
   assert.deepEqual(contributor.policies, ["Editor"]);
   assert.deepEqual(contributor.children, ["Editor"]);
@@ -541,6 +551,124 @@ test("complete export preserves portable configuration while stripping settings 
     assert.ok(readdirSync(join(dest, name)).length > 0, name);
 });
 
+test("access targets must be explicit, unambiguous and addressable", () => {
+  for (const row of [
+    { id: "a", role: null },
+    { id: "b", user: null },
+    { id: "c", role: "role-1", user: "person" },
+    { id: "d", role: null, user: "" },
+    { role: null, user: null },
+  ]) {
+    assert.equal(AccessResponseSchema.safeParse({ data: [{ ...row, policy: "p" }] }).success, false);
+  }
+});
+
+test("Public import scopes both targets and ignores personal and named links even on an unfiltered response", async () => {
+  const source = folder("public-only");
+  writeFileSync(join(source, "public.yaml"), stringify({ name: "Public", policies: ["Public"] }));
+  const links = [
+    { id: "private", role: null, user: "person", policy: "duty" },
+    { id: "same", role: null, user: "person", policy: "published" },
+    { id: "named", role: { id: "role-1" }, user: null, policy: "duty" },
+    { id: "retired", role: null, user: null, policy: "old" },
+  ];
+  reset((call) => {
+    if (call.path === "/policies") return { data: [{ id: "published", name: "Public" }] };
+    if (call.path === "/access" && call.method === "GET") return { data: links };
+    return { data: [] };
+  });
+  const result = await command("import:roles", source, "--force");
+  assert.equal(result.code, 0, result.output);
+  const query = requests.find((call) => call.path === "/access")?.url.searchParams;
+  assert.equal(query?.get("filter[role][_null]"), "true");
+  assert.equal(query?.get("filter[user][_null]"), "true");
+  assert.equal(query?.get("fields"), "id,role,user,policy");
+  assert.deepEqual(
+    requests.filter((c) => c.path.startsWith("/access") && c.method !== "GET").map((c) => [c.method, c.path, c.body]),
+    [
+      ["POST", "/access", { role: null, policy: "published" }],
+      ["DELETE", "/access/retired", {}],
+    ],
+  );
+});
+
+test("role export never synthesizes public access from a personal grant or a reserved role filename", async () => {
+  const dest = folder("export-personal");
+  const roles: { id: string; name: string }[] = [];
+  const access: { id: string; role: null; user: string | null; policy: string }[] = [
+    { id: "a", role: null, user: "person", policy: "duty" },
+  ];
+  reset((call) => ({
+    data: call.path === "/policies" ? [{ id: "duty", name: "Duty" }] : call.path === "/access" ? access : roles,
+  }));
+  const exported = await command("export:roles", dest, "--force");
+  assert.equal(exported.code, 0, exported.output);
+  assert.deepEqual(readdirSync(dest), []);
+  roles.push({ id: "role-1", name: "public" });
+  assert.notEqual((await command("export:roles", dest, "--force")).code, 0);
+  roles.pop();
+  access.push({ id: "b", role: null, user: null, policy: "duty" });
+  assert.notEqual((await command("export:roles", dest, "--force")).code, 0);
+  assert.deepEqual(readdirSync(dest), []);
+});
+
+test("all role import paths refuse a contaminated Public definition before writing", async () => {
+  const src = folder("contaminated");
+  const roles = join(src, "roles");
+  mkdirSync(roles);
+  writeFileSync(join(roles, "public.yaml"), stringify({ name: "Public", policies: ["Public", "Duty"] }));
+  reset(() => ({ data: [] }));
+  for (const task of ["import:roles", "import:roles-and-policies", "import:all"]) {
+    const result = await command(task, task === "import:roles" ? roles : src, "--force");
+    assert.notEqual(result.code, 0);
+    assert.match(result.output, /Unexpected Public role policies/);
+  }
+  assert.ok(requests.every((call) => call.method === "GET" || call.path === "/utils/cache/clear"));
+});
+
+test("ambiguous Public policy IDs cannot be exported or assigned by name", async () => {
+  const src = folder("ambiguous-public-policy");
+  writeFileSync(join(src, "public.yaml"), stringify({ name: "Public", policies: ["Public"] }));
+  reset((call) => ({
+    data:
+      call.path === "/policies"
+        ? [
+            { id: "p", name: "Public" },
+            { id: "private", name: "Public" },
+          ]
+        : [],
+  }));
+  for (const task of ["import:roles", "export:roles"]) {
+    const result = await command(task, src, "--force");
+    assert.notEqual(result.code, 0);
+    assert.match(result.output, /Duplicate Directus policy names/);
+  }
+  assert.ok(requests.every((call) => call.path !== "/access"));
+});
+
+test("orphan removal refuses to cascade through a personal grant before replacing policy permissions", async () => {
+  const src = folder("orphaned-user-policy");
+  writeFileSync(join(src, "public.yaml"), stringify({ name: "Public" }));
+  reset((call) => {
+    if (call.path === "/policies")
+      return {
+        data: [
+          { id: "p", name: "Public" },
+          { id: "private", name: "Duty" },
+        ],
+      };
+    if (call.path === "/access") {
+      assert.equal(call.url.searchParams.get("filter[user][_nnull]"), "true");
+      return { data: [{ id: "a", user: "person", role: null, policy: "private" }] };
+    }
+    return { data: [] };
+  });
+  const result = await command("import:policies", src, "--force", "--remove-orphans");
+  assert.notEqual(result.code, 0);
+  assert.match(result.output, /assigned directly to a user/);
+  assert.ok(requests.every((call) => call.method === "GET" || call.path === "/utils/cache/clear"));
+});
+
 test("role imports reject unresolved policies and HTTP failures instead of losing existing assignments", async () => {
   const source = folder("roles");
   writeFileSync(join(source, "role.yaml"), stringify({ name: "Contributor", policies: ["Editor"] }));
@@ -552,7 +680,8 @@ test("role imports reject unresolved policies and HTTP failures instead of losin
   reset((call) => {
     if (call.path === "/roles") return { data: [{ id: "role-1", name: "Contributor" }] };
     if (call.path === "/policies") return { data: [{ id: "policy-1", name: "Editor" }] };
-    if (call.method === "GET" && call.path === "/access") return { data: [{ id: "old", policy: "old-policy" }] };
+    if (call.method === "GET" && call.path === "/access")
+      return { data: [{ id: "old", role: "role-1", user: null, policy: "old-policy" }] };
     return { status: 500, errors: [{ message: "fixture attachment failed" }] };
   });
   assert.notEqual((await command("import:roles", source, "--force")).code, 0);
@@ -676,7 +805,8 @@ test("role attachment synchronization persists exact policies and never updates 
   reset((call) => {
     if (call.path === "/roles") return { data: [{ id: "role-1", name: "Contributor" }] };
     if (call.path === "/policies") return { data: [{ id: "policy-1", name: "Editor" }] };
-    if (call.method === "GET" && call.path === "/access") return { data: [{ id: "old", policy: "old-policy" }] };
+    if (call.method === "GET" && call.path === "/access")
+      return { data: [{ id: "old", role: "role-1", user: null, policy: "old-policy" }] };
     if (call.method === "POST" && call.path === "/access") {
       assert.deepEqual(call.body, { role: "role-1", policy: "policy-1" });
       return { data: { id: "new" } };

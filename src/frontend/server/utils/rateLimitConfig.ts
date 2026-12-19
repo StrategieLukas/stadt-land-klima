@@ -32,6 +32,7 @@ export const RATE_LIMIT_CONFIG: Record<string, RateLimitPreset> = {
   "newsletter-status": { max: 10, windowSeconds: 60 },
   "newsletter-manage": { max: 5, windowSeconds: 60 },
   "newsletter-confirmation": { max: 1, windowSeconds: 60 },
+  "dashboard-editor-count": { max: 10, windowSeconds: 60 },
   "role-invitation": { max: 5, windowSeconds: 60 },
   "role-invitation-roles": { max: 10, windowSeconds: 60 },
   "content-translation-control": { max: 5, windowSeconds: 60 },
