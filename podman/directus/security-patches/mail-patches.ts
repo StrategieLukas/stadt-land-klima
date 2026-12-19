@@ -5,9 +5,9 @@ export const mailPatches: { file: string; sha256: string; replacements: [string,
     sha256: "a3e3b645ccc59ed970b00eb4f18bf013083dc437e9628994a2916793bd5e5ede",
     replacements: [
       [
-        "\treturn transporter;\n}",
-        `  // Evaluate once on the shared transport, after all Directus email filters.
-  // Both staging and production use the production build profile.
+        '\tconst transportName = env["EMAIL_TRANSPORT"].toLowerCase();',
+        `  // Validate before Directus caches a transport. Both staging and production
+  // use the production build profile.
   let live = false;
   try {
     const site = new URL(process.env.PUBLIC_URL);
@@ -17,10 +17,17 @@ export const mailPatches: { file: string; sha256: string; replacements: [string,
       ["https://stadt-land-klima.de", "https://www.stadt-land-klima.de"].includes(site.origin);
   } catch { /* Missing or malformed site identity stays simulated. */ }
 
-  if (!live) {
-    const sink = "accounts+staging@stadt-land-klima.de";
+  const sink = process.env.SMTP_SIMULATED_MAIL_ADDRESS;
+  if (!live && !require("zod").email().max(254).safeParse(sink).success)
+    throw new Error("SMTP_SIMULATED_MAIL_ADDRESS must be one mailbox");
+  const MailComposer = live ? null : require("nodemailer/lib/mail-composer");
+  const transportName = env["EMAIL_TRANSPORT"].toLowerCase();`,
+      ],
+      [
+        "\treturn transporter;\n}",
+        `  if (!live) {
     transporter.use("compile", (mail, next) => {
-      const { to, cc, bcc, subject, text, html, attachments } = mail.data;
+      const { from, sender, replyTo, to, cc, bcc, subject, text, html, attachments } = mail.data;
       // Preserve rejection of malformed address objects instead of reporting success.
       for (const field of [to, cc, bcc]) {
         if (field == null) continue;
@@ -29,15 +36,37 @@ export const mailPatches: { file: string; sha256: string; replacements: [string,
             return next(new Error("Invalid mail recipient"));
         }
       }
-      // Allow content only. Never merge caller headers, raw MIME, DSN, lists,
-      // provider options or an explicit envelope back into the routed message.
-      mail.data = {
-        from: env.EMAIL_FROM, to: sink, replyTo: sink,
-        envelope: { from: env.EMAIL_FROM, to: [sink] },
-        subject, text, html, attachments,
-        disableFileAccess: true, disableUrlAccess: true
-      };
-      next();
+      if (subject != null && typeof subject !== "string")
+        return next(new Error("Invalid mail subject"));
+
+      // Compose the post-filter message locally. Never accept raw MIME, arbitrary
+      // headers, an envelope or delivery options from the caller.
+      const safety = { disableFileAccess: true, disableUrlAccess: true };
+      const failed = () => next(new Error("Could not compose simulated email"));
+      try {
+        const original = new MailComposer({
+          from: from || env.EMAIL_FROM, sender, replyTo, to, cc, bcc,
+          subject, text, html, attachments, ...safety
+        }).compile();
+        // Preserve blind recipients only inside the private preview.
+        original.keepBcc = true;
+        original.build((error, content) => {
+          if (error) return failed();
+          mail.data = {
+            from: env.EMAIL_FROM, to: sink, replyTo: sink,
+            envelope: { from: env.EMAIL_FROM, to: [sink] },
+            subject,
+            text: "Dies ist eine Testmail aus der Staging-Umgebung.\\r\\nDie Originalnachricht findest du im Anhang.",
+            attachments: [{
+              filename: "original.eml", contentType: "message/rfc822", contentDisposition: "attachment", content
+            }],
+            ...safety
+          };
+          next();
+        });
+      } catch {
+        failed();
+      }
     });
     transporter.use("stream", (mail, next) => {
       const recipients = mail.message.getEnvelope().to;

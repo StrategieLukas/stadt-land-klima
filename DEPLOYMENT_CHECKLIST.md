@@ -86,7 +86,9 @@ background generation. If needed, rehearse/apply the restricted database-role cu
 Before releasing the [outbound email guard](README.md#outbound-email), confirm
 the private Directus setting `SMTP_SEND_MODE=simulated` on staging and
 `SMTP_SEND_MODE=live` for intended production delivery. Verify deployment identity,
-canonical CMS URL, restricted staging mailbox access and Listmonk permissions.
+canonical CMS URL and Listmonk permissions. Check that `SMTP_SIMULATED_MAIL_ADDRESS`
+resolves to one restricted mailbox. The attached `original.eml` includes Bcc
+recipients and may contain account links.
 Release the rebuilt Directus runtime, extension, template and Nuxt together.
 Check configuration and offline test results without sending a message.
 

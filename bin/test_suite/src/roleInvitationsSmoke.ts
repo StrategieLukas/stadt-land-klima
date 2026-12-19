@@ -107,7 +107,7 @@ try {
   ]);
   assert.equal(sent.status(), 201);
   await page.getByText(`Die Einladung für Erfolgsprojekte-Redaktion wurde an ${email} versendet.`).waitFor();
-  const mail = await capturedMail(`Einladung: ${editor.label} bei Stadt.Land.Klima!`, undefined, mailpit);
+  const mail = await capturedMail(env, `Einladung: ${editor.label} bei Stadt.Land.Klima!`, undefined, mailpit);
   assert.ok(mail.Subject.includes("Erfolgsprojekte-Redaktion"));
   assert.ok(mail.HTML.includes("&lt;b&gt;Erika&lt;/b&gt;"), "Names must be escaped in HTML mail");
   assert.ok(mail.HTML.includes("kommunale Klimaschutzprojekte"), "Mail must describe the assigned role");
@@ -180,7 +180,12 @@ try {
   );
   assert.equal(invitations.filter((result) => result.status === "fulfilled").length, 1);
   assert.equal((await admin.readUsers<User>({ filter: { email: { _eq: otherEmail } } })).length, 1);
-  const recruitingMail = await capturedMail(`Einladung: ${recruiter.label} bei Stadt.Land.Klima!`, undefined, mailpit);
+  const recruitingMail = await capturedMail(
+    env,
+    `Einladung: ${recruiter.label} bei Stadt.Land.Klima!`,
+    undefined,
+    mailpit,
+  );
   assert.ok(
     recruitingMail.Subject.includes("Recruiting") && recruitingMail.HTML.includes("Stellenangebote und Bewerbungen"),
   );
@@ -191,7 +196,7 @@ try {
     body: { email: legacyEmail, first_name: "Erika", last_name: "Redaktion" },
   });
   assert.equal(legacy.user.role, "ErfolgsprojekteRedaktion");
-  const legacyMail = await capturedMail("Einladung zur Erfolgsprojekte-Redaktion", undefined, mailpit);
+  const legacyMail = await capturedMail(env, "Einladung zur Erfolgsprojekte-Redaktion", undefined, mailpit);
   assert.equal(legacyMail.Subject, "Einladung zur Erfolgsprojekte-Redaktion");
   assert.ok(legacyMail.HTML.includes("/admin/accept-invite?token="));
   await expectStatus(planner.client, "POST", "/erfolgsprojekte-users/invite", 400, {

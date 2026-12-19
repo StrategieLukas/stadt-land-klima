@@ -254,7 +254,7 @@ await check("legacy PNGs use the requested resize and derivative cache key after
 });
 
 await check("Directus confines simulated headers and SMTP envelope after filters, including native mail", async () => {
-  const sink = "accounts+staging@stadt-land-klima.de";
+  const sink = "qa+preview@example.net";
   const production = {
     SLK_ENV: "production",
     SLK_DEPLOYMENT_TARGET: "production",
@@ -276,9 +276,50 @@ await check("Directus confines simulated headers and SMTP envelope after filters
       "Disposition-Notification-To": "read@example.org",
     },
     subject: "Private notification",
+    text: "Plain original",
     html: "<p>Body</p>",
     attachments: [{ filename: "example.txt", content: "attached" }],
   };
+  function mailer(settings: Record<string, string | undefined>) {
+    // The only available transport is an in-memory MIME buffer, even for live mode.
+    return load("dist/mailer.js", {
+      createRequire,
+      useEnv: () => env,
+      process: { env: settings },
+      getConfigFromEnv: () => ({}),
+      nodemailer: { createTransport: () => api("nodemailer").createTransport({ streamTransport: true, buffer: true }) },
+    }).default;
+  }
+  for (const address of [
+    undefined,
+    "",
+    "broken",
+    "a@example.org,b@example.org",
+    "a@example.org\r\nBcc: b@example.org",
+  ]) {
+    const getMailer = mailer({ SMTP_SIMULATED_MAIL_ADDRESS: address });
+    // A failed initialization must not cache an unguarded transport.
+    for (let attempt = 0; attempt < 2; attempt++)
+      assert.throws(() => getMailer(), /SMTP_SIMULATED_MAIL_ADDRESS must be one mailbox/);
+  }
+  function preview(mime: string) {
+    const boundary = /boundary="([^"]+)"/.exec(mime)?.[1];
+    assert.ok(boundary);
+    const parts = mime.split("--" + boundary);
+    assert.equal(parts.length, 4, "Only the notice and a single attached message");
+    const [headers, notice, attachment] = parts;
+    assert.ok(headers!.includes("To: " + sink) && headers!.includes("Reply-To: " + sink));
+    assert.doesNotMatch(headers!, /^(Cc|Bcc|Resent-To|Disposition-Notification-To|Sender):/im);
+    assert.doesNotMatch(headers!, /@example\.org/);
+    assert.match(notice!, /Content-Type: text\/plain/);
+    assert.equal(
+      notice!.split("\r\n\r\n")[1]?.trim(),
+      "Dies ist eine Testmail aus der Staging-Umgebung.\r\nDie Originalnachricht findest du im Anhang.",
+    );
+    assert.match(attachment!, /Content-Type: message\/rfc822; name=original\.eml/);
+    assert.match(attachment!, /Content-Disposition: attachment; filename=original\.eml/);
+    return attachment!.slice(attachment!.indexOf("\r\n\r\n") + 4);
+  }
   for (const overrides of [
     { SMTP_SEND_MODE: "simulated" },
     { SMTP_SEND_MODE: undefined },
@@ -293,14 +334,7 @@ await check("Directus confines simulated headers and SMTP envelope after filters
     {},
   ]) {
     const live = !Object.keys(overrides).length;
-    // The only available transport is an in-memory MIME buffer, even for live mode.
-    const { default: getMailer } = load("dist/mailer.js", {
-      createRequire,
-      useEnv: () => env,
-      process: { env: { ...production, ...overrides } },
-      getConfigFromEnv: () => ({}),
-      nodemailer: { createTransport: () => api("nodemailer").createTransport({ streamTransport: true, buffer: true }) },
-    });
+    const getMailer = mailer({ ...production, ...overrides, SMTP_SIMULATED_MAIL_ADDRESS: live ? undefined : sink });
     const { MailService } = load("dist/services/mail/index.js", {
       useEnv: () => env,
       path,
@@ -316,24 +350,41 @@ await check("Directus confines simulated headers and SMTP envelope after filters
     assert.equal(service.mailer.slkSendMode, live ? "live" : "simulated");
     const result = await service.send({ html: options.html }, { defaultTemplateData: { projectName: "SLK" } });
     const mime = result.message.toString();
-    assert.match(mime, /Private notification/);
+    assert.match(mime.split("\r\n\r\n")[0]!, /Subject: Private notification/);
     assert.match(mime, /<p>Body<\/p>/);
     assert.match(mime, /example\.txt/);
     if (live) {
+      assert.doesNotMatch(mime, /original\.eml|Staging-Umgebung/);
       assert.deepEqual(result.envelope.to, ["hidden@example.org"]);
       assert.match(mime, /copy@example.org/);
       assert.match(mime, /reply@example.org/);
     } else {
       assert.deepEqual(result.envelope.to, [sink]);
       assert.equal(result.envelope.from, env.EMAIL_FROM);
-      assert.ok(mime.includes("To: " + sink) && mime.includes("Reply-To: " + sink));
-      assert.doesNotMatch(mime, /^(Cc|Bcc|Resent-To|Disposition-Notification-To|Sender):/im);
-      assert.doesNotMatch(mime, /@example\.org/);
+      const original = preview(mime);
+      assert.match(original, /From: SLK <untrusted@example.org>/);
+      assert.match(original, /To: one@example.org, Two <two@example.org>/);
+      assert.match(original, /Cc: copy@example.org/);
+      assert.match(original, /Bcc: blind@example.org/);
+      assert.match(original, /Reply-To: reply@example.org/);
+      assert.match(original, /Subject: Private notification/);
+      assert.match(original, /Plain original/);
+      assert.match(original, /<p>Body<\/p>/);
+      assert.match(original, /filename=example\.txt/);
+      assert.ok(original.includes(Buffer.from("attached").toString("base64")));
+      assert.doesNotMatch(mime, /(hidden|other|resent|read|return)@example.org/);
       const raw = await getMailer().sendMail({ ...options, raw: "To: raw@example.org\r\n\r\nraw" });
       assert.deepEqual(raw.envelope.to, [sink]);
       assert.doesNotMatch(raw.message.toString(), /raw@example/);
       const blind = await getMailer().sendMail({ bcc: ["one@example.org", "two@example.org"] });
       assert.deepEqual(blind.envelope.to, [sink]);
+      assert.match(preview(blind.message.toString()), /Bcc: one@example.org, two@example.org/);
+      for (const path of ["/etc/hostname", "https://example.invalid/attachment"]) {
+        await assert.rejects(
+          getMailer().sendMail({ ...options, attachments: [{ path }] }),
+          /Could not compose simulated email/,
+        );
+      }
       await assert.rejects(getMailer().sendMail({ to: [{ address: {} }] }), /Invalid mail recipient/);
       // A late compile plugin cannot silently add another delivery address.
       getMailer().use("compile", (mail: { data: { envelope: { to: string[] } } }, next: () => void) => {

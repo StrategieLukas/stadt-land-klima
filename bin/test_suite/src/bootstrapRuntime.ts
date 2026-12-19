@@ -109,6 +109,7 @@ try {
     CACHE_ENABLED: "false",
     TELEMETRY: "false",
     SLK_ENV: "development",
+    SMTP_SIMULATED_MAIL_ADDRESS: "sandbox@example.invalid",
     EMAIL_TRANSPORT: "sendmail",
     EMAIL_SENDMAIL_PATH: "/directus/cli/logEmail.ts",
   };
@@ -198,6 +199,8 @@ try {
   const mailLog = podman("logs", cms);
   assert.match(mailLog, /development\.email/);
   assert.match(mailLog, /SLK development email fixture/);
+  assert.match(mailLog, /To: sandbox@example\.invalid/);
+  assert.match(mailLog, /filename=original\.eml/);
   console.info("PASS native Directus sendmail transport captures development email in container logs");
   invokePodman(["exec", cms, "node", "/directus/cli/index.mjs", "import:schema", "/directus/schema"], 300_000);
   podman("exec", cms, "node", "/directus/cli/index.mjs", "import:folders", "/directus/contents/directus_folders.yaml");

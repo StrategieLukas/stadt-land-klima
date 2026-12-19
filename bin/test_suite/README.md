@@ -126,7 +126,9 @@ TEST_MAILPIT_URL=http://127.0.0.1:18025 ./bin/slk test full
 ```
 
 These optional checks are for isolated local infrastructure only. They
-expect one simulated recipient at `accounts+staging@stadt-land-klima.de` in Mailpit.
+expect one recipient in Mailpit matching Directus `SMTP_SIMULATED_MAIL_ADDRESS`
+or its Compose default. They parse the raw message and inspect the attached
+`original.eml` for the expected body and links.
 Never use a real relay. Verify the delivery safeguard with the network-disabled
 image regressions, without sending any mail. The capture API must belong to that same test SMTP server; keep it bound to loopback. The suite
 then verifies successful authorized webhook delivery and both registration mails,

@@ -152,7 +152,7 @@ export async function runMailWebhookSecurityFlow(runner: TestRunner, fixture: Te
         }
         if (captureEnabled) {
           assertEqual(steps[1].status, "resolve", "Mail must reach the test SMTP server");
-          const mail = await capturedMail(marker);
+          const mail = await capturedMail(fixture.config.env, marker);
           assert(
             mail.HTML.includes(
               flow.name === "sendWelcomeNewLocalteam"

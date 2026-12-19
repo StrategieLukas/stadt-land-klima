@@ -94,6 +94,8 @@ services:
         SLK_DIRECTUS_EXTENSION_JOBS: "${SLK_DIRECTUS_EXTENSION_JOBS:-1}"
     environment:
       SLK_DEPLOYMENT_TARGET: development
+      # Overridable by the private Directus dotenv through slk-env.
+      SMTP_SIMULATED_MAIL_ADDRESS: accounts+staging@stadt-land-klima.de
       DB_OPTIONS: "-c timezone=Europe/Berlin"
       CACHE_AUTO_PURGE: "true"
       LOGGER_HTTP_AUTO_LOGGING: "false"

@@ -603,7 +603,11 @@ this fallback to an existing user.
 All application mail goes through the source-verified Directus 11.17.4 transport
 guard in `podman/directus/security-patches/mail-patches.ts`. The mailer applies
 [the delivery mode](README.md#outbound-email) after filters and independently
-checks the compiled envelope. Only explicit live production can retain recipients.
+checks the compiled envelope. Only explicit live production can deliver to the
+intended recipients. In simulation the configured mailbox receives a fixed staging
+notice with the original subject and an attached `message/rfc822` preview. The
+preview deliberately retains Bcc, so restrict mailbox and development log access.
+An invalid simulation mailbox blocks simulated delivery.
 Nuxt and the CMS consent panel use this same decision before preparing newsletter
 links. Listmonk owns membership state. Never use its provider-sent confirmations
 from the application. Simulated requests create no real subscriber or consent link.

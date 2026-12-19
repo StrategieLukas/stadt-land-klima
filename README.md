@@ -225,22 +225,29 @@ executes the development suite's unit and live halves once each.
 
 ## Outbound email
 
-Set `SMTP_SEND_MODE` in the private **Directus** dotenv and recreate Directus
-after changes. Build and release the patched runtime, CMS extensions, templates
-and frontend together. No change to a running host follows from editing the example.
+Configure `SMTP_SEND_MODE` and `SMTP_SIMULATED_MAIL_ADDRESS` in the private
+**Directus** dotenv and recreate Directus after changes. Build and release
+the patched runtime, CMS extensions, templates and frontend together.
 
-| Mode                  | Effective delivery                                                                                                                                                                                                                                  |
-| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `simulated` (default) | One envelope recipient, To and Reply-To at `accounts+staging@stadt-land-klima.de`. Original Cc, Bcc, sender overrides, custom headers, raw MIME and recipient overrides are discarded. The configured sender, subject, body and attachments remain. |
-| `live`                | Original delivery only with `SLK_ENV=production`, locked `SLK_DEPLOYMENT_TARGET=production` and Directus `PUBLIC_URL` on the HTTPS origin of `stadt-land-klima.de` or `www.stadt-land-klima.de`.                                                    |
+| Mode                  | Effective delivery                                                                                                                                                                                          |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `simulated` (default) | Only `SMTP_SIMULATED_MAIL_ADDRESS` appears in To, Reply-To and the SMTP recipient list. The configured sender sends the original subject, a fixed German staging notice and one attachment, `original.eml`. |
+| `live`                | Original delivery only with `SLK_ENV=production`, locked `SLK_DEPLOYMENT_TARGET=production` and Directus `PUBLIC_URL` on the HTTPS origin of `stadt-land-klima.de` or `www.stadt-land-klima.de`.            |
 
-Missing, invalid or mismatched settings simulate. Explicitly provision `live`
-before a production rollout that needs real delivery. Set `simulated` on staging
-even though the staging target forces simulation. Development keeps its pinned
-local logger. SMTP simulation still sends real content to the staging mailbox,
-including reset links, personal data and attachments. Restrict its readers, avoid
-forwarding or automatic replies and keep retention short. Manual mail-client
-links and campaigns sent independently by external systems are outside this gate.
+Compose presets the simulation mailbox to `accounts+staging@stadt-land-klima.de`.
+Set exactly one plain email address to override it. A missing effective address,
+blank value, address list or malformed mailbox blocks simulated delivery.
+Missing, invalid or mismatched mode or site settings select simulation. Explicitly
+provision `live` before production rollout. Set `simulated` on staging even though
+the staging target forces simulation. Development keeps its pinned local logger.
+
+Open `original.eml` in a mail client to inspect the rendered message, including
+the intended To, Cc **and Bcc**, sender, Reply-To, text, HTML and attachments.
+The preview excludes custom headers, raw MIME and envelope overrides. It can
+contain personal data and working reset links. Restrict access to the mailbox
+and development logs, disable forwarding and automatic replies, and keep retention
+short. Manual mail-client links and independent external campaigns are outside
+this guard.
 
 The pinned [mailer patch](podman/directus/security-patches/mail-patches.ts)
 runs after Directus email filters and checks the compiled envelope before
@@ -288,7 +295,8 @@ bulk operation adds only unconfirmed memberships. Directus verifies those
 memberships and sends the [list-specific confirmation link](https://github.com/knadh/listmonk/blob/v6.2.0/cmd/subscribers.go)
 through `MailService`. Keep the confirmation page enabled for an explicit click.
 Review this contract before any Listmonk upgrade. In simulation the CMS skips
-subscriber operations and sends a preview without a usable link. Pending status
+subscriber operations. The preview shows the same text with an inactive
+confirmation button. Pending status
 is transient and withdrawal is unavailable.
 
 Import the schema including `newsletter_requests` and restart Directus with

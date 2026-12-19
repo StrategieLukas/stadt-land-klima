@@ -16,8 +16,10 @@ triggers an external provider to send mail. Never accept a delivery mode, SMTP
 envelope or simulation destination from a caller, database record or template.
 
 Keep `SMTP_SEND_MODE=simulated` outside production. Preserve the final envelope
-check in `podman/directus/security-patches/mail-patches.ts`. Only
-`accounts+staging@stadt-land-klima.de` may receive simulated email. **Never send
+check in `podman/directus/security-patches/mail-patches.ts`. Only the
+single mailbox in the private Directus setting `SMTP_SIMULATED_MAIL_ADDRESS`
+may receive simulated email. Keep the original To, Cc, Bcc, body and files
+inside the attached `original.eml`. **Never send
 test messages to verify this safeguard**, even to the staging mailbox. Use
 network-disabled, in-memory transport tests and mocked providers. Treat rendered
 mail and activation links as secrets. See [outbound email](README.md#outbound-email).
