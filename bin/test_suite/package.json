@@ -63,7 +63,8 @@
     "typescript": "6.0.3"
   },
   "devDependencies": {
-    "@types/node": "^26.6.6"
+    "@types/node": "^26.6.6",
+    "postal-mime": "4.2.1"
   },
   "engines": {
     "node": "^24.22.3 || >=26.12.1"

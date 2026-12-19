@@ -506,14 +506,14 @@ export async function runRegisterLocalteamFlow(
         );
         assert(result.steps?.welcome === true, "Registration must complete the authenticated welcome email");
         const welcome = await capturedMail(
+          fixture.config.env,
           `Willkommen bei Stadt.Land.Klima! – Dein Lokalteam für ${newMunicipalityName} ist eingerichtet`,
-          newUserEmail,
         );
         assertIncludes(welcome.HTML, "token=", "Welcome email must retain the password activation link");
         assertIncludes(welcome.HTML, "Automated", "Welcome email must retain the recipient name");
         const notification = await capturedMail(
+          fixture.config.env,
           `Neues Lokalteam registriert: ${newMunicipalityName}`,
-          "info@stadt-land-klima.de",
         );
         assertIncludes(notification.HTML, newUserEmail, "Administrator email must identify the registering user");
       }
@@ -762,18 +762,19 @@ export async function runRegisterLocalteamFlow(
         assertEqual(records[0]?.localteam_id, localteam.id, "The editor belongs to the existing team");
         assert(!("email" in records[0]!), "Editor must not store duplicate email data");
         if (process.env.TEST_MAILPIT_URL) {
-          const invitation = await capturedMail("Willkommen bei Stadt.Land.Klima!", joiningEmail);
+          const invitation = await capturedMail(fixture.config.env, "Willkommen bei Stadt.Land.Klima!");
           assertIncludes(invitation.HTML, "/admin/accept-invite", "Join uses the Directus acceptance link");
           const notification = await capturedMail(
+            fixture.config.env,
             `Neuer Lokalteam-Beitritt: ${existingMunicipalityName}`,
-            "info@stadt-land-klima.de",
             joiningEmail,
           );
           assertIncludes(notification.HTML, joiningEmail, "The central inbox gets a notice for each signup");
           if (notifyMembers) {
             const memberMail = await capturedMail(
+              fixture.config.env,
               `Verstärkung für dein Lokalteam ${existingMunicipalityName}`,
-              notificationMember.email,
+              joiningEmail,
             );
             assertIncludes(memberMail.HTML, firstName, "Notification tells the team the new member’s first name");
             assertIncludes(memberMail.HTML, joiningEmail, "Notification gives the team the new member’s email");

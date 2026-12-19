@@ -338,7 +338,7 @@ test("consent endpoints reject anonymous callers and resolve a missing request s
       },
     },
   );
-  assert.equal(routes.size, 5);
+  assert.equal(routes.size, 6);
   for (const handler of routes.values()) {
     const reply = response();
     await handler({}, reply);

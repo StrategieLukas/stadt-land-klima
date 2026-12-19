@@ -689,6 +689,11 @@ test("development logs mail through the mounted-env override without changing pr
   assert.match(development.services.directus.entrypoint.join(" "), /umask 077/);
   assert.match(development.services.directus.entrypoint.join(" "), /exec "\$\$@"/);
   const prod = podmanEnvironmentPlan(paths, true).services.directus!.environment;
+  const sink = base.services.directus.environment.SMTP_SIMULATED_MAIL_ADDRESS;
+  assert.equal(sink, "accounts+staging@stadt-land-klima.de");
+  assert.ok(read("src/directus/.env.example").includes("SMTP_SIMULATED_MAIL_ADDRESS=" + sink));
+  for (const plan of [dev, prod])
+    assert.ok(!plan.SLK_ENV_LOCKED_KEYS?.split(",").includes("SMTP_SIMULATED_MAIL_ADDRESS"));
   assert.ok(!prod.SLK_ENV_LOCKED_KEYS?.split(",").includes("EMAIL_TRANSPORT"));
   assert.ok(!prod.SLK_ENV_LOCKED_KEYS?.split(",").includes("CONFIG_PATH"));
   assert.equal(production.services.directus.environment.EMAIL_TRANSPORT, undefined);

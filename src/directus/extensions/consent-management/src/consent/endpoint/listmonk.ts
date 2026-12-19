@@ -1,3 +1,4 @@
+import type { ApiExtensionContext } from "@directus/types";
 import { z } from "zod";
 import type { NewsletterAction, NewsletterStatus } from "../newsletter.ts";
 
@@ -5,7 +6,7 @@ const positiveId = z.number().int().positive();
 const listSchema = z.object({
   id: positiveId,
   uuid: z.uuid(),
-  type: z.literal("public"),
+  type: z.enum(["public", "private"]),
   optin: z.literal("double"),
   status: z.literal("active"),
 });
@@ -15,6 +16,7 @@ const searchSchema = z.object({
     z.object({
       id: positiveId,
       email: z.string(),
+      uuid: z.uuid(),
       status: z.enum(["enabled", "disabled", "blocklisted"]),
       lists: z.array(
         z.object({
@@ -37,7 +39,33 @@ export class NewsletterFailure extends Error {
   }
 }
 
-export function listmonk(env: Record<string, unknown>, fetcher = fetch) {
+export const websiteSignup = z.strictObject({
+  email: z.email().max(254).toLowerCase(),
+  name: z.string().trim().max(255).optional(),
+  listUuids: z.array(z.uuid()).min(1).max(50),
+  useDefault: z.boolean(),
+});
+
+type WebsiteSignup = z.infer<typeof websiteSignup>;
+
+type NewsletterMail = {
+  mailer: object;
+  send: InstanceType<ApiExtensionContext["services"]["MailService"]>["send"];
+};
+
+export function listmonk(env: Record<string, unknown>, mail: NewsletterMail, fetcher = fetch) {
+  // Read the decision from the same immutable transport that will send the link.
+  const mode: unknown = Reflect.get(mail.mailer, "slkSendMode");
+  if (mode !== "live" && mode !== "simulated") throw new NewsletterFailure("transport", "configuration");
+  async function sendConfirmation(email: string, url?: URL) {
+    const accepted = await mail.send({
+      to: email,
+      subject: "Bitte bestätige deine Newsletter-Anmeldung bei Stadt.Land.Klima!",
+      template: { name: "email-template-newsletter", data: { url: url?.href } },
+    });
+    if (accepted == null) throw new NewsletterFailure("mail_cancelled", "application");
+  }
+
   const { LISTMONK_ENDPOINT, LISTMONK_API_USERNAME, LISTMONK_API_TOKEN, LISTMONK_LIST_ID } = env;
   const listId = Number(LISTMONK_LIST_ID);
   const base =
@@ -71,7 +99,7 @@ export function listmonk(env: Record<string, unknown>, fetcher = fetch) {
     const signal = AbortSignal.timeout(6000);
     try {
       const headers = new Headers({ Accept: "application/json" });
-      if (path !== "/api/public/subscription") headers.set("Authorization", authorization);
+      headers.set("Authorization", authorization);
       if (body) headers.set("Content-Type", "application/json");
       const response = await fetcher(endpoint + path, {
         method,
@@ -117,12 +145,12 @@ export function listmonk(env: Record<string, unknown>, fetcher = fetch) {
             : membership === "unsubscribed"
               ? "unsubscribed"
               : "not_subscribed";
-    // In Listmonk 6.2 the public and resend endpoints can both include ALL
-    // pending double opt-ins. Do not send a link that could confirm another list.
+    // Keep the account panel conservative if another double opt-in is pending.
     const otherPending = subscriber?.lists.some(
       (list) => list.id !== listId && list.optin === "double" && list.subscription_status === "unconfirmed",
     );
     return {
+      subscriber,
       id: subscriber?.id,
       status: { state, canRequest: state !== "blocked" && state !== "subscribed" && !otherPending },
     };
@@ -130,12 +158,46 @@ export function listmonk(env: Record<string, unknown>, fetcher = fetch) {
 
   async function getList() {
     const list = await request("list", "/api/lists/" + listId, listSchema);
-    if (list.id !== listId) throw new NewsletterFailure("list_mismatch", "configuration");
+    if (list.id !== listId || list.type !== "public") throw new NewsletterFailure("list_mismatch", "configuration");
     return list;
   }
 
-  return async (email: string, action: NewsletterAction | "status"): Promise<NewsletterStatus> => {
-    const { id, status } = await lookup(email, "lookup");
+  async function websiteLists(signup: WebsiteSignup) {
+    const { results } = await request(
+      "list",
+      "/api/lists?page=1&per_page=100",
+      z.object({
+        results: z.array(
+          z.object({
+            id: positiveId,
+            uuid: z.uuid(),
+            type: z.string(),
+            optin: z.string(),
+            status: z.string(),
+          }),
+        ),
+      }),
+    );
+    return [...new Set(signup.listUuids)].map((uuid) => {
+      const list = listSchema.safeParse(results.find((row) => row.uuid === uuid));
+      if (
+        !list.success ||
+        (signup.useDefault ? signup.listUuids.length !== 1 || list.data.id !== listId : list.data.type !== "public")
+      )
+        throw new NewsletterFailure("list_mismatch", "validation", 422);
+      return list.data;
+    });
+  }
+
+  return async (email: string, action: NewsletterAction | "status" | WebsiteSignup): Promise<NewsletterStatus> => {
+    // No subscriber lookup, provider mutation or reusable consent link in a redirected message.
+    if (mode === "simulated") {
+      if (action === "status") return { state: "not_subscribed", canRequest: true };
+      if (action === "unsubscribe") throw new NewsletterFailure("simulated", "configuration");
+      await sendConfirmation(email);
+      return { state: "pending", canRequest: true, confirmationRequested: true };
+    }
+    const { id, status, subscriber } = await lookup(email, "lookup");
     if (action === "status") {
       // Check the configured list before offering signup. Keep withdrawal
       // available for existing memberships even if the list has changed.
@@ -154,23 +216,57 @@ export function listmonk(env: Record<string, unknown>, fetcher = fetch) {
         throw new NewsletterFailure("unsubscribe_unverified", "upstream");
       return result.status;
     }
-    // A stale click must never re-enrol a user who has since withdrawn.
-    if (!status.canRequest || (action === "resend") !== (status.state === "pending")) return status;
-    const list = await getList();
-    const ack = await request(
-      "confirmation",
-      "/api/public/subscription",
-      z.object({ has_optin: z.boolean() }),
-      "POST",
-      {
+    // A stale account click must never re-enrol a user who has since withdrawn.
+    const website = typeof action === "object" ? action : undefined;
+    if (
+      status.state === "blocked" ||
+      (!website && (!status.canRequest || (action === "resend") !== (status.state === "pending")))
+    )
+      return status;
+    const lists = website ? await websiteLists(website) : [await getList()];
+    const membership = (target: number) => subscriber?.lists.find((row) => row.id === target)?.subscription_status;
+    const pending = lists.filter((list) => membership(list.id) !== "confirmed");
+    if (!pending.length) return status;
+
+    // Listmonk 6.2 can send its own email on both subscriber creation and update.
+    // Create without any lists, disabling automatic mail. Only the non-mailing
+    // bulk membership operation may attach lists, always as unconfirmed.
+    let subscriberId = id;
+    if (!subscriberId) {
+      const created = await request("create", "/api/subscribers", z.object({ id: positiveId }), "POST", {
         email,
-        list_uuids: [list.uuid],
-      },
-    );
-    if (!ack.has_optin) throw new NewsletterFailure("confirmation_not_requested", "upstream");
-    const result = await lookup(email, "verify");
-    if ((id && result.id !== id) || !["pending", "subscribed"].includes(result.status.state))
+        name: website?.name || email,
+        status: "enabled",
+        lists: [],
+        preconfirm_subscriptions: true,
+      });
+      subscriberId = created.id;
+    }
+    const add = pending.filter((list) => membership(list.id) !== "unconfirmed");
+    if (add.length) {
+      await request("membership", "/api/subscribers/lists", z.literal(true), "PUT", {
+        ids: [subscriberId],
+        target_list_ids: add.map((list) => list.id),
+        action: "add",
+        status: "unconfirmed",
+      });
+    }
+    const verified = (await lookup(email, "verify")).subscriber;
+    if (
+      !verified ||
+      verified.id !== subscriberId ||
+      verified.status !== "enabled" ||
+      pending.some(
+        (list) =>
+          !verified.lists.some(
+            (row) => row.id === list.id && row.optin === "double" && row.subscription_status === "unconfirmed",
+          ),
+      )
+    )
       throw new NewsletterFailure("confirmation_unverified", "upstream");
-    return { ...result.status, confirmationRequested: result.status.state === "pending" };
+    const url = new URL(endpoint + "/subscription/optin/" + verified.uuid);
+    for (const list of pending) url.searchParams.append("l", list.uuid);
+    await sendConfirmation(email, url);
+    return { state: "pending", canRequest: true, confirmationRequested: true };
   };
 }
