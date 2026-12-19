@@ -169,6 +169,7 @@ permissions:
       - internal_note
       - applicable
       - why_not_applicable
+      - assessment_draft
       - measure_info_preview
       - localteam_id
   - collection: ratings_measures
@@ -186,6 +187,7 @@ permissions:
       - status
       - rating
       - is_correction
+      - assessment_draft
       - assessment_edited_at
       - rating_cleared_at
       - current_progress

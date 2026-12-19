@@ -1,14 +1,18 @@
 <template>
   <div class="measure-preview">
-    <p class="id-info">ID: {{ measureData.measure_id }}</p>
-
-    <!-- Link to Frontend -->
-    <div v-if="measureLink" class="measure-link">
-      <a :href="measureLink" target="_blank" rel="noopener noreferrer">
-        {{ $t("directus.fields.view_measure_on_frontend") }}
+    <header v-if="hasMeasureData">
+      <div>
+        <h3>
+          {{ measureData.name }} <small>{{ measureData.measure_id }}</small>
+        </h3>
+        <p v-if="municipalityName">
+          {{ municipalityName }}<span v-if="municipalityState"> · {{ municipalityState }}</span>
+        </p>
+      </div>
+      <a v-if="measureLink" :href="measureLink" target="_blank" rel="noopener noreferrer">
+        {{ $t("directus.fields.view_measure_on_frontend") }} <v-icon name="open_in_new" small />
       </a>
-    </div>
-
+    </header>
     <div v-if="!resolvedMeasureId" class="v-notice info">
       <v-icon name="info" />
       <div class="content">
@@ -30,28 +34,8 @@
     </div>
 
     <div v-else-if="hasMeasureData" class="measure-content">
-      <PackagingTaxPreview
-        v-if="
-          collection === 'ratings_measures' &&
-          primaryKey &&
-          primaryKey !== '+' &&
-          measureData.measure_id === 'IWK_11' &&
-          asRecord(measureData.catalog_version)?.name === 'v1.0'
-        "
-        :key="primaryKey"
-        :municipality="municipalityName"
-        :state="municipalityState"
-      />
-      <div v-for="fieldKey in fieldsToDisplay" :key="fieldKey" class="field-preview">
-        <div class="field-header">
-          <v-icon name="info" small />
-          <span class="field-label">{{ getFieldLabel(fieldKey) }}</span>
-        </div>
-        <!--
-          v-html is intentional here to render rich-text (HTML) from Directus.
-          Ensure measure content is authored in a trusted CMS context only.
-          If untrusted users can author measures, pipe through DOMPurify first.
-        -->
+      <details v-for="fieldKey in fieldsToDisplay" :key="fieldKey" class="field-preview">
+        <summary>{{ getFieldLabel(fieldKey) }}</summary>
         <div v-if="fieldKey === RecommendedSearchQueriesField" class="field-content">
           <div v-if="recommendedSearchQueries.length > 0" class="search-query-content">
             <label class="search-engine-selector">
@@ -78,9 +62,17 @@
           v-html="sanitizeMeasureHtml(measureData[fieldKey])"
         />
         <div v-else class="field-content empty">{{ $t("no_content_available") }}</div>
-      </div>
+      </details>
+      <RatingDialogue
+        v-if="collection === 'ratings_measures' && primaryKey && primaryKey !== '+' && resolvedMeasureId"
+        :key="primaryKey"
+        :id="String(primaryKey)"
+        :measure="String(resolvedMeasureId)"
+        :tree="treeFor(measureData.measure_id, asRecord(measureData.catalog_version)?.name)"
+        :state="municipalityState"
+        @set-field-value="emit('setFieldValue', $event)"
+      />
     </div>
-
     <div v-else class="v-notice warning">
       <v-icon name="warning" />
       <div class="content">
@@ -93,7 +85,9 @@
 <script setup lang="ts">
 import { clientFailure } from "../../../../../frontend/shared/securityLog";
 
-import PackagingTaxPreview from "./PackagingTaxPreview.vue";
+import RatingDialogue from "./RatingDialogue.vue";
+import { treeFor } from "./decisionTree";
+import type { Change } from "./assessmentDraft";
 import { ref, computed, watch, inject, getCurrentInstance, onBeforeUnmount, type Ref } from "vue";
 import DOMPurify from "dompurify";
 import { routeSlug } from "../../../../../frontend/shared/routeValues";
@@ -102,6 +96,7 @@ type Api = {
   get: (path: string, config?: { params?: Record<string, string> }) => Promise<{ data?: { data?: unknown } }>;
 };
 
+const emit = defineEmits<{ setFieldValue: [change: Change] }>();
 const props = defineProps<{
   value?: string | number | null;
   field: string;
@@ -264,7 +259,9 @@ async function ensureMeasureLoaded(request: number): Promise<void> {
   loading.value = true;
   error.value = null;
   try {
-    const fields = [...new Set([...fieldsToDisplay.value, "slug", "measure_id", "catalog_version.name"])].join(",");
+    const fields = [...new Set([...fieldsToDisplay.value, "name", "slug", "measure_id", "catalog_version.name"])].join(
+      ",",
+    );
     const response = await api.get(`/items/measures/${id}`, { params: { fields } });
     if (request === generation) measureData.value = asRecord(response?.data?.data) ?? {};
   } catch (err) {
@@ -365,7 +362,7 @@ function getFieldLabel(fieldKey: string): string {
   const translationKey = `ratings_measures.fields.${fieldKey}`;
   // $t is injected globally by Directus — not available in script setup directly,
   // so we use getCurrentInstance as a fallback-safe approach.
-  const $t = (getCurrentInstance() as any)?.appContext?.config?.globalProperties?.$t;
+  const $t = getCurrentInstance()?.appContext.config.globalProperties.$t;
   if (typeof $t === "function") {
     const translation = $t(translationKey);
     if (translation && translation !== translationKey) return translation;
@@ -382,39 +379,45 @@ function getFieldLabel(fieldKey: string): string {
 .measure-content {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 4px;
 }
 
-.field-preview {
-  background-color: var(--theme--background-subdued);
-  border: 1px solid var(--theme--border-color-subdued);
-  border-radius: var(--theme--border-radius);
-  padding: 12px 16px;
-  transition: border-color var(--fast) var(--transition);
-}
-
-.field-preview:hover {
-  border-color: var(--theme--border-color);
-}
-
-.field-header {
+header {
   display: flex;
   align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
   gap: 8px;
-  margin-bottom: 8px;
-  color: var(--theme--foreground-subdued);
+  margin-bottom: 12px;
 }
-
-.field-header .v-icon {
-  --v-icon-color: var(--theme--primary);
-}
-
-.field-label {
+h3 {
+  font-size: 19px;
   font-weight: 600;
-  font-size: 16px;
-  color: var(--theme--foreground);
 }
-
+small {
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.field-preview {
+  background-color: var(--theme--background-subdued);
+  border-radius: var(--theme--border-radius);
+  padding: 8px 12px;
+}
+summary {
+  cursor: pointer;
+  font-weight: 500;
+}
+.field-preview[open] summary {
+  margin-bottom: 8px;
+}
+a,
+summary:focus-visible {
+  color: var(--theme--foreground-accent);
+}
+a {
+  text-decoration: underline;
+}
 .field-content {
   color: var(--theme--foreground);
   font-size: 15px;
@@ -422,7 +425,7 @@ function getFieldLabel(fieldKey: string): string {
 }
 
 .field-content.empty {
-  color: var(--theme--foreground-subdued);
+  color: var(--theme--foreground);
   font-style: italic;
 }
 
@@ -454,7 +457,7 @@ function getFieldLabel(fieldKey: string): string {
   display: flex;
   align-items: center;
   gap: 8px;
-  color: var(--theme--foreground-subdued);
+  color: var(--theme--foreground);
   font-size: 13px;
 }
 
@@ -475,7 +478,7 @@ function getFieldLabel(fieldKey: string): string {
 }
 
 .search-query-list a {
-  color: var(--theme--primary);
+  color: var(--theme--foreground-accent);
   text-decoration: underline;
   font-weight: 500;
 }
@@ -485,7 +488,7 @@ function getFieldLabel(fieldKey: string): string {
   align-items: center;
   gap: 12px;
   padding: 16px;
-  color: var(--theme--foreground-subdued);
+  color: var(--theme--foreground);
 }
 
 .loading-text {
@@ -494,20 +497,5 @@ function getFieldLabel(fieldKey: string): string {
 
 .v-notice {
   --v-notice-margin: 0;
-}
-
-.measure-link {
-  margin-top: 4px;
-  margin-bottom: 8px;
-}
-
-.measure-link a {
-  color: var(--theme--primary);
-  text-decoration: underline;
-  font-weight: 500;
-}
-
-.id-info {
-  font-size: 14px;
 }
 </style>

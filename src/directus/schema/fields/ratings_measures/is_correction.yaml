@@ -8,7 +8,7 @@ meta:
   display_options: null
   field: is_correction
   group: null
-  hidden: false
+  hidden: true
   interface: boolean
   note: null
   options: null

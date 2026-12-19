@@ -3,7 +3,15 @@ field: source_documents
 type: alias
 meta:
   collection: ratings_measures
-  conditions: null
+  conditions:
+    - name: Attach references to applicable ratings
+      hidden: true
+      rule:
+        _or:
+          - applicable:
+              _eq: false
+          - rating:
+              _null: true
   display: null
   display_options: null
   field: source_documents

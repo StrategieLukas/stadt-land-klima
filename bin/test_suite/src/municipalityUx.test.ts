@@ -1,8 +1,16 @@
 import {
-  criteria,
-  packagingTaxPreview,
+  choicesFor,
+  evaluate,
+  jurisdiction,
+  treeFor,
   type Answers,
-} from "../../../src/directus/extensions/custom-slk-interfaces/src/measure-infos/packagingTax.ts";
+} from "../../../src/directus/extensions/custom-slk-interfaces/src/measure-infos/decisionTree.ts";
+import {
+  assessment,
+  draftWriter,
+  readDraft,
+  type Draft,
+} from "../../../src/directus/extensions/custom-slk-interfaces/src/measure-infos/assessmentDraft.ts";
 import { categoryComparison } from "../../../src/directus/extensions/endpoint-pdf-service/src/comparison.ts";
 import { directusUrl } from "../../../src/directus/extensions/custom-slk-interfaces/src/directus-url.ts";
 import { isUnrated } from "../../../src/frontend/shared/ratingIcons.js";
@@ -33,47 +41,123 @@ import { createMapProgressFormatter } from "../../../src/frontend/shared/leaflet
 
 const frontend = createRequire(new URL("../../../src/frontend/package.json", import.meta.url));
 
-test("packaging tax checks jurisdiction before implementation or quality", () => {
-  for (const stage of [null, "none", "planned", "adopted", "active"] as const) {
-    assert.deepEqual(packagingTaxPreview("Bayern", stage, { revenue: "yes" }), { kind: "excluded" });
-    for (const state of [null, "", "BY", "Unknown"]) {
-      assert.deepEqual(packagingTaxPreview(state, stage, {}), { kind: "unknown" });
+test("rating dialogue scopes the tree by catalogue and measure, and prefills Bavaria only there", () => {
+  const tree = treeFor("IWK_11", "v1.0");
+  assert.ok(tree);
+  assert.equal(treeFor("IWK_11", "v2.0"), undefined);
+  assert.equal(treeFor("IWK_10", "v1.0"), undefined);
+  assert.equal(jurisdiction(undefined, "Bayern"), "allowed");
+  assert.equal(jurisdiction(tree, "Bayern"), "excluded");
+  assert.equal(jurisdiction(tree, "Hessen"), "allowed");
+  for (const state of [null, "", "BY", "Unknown"]) assert.equal(jurisdiction(tree, state), "unknown");
+  assert.equal(evaluate(tree, {}).rating, null);
+  assert.equal(evaluate(tree, { adopted: false, planned: false }).rating, "0");
+  assert.equal(evaluate(tree, { adopted: false, planned: true }).review, "packaging_tax.review");
+  assert.equal(evaluate(tree, { adopted: true, active: false }).rating, "0.25");
+  const changed = evaluate(tree, { adopted: false, active: true, revenue: true });
+  assert.deepEqual(changed.answers, { adopted: false });
+  assert.deepEqual(
+    changed.path.map((step) => step.id),
+    ["adopted", "planned"],
+  );
+  assert.equal(changed.rating, null);
+});
+
+test("packaging tax waits for the next answer and scores all 128 complete v1.0 combinations", () => {
+  const tree = treeFor("IWK_11", "v1.0")!;
+  const weights = { revenue: 3, materials: 2, events: 2, support: 2, drinks: 2, food: 2, cutlery: 1 };
+  for (let mask = 0; mask < 128; mask++) {
+    const answers: Answers = { adopted: true, active: true };
+    let points = 0;
+    for (const [index, [id, weight]] of Object.entries(weights).entries()) {
+      const pending = evaluate(tree, answers);
+      assert.equal(pending.rating, null);
+      assert.equal(pending.path.at(-1)?.id, id);
+      answers[id] = !!(mask & (1 << index));
+      if (answers[id]) points += weight;
     }
-  }
-  for (const [stage, rating] of [
-    [null, null],
-    ["none", 0],
-    ["planned", null],
-    ["adopted", 0.25],
-  ] as const) {
-    assert.deepEqual(packagingTaxPreview("Hessen", stage, { revenue: "yes" }), { kind: "stage", rating });
+    const result = evaluate(tree, answers);
+    assert.deepEqual(result.answers, answers);
+    assert.equal(result.points, points);
+    assert.equal(result.rating, points <= 7 ? "0.5" : points <= 11 ? "0.75" : "1");
   }
 });
 
-test("packaging tax waits for all seven answers and scores every v1.0 combination", () => {
-  const weights = { revenue: 3, materials: 2, events: 2, support: 2, drinks: 2, food: 2, cutlery: 1 };
-  assert.deepEqual(
-    criteria.map(({ id }) => id),
-    Object.keys(weights),
-  );
-  for (let mask = 0; mask < 128; mask++) {
-    const answers: Answers = {};
-    let points = 0;
-    for (const [index, { id }] of criteria.entries()) {
-      answers[id] = mask & (1 << index) ? "yes" : "no";
-      if (answers[id] === "yes") points += weights[id];
-    }
-    const rating = points <= 7 ? 0.5 : points <= 11 ? 0.75 : 1;
-    assert.deepEqual(packagingTaxPreview("Hessen", "active", answers), {
-      kind: "quality",
-      rating,
-      points,
-      answered: 7,
-    });
-    answers.cutlery = "open";
-    const pending = packagingTaxPreview("Hessen", "active", answers);
-    assert.ok(pending.kind === "quality" && pending.answered === 6 && pending.rating === null);
+test("unconfigured measures retain their exact Directus colour choices", () => {
+  const file = new URL("../../../src/directus/schema/fields/ratings_measures/rating.yaml", import.meta.url);
+  const conditions = frontend("yaml").parse(readFileSync(file, "utf8")).meta.conditions;
+  let checked = 0;
+  for (const condition of conditions) {
+    const choices = condition.options.choices as { value: string | null }[] | undefined;
+    if (!choices) continue;
+    const id = condition.rule._and[0].choices._eq;
+    assert.deepEqual(
+      choicesFor(id),
+      choices.map((choice) => choice.value).filter((value) => value !== null),
+    );
+    checked++;
   }
+  assert.equal(checked, 8);
+  assert.deepEqual(choicesFor("unknown"), []);
+});
+
+const scope = {
+  record: "record",
+  measure: "measure",
+  tree: "IWK_11",
+  catalogue: "v1.0",
+  treeVersion: 1,
+  state: "Hessen",
+  choices: "4",
+};
+test("rating drafts are bound to their record, configuration and saved assessment", () => {
+  const base = assessment({});
+  const fields = assessment({ rating: "0.75", source: "text", current_progress: "progress", internal_note: "note" });
+  const draft: Draft = {
+    version: 1,
+    scope,
+    base,
+    fields,
+    answers: { adopted: true },
+    path: ["adopted", "active"],
+  };
+  assert.deepEqual(readDraft(draft, scope, base), draft);
+  assert.deepEqual(readDraft(draft, scope, fields), draft);
+  assert.equal(readDraft(draft, { ...scope, record: "different" }, base), null);
+  assert.equal(readDraft({ ...draft, scope: { ...scope, choices: "0" } }, { ...scope, choices: "0" }, base), null);
+  assert.equal(readDraft(draft, { ...scope, state: "Bayern" }, base), null);
+  assert.equal(readDraft(draft, { ...scope, treeVersion: 2 }, base), null);
+  assert.equal(readDraft(draft, scope, assessment({ rating: "1" })), null);
+  assert.equal(readDraft({ ...draft, answers: { adopted: "true" } }, scope, base), null);
+  assert.equal(readDraft({ ...draft, version: 2 }, scope, base), null);
+});
+
+test("rating draft autosave serializes queued changes, keeps the newest text and retries failures", async () => {
+  const base = assessment({});
+  const draft: Draft = { version: 1, scope, base, fields: base, answers: {}, path: [] };
+  const calls: string[] = [];
+  const states: string[] = [];
+  let release!: () => void;
+  const wait = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const writer = draftWriter(
+    async (current) => {
+      calls.push(current.fields.source ?? "");
+      if (calls.length === 1) await wait;
+      if (calls.length === 2) throw new Error("offline");
+    },
+    (state) => states.push(state),
+  );
+  writer.queue(draft, true);
+  for (const source of ["first", "last"]) writer.queue({ ...draft, fields: { ...base, source } }, false);
+  assert.deepEqual(calls, [""]);
+  release();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(states.at(-1), "failed");
+  await writer.flush();
+  assert.deepEqual(calls, ["", "last", "last"]);
+  assert.equal(states.at(-1), "saved");
 });
 
 test("map progress rounds to one localized decimal without implying completion", () => {
