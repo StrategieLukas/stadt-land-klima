@@ -202,6 +202,9 @@ offset dots around the real state outline. Keep the workshop text in document
 order. A sticky illustration follows the current step on wide screens, with
 inline artwork on narrow screens, in the editor and with reduced motion.
 Keep unpublished nested blocks legible in the editor without multiplying opacity.
+Give each campaign block a distinct monochrome picker icon. For direct draft
+links, show signed-out editors the internal login and keep the requested URL.
+Explain an empty preview without disclosing another editor’s identity.
 Only render a team voice with both quotation and attribution. Keep the full
 funding acknowledgement and the uncropped logo on a white backing.
 

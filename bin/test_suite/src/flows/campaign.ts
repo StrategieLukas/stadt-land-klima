@@ -37,6 +37,12 @@ export async function assertCampaign(context: BrowserContext, origin: string, ad
     const errors = collectPublicPageErrors(page);
     await page.route("https://directus.stadt-land-klima.de/**", (route) => route.fulfill({ status: 204 }));
     await page.setViewportSize({ width: 1280, height: 875 });
+    for (const mode of ["blokkliPreview", "blokkliEditing"]) {
+      await visitPage(page, origin + "/" + slug + "?" + mode + "=" + owner.id, { waitUntil: "domcontentloaded" });
+      await page.getByRole("main").getByRole("button", { name: "Interner Login" }).click();
+      await expect(page.locator("#login-email")).toBeVisible();
+      await expect(page.locator(".campaign-story")).toHaveCount(0);
+    }
     await visitPage(page, origin + "/" + slug, { waitUntil: "domcontentloaded" });
     await waitForHydration(page);
     await expect(page.locator("main h1")).toHaveCount(1);

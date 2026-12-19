@@ -186,7 +186,11 @@ one owner-specific draft based on the current publication revision. The regular
 CMS import never runs this task. Only on a loopback development endpoint, append
 `--local-fixture` to initialise a missing page with its original public HTML.
 
-Sign in as the draft owner and open the printed preview URL. Use
+Open the printed preview URL and use **Interner Login** with the draft owner's
+website account. The separate Directus Studio login does not establish a website
+session. In the German block picker, start with **Kampagnengeschichte** and add
+**Kapitel** inside it. Add **Kampagnenkarte**, **Bewertungsdiagramm** and
+**Aktionslink** as needed. Use
 `?blokkliEditing=<page UUID>` on the same slug to edit. The three quotation
 slots stay empty until the team supplies approved words and names. Verify
 the displayed municipality, unmodified grant credit, and workshop mail routing

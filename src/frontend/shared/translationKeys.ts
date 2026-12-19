@@ -60,6 +60,8 @@ export const translationKeys = [
   "articles.public_impact.effect.acceptance",
   "articles.public_impact.effect.increase_acceptance",
   "articles.public_impact.effect.role_model",
+  "auth.draft_empty",
+  "auth.draft_login",
   "auth.email",
   "auth.email.placeholder",
   "auth.first_name",
