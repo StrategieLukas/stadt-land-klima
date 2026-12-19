@@ -44,7 +44,16 @@ function renderProfile(references: ClimateReferences | null) {
   <meta property="og:title" content="${profileTitle} | Stadt.Land.Klima!">
   <meta property="og:description" content="${profileDescription}">
   <meta property="og:url" content="https://www.stadt-land-klima.de/ki">
-  <meta name="twitter:card" content="summary">
+  <meta property="og:image" content="https://www.stadt-land-klima.de/social/de-DE/ki.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:alt" content="${profileTitle}">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="${profileTitle} | Stadt.Land.Klima!">
+  <meta name="twitter:description" content="${profileDescription}">
+  <meta name="twitter:image" content="https://www.stadt-land-klima.de/social/de-DE/ki.png">
+  <meta name="twitter:image:alt" content="${profileTitle}">
   <style>
     :root{color-scheme:light;--ink:#16352d;--muted:#426357;--accent:#087d66;--line:#d6e6dd;--bg:#f5faf7;--surface:#fff;--soft:#eaf6ef;--link:#08634f;--radius:12px}
     *,*:before,*:after{box-sizing:border-box}

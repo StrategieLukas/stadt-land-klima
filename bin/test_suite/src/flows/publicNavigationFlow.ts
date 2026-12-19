@@ -944,11 +944,22 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
       "Public UI: municipality hero, sidebar history, themed toggles and statistics deep links",
       async () => {
         await admin.updateItem("municipalities", fixture.municipality.id, { population: 50000 });
+        const detail = await json(`/api/public/municipalities/${fixture.municipality.slug}?v=${slug}`);
+        const municipality = detail.directusData.municipalityScore.municipality;
+        assert(
+          municipality.size_class === "medium_city" && municipality.municipality_type === "big_city",
+          "The detail API derives size from population independently of the legacy type",
+        );
         const ssr = await fetch(`${config.frontendUrl}/municipalities/${fixture.municipality.slug}?v=${slug}`, {
           headers: { "Accept-Language": "de-DE" },
         });
+        const html = await ssr.text();
         assert(
-          /data-testid="municipality-population"[^>]*>50\.000<\/span>/.test(await ssr.text()),
+          /data-testid="municipality-size"[^>]*>Mittelstadt<\/span>/.test(html),
+          "SSR must show the population-based size",
+        );
+        assert(
+          /data-testid="municipality-population"[^>]*>50\.000<\/span>/.test(html),
           "SSR must format the population using the page locale",
         );
         const page = await context.newPage();
@@ -1000,6 +1011,13 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
             (await page.getByTestId("municipality-population").filter({ visible: true }).innerText()) === "50.000",
             "Hydrated population must match SSR",
           );
+          const facts = page.getByTestId("municipality-facts").filter({ visible: true });
+          assert(
+            (await facts.getByTestId("municipality-size").innerText()) === "Mittelstadt" &&
+              (await facts.getByText("Stadttyp", { exact: true }).count()) === 1 &&
+              (await facts.getByText("Großstadt", { exact: true }).count()) === 0,
+            "The hydrated facts card must show only the population-based city type",
+          );
           const hero = page.locator("header").filter({ has: page.locator("h1") });
           assert(
             (await hero.locator("nav, a.canonical-button").count()) === 0,
@@ -1043,6 +1061,48 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
         }
       },
     );
+
+    await runner.step("Public UI: only eligible unrated areas show a city type", async () => {
+      const page = await context.newPage();
+      try {
+        await visitPage(page, `${config.frontendUrl}/tools`, { waitUntil: "domcontentloaded" });
+        await waitForHydration(page);
+        await page.evaluate(() => {
+          (window as unknown as Record<string, unknown>).publicNavigationMarker = true;
+        });
+        await page.route("**/bordering-municipalities/", (route) =>
+          route.fulfill({ json: { bordering_municipalities: [] } }),
+        );
+        const areas = [
+          { prefix: "Landkreis", level: 4, is_reasonable_for_municipal_rating: false, size: null },
+          { prefix: "Bundesland", level: 2, size: null },
+          { prefix: "Stadtstaat", level: 2, is_reasonable_for_municipal_rating: true, size: "Großstadt" },
+          { prefix: "Gemeinde", level: 6, isReasonableForMunicipalRating: true, size: "Großstadt" },
+        ];
+        for (const [index, { size, ...area }] of areas.entries()) {
+          const areaSlug = `${slug}-area-${index}`;
+          await page.route(
+            (url) => url.pathname === "/api/area-by-slug" && url.searchParams.get("slug") === areaSlug,
+            (route) =>
+              route.fulfill({ json: { ...area, name: areaSlug, ars: `09999999999${index}`, population: 150000 } }),
+          );
+          await clientNavigate(page, `/municipalities/${areaSlug}?v=${slug}`);
+          const facts = page.getByTestId("municipality-facts");
+          await facts.getByText(area.prefix, { exact: true }).waitFor();
+          assert(
+            (await facts.getByTestId("municipality-population").innerText()) === "150.000",
+            `Population must remain visible for ${area.prefix}`,
+          );
+          const cityType = facts.getByTestId("municipality-size");
+          assert(
+            size ? (await cityType.innerText()) === size : (await cityType.count()) === 0,
+            `Unexpected city type for ${area.prefix}`,
+          );
+        }
+      } finally {
+        await page.close();
+      }
+    });
 
     await runner.step("Organisation: retry loads a large team index and follows the requested team link", async () => {
       const page = await context.newPage();

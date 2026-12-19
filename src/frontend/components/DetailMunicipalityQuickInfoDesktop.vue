@@ -87,6 +87,19 @@
         }}</span>
       </div>
 
+      <div v-if="municipality.size_class" class="flex items-center justify-between gap-4">
+        <div class="flex items-center gap-2">
+          <span
+            aria-hidden="true"
+            class="h-5 w-5 shrink-0 bg-current mask-[url(/icons/municipalities-mask.svg)] mask-contain mask-no-repeat opacity-60"
+          />
+          <span class="text-sm text-gray-700">{{ $t("municipality.size_class") }}</span>
+        </div>
+        <span data-testid="municipality-size" class="text-right text-sm font-bold text-gray-900">{{
+          $t(`municipality.municipality_type.${municipality.size_class}`)
+        }}</span>
+      </div>
+
       <div v-if="municipality?.mayor" class="flex items-center justify-between">
         <div class="flex items-center gap-2">
           <img
@@ -107,7 +120,10 @@
         <span v-else class="text-right text-sm font-bold text-gray-900">{{ municipality.party_mayor }}</span>
       </div>
 
-      <div v-if="municipalityTypeLabel || municipality.municipality_type" class="flex items-center justify-between">
+      <div
+        v-if="municipalityTypeLabel || (!municipality.size_class && municipality.municipality_type)"
+        class="flex items-center justify-between"
+      >
         <div class="flex items-center gap-2">
           <!-- eslint-disable vue/no-v-html -- SVG is imported from checked-in assets. -->
           <div class="h-5 w-5 opacity-60" v-html="MunicipalitySvg" />

@@ -26,6 +26,7 @@ export const RATE_LIMIT_CONFIG: Record<string, RateLimitPreset> = {
   "local-group-area-search": { max: 10, windowSeconds: 60 },
   "municipality-updates": { max: 10, windowSeconds: 60 },
   "municipality-social-image": { max: 10, windowSeconds: 60 },
+  "page-social-image": { max: 10, windowSeconds: 60 },
   "job-social-image": { max: 10, windowSeconds: 60 },
   "consent-accept": { max: 5, windowSeconds: 60 },
   "newsletter-status": { max: 10, windowSeconds: 60 },

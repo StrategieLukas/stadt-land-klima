@@ -194,6 +194,30 @@ Keep the original centered two-column grid at desktop widths, stacked layout
 on small screens, orange CanonicalButton and Betterplace iframe with its
 visible fallback link. Preserve the existing translated copy for unset fields.
 
+## Social link artwork
+
+Keep the full horizontal SLK logo and a 48px safe area for meaningful
+content on 1200×630 share images. Use a fixed light canvas, Roboto Condensed
+Bold for the title and Inter for supporting text. The homepage pairs its
+translated headline with the full flower. Section illustrations and accent
+colors distinguish landing pages. Use a large, bold topic label on detail
+cards. Keep ranking lime (`#AFCA0B`), success projects and tours light blue
+(`#16BAE7`), measures gray (`#505050`), statistics and data orange
+(`#F39200`) and news green (`#339737`). Contain editorial and measure covers
+in a square tinted panel to preserve the entire image. Without a teaser,
+fill the right half with a full-height rectangular tint behind the round
+section icon, flower or Wahlcheck logo. Keep the title separate and measure
+long compounds before wrapping or truncating them.
+
+Municipality shares use the same polar score colors, area scaling and ring
+layout as the page, with the localized total in a lime box. Label the catalogue
+version with the translated “Maßnahmenkatalog” prefix. Use the public municipal
+teaser as a background, fading to white behind text and keeping an opaque
+chart backing. Preserve the white fallback when there is no photo. Use only a
+published complete assessment. Never infer a score for unrated areas.
+The [route inventory](../FEATURES.md#social-preview-types-by-route) records
+the fallbacks and checks. Job download formats retain their own safe areas.
+
 ## Catalogue sectors
 
 Municipality polar charts and their rings display the sectors assigned to published
@@ -385,6 +409,12 @@ separate loading-error state.
   catalogue version, rank marker, full-width rating progress and compact native
   PDF control on rated pages. Desktop keeps two-thirds content/one-third sticky
   sidebar; mobile stacks the same information.
+- Place the translated city type immediately below the population in the
+  shared facts card. Keep an unrated municipality’s administrative designation
+  separate. For unrated areas, show the city type only when Stadt.Land.Zahl
+  explicitly marks the area as eligible for municipal rating, including
+  eligible city-states. Show the legacy type only when the population cannot
+  determine a size. Keep the two existing ranking groups and filter icons.
 - Show the municipality teaser between the collapsible description and facts.
   Keep its credit visible and wrapping in both themes. Omit the figure and
   credit together when the image is missing or fails. Keep the existing

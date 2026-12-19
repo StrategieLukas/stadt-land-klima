@@ -1,3 +1,4 @@
+import type { MunicipalitySize } from "~/shared/municipalityClassification";
 import type { NumericValue, Sector } from "~/shared/domain";
 import type { Catalog } from "~/shared/contracts/search";
 import type { MeasureSector } from "~/shared/contracts/sectors";
@@ -10,6 +11,7 @@ export interface Municipality {
   status?: string | null | undefined;
   state?: string | null | undefined;
   population?: NumericValue | undefined;
+  size_class?: MunicipalitySize | null | undefined;
   municipality_type?: string | null | undefined;
   climate_region_type?: string | null | undefined;
   description?: string | null | undefined;

@@ -52,6 +52,7 @@ export const SECURITY_LOG_ROUTES = [
   "/api/public/ratings",
   "/api/public/sectors",
   "/api/public/site-layout",
+  "/api/public/social-image",
   "/api/public/thesis-topics",
   "/api/public/tour-detail",
   "/api/public/tour-stop-articles",

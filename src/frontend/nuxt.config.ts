@@ -4,6 +4,7 @@ import tailwindcss from "@tailwindcss/vite";
 import { resolveSiteOrigin } from "./shared/serviceUrl";
 import { frontendRuntimeEnvironment } from "./shared/runtimeEnvironment.mts";
 
+import { buildSocialCards } from "./scripts/socialCards";
 import { staticIconStyleHashes } from "./scripts/securityStyles.mts";
 
 if (process.env.NODE_ENV !== "production") Object.assign(process.env, frontendRuntimeEnvironment(process.env));
@@ -180,6 +181,13 @@ export default defineNuxtConfig({
     },
   },
   hooks: {
+    // Include pre-rendered social artwork in both the development server and the production image.
+    async "nitro:config"(config) {
+      const root = fileURLToPath(new URL(".", import.meta.url));
+      const dir = fileURLToPath(new URL("./.nuxt/social", import.meta.url));
+      await buildSocialCards(root, dir);
+      (config.publicAssets ??= []).push({ baseURL: "/social", dir, maxAge: config.dev ? 0 : 86400 });
+    },
     "build:manifest"(manifest) {
       // Preserve current-page modulepreloads. Speculative prefetch otherwise
       // downloads unused async dependencies (including Apollo) on every page.
@@ -253,9 +261,14 @@ export default defineNuxtConfig({
   nitro: {
     serverAssets: [
       {
-        baseName: "job-brand",
+        baseName: "sector-art",
+        dir: fileURLToPath(new URL("./public/icons", import.meta.url)),
+        pattern: "icon_category_*-dark.svg",
+      },
+      {
+        baseName: "share-brand",
         dir: fileURLToPath(new URL("./assets/images", import.meta.url)),
-        pattern: "Stadt-Land-Klima-Logo.svg",
+        pattern: "{Stadt-Land-Klima-Logo,Stadt-Land-Klima-Blume,Klima-Wahlcheck-Logo}.svg",
       },
     ],
     errorHandler: fileURLToPath(new URL("./server/errorHandler.ts", import.meta.url)),
