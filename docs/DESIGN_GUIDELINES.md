@@ -263,6 +263,14 @@ production asset host does not provide. Incomplete
 assessments retain visible measures without a sector in a separately labeled
 accordion. See [the sector migration inventory](MEASURE_SECTOR_MIGRATION.md).
 
+## Measure catalogue and details
+
+Open the catalogue in card view, including filtered sectors and older versions.
+Keep list and treemap available through the view switcher and explicit `view`
+links. The measure title uses the standard gray page heading scale and weight.
+Keep the spacing below the whole ID and title row and wrap long names within
+the content column.
+
 ## Measure indicators
 
 The measure detail and the expanded municipality measure use one shared

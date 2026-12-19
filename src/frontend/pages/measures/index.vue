@@ -425,7 +425,7 @@ watch(
     selectedSector.value = singleRouteValue(sector) ?? null;
   },
 );
-const viewMode = ref(route.query.view === "treemap" ? "treemap" : route.query.view === "cards" ? "cards" : "list");
+const viewMode = ref(route.query.view === "treemap" ? "treemap" : route.query.view === "list" ? "list" : "cards");
 const filterHighImpact = ref(false);
 const filterLowCost = ref(false);
 const filterLowControversy = ref(false);
