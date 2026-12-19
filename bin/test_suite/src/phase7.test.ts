@@ -239,6 +239,68 @@ test("remote image envelopes accept supported base64 images and reject malformed
     assert.equal(ImagePayloadSchema.safeParse(input).success, false);
 });
 
+test("campaign assemblies preserve the entire NRW text and every nested submission field", async () => {
+  const { nrwCampaign, source } = await import("../../../src/directus/cli/tasks/special/nrw2027.ts");
+  const { extractBlockText } = await import("../../../src/frontend/shared/searchDocumentContent.ts");
+  const { contentDescription } = await import("../../../src/frontend/shared/seo.ts");
+  const [story] = parseEditorBlocks(nrwCampaign());
+  assert.ok(story?.bundle === "campaign_story");
+  const chapters = story.props.chapters!;
+  const blocks = chapters.flatMap((chapter) => nestedBlocks(chapter, "blocks") ?? []);
+  const form = blocks.find((block) => block.bundle === "form");
+  assert.ok(form);
+  assert.equal(form.options.notificationEmail, "nrw@stadt-land-klima.de");
+  assert.equal(form.options.sendCopy, false);
+  assert.deepEqual(
+    form.props.fields?.map((field) => field.options.fieldName),
+    ["name", "email", "municipality", "initiative", "dates", "participants", "venue", "priorities"],
+  );
+  const citations = blocks.filter((block) => block.bundle === "citation");
+  assert.equal(citations.length, 3);
+  assert.ok(citations.every((block) => !block.props.quote && !block.props.attribution));
+  assert.equal(blocks.filter((block) => block.bundle === "campaign_action").length, 4);
+  const { parseDocument, DomUtils } = frontend("htmlparser2");
+  const normalize = (text: string) => text.replace(/\s+/g, " ").trim();
+  const original = parseDocument(source.contents);
+  const rendered = normalize(extractBlockText(story.bundle, story.props));
+  let start = 0;
+  for (const node of original.children) {
+    const paragraph = normalize(DomUtils.textContent(node));
+    if (!paragraph) continue;
+    const index = rendered.indexOf(paragraph, start);
+    assert.ok(index >= start, paragraph);
+    start = index + paragraph.length;
+  }
+  assert.ok(contentDescription(null, [story]).includes("Ihr habt Lust"));
+  assert.match(JSON.stringify(story), /0528a3c5-6938-4b8b-b7eb-33a1a506d5ee/);
+  assert.doesNotMatch(JSON.stringify(story), /50[. ]?000/);
+});
+
+test("campaign graphs filter by region, deduplicate municipalities and keep unpublished scores private", async () => {
+  const { regionalAssessments, publishedScores } = await import("../../../src/frontend/utils/campaign.ts");
+  const row = (ars: string | null, published: boolean, score: number | null) => ({
+    published,
+    percentage_rated: published ? 100 : 10,
+    score_total: score,
+    municipality: { name: "Stadt", slug: "stadt", geolocation: null, ars, municipality_type: null },
+  });
+  const scores = [
+    row("051", true, 0),
+    row("051", true, 99),
+    row("052", false, 98),
+    row("053", true, null),
+    row(null, true, 52),
+    row("06", true, 82),
+  ];
+  const region = regionalAssessments(scores, "05");
+  assert.equal(region.length, 3);
+  assert.deepEqual(
+    publishedScores(region).map((item) => item.score),
+    [0],
+  );
+  assert.deepEqual(regionalAssessments(scores, ""), []);
+});
+
 test("the actual MapLibre component validates its constructed style before creating a map", async () => {
   const ts = frontend("typescript") as typeof import("typescript");
   const { runInNewContext } = await import("node:vm");

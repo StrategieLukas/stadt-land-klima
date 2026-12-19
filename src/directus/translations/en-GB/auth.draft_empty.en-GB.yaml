@@ -1,0 +1,3 @@
+language: en-GB
+key: auth.draft_empty
+value: "No draft is visible to your account here. Check that you signed in with the right account."

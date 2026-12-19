@@ -1,0 +1,3 @@
+language: it-IT
+key: auth.draft_login
+value: "Accedi con l’account usato per creare la bozza."

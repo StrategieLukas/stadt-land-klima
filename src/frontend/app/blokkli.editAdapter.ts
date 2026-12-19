@@ -432,6 +432,16 @@ export default defineBlokkliEditAdapter<AdapterState>((ctx) => {
 
   function getPropsForNewBlock(bundle: BlockBundle): Record<string, unknown> {
     switch (bundle) {
+      case "campaign_story":
+        return { chapters: [] };
+      case "campaign_chapter":
+        return { title: "", imageId: "", blocks: [] };
+      case "campaign_map":
+        return { caption: "" };
+      case "campaign_chart":
+        return { title: "" };
+      case "campaign_action":
+        return { label: "" };
       case "text":
         return { content: "<p>Text hier eingeben...</p>" };
       case "heading":
@@ -777,6 +787,21 @@ export default defineBlokkliEditAdapter<AdapterState>((ctx) => {
         { id: "richtext", label: "Markdown", description: "Rich text with Markdown editor", allowReusable: true },
         { id: "heading", label: "Überschrift", description: "Heading block", allowReusable: true },
         { id: "image", label: "Bild", description: "Image block with caption", allowReusable: true },
+        { id: "campaign_story", label: $t("campaign.story"), description: $t("campaign.story"), allowReusable: true },
+        {
+          id: "campaign_chapter",
+          label: $t("campaign.chapter"),
+          description: $t("campaign.chapter"),
+          allowReusable: true,
+        },
+        { id: "campaign_map", label: $t("campaign.map"), description: $t("campaign.map"), allowReusable: true },
+        { id: "campaign_chart", label: $t("campaign.chart"), description: $t("campaign.chart"), allowReusable: true },
+        {
+          id: "campaign_action",
+          label: $t("campaign.action"),
+          description: $t("campaign.action"),
+          allowReusable: true,
+        },
         { id: "button", label: "Button", description: "Button with internal page link", allowReusable: true },
         {
           id: "container",
@@ -897,6 +922,10 @@ export default defineBlokkliEditAdapter<AdapterState>((ctx) => {
 
     getFieldConfig(): Promise<FieldConfig[]> {
       const allowedInRoot = [
+        "campaign_story",
+        "campaign_map",
+        "campaign_chart",
+        "campaign_action",
         "text",
         "richtext",
         "heading",
@@ -925,6 +954,10 @@ export default defineBlokkliEditAdapter<AdapterState>((ctx) => {
         "from_library",
       ];
       const allowedInContainer = [
+        "campaign_story",
+        "campaign_map",
+        "campaign_chart",
+        "campaign_action",
         "text",
         "richtext",
         "heading",
@@ -948,6 +981,24 @@ export default defineBlokkliEditAdapter<AdapterState>((ctx) => {
       ];
       const allowedInCarousel = allowedInRoot;
       return Promise.resolve([
+        {
+          name: "chapters",
+          entityType: "block",
+          entityBundle: "campaign_story",
+          label: $t("campaign.chapter"),
+          cardinality: -1,
+          canEdit: true,
+          allowedBundles: ["campaign_chapter"],
+        },
+        {
+          name: "blocks",
+          entityType: "block",
+          entityBundle: "campaign_chapter",
+          label: $t("campaign.chapter"),
+          cardinality: -1,
+          canEdit: true,
+          allowedBundles: allowedInContainer,
+        },
         {
           name: "content",
           entityType: ctx.value.entityType,
@@ -1344,6 +1395,43 @@ export default defineBlokkliEditAdapter<AdapterState>((ctx) => {
     getEditableFieldConfig(): Promise<EditableFieldConfig[]> {
       return Promise.resolve([
         {
+          name: "title",
+          entityType: "block",
+          entityBundle: "campaign_chapter",
+          label: $t("campaign.chapter"),
+          type: "plain",
+          required: false,
+          maxLength: 0,
+        },
+        {
+          name: "caption",
+          entityType: "block",
+          entityBundle: "campaign_map",
+          label: $t("campaign.map"),
+          type: "plain",
+          required: false,
+          maxLength: 0,
+        },
+        {
+          name: "title",
+          entityType: "block",
+          entityBundle: "campaign_chart",
+          label: $t("campaign.chart"),
+          type: "plain",
+          required: false,
+          maxLength: 0,
+        },
+        {
+          name: "label",
+          entityType: "block",
+          entityBundle: "campaign_action",
+          label: $t("campaign.action"),
+          type: "plain",
+          required: false,
+          maxLength: 0,
+        },
+
+        {
           name: "eyebrow",
           entityType: "block",
           entityBundle: "donation_page",
@@ -1720,6 +1808,16 @@ export default defineBlokkliEditAdapter<AdapterState>((ctx) => {
 
     getDroppableFieldConfig(): Promise<DroppableFieldConfig[]> {
       return Promise.resolve([
+        {
+          name: "imageId",
+          label: $t("campaign.chapter"),
+          entityType: "block",
+          entityBundle: "campaign_chapter",
+          type: "reference",
+          allowed: [{ type: "media", bundles: ["image"] }],
+          cardinality: 1,
+          required: false,
+        },
         {
           name: "imageId",
           label: "Bild",

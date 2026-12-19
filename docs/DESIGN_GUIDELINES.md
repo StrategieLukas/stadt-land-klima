@@ -194,6 +194,27 @@ Keep the original centered two-column grid at desktop widths, stacked layout
 on small screens, orange CanonicalButton and Betterplace iframe with its
 visible fallback link. Preserve the existing translated copy for unset fields.
 
+### Editable campaign stories
+
+Keep the standard SLK hero scale, shared gutters, heading-coloured CanonicalButton
+actions and the original campaign text. The campaign poster uses flat inks and
+offset dots around the real state outline. Keep the workshop text in document
+order. A sticky illustration follows the current step on wide screens, with
+inline artwork on narrow screens, in the editor and with reduced motion.
+Keep unpublished nested blocks legible in the editor without multiplying opacity.
+Give each campaign block a distinct monochrome picker icon. For direct draft
+links, show signed-out editors the internal login and keep the requested URL.
+Explain an empty preview without disclosing another editor’s identity.
+Only render a team voice with both quotation and attribution. Keep the full
+funding acknowledgement and the uncropped logo on a white backing.
+
+The authored assessment graphic is an inline SVG with a matching municipality
+selector. Label assessment progress separately from workshop locations, include
+the catalogue, and keep form entry available without a map selection. Preserve
+manual entries when changing the selection. Preview cannot submit enquiries.
+See [campaign delivery](../src/directus/cli/README.md#nrw-2027-campaign-draft)
+and [campaign checks](../bin/test_suite/src/flows/campaign.ts).
+
 ## Social link artwork
 
 Keep the full horizontal SLK logo and a 48px safe area for meaningful
