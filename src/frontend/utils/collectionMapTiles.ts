@@ -28,3 +28,39 @@ export function preferredMapSpec(element: RenderElement): MapLibreRenderSpec | n
   const fallback = element.maplibre_spec ?? element.maplibreSpec ?? null;
   return fallback?.renderer === "maplibre" && fallback.version === 1 ? fallback : null;
 }
+
+const detailTilePath =
+  /^\/api\/stadtlandzahl\/api\/collections\/(?:cycleway-infrastructure|public-transport-scores)\/maps\/[\w-]+\/tiles\/\d+\/\d+\/\d+\.pbf\?/;
+const protocol = "slz-detail://";
+
+export function detailTileRequest(url: string): string {
+  return detailTilePath.test(url) ? protocol + url : url;
+}
+
+// Keep the original worker request pending while the API prepares the spatial index.
+// Reloading the source after a 503 can leave MapLibre waiting on an already failed tile.
+export async function loadDetailTile({ url }: { url: string }, controller: AbortController) {
+  const path = url.slice(protocol.length);
+  if (!url.startsWith(protocol) || !detailTilePath.test(path)) throw new Error("Invalid detail tile URL");
+  const { signal } = controller;
+  for (let attempt = 0; ; attempt++) {
+    signal.throwIfAborted();
+    const response = await fetch(path, { signal, credentials: "same-origin", redirect: "error" });
+    if (response.ok) return { data: await response.arrayBuffer() };
+    await response.body?.cancel();
+    if (attempt >= 3 || ![502, 503, 504].includes(response.status))
+      throw Object.assign(new Error("Detail tile unavailable"), { status: response.status });
+    await new Promise<void>((resolve, reject) => {
+      signal.throwIfAborted();
+      const timer = setTimeout(() => {
+        signal.removeEventListener("abort", cancel);
+        resolve();
+      }, 2000);
+      function cancel() {
+        clearTimeout(timer);
+        reject(new DOMException("Tile request cancelled", "AbortError"));
+      }
+      signal.addEventListener("abort", cancel, { once: true });
+    });
+  }
+}

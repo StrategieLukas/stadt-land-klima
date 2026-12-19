@@ -7,7 +7,15 @@
     class="overflow-visible border-t border-gray-100 pt-10 pb-6"
     :style="`scroll-margin-top: ${scrollMarginTop}px`"
   >
-    <div class="overflow-hidden rounded-lg border border-gray-200 bg-white shadow-xs">
+    <DataProductUnavailable
+      v-if="hasNoProductData(collection.id, collectionSummary)"
+      :collection="effectiveCollection"
+      :collection-id="collection.id"
+      :ars="ars"
+      :area-name="areaName"
+      section
+    />
+    <div v-else class="overflow-hidden rounded-lg border border-gray-200 bg-white shadow-xs">
       <div class="grid overflow-hidden xl:grid-cols-12 xl:items-stretch">
         <div class="flex min-h-0 flex-col overflow-hidden border-gray-200 xl:col-span-5 xl:border-r">
           <div
@@ -84,13 +92,6 @@
               <SlkFlowerSpinner :size="24" />
               Datenprodukt wird geladen…
             </div>
-            <p
-              v-else-if="collectionSummary?.status === 'no_data'"
-              role="status"
-              class="flex flex-1 items-center justify-center p-4 text-sm text-gray"
-            >
-              {{ $t("generic.no_data") }}
-            </p>
             <div v-else-if="primaryMapLibreSpec && primaryVisual" class="min-h-0 flex-1">
               <ClientOnly>
                 <MapLibreRenderElement
@@ -135,7 +136,7 @@
         </div>
       </div>
 
-      <div v-if="collectionSummary?.status !== 'no_data'" class="border-t border-gray-200 p-4">
+      <div v-if="!hasLoaded || journeySteps.length || renderError" class="border-t border-gray-200 p-4">
         <DataProductJourneyCarousel
           v-if="hasLoaded && journeySteps.length"
           :steps="journeySteps"
@@ -199,6 +200,7 @@ import {
   collectionCoverImage,
   collectionIconifyStr,
   firstKpiElement,
+  hasNoProductData,
   injectAreaIntoSpec,
   localizedText,
   mapLibreSpec,
@@ -302,7 +304,7 @@ watch(
     if (!data || data.collectionId !== props.collection.id || data.ars !== props.ars) return;
     collectionDetails.value = data.collection ? normalizeCollection(data.collection) : null;
     collectionSummary.value = data.summary;
-    if (data.summary?.status === "no_data") {
+    if (hasNoProductData(data.collectionId, data.summary)) {
       hasLoaded.value = true;
       return;
     }

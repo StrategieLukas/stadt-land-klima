@@ -1,0 +1,8 @@
+language: de-DE
+key: data.missing.content
+value: |
+  Kennzahl: :measure
+  Gebiet: :area (ARS :ars)
+  Seite: :url
+
+  Mein Hinweis zu den fehlenden Daten:

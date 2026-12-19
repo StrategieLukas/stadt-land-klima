@@ -51,7 +51,7 @@
 
 <script setup lang="ts">
 import "maplibre-gl/dist/maplibre-gl.css";
-import { preferredMapSpec, tileMapBounds } from "~/utils/collectionMapTiles";
+import { detailTileRequest, loadDetailTile, preferredMapSpec, tileMapBounds } from "~/utils/collectionMapTiles";
 import { fetchCollectionItems, isCollectionItemsUrl, type CollectionItems } from "~/utils/collectionItems";
 import mapLibreWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import { clientDiagnostic, clientFailureCategory, type ClientOperation } from "~/shared/securityLog";
@@ -100,8 +100,6 @@ let popup: import("maplibre-gl").Popup | null = null;
 let maplibregl: typeof import("maplibre-gl") | null = null;
 let densityAbortController: AbortController | null = null;
 let featureBoundsAbortController: AbortController | null = null;
-let tileRetryTimer: ReturnType<typeof setTimeout> | null = null;
-let tileRetryCount = 0;
 let densityTimer: ReturnType<typeof setTimeout> | null = null;
 let resizeObserver: ResizeObserver | null = null;
 let resizeTimer: ReturnType<typeof setTimeout> | null = null;
@@ -164,15 +162,16 @@ async function renderMap() {
 
     stage = "map_create";
     const initialBounds = mapSpec.version === 2 ? tileMapBounds(mapSpec) : null;
+    if (initialBounds) module.addProtocol("slz-detail", loadDetailTile);
     const minimumZoom = initialBounds && typeof source?.minzoom === "number" ? source.minzoom : 0;
     map = new maplibregl.Map({
       container: containerRef.value,
       // MapLibre validates the complete style; component transformations retain opaque expression fields.
       style: checkedMapStyle(buildStyle(mapSpec)),
-      transformRequest: (url: string) => ({
-        url: visualizationUrl(cartoBasemapProxyUrl(url), window.location.origin),
-        credentials: "same-origin",
-      }),
+      transformRequest: (url: string) => {
+        const safeUrl = visualizationUrl(cartoBasemapProxyUrl(url), window.location.origin);
+        return { url: initialBounds ? detailTileRequest(safeUrl) : safeUrl, credentials: "same-origin" };
+      },
       attributionControl: {},
       cooperativeGestures: false,
       canvasContextAttributes: { preserveDrawingBuffer: true },
@@ -218,27 +217,6 @@ async function renderMap() {
 
     map.on("error", (event) => {
       if (map !== renderingMap || clientFailureCategory(event.error) === "abort") return;
-      // Retry a concurrent cold index build without downloading the entire municipality.
-      if (
-        spec.value?.version === 2 &&
-        [502, 503, 504].includes(Number(asRecord(event.error)?.status)) &&
-        tileRetryCount < 3 &&
-        !tileRetryTimer
-      ) {
-        tileRetryTimer = setTimeout(() => {
-          tileRetryTimer = null;
-          tileRetryCount += 1;
-          const featureSource = map?.getSource("features");
-          const tiles = spec.value?.sources?.features?.tiles;
-          if (
-            map === renderingMap &&
-            maplibregl &&
-            featureSource instanceof maplibregl.VectorTileSource &&
-            Array.isArray(tiles)
-          )
-            featureSource.setTiles(tiles.filter((tile): tile is string => typeof tile === "string"));
-        }, 2000);
-      }
       clientDiagnostic(
         "app.components.MapLibreRenderElement.renderMap.degraded",
         "warn",
@@ -262,9 +240,6 @@ async function renderMap() {
 function destroyMap() {
   mapReady.value = false;
   loadedFeatureCollection = null;
-  if (tileRetryTimer) clearTimeout(tileRetryTimer);
-  tileRetryTimer = null;
-  tileRetryCount = 0;
   if (densityTimer) clearTimeout(densityTimer);
   densityTimer = null;
   if (resizeTimer) clearTimeout(resizeTimer);
@@ -523,6 +498,20 @@ function themeLayer(layer: Record<string, unknown> | null) {
   cloned.paint = themePaint(
     cloned.type === "background" ? themeBackgroundPaint(asRecord(cloned.paint) ?? {}) : (asRecord(cloned.paint) ?? {}),
   );
+  // Older regional specs coalesce null to the best travel-time band.
+  // Leave the numeric scale (including zero) and newer null-aware styles intact.
+  if (cloned.id === "map-regional-travel-times") {
+    const paint = asRecord(cloned.paint);
+    const color = paint?.["line-color"];
+    if (paint && Array.isArray(color) && color[0] === "step") {
+      paint["line-color"] = [
+        "case",
+        ["==", ["typeof", ["get", "mean_travel_time_minutes"]], "number"],
+        color,
+        "#9ca3af",
+      ];
+    }
+  }
   return cloned;
 }
 
@@ -719,7 +708,11 @@ function renderTooltipHtml(properties: Record<string, unknown>, fields: Array<{ 
   return `<div class="space-y-1 text-xs">${fields
     .map(({ field, label }) => {
       const value = properties[field];
-      if (value === undefined || value === null || value === "") return "";
+      if (value === undefined || value === null || value === "") {
+        if (field === "mean_travel_time_minutes")
+          return `<div><span class="font-semibold">${escapeHtml(label)}:</span> —</div>`;
+        return "";
+      }
       return `<div><span class="font-semibold">${escapeHtml(label)}:</span> ${escapeHtml(formatValue(value))}</div>`;
     })
     .filter(Boolean)

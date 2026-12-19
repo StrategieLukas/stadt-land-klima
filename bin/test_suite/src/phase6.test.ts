@@ -1343,3 +1343,23 @@ test("contact screenshots only write the restricted feedback item and never crea
     assert.equal(calls.length, 1);
   }
 });
+
+test("detail strips only replace confirmed absent products, preserving zeros and missing connection records", async () => {
+  const { hasNoProductData } = await import("../../../src/frontend/utils/dataProducts.js");
+  const regional = "regional-transport-score";
+  assert.equal(
+    hasNoProductData("green", SummarySchema.parse({ status: "no_data", reason: "outside_cohort", aggregate: null })),
+    true,
+  );
+  assert.equal(
+    hasNoProductData(regional, { aggregate: { connection_count: 0, mean_travel_time_minutes: null } }),
+    true,
+  );
+  assert.equal(
+    hasNoProductData(regional, { aggregate: { connection_count: 3, mean_travel_time_minutes: null } }),
+    false,
+  );
+  assert.equal(hasNoProductData(regional, { aggregate: { connection_count: 1, mean_travel_time_minutes: 0 } }), false);
+  assert.equal(hasNoProductData("green", { aggregate: { count: 0 } }), false);
+  assert.equal(hasNoProductData("green", null), false);
+});

@@ -271,6 +271,7 @@ test("the actual MapLibre component validates its constructed style before creat
     let workerUrl = "";
     const module = { exports: {} as State };
     const mapModule = {
+      addProtocol() {},
       setWorkerUrl(url: string) {
         workerUrl = url;
       },
@@ -398,6 +399,18 @@ test("the actual MapLibre component validates its constructed style before creat
       "#9ca3af",
     ]);
     assert.equal(colors[3], "#111111", "Theme conversion must preserve the authored expression");
+    const band = ["step", ["coalesce", ["get", "mean_travel_time_minutes"], -1e30], "#2d9e5a", 20, "#90e0a0"];
+    const regional = exposed.themeLayer({
+      id: "map-regional-travel-times",
+      type: "line",
+      paint: { "line-color": band },
+    });
+    assert.deepEqual(JSON.parse(JSON.stringify(regional.paint["line-color"])), [
+      "case",
+      ["==", ["typeof", ["get", "mean_travel_time_minutes"]], "number"],
+      band,
+      "#9ca3af",
+    ]);
     const origin = { type: "Feature", geometry: { type: "Point", coordinates: [8, 49] } };
     const destination = {
       type: "Feature",
@@ -491,4 +504,31 @@ test("upstream payload rewriting preserves native tile placeholders and their pu
     ),
     { maplibre_tile_spec: { sources: { features: { tiles: ["/api/stadtlandzahl" + path] } } } },
   );
+});
+
+test("detail tiles retry transient responses, preserve bytes and cancel when the viewport changes", async (context) => {
+  const { detailTileRequest, loadDetailTile } = await import("../../../src/frontend/utils/collectionMapTiles.js");
+  const path =
+    "/api/stadtlandzahl/api/collections/public-transport-scores/maps/map-scores/tiles/10/550/336.pbf?area=110000000000&edition=2";
+  const request = { url: detailTileRequest(path) };
+  const calls: string[] = [];
+  const responses = [503, 200, 409, 502];
+  context.mock.method(globalThis, "fetch", async (url: string) => {
+    calls.push(url);
+    return new Response(new Uint8Array([0, 255, 1]), { status: responses.shift()! });
+  });
+  assert.equal(detailTileRequest("https://elsewhere.test/tiles/1.pbf"), "https://elsewhere.test/tiles/1.pbf");
+  await assert.rejects(
+    loadDetailTile({ url: "slz-detail:///api/private" }, new AbortController()),
+    /Invalid detail tile/,
+  );
+  const loaded = await loadDetailTile(request, new AbortController());
+  assert.deepEqual([...new Uint8Array(loaded.data)], [0, 255, 1]);
+  await assert.rejects(loadDetailTile(request, new AbortController()), { status: 409 });
+  const controller = new AbortController();
+  const pending = loadDetailTile(request, controller);
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  controller.abort();
+  await assert.rejects(pending, { name: "AbortError" });
+  assert.deepEqual(calls, [path, path, path, path]);
 });

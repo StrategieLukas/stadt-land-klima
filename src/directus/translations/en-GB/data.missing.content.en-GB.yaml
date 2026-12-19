@@ -1,0 +1,8 @@
+language: en-GB
+key: data.missing.content
+value: |
+  Measure: :measure
+  Area: :area (ARS :ars)
+  Page: :url
+
+  My information about the missing data:

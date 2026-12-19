@@ -25,6 +25,9 @@
           {{ unitText }}<template v-if="element.population_normalized"> / 1 000 Einw.</template>
         </div>
       </div>
+      <p v-if="coverage" class="mt-1 text-xs leading-relaxed text-gray-600">
+        {{ $t("data.regional.coverage", coverage) }}
+      </p>
       <ThresholdBar
         v-if="kpiValue !== null && hasThresholds"
         :thresholds="element.thresholds!"
@@ -68,6 +71,13 @@ const descriptionText = computed(() => t(props.element.description));
 const hasThresholds = computed(() => {
   const th = props.element.thresholds;
   return !!th && Object.keys(th).length > 0;
+});
+
+const coverage = computed(() => {
+  if (props.element.plot_id !== "kpi-regional-travel-time" || !aggregate.value) return null;
+  const { connection_count: total, valid_connection_count: valid, missing_connection_count: missing } = aggregate.value;
+  if (typeof total !== "number" || typeof valid !== "number" || typeof missing !== "number") return null;
+  return { ":valid": valid, ":total": total, ":missing": missing };
 });
 
 const kpiRawValue = computed(() => {
