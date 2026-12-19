@@ -322,24 +322,32 @@ test("consent routes reject anonymous and shared access and require both current
   assert.equal(extension.default.id, "consent");
   extension.default.handler(
     {
-      get: (path: string, handler: Handler) => routes.set(path, handler),
+      get: (path: string, handler: Handler) => routes.set("GET " + path, handler),
       post: (path: string, handler: Handler) => routes.set("POST " + path, handler),
-      delete: (path: string, handler: Handler) => routes.set(path, handler),
+      delete: (path: string, handler: Handler) => routes.set("DELETE " + path, handler),
     },
     {},
   );
-  assert.equal(routes.size, 6);
-  for (const handler of routes.values()) {
+  assert.deepEqual([...routes.keys()].sort(), [
+    "DELETE /newsletter/optout",
+    "GET /newsletter",
+    "GET /review",
+    "GET /status",
+    "POST /accept",
+    "POST /newsletter",
+    "POST /newsletter/website",
+  ]);
+  for (const [route, handler] of routes) {
     for (const accountability of [null, { user: "shared", share: "link" }]) {
       const reply = response();
       await handler({ accountability }, reply);
-      assert.equal(reply.code, 401);
+      assert.equal(reply.code, 401, route);
     }
   }
   for (const accepted of [false, true]) {
     versions[1]!.accepted = accepted;
     const reply = Object.assign(response(), { setHeader() {} });
-    await routes.get("/status")!({ accountability: { user: "fixture-user" } }, reply);
+    await routes.get("GET /status")!({ accountability: { user: "fixture-user" } }, reply);
     assert.equal(reply.code, 200);
     assert.equal((reply.body as { hasAccepted: boolean }).hasAccepted, accepted);
   }

@@ -112,11 +112,17 @@ export async function runErfolgsprojekteInviteDashboardFlow(
             graphqlCalls++;
             return route.fulfill({ status: 403, body: "" });
           });
-          await context.route(/\/(?:items\/|users(?:\?|$))/, (route) => {
-            if (denyAggregates && new URL(route.request().url()).search.includes("aggregate"))
-              return route.fulfill({ status: 403, json: { errors: [{ message: "Denied test aggregate" }] } });
-            return route.continue();
-          });
+          // Panel order varies on fresh imports. The editorial metric uses a dedicated count endpoint.
+          await context.route(
+            (url) =>
+              url.pathname === countPath ||
+              url.searchParams.has("aggregate") ||
+              [...url.searchParams.keys()].some((key) => key.startsWith("aggregate[")),
+            (route) =>
+              denyAggregates
+                ? route.fulfill({ status: 403, json: { errors: [{ message: "Denied test aggregate" }] } })
+                : route.continue(),
+          );
           const page = await context.newPage();
           await loginDirectus(page, fixture.config.backendUrl, email!, password);
           await visitPage(page, `${fixture.config.backendUrl}/admin/insights/${dashboard.id}`, {

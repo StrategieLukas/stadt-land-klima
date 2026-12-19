@@ -27,7 +27,7 @@ for (const withEmail of [true, false]) {
     INSERT INTO directus_users(id,role,first_name,email) VALUES (1,2,'Clifford','person@example.org'),(2,1,'Frontend','frontend-server@stadt-land-klima.de'),(3,2,'Directus','frontend-public@stadt-land-klima.de');
     CREATE TABLE editors (internal_comment text);
     CREATE TABLE candidate(id int, name text, email text, access_token uuid);
-    CREATE TABLE feedback(sender_name text,sender_contact text,title text,content text,internal_response_summary text);
+    CREATE TABLE feedback(type text,sender_name text,sender_contact text,title text,content text,internal_response_summary text);
     CREATE TABLE localteams(internal_comment text);
     CREATE TABLE municipalities(id int, public_contact text,preview_token text);
     CREATE TABLE edit_states(owner_name text, mutations text);

@@ -578,22 +578,14 @@ async function completePublicWahlcheck(
   const context = await newContext(browser);
   const page = await context.newPage();
   try {
-    const wahlcheckDataResponsePromise = page.waitForResponse(
-      (response) => {
-        const url = new URL(response.url());
-        return (
-          response.request().method() === "GET" &&
-          url.pathname.startsWith("/api/public/wahlcheck/") &&
-          !url.pathname.endsWith(".js")
-        );
-      },
-      { timeout: 30_000 },
-    );
     await openFrontendPage(page, `${fixture.config.frontendUrl}/elections/wahlcheck/${fixture.municipality.slug}`);
     await page.getByText("Klimawahlcheck").first().waitFor({ state: "visible", timeout: 30_000 });
     await assertWahlcheckLogoLayout(page, "Question step", customLogoId);
 
-    const wahlcheckDataResponse = await wahlcheckDataResponsePromise;
+    // Nuxt can hydrate the server-rendered election without a second browser request.
+    const wahlcheckDataResponse = await context.request.get(
+      `${fixture.config.frontendUrl}/api/public/wahlcheck/${fixture.municipality.slug}`,
+    );
     assert(
       wahlcheckDataResponse.ok(),
       `Wahlcheck data request must succeed. Got HTTP ${wahlcheckDataResponse.status()}.`,
