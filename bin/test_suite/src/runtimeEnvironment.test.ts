@@ -16,7 +16,7 @@ test("runtime audit checks effective Directus flags and rejects an autoloaded do
   try {
     const api = join(root, "node_modules/@directus/api");
     const env = join(root, "node_modules/@directus/env");
-    mkdirSync(api, { recursive: true });
+    mkdirSync(join(api, "dist"), { recursive: true });
     mkdirSync(env, { recursive: true });
     writeFileSync(join(root, "package.json"), "{}");
     writeFileSync(join(api, "package.json"), '{"name":"@directus/api"}');
@@ -28,10 +28,19 @@ test("runtime audit checks effective Directus flags and rejects an autoloaded do
         env: {
           ...process.env,
           CACHE_ENABLED: "false",
+          SLK_DEPLOYMENT_TARGET: "staging",
           CONFIG_FIXTURE: JSON.stringify({ ...values, SECRET: "private-canary" }),
         },
       });
-    assert.equal(invoke(flags).status, 0);
+    const mailer = join(api, "dist/mailer.js");
+    writeFileSync(mailer, "module.exports=()=>({})");
+    assert.match(invoke(flags).stderr, /Missing or unsafe Directus mail guard/);
+    writeFileSync(mailer, "module.exports=()=>({slkSendMode:'live'})");
+    assert.match(invoke(flags).stderr, /Missing or unsafe Directus mail guard/);
+    writeFileSync(mailer, "module.exports=()=>({slkSendMode:'simulated'})");
+    const safe = invoke(flags);
+    assert.equal(safe.status, 0);
+    assert.match(safe.stdout, /Effective Directus mail mode: simulated/);
     for (const key of Object.keys(flags)) {
       const result = invoke({ ...flags, [key]: true });
       assert.equal(result.status, 1);

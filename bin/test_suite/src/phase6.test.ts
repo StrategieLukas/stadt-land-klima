@@ -999,6 +999,8 @@ test("newsletter selection never permits client-requested private lists, includi
     {
       useRuntimeConfig: () => ({
         listmonkEndpoint: "https://newsletter.example",
+        directusServerUrl: "https://cms.example/",
+        directusFrontendServerToken: "private-server",
         listmonkApiUsername: "user",
         listmonkApiToken: "secret",
         listmonkListId: "2",
@@ -1015,7 +1017,7 @@ test("newsletter selection never permits client-requested private lists, includi
             },
           };
         writes++;
-        return { data: true };
+        return { success: true };
       },
     },
   ).default;
@@ -1028,8 +1030,7 @@ test("newsletter selection never permits client-requested private lists, includi
 });
 
 test("newsletter normalizes provider URLs, validates acknowledgement and hides provider failures", async () => {
-  // Listmonk 6.2 returns opt-in metadata after it has queued the confirmation.
-  let response: unknown = { data: { has_optin: true } };
+  let response: unknown = { success: true };
   let defaultListId = "1";
   let rejectLookup = false;
   const requests: Row[] = [];
@@ -1039,6 +1040,8 @@ test("newsletter normalizes provider URLs, validates acknowledgement and hides p
     {
       useRuntimeConfig: () => ({
         listmonkEndpoint: "https://newsletter.example/",
+        directusServerUrl: "https://cms.example/",
+        directusFrontendServerToken: "private-server",
         listmonkApiUsername: "user",
         listmonkApiToken: "secret",
         listmonkListId: defaultListId,
@@ -1047,7 +1050,16 @@ test("newsletter normalizes provider URLs, validates acknowledgement and hides p
       $fetch: async (url: string, options: Row) => {
         if (rejectLookup) throw Object.assign(new Error("private-provider-detail"), { statusCode: 400 });
         assert.ok(!url.includes("example//"));
-        assert.equal(options.timeout, 10_000);
+        assert.equal(options.redirect, "error");
+        if (url.endsWith("/api/lists")) {
+          assert.equal(options.timeout, 10_000);
+          assert.match(options.headers.Authorization, /^Basic /);
+          assert.equal(options.body, undefined);
+        } else {
+          assert.equal(url, "https://cms.example/consent/newsletter/website");
+          assert.equal(options.timeout, 45_000);
+          assert.equal(options.retry, 0);
+        }
         if (url.endsWith("/api/lists")) return { data: { results: [{ id: 1, uuid: "public-id", type: "public" }] } };
         requests.push(options);
         if (response instanceof Error) throw response;
@@ -1057,13 +1069,17 @@ test("newsletter normalizes provider URLs, validates acknowledgement and hides p
   ).default;
   const event = { body: { email: "person@example.org" } };
   assert.equal((await handler(event)).success, true);
-  assert.deepEqual(plain(requests[0]!.body.list_uuids), ["public-id"]);
-  assert.ok(!requests[0]!.headers.Authorization, "Public subscription never receives provider credentials");
-  for (const value of [{ data: { has_optin: true } }, { data: true }]) {
-    response = value;
-    assert.deepEqual(plain(await handler(event)), { success: true, alreadySubscribed: false });
-  }
+  assert.deepEqual(plain(requests[0]!.body), {
+    email: "person@example.org",
+    listUuids: ["public-id"],
+    useDefault: true,
+  });
+  assert.equal(requests[0]!.headers.Authorization, "Bearer private-server");
+  assert.deepEqual(plain(await handler(event)), { success: true, alreadySubscribed: false });
   for (const value of [
+    { success: false },
+    { data: { has_optin: true } },
+    { data: true },
     { data: { has_optin: false } },
     { data: false },
     { data: {} },
@@ -1096,8 +1112,8 @@ test("newsletter normalizes provider URLs, validates acknowledgement and hides p
       newsletterErrorKey(error) === "newsletter.subscribe_failed",
   );
   rejectLookup = false;
-  response = Object.assign(new Error("already subscribed"), { status: 409 });
-  assert.equal((await handler(event)).alreadySubscribed, true);
+  response = Object.assign(new Error("rate limited"), { status: 429 });
+  await assert.rejects(handler(event), { statusCode: 429 });
   defaultListId = "invalid";
   await assert.rejects(handler(event), { statusCode: 503 });
 });

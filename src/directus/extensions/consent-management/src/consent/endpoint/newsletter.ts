@@ -1,12 +1,13 @@
+import { createHash } from "node:crypto";
 import type { Accountability, ApiExtensionContext } from "@directus/types";
 import type { Request, Response, Router } from "express";
 import { z } from "zod";
 import { consumeAccountQuota, maxWindow, pruneAccountQuotas } from "./quota.ts";
 import { extensionLog } from "../../../../shared/securityLogger.ts";
 import type { NewsletterAction, NewsletterStatus } from "../newsletter.ts";
-import { listmonk, NewsletterFailure } from "./listmonk.ts";
+import { listmonk, NewsletterFailure, websiteSignup } from "./listmonk.ts";
 
-type Context = Pick<ApiExtensionContext, "database" | "env" | "logger">;
+type Context = Pick<ApiExtensionContext, "database" | "env" | "logger" | "services" | "getSchema">;
 type Action = NewsletterAction | "status";
 type AccountRequest = Request & { accountability?: Accountability };
 const bodySchema = z.strictObject({ action: z.enum(["subscribe", "resend", "unsubscribe"]) });
@@ -43,7 +44,46 @@ export async function syncAccountNewsletter(
   return outcome.value;
 }
 
-export function registerNewsletter(router: Router, { database, env, logger }: Context) {
+export function registerNewsletter(router: Router, { database, env, logger, services, getSchema }: Context) {
+  async function sync(email: string, action: Action | z.infer<typeof websiteSignup>) {
+    const mail = new services.MailService({ schema: await getSchema() });
+    return listmonk(env, mail)(email, action);
+  }
+
+  // This is a private integration, never a generic mail or browser endpoint.
+  router.post("/newsletter/website", async (req: AccountRequest, res: Response) => {
+    const actor = req.accountability;
+    if (!actor?.user || actor.share) return res.status(401).json({ code: "unauthorized" });
+    if (!actor.role) return res.sendStatus(403);
+    res.setHeader("Cache-Control", "private, no-store");
+    const body = websiteSignup.safeParse(req.body);
+    if (!req.is("application/json") || !body.success) return res.sendStatus(422);
+    const { email } = body.data;
+    try {
+      const role = await database("directus_roles").where({ id: actor.role, name: "Frontend-Server" }).first("id");
+      if (!role) return res.sendStatus(403);
+      const subject = createHash("sha256").update(email).digest("hex");
+      const allowed = await database.transaction(async (trx) => {
+        await trx.raw("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", ["slk-newsletter:" + subject]);
+        const ok = await consumeAccountQuota(trx, subject, ["newsletter-confirmation"]);
+        await pruneAccountQuotas(trx);
+        return ok;
+      });
+      if (!allowed) return res.sendStatus(429);
+      await sync(email, body.data);
+      // Do not disclose suppression, membership or a subscriber UUID to Nuxt.
+      return res.json({ success: true });
+    } catch (error) {
+      const failure = error instanceof NewsletterFailure ? error : new NewsletterFailure("local", "application");
+      extensionLog(logger, "error", "directus.newsletter.sync_failed", {
+        resource: "website." + failure.reason,
+        failureKind: failure.kind,
+        outcome: "failed",
+      });
+      return res.sendStatus(failure.kind === "validation" ? 422 : 502);
+    }
+  });
+
   async function handle(req: AccountRequest, res: Response, mode: "status" | "manage" | "legacy") {
     const user = req.accountability?.user;
     if (!user || req.accountability?.share) return res.status(401).json({ code: "unauthorized" });
@@ -56,9 +96,7 @@ export function registerNewsletter(router: Router, { database, env, logger }: Co
     }
     const start = Date.now();
     try {
-      const result = await syncAccountNewsletter(database, user, action, (email, operation) =>
-        listmonk(env)(email, operation),
-      );
+      const result = await syncAccountNewsletter(database, user, action, sync);
       // Older clients also expect their own historical CMS newsletter
       // records to be cleared. Never acknowledge withdrawal on local data alone.
       if (mode === "legacy") {

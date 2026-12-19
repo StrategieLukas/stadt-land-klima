@@ -113,7 +113,7 @@ it creates and removes CMS fixtures and must not be used as a read-only smoke te
 Mail webhook authorization is part of the full suite. It checks anonymous,
 Frontend, LokalteamMitglied and LokalteamAdmin rejection before any mail operation,
 and administrator access. Without an SMTP capture, the administrator probe uses
-empty recipients to avoid sending test messages and checks the flow's execution
+a malformed address object to prevent delivery and checks the flow's execution
 steps instead. `npm run test:mail-client` separately tests the Nuxt caller's
 credential handling, private destination routing (including public URL aliases),
 redirects and failures.
@@ -125,8 +125,12 @@ local Mailpit SMTP server, then run this from the repository root:
 TEST_MAILPIT_URL=http://127.0.0.1:18025 ./bin/slk test full
 ```
 
-The capture API
-must belong to that same test SMTP server; keep it bound to loopback. The suite
+These optional checks are for isolated local infrastructure only. They
+expect one recipient in Mailpit matching Directus `SMTP_SIMULATED_MAIL_ADDRESS`
+or its Compose default. They parse the raw message and inspect the attached
+`original.eml` for the expected body and links.
+Never use a real relay. Verify the delivery safeguard with the network-disabled
+image regressions, without sending any mail. The capture API must belong to that same test SMTP server; keep it bound to loopback. The suite
 then verifies successful authorized webhook delivery and both registration mails,
 including the welcome activation link. Restore the development SMTP configuration
 and remove captured messages after testing. This does not test production mail

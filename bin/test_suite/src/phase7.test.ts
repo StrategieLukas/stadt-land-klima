@@ -395,3 +395,27 @@ test("the actual MapLibre component validates its constructed style before creat
     exposed.destroyMap();
   }
 });
+
+test("application sources keep mail transports and provider send APIs out of Nuxt and Directus extensions", () => {
+  for (const folder of ["frontend", "directus/extensions", "directus/cli", "directus/flows"]) {
+    const root = new URL("../../../src/" + folder + "/", import.meta.url);
+    function inspect(directory: URL) {
+      for (const entry of readdirSync(directory, { withFileTypes: true })) {
+        if (entry.name.startsWith(".") || ["node_modules", "dist", "coverage"].includes(entry.name)) continue;
+        const path = new URL(encodeURIComponent(entry.name) + (entry.isDirectory() ? "/" : ""), directory);
+        if (entry.isDirectory()) inspect(path);
+        else if (entry.isFile() && /(?:\.[cm]?[jt]s|\.vue|\.yaml|^package\.json)$/.test(entry.name)) {
+          const source = readFileSync(path, "utf8");
+          const transports =
+            /["'`](?:nodemailer|smtp-connection|@sendgrid\/mail|mailgun\.js|@aws-sdk\/client-sesv?2?)["'`]|\.sendMail\s*\(/i;
+          const resendClient = /(?:from\s*|(?:require|import)\s*\(\s*)["'`]resend["'`]|"resend"\s*:/;
+          const listmonkDelivery = /\/api\/(?:public\/subscription|subscribers\/[^/\s]+\/optin|tx)\b/i;
+          for (const forbidden of [transports, resendClient, listmonkDelivery]) {
+            assert.doesNotMatch(source, forbidden, path.pathname);
+          }
+        }
+      }
+    }
+    inspect(root);
+  }
+});

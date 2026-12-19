@@ -6,6 +6,24 @@ Nuxt 4 frontend + Directus CMS backend, running in rootless Podman with Caddy.
 Code language and variables always favour english language.
 ---
 
+## Mandatory outbound email safeguard
+
+**Every application email must go through the guarded Directus mailer.**
+Use Directus `MailService` or a Directus mail flow, including for Nuxt, jobs,
+invitations, password resets and newsletter confirmations. Never add a standalone
+SMTP client, sendmail command, provider delivery API, or subscription call that
+triggers an external provider to send mail. Never accept a delivery mode, SMTP
+envelope or simulation destination from a caller, database record or template.
+
+Keep `SMTP_SEND_MODE=simulated` outside production. Preserve the final envelope
+check in `podman/directus/security-patches/mail-patches.ts`. Only the
+single mailbox in the private Directus setting `SMTP_SIMULATED_MAIL_ADDRESS`
+may receive simulated email. Keep the original To, Cc, Bcc, body and files
+inside the attached `original.eml`. **Never send
+test messages to verify this safeguard**, even to the staging mailbox. Use
+network-disabled, in-memory transport tests and mocked providers. Treat rendered
+mail and activation links as secrets. See [outbound email](README.md#outbound-email).
+
 ## Overnight log analysis
 
 For “perform overnight log analysis fixes” or similar requests, follow the [overnight log analysis workflow](docs/OVERNIGHT_LOG_ANALYSIS.md) across SLK and `~/IdeaProjects/CampaignManager`. Verify findings on the monitoring server and present proposed fixes for the user's response before implementing them.
