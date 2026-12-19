@@ -164,6 +164,7 @@ permissions:
       - choices
       - current_progress
       - source
+      - source_documents
       - internal_note
       - applicable
       - why_not_applicable

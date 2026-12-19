@@ -1,0 +1,3 @@
+language: de-DE
+key: measure_rating.documents.choose
+value: "PDF auswählen (bis 5 MiB, höchstens fünf pro Bewertung)"

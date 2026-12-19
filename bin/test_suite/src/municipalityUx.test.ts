@@ -116,6 +116,18 @@ test("PDF category ranks show the leaders and immediate neighbours once, without
   );
   assert.equal(categoryComparison(data, "-1"), null);
   assert.equal(categoryComparison(data, "missing"), null);
+  const cluster = cities.map((city) => ([5, 6, 7].includes(city.id) ? { ...city, score_total: 94 } : city));
+  assert.deepEqual(
+    categoryComparison(cluster, "6")?.rows.map((row) => [row.name, row.rank, row.gap]),
+    [
+      ["City 1", 1, false],
+      ["City 2", 2, false],
+      ["City 3", 3, false],
+      ["City 4", 4, false],
+      ["City 6", 5, true],
+      ["City 8", 8, true],
+    ],
+  );
   const tie = categoryComparison([town(3), { ...town(2), score_total: "99.00" }, town(1)], "2")!;
   assert.deepEqual(
     tie.rows.map((row) => [row.name, row.rank]),
@@ -532,4 +544,40 @@ test("municipality previews use the CMS asset origin and distinguish missing rat
   assert(isUnrated({ rating: null, applicable: true }));
   assert(!isUnrated({ rating: null, applicable: false }));
   assert(!isUnrated({ rating: 0, applicable: true }));
+});
+
+test("rating source documents accept bounded PDF files and only explicit citation fields", async () => {
+  const { readCitation, isPdf } =
+    await import("../../../src/directus/extensions/custom-slk-interfaces/src/rating-documents/validation.ts");
+  const { MAX_DOCUMENT_BYTES, citationText } =
+    await import("../../../src/directus/extensions/custom-slk-interfaces/src/rating-documents/document.ts");
+  const citation = { title: "Klimaplan", document_date: "2026-02-28", locator: "Seite 4" };
+  const encoded = (value: unknown) => encodeURIComponent(JSON.stringify(value));
+  assert.deepEqual(readCitation(encoded(citation)), citation);
+  assert.equal(citationText(citation), "Klimaplan, 2026-02-28, Seite 4");
+  assert.equal(
+    citationText({ ...citation, document_date: "2026-02-28T00:00:00.000Z" }),
+    "Klimaplan, 2026-02-28, Seite 4",
+  );
+  assert.equal(citationText({ ...citation, document_date: null, locator: null }), "Klimaplan");
+  for (const fields of [
+    { title: " " },
+    { locator: "s".repeat(161) },
+    { title: "name\r\nheader" },
+    { document_date: "2026-02-30" },
+    { payload: "private" },
+    { team: "other" },
+    { title: "<script>" },
+  ]) {
+    assert.equal(readCitation(encoded({ ...citation, ...fields })), null);
+  }
+  assert.equal(readCitation("%"), null);
+  const file = Buffer.from("%PDF-1.7\nxref\n0 1\n0000000000 65535 f \ntrailer\n<< /Size 1 >>\nstartxref\n9\n%%EOF\n");
+  assert.equal(isPdf(file), true);
+  assert.equal(isPdf(Buffer.from(file.toString().replace("startxref\n9", "startxref\n45"))), false);
+  assert.equal(isPdf(Buffer.from(file.toString().replace("xref\n0 1", "1 0 obj\n0 1"))), true);
+  assert.equal(isPdf(Buffer.from("<html>Document</html>")), false);
+  assert.equal(isPdf(file.subarray(0, -6)), false);
+  assert.equal(isPdf(Buffer.concat([file, Buffer.from("other data")])), false);
+  assert.equal(isPdf(Buffer.concat([file, Buffer.alloc(MAX_DOCUMENT_BYTES), file])), false);
 });

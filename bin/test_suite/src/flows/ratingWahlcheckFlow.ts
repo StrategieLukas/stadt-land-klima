@@ -1,3 +1,4 @@
+import { assertRatingDocuments } from "./ratingDocuments.js";
 import { rejects } from "node:assert/strict";
 import { reloadPage, visitPage } from "../lib/browserPacing.js";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
@@ -1112,6 +1113,19 @@ export async function runRatingWahlcheckFlow(
       1,
       "All applicable automated green ratings should produce a full score",
     );
+  });
+
+  await runner.step("Ratings: private PDF evidence, owner download and explicit citation", async () => {
+    const [row] = await fixture.localteamMember.client.readItems<{ id: string }>("ratings_measures", {
+      fields: ["id"],
+      filter: {
+        applicable: { _eq: true },
+        source: { _starts_with: "https://stadt-land-klima.de/automated-test/" + fixture.config.runId + "/" },
+      },
+      limit: 1,
+    });
+    assert(row, "The test must use a rating owned by this disposable team");
+    await assertRatingDocuments(browser, fixture, row.id);
   });
 
   await runner.step("Ratings: preview is token-protected and not part of the public ranking", async () => {

@@ -144,6 +144,26 @@ acceptance does not prove inbox delivery.
   site override, not incoming Host headers. Token and editor-preview pages are
   noindex and omit canonical/social URLs.
 
+### Private rating documents
+
+Local teams can attach PDFs to an existing rating in Directus. Documents
+obtained by request may contain information that cannot be redistributed.
+The ordinary asset library grants broader read access, so the
+[rating documents endpoint](src/directus/extensions/custom-slk-interfaces/src/rating-documents/endpoint.ts)
+stores its own restricted records. There are no item grants on the document
+or quota collection. Each request requires a signed-in administrator or an
+active local rating team member for that rating and an eligible current
+measure. The document remains bound to its original team. The first release
+allows five files of up to 5 MiB per rating, with 5 writes and 10 reads per
+account per minute. Allow for base64 expansion in database backups.
+
+The endpoint checks PDF framing, size and metadata. It serves untrusted
+attachments as downloads, with no inline preview, rendering or malware
+scan. It never writes the public source field. Editors can explicitly insert
+a citation in their draft for review before saving. Deleting a file preserves
+any citation already entered. Deleting its rating or team removes attached
+documents. Sanitized database copies exclude the private records.
+
 ## Sessions and credentials
 
 Website editors use encrypted HttpOnly cookies containing opaque session IDs and

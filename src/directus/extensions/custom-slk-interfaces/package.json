@@ -23,6 +23,11 @@
       },
       {
         "type": "endpoint",
+        "name": "rating-documents-api",
+        "source": "./src/rating-documents/endpoint.ts"
+      },
+      {
+        "type": "endpoint",
         "name": "data-page-catalog",
         "source": "./src/data-page-catalog/endpoint.ts"
       },
@@ -75,6 +80,11 @@
         "type": "interface",
         "name": "municipality-local-groups",
         "source": "./src/municipality-local-groups/index.ts"
+      },
+      {
+        "type": "interface",
+        "name": "rating-documents",
+        "source": "./src/rating-documents/index.ts"
       },
       {
         "type": "interface",
@@ -143,7 +153,8 @@
   "dependencies": {
     "@directus/errors": "^3.0.0",
     "slugify": "^1.6.9",
-    "dompurify": "^3.5.1"
+    "dompurify": "^3.5.1",
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@directus/extensions-sdk": "18.1.1",

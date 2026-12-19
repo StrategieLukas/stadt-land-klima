@@ -34,6 +34,8 @@ export function reportSectors(sectors: ReportInput[]) {
     title,
     report_title: report_title || title,
     report_sort,
+    share: null as number | null,
+    description: "",
     score: Number.isFinite(score) ? Math.min(100, Math.max(0, score)) : 0,
     icon: icon ? Array.from(icon) : null,
     outline: icon_dark ? printOutline(icon_dark) : null,

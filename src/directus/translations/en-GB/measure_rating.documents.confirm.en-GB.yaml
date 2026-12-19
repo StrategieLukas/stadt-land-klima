@@ -1,0 +1,3 @@
+language: en-GB
+key: measure_rating.documents.confirm
+value: "Permanently delete the PDF? The citation in the text will remain."
