@@ -1062,6 +1062,48 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
       },
     );
 
+    await runner.step("Public UI: only eligible unrated areas show a city type", async () => {
+      const page = await context.newPage();
+      try {
+        await visitPage(page, `${config.frontendUrl}/tools`, { waitUntil: "domcontentloaded" });
+        await waitForHydration(page);
+        await page.evaluate(() => {
+          (window as unknown as Record<string, unknown>).publicNavigationMarker = true;
+        });
+        await page.route("**/bordering-municipalities/", (route) =>
+          route.fulfill({ json: { bordering_municipalities: [] } }),
+        );
+        const areas = [
+          { prefix: "Landkreis", level: 4, is_reasonable_for_municipal_rating: false, size: null },
+          { prefix: "Bundesland", level: 2, size: null },
+          { prefix: "Stadtstaat", level: 2, is_reasonable_for_municipal_rating: true, size: "Großstadt" },
+          { prefix: "Gemeinde", level: 6, isReasonableForMunicipalRating: true, size: "Großstadt" },
+        ];
+        for (const [index, { size, ...area }] of areas.entries()) {
+          const areaSlug = `${slug}-area-${index}`;
+          await page.route(
+            (url) => url.pathname === "/api/area-by-slug" && url.searchParams.get("slug") === areaSlug,
+            (route) =>
+              route.fulfill({ json: { ...area, name: areaSlug, ars: `09999999999${index}`, population: 150000 } }),
+          );
+          await clientNavigate(page, `/municipalities/${areaSlug}?v=${slug}`);
+          const facts = page.getByTestId("municipality-facts");
+          await facts.getByText(area.prefix, { exact: true }).waitFor();
+          assert(
+            (await facts.getByTestId("municipality-population").innerText()) === "150.000",
+            `Population must remain visible for ${area.prefix}`,
+          );
+          const cityType = facts.getByTestId("municipality-size");
+          assert(
+            size ? (await cityType.innerText()) === size : (await cityType.count()) === 0,
+            `Unexpected city type for ${area.prefix}`,
+          );
+        }
+      } finally {
+        await page.close();
+      }
+    });
+
     await runner.step("Organisation: retry loads a large team index and follows the requested team link", async () => {
       const page = await context.newPage();
       try {
