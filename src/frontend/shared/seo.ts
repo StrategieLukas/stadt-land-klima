@@ -53,6 +53,8 @@ export function contentDescription(contents: string | null | undefined, blocks: 
   function visit(items: readonly EditorBlock[], depth: number): void {
     if (depth > 32 || excerpts.join(" ").length > 600) return;
     for (const block of items) {
+      if (block.bundle === "campaign_story") visit(block.props.chapters ?? [], depth + 1);
+      if (block.bundle === "campaign_chapter") visit(block.props.blocks ?? [], depth + 1);
       if (block.bundle === "text" || block.bundle === "richtext") excerpts.push(block.props.content ?? "");
       if (block.bundle === "hero" || block.bundle === "municipality_search_hero" || block.bundle === "landing_page")
         excerpts.push(block.props.subtitle ?? "");

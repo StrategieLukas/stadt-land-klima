@@ -33,7 +33,7 @@
           {{ $t("form_block.empty_fields") }}
         </p>
 
-        <div v-if="!isEditing" class="space-y-2">
+        <div v-if="!isEditing && !preview" class="space-y-2">
           <!-- Math challenge -->
           <label class="block text-sm font-medium text-gray-700">
             {{ $t("captcha.question", { ":first": mathChallenge.num1, ":second": mathChallenge.num2 }) }}
@@ -71,15 +71,16 @@
 
         <p v-if="submitError" class="text-sm text-red-600">{{ submitError }}</p>
 
+        <p v-if="preview" class="text-sm">{{ $t("campaign.preview") }}</p>
         <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <p class="text-xs text-(--slk-text-muted)">
-            {{ $t("generic.privacy.disclaimer") }}
+            {{ disclosure }}
             <NuxtLink to="/datenschutz" class="underline">{{ $t("privacy_policy.title") }}</NuxtLink>
           </p>
           <button
             type="submit"
             class="btn bg-green px-6 font-semibold text-white hover:bg-green hover:opacity-90"
-            :disabled="submissionState === 'submitting' || isEditing || fieldDefinitions.length === 0"
+            :disabled="submissionState === 'submitting' || isEditing || preview || fieldDefinitions.length === 0"
           >
             <span v-if="submissionState === 'submitting'">{{ $t("form_block.submit.loading") }}</span>
             <span v-else>{{ submitLabel }}</span>
@@ -128,6 +129,9 @@ const props = defineProps<{
 const { $t, $locale } = useNuxtApp();
 const route = useRoute();
 const formScope = inject(FORM_SCOPE);
+const preview = computed(
+  () => route.query.blokkliPreview === formScope?.value.entityUuid && !!route.query.blokkliPreview,
+);
 
 const isEditing = import.meta.blokkliEditing;
 
@@ -209,6 +213,10 @@ const wrapperClass = computed(() => {
 });
 
 const submitLabel = computed(() => String(options.value.submitLabel || "").trim() || $t("form_block.submit"));
+// The shared copy quotes the contact button. Keep it in sync with the authored label in each language.
+const disclosure = computed(() =>
+  $t("generic.privacy.disclaimer").replace($t("feedback.form.submit"), () => submitLabel.value),
+);
 const successText = computed(() => props.successMessage?.trim() || $t("form_block.submit.success"));
 
 const formKey = computed(() => {
@@ -269,6 +277,7 @@ function onAltchaStateChange(e: Event) {
 }
 
 onMounted(async () => {
+  if (preview.value || isEditing) return;
   await loadMathChallenge();
   await nextTick();
   await nextTick();
@@ -304,7 +313,7 @@ async function submitForm() {
   captchaError.value = "";
   mathChallengeError.value = "";
 
-  if (isEditing || submissionState.value === "submitting") return;
+  if (preview.value || isEditing || submissionState.value === "submitting") return;
 
   if (!validateMathChallenge()) return;
 

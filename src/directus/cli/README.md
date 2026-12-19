@@ -168,3 +168,26 @@ independent initiative, create it in **Lokale Klimagruppen** and add its coverag
 under **Einsatzorte** using the Stadt.Land.Zahl place picker or a known ARS. For an
 existing CMS municipality, its local group picker uses the saved ARS. Assignments
 made in the picker are saved immediately.
+
+## NRW 2027 campaign draft
+
+After the frontend knows the campaign bundles and the translations have been
+imported, invoke the opt-in task from this directory in the configured CLI
+environment. Set `CAMPAIGN_EDITOR_EMAIL` to the intended active website editor
+and supply the usual private CLI credential and `FRONTEND_DIRECTUS_URL`.
+
+```bash
+node --import tsx prepareNrwCampaign.ts
+```
+
+The task compares the existing page to the reviewed original HTML and refuses
+changed sources, unpublished pages, existing blocks or editor states. It creates
+one owner-specific draft based on the current publication revision. The regular
+CMS import never runs this task. Only on a loopback development endpoint, append
+`--local-fixture` to initialise a missing page with its original public HTML.
+
+Sign in as the draft owner and open the printed preview URL. Use
+`?blokkliEditing=<page UUID>` on the same slug to edit. The three quotation
+slots stay empty until the team supplies approved words and names. Verify
+the displayed municipality, unmodified grant credit, and workshop mail routing
+before editorial publication. Discarding the draft retains the original HTML.

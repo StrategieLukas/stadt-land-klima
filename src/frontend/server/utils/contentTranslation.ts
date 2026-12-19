@@ -88,6 +88,10 @@ function selectFields(
 
 /** Persistence text props also contain IDs/specifications; translate a smaller, explicit subset. */
 const blockText: Partial<Record<keyof typeof BLOCK_DEFINITIONS, readonly string[]>> = {
+  campaign_chapter: ["title"],
+  campaign_map: ["caption"],
+  campaign_chart: ["title"],
+  campaign_action: ["label"],
   heading: ["text"],
   image: ["alt", "caption"],
   button: ["label"],

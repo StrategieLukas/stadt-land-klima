@@ -1,3 +1,4 @@
+import { assertCampaign } from "./campaign.js";
 import { visitPage } from "../lib/browserPacing.js";
 import { assertPageComposition } from "./pageComposition.js";
 import { solveMathChallenge, solveNativeAltcha } from "../lib/captcha.js";
@@ -744,6 +745,10 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
         await page.close();
       }
     });
+
+    await runner.step("Campaign: workshop chapters, map selection and protected enquiry", () =>
+      assertCampaign(context, config.frontendUrl, admin),
+    );
 
     await runner.step(
       "Public forms: nested saved definition submits with signed proofs and trusted routing",

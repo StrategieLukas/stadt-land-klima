@@ -63,6 +63,7 @@
       <input
         v-else
         :id="inputId"
+        ref="input"
         :name="inputName"
         :type="fieldType === 'email' ? 'email' : 'text'"
         maxlength="5000"
@@ -71,12 +72,14 @@
         :required="isRequired"
         :autocomplete="autocomplete || undefined"
         :disabled="isEditing"
+        @input="manuallyEdited = true"
       />
     </template>
   </div>
 </template>
 
 <script setup lang="ts">
+import { campaignTown } from "~/utils/campaign";
 import type { FieldListItem } from "#blokkli/types";
 
 const props = defineProps<{
@@ -173,6 +176,26 @@ const inputName = computed(() => {
   return configured || `field_${uuid.replace(/[^a-zA-Z0-9]/g, "").slice(0, 12)}`;
 });
 
+const town = inject(campaignTown, null);
+const input = ref<HTMLInputElement>();
+const manuallyEdited = ref(false);
+if (town) {
+  // A manually edited value always wins, even after another map selection.
+  watch(
+    [town, input],
+    ([selected, element], [previous]) => {
+      if (
+        element &&
+        !manuallyEdited.value &&
+        inputName.value === "municipality" &&
+        fieldType.value === "text" &&
+        (!element.value || element.value === previous)
+      )
+        element.value = selected;
+    },
+    { flush: "post" },
+  );
+}
 const inputId = computed(() => `form-field-${inputName.value}-${uuid}`);
 
 const widthClass = computed(() => (options.value.width === "half" ? "sm:col-span-6" : "sm:col-span-12"));

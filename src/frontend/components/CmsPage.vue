@@ -19,7 +19,7 @@
       <article v-if="placement.showCms || isEditing" class="min-w-0" :class="shell">
         <BlokkliField name="content" :list="pageBlocks" />
         <div
-          v-if="!isEditing && !pageBlocks.length && page.contents"
+          v-if="!isEditing && route.query.blokkliPreview !== page.id && !pageBlocks.length && page.contents"
           class="prose"
           :class="home ? '' : 'mx-auto max-w-3xl'"
         >
