@@ -22,6 +22,14 @@ The existing unique `admin_id` designates the person who receives team mail auto
 - Keep assignment changes paused during the configuration import. Use the normal importer from the repository root, for example `./bin/slk stack compose --env development -- exec directus /directus/cli/import-all.sh`. Compare assignments, admin IDs, opt-ins and direct grants with the backup. Verify a second import and check the anonymous permission set.
 - A failure under the migration lock rolls back that transaction. Earlier importer steps may already have committed. Keep traffic off a failed upgrade, resolve the conflict and retry, or restore the pre-import backup. An application rollback alone leaves database guards installed. Keep the fixed role CLI for subsequent imports.
 
+## One local role and administrator succession
+
+Founders and joiners share `LokalteamMitglied`. To change leadership, select an existing active member in the team's `admin_id` field. Keep that person's primary role and verification unchanged. Review an unverified leader before enabling invitations. The municipality stays linked to the team. Its historical creator and publication settings stay unchanged.
+
+Before role removal the [migration](../src/directus/cli/localteamRoles.ts) checks that the legacy `LokalteamAdmin` role inherits from the member role and has no separate policies or children. Review unexpected configurations before continuing. The importer moves existing accounts to the member role under lock. It preserves team links, personal policies, verification and mail choices. Back up these assignments and pause account changes through the full import. Use `import-all.sh` for the upgrade. A rollback to two roles requires the saved primary-role assignments.
+
+Deleting a designated administrator transfers leadership inside the same database transaction. Directus runs its deletion filter before that transaction, so the importer installs a PostgreSQL trigger. It selects active members of the same team, including editorial accounts holding the local base policy. The latest recorded successful login wins. Members with no retained login come last, with the account ID breaking ties. The successor keeps their own verification. If nobody qualifies, the administrator field stays empty. The municipality, team and ratings remain intact. The existing user deletion event refreshes mail forwarding. This mechanism never initiates deletion or suspension.
+
 ## Role import and export
 
 Directus distinguishes three kinds of policy assignment using both nullable columns of `directus_access`.
@@ -44,7 +52,7 @@ Before reusing an old export, compare its public definition and permissions with
 
 Directus has one primary role per account. An administrator can [assign policies directly to a user](https://directus.com/docs/guides/auth/access-control). The permissions add to those from the primary role and its parents. Use the existing user profile for an active account. The separate [invitation features](../src/directus/extensions/erfolgsprojekte-user-manager/src/endpoint/index.ts) still control new accounts and resends.
 
-1. For a local member or local administrator, keep `LokalteamMitglied` or `LokalteamAdmin` and the existing team. Check the person's current policies and intended responsibilities.
+1. For a local member or local administrator, keep `LokalteamMitglied` and the existing team. Check the person's current policies and intended responsibilities.
 2. In Studio, open the user. Under **Policies** choose **Add Existing** (**Vorhandene hinzufügen**), select **Erfolgsprojekte-Redaktion** and save. This [policy](../src/directus/policies/Erfolgsprojekte-Redaktion.yaml) grants editorial access across teams, including deletion and organisation management. Grant it only when those powers are intended. Someone who should only contribute drafts already has that access through their team.
 3. Check publication with the account and confirm that team access is unchanged. For removal, unlink only that personal policy. Check the next request in an existing session. Any equivalent grant from another source still applies.
 
@@ -68,7 +76,7 @@ The release process checks the incoming YAML against the existing database befor
 
 ## How the four checks work
 
-The [local access check](../src/directus/extensions/shared/localteamAccess.ts) requires an active account, a matching team link, the local base policy and the relevant action permission. It considers the caller's role hierarchy and their own direct assignments. The supported non-administrator roles are the two local roles and `ErfolgsprojekteRedaktion`. Shared links cannot use these operations.
+The [local access check](../src/directus/extensions/shared/localteamAccess.ts) requires an active account, a matching team link, the local base policy and the relevant action permission. It considers the caller's role hierarchy and their own direct assignments. The supported non-administrator roles are `LokalteamMitglied` and `ErfolgsprojekteRedaktion`. Shared links cannot use these operations.
 
 | Check                                                                                                         | Rule                                                                                                                                                                                                                                                                                                                                                                                                           |
 | ------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

@@ -1,4 +1,4 @@
-import { createRoles, deleteRoles, readPolicies, readRoles, updateRole } from "@directus/sdk";
+import { createRoles, deleteRoles, readPolicies, readRoles, readUsers, updateRole } from "@directus/sdk";
 import find from "lodash/find.js";
 import path from "path";
 import clearDirectusCache from "../shared/clearDirectusCache.ts";
@@ -130,6 +130,13 @@ async function importRoles(src: string, options: TaskOptions = {}, roles = readR
       }),
     );
     assertUniqueNames("role", existingRoles);
+    const legacy = existingRoles.find((role) => role.name === "LokalteamAdmin");
+    if (options.remove && legacy && !roles.some((role) => role.name === legacy.name)) {
+      const remaining = await client.request(
+        readUsers({ fields: ["id"], filter: { role: { _eq: legacy.id } }, limit: 1 }),
+      );
+      if (remaining.length) throw new Error("Run import-all.sh to migrate LokalteamAdmin users before role removal.");
+    }
     let existingPolicies = await client.request(readPolicies({ limit: -1 }));
     assertUniqueNames("policy", existingPolicies);
 

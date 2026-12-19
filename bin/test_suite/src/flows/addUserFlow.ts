@@ -312,7 +312,11 @@ export async function runAddUserFlow(runner: TestRunner, fixture: TestFixture, b
 
       const teams = await gotoDirectusContent(page, fixture.config.backendUrl, "localteams");
       assertIncludes(teams, fixture.localteamAdmin.email, "A verified viewer can read the team administrator’s email");
-      assertIncludes(teams, "Automated LokalteamAdmin", "The administrator’s name is visible in the team list");
+      assertIncludes(
+        teams,
+        `Automated ${fixture.localteamAdmin.roleName}`,
+        "The administrator’s name is visible in the team list",
+      );
     } finally {
       await context.close();
       await fixture.admin.updateUser(fixture.localteamMember.id, { verified: false });
@@ -462,6 +466,30 @@ export async function runAddUserFlow(runner: TestRunner, fixture: TestFixture, b
       await fixture.admin.updateItem("localteams", fixture.localteam.id, { admin_id: fixture.localteamAdmin.id });
       await fixture.admin.updateUser(fixture.localteamAdmin.id, { verified: false });
     }
+  });
+
+  await runner.step("Add user: deleting the administrator transfers responsibility without verification", async () => {
+    assert(hiddenLocalteamId, "Hidden team setup did not run");
+    const { admin } = fixture;
+    const owner = await fixture.createMemberForTeam(hiddenLocalteamId, "outgoing");
+    const successor = await fixture.createMemberForTeam(hiddenLocalteamId, "successor");
+    await admin.updateUser(owner.id, { verified: true });
+    await admin.updateItem("localteams", hiddenLocalteamId, { admin_id: owner.id });
+    const designation = async () =>
+      (await admin.readItem<{ admin_id: string | null }>("localteams", hiddenLocalteamId!, ["admin_id"])).admin_id;
+    await rejects(successor.client.deleteUser(owner.id), /403/);
+    assertEqual(await designation(), owner.id, "A rejected deletion cannot transfer leadership");
+    await admin.deleteUser(owner.id);
+    assertEqual(await designation(), successor.id, "Latest login succeeds the deleted administrator");
+    const user = await admin.request<{ verified: boolean; role: { name: string } }>("GET", "/users/" + successor.id, {
+      query: { fields: "verified,role.name" },
+    });
+    assertEqual(user.verified, false, "Verification must not transfer");
+    assertEqual(user.role.name, "LokalteamMitglied", "Succession preserves the primary role");
+    await rejects(
+      successor.client.createItem("editors", { invite_email: fixture.invitedEmail, localteam_id: hiddenLocalteamId }),
+      /403/,
+    );
   });
 
   runner.addManualCheck(

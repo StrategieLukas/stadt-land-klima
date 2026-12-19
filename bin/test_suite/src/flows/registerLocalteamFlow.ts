@@ -540,12 +540,12 @@ export async function runRegisterLocalteamFlow(
     newUserId = user.id;
     assertEqual(user.status, "active", "Register localteam must create an active Directus user");
     assertEqual(user.verified, false, "Register localteam user must start unverified");
-    assertEqual(roleName(user), "LokalteamAdmin", "Register localteam user must be a LokalteamAdmin");
+    assertEqual(roleName(user), "LokalteamMitglied", "Register localteam user must be a LokalteamMitglied");
     assert(user.role, "Register localteam user must have a role assigned");
     assertEqual(
       roleId(user),
-      fixture.roles.get("LokalteamAdmin")?.id ?? null,
-      "Register localteam user must receive the current LokalteamAdmin role id",
+      fixture.roles.get("LokalteamMitglied")?.id ?? null,
+      "Register localteam user must receive the current LokalteamMitglied role id",
     );
     assertEqual(user.first_name, "Automated", "Register localteam user must keep the first name");
     assertEqual(user.last_name, "Register", "Register localteam user must keep the last name");

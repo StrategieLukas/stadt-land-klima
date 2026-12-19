@@ -81,7 +81,7 @@ export default (
     const sender = await new services.UsersService(options).readOne(actor.user, {
       fields: ["first_name", "last_name"],
     });
-    const user = await createLocalteamUser(services, options, { email }, "LokalteamMitglied", localteamId, async () => {
+    const user = await createLocalteamUser(services, options, { email }, localteamId, async () => {
       // A later failure in a bulk items request cannot recall mail already
       // sent. Keep the reservation independent of the outer item transaction.
       const retryAfter = await database.transaction((db) => reserveInvitations(db, actor));

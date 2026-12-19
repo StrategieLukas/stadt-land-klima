@@ -54,13 +54,16 @@ policies are compatibility/deployment state, not templates for new access.
 | Frontend-Preview                        | Isolated private verifier; distinct from individual municipality preview links.                                                                                                                                                                         |
 | Legacy Frontend                         | Retire after replacement access works; never reuse for new browser integrations.                                                                                                                                                                        |
 | Content-Translation-Worker              | Private translation job/memory controls, separate from public readers and ordinary CMS authority.                                                                                                                                                       |
-| LokalteamAdmin / LokalteamMitglied      | Existing local-team ownership through the user/team junction and scoped policies. A URL slug is not proof of membership.                                                                                                                                |
+| LokalteamMitglied                       | Existing local-team ownership through the user/team junction and scoped policies. A URL slug is not proof of membership.                                                                                                                                |
 | BlokkliEditor / Blokkli-Editor          | Personal editorial access, scoped draft/publication operations.                                                                                                                                                                                         |
 | ErfolgsprojekteRedaktion / Planungsteam | Existing editorial and article-editor invitation workflows; preserve their distinct authority.                                                                                                                                                          |
 | Maßnahmenteam                           | Read-only measures/ratings including drafts and archived catalogues, related scores/templates and Maßnahmen panels; no other-user data, internal notes, contacts or preview secrets. Own-account/consent permissions remain inherited from MinimalUser. |
 | Recruiter, WahlcheckAdmin               | Named editorial responsibilities defined by their checked policies.                                                                                                                                                                                     |
 | API and remaining roles                 | Keep the exact checked allowlists in `src/directus/{roles,policies}`; do not infer administrator access from a role label.                                                                                                                              |
 
+Founders and joiners share `LokalteamMitglied`. The designation in `localteams.admin_id`
+controls leadership. Verification stays personal. The [importer](src/directus/cli/localteamRoles.ts)
+migrates the former role before retirement and installs succession on account deletion.
 An account may have zero or one local team. Each team retains its full roster.
 [Membership migration](src/directus/cli/migrateLocalteamMemberships.ts) preserves
 the existing Directus junction and its mail preference. It enforces uniqueness
@@ -75,7 +78,7 @@ imports require an explicit Public role with its single non-privileged public
 policy. See the [membership and profile guide](docs/MULTIPLE_ROLES.md)
 for rollout and revocation. Administrators assign additional duties in the
 existing user profile. The editorial policy includes deletion and organisation
-management. Only the two local primary roles and the editorial primary role
+management. Only the local and editorial primary roles
 are eligible for non-administrator team invitations and private rating documents.
 Each requires a current membership and the relevant local policies.
 An active, verified viewer with the local membership policy can read the names

@@ -103,7 +103,8 @@ export class TestFixture {
     });
     this.roles = new Map(roles.map((role) => [role.name, role]));
 
-    for (const roleName of ["LokalteamAdmin", "LokalteamMitglied", "WahlcheckAdmin"]) {
+    assert(!this.roles.has("LokalteamAdmin"), "The retired administrator role must be absent");
+    for (const roleName of ["LokalteamMitglied", "WahlcheckAdmin"]) {
       assert(this.roles.has(roleName), `Required role is missing: ${roleName}`);
     }
   }
@@ -140,7 +141,7 @@ export class TestFixture {
     this.localteamAdmin = await this.createUser(
       `automated-localteam-admin-${this.config.runId}@stadt-land-klima.de`,
       this.adminPassword,
-      "LokalteamAdmin",
+      "LokalteamMitglied",
       false,
     );
     this.localteamMember = await this.createUser(

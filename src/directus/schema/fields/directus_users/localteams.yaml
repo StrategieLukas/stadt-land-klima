@@ -19,7 +19,6 @@ meta:
         _and:
           - role:
               _in:
-                - $ROLE:LokalteamAdmin
                 - $ROLE:LokalteamMitglied
   display: related-values
   display_options:

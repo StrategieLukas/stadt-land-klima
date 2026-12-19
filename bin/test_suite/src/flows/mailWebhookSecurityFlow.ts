@@ -63,7 +63,7 @@ export async function runMailWebhookSecurityFlow(runner: TestRunner, fixture: Te
     ["anonymous", new DirectusClient(fixture.config.backendUrl)],
     ["Frontend", new DirectusClient(fixture.config.backendUrl, frontendToken)],
     ["LokalteamMitglied", fixture.localteamMember.client],
-    ["LokalteamAdmin", fixture.localteamAdmin.client],
+    ["designated-admin", fixture.localteamAdmin.client],
   ] as const;
 
   for (const flow of flows) {

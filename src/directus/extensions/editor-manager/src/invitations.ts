@@ -18,7 +18,6 @@ export async function createLocalteamUser(
   services: ApiExtensionContext["services"],
   options: AbstractServiceOptions & { knex: ApiExtensionContext["database"] },
   data: { email: string; first_name?: string; last_name?: string; phone?: string },
-  roleName: "LokalteamMitglied" | "LokalteamAdmin",
   localteamId?: string,
   reserveInvitation?: () => Promise<void>,
 ) {
@@ -29,7 +28,7 @@ export async function createLocalteamUser(
 
   const roles = await new services.RolesService(options).readByQuery({
     fields: ["id"],
-    filter: { name: { _eq: roleName } },
+    filter: { name: { _eq: "LokalteamMitglied" } },
     limit: 2,
   });
   const role = roles.length === 1 && roles[0]?.id;
