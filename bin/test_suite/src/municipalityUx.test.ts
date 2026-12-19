@@ -1,3 +1,8 @@
+import {
+  criteria,
+  packagingTaxPreview,
+  type Answers,
+} from "../../../src/directus/extensions/custom-slk-interfaces/src/measure-infos/packagingTax.ts";
 import { categoryComparison } from "../../../src/directus/extensions/endpoint-pdf-service/src/comparison.ts";
 import { directusUrl } from "../../../src/directus/extensions/custom-slk-interfaces/src/directus-url.ts";
 import { isUnrated } from "../../../src/frontend/shared/ratingIcons.js";
@@ -27,6 +32,49 @@ import { sectorPreviewSvg } from "../../../src/frontend/server/utils/sectorPrevi
 import { createMapProgressFormatter } from "../../../src/frontend/shared/leafletMarker.js";
 
 const frontend = createRequire(new URL("../../../src/frontend/package.json", import.meta.url));
+
+test("packaging tax checks jurisdiction before implementation or quality", () => {
+  for (const stage of [null, "none", "planned", "adopted", "active"] as const) {
+    assert.deepEqual(packagingTaxPreview("Bayern", stage, { revenue: "yes" }), { kind: "excluded" });
+    for (const state of [null, "", "BY", "Unknown"]) {
+      assert.deepEqual(packagingTaxPreview(state, stage, {}), { kind: "unknown" });
+    }
+  }
+  for (const [stage, rating] of [
+    [null, null],
+    ["none", 0],
+    ["planned", null],
+    ["adopted", 0.25],
+  ] as const) {
+    assert.deepEqual(packagingTaxPreview("Hessen", stage, { revenue: "yes" }), { kind: "stage", rating });
+  }
+});
+
+test("packaging tax waits for all seven answers and scores every v1.0 combination", () => {
+  const weights = { revenue: 3, materials: 2, events: 2, support: 2, drinks: 2, food: 2, cutlery: 1 };
+  assert.deepEqual(
+    criteria.map(({ id }) => id),
+    Object.keys(weights),
+  );
+  for (let mask = 0; mask < 128; mask++) {
+    const answers: Answers = {};
+    let points = 0;
+    for (const [index, { id }] of criteria.entries()) {
+      answers[id] = mask & (1 << index) ? "yes" : "no";
+      if (answers[id] === "yes") points += weights[id];
+    }
+    const rating = points <= 7 ? 0.5 : points <= 11 ? 0.75 : 1;
+    assert.deepEqual(packagingTaxPreview("Hessen", "active", answers), {
+      kind: "quality",
+      rating,
+      points,
+      answered: 7,
+    });
+    answers.cutlery = "open";
+    const pending = packagingTaxPreview("Hessen", "active", answers);
+    assert.ok(pending.kind === "quality" && pending.answered === 6 && pending.rating === null);
+  }
+});
 
 test("map progress rounds to one localized decimal without implying completion", () => {
   const german = createMapProgressFormatter("de-DE");

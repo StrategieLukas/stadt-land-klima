@@ -70,6 +70,7 @@ permissions:
     presets: null
     fields:
       - overall_status_comment
+      - state
       - links-g1sxxi
   - collection: municipalities
     action: update

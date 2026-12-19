@@ -30,6 +30,18 @@
     </div>
 
     <div v-else-if="hasMeasureData" class="measure-content">
+      <PackagingTaxPreview
+        v-if="
+          collection === 'ratings_measures' &&
+          primaryKey &&
+          primaryKey !== '+' &&
+          measureData.measure_id === 'IWK_11' &&
+          asRecord(measureData.catalog_version)?.name === 'v1.0'
+        "
+        :key="primaryKey"
+        :municipality="municipalityName"
+        :state="municipalityState"
+      />
       <div v-for="fieldKey in fieldsToDisplay" :key="fieldKey" class="field-preview">
         <div class="field-header">
           <v-icon name="info" small />
@@ -81,7 +93,8 @@
 <script setup lang="ts">
 import { clientFailure } from "../../../../../frontend/shared/securityLog";
 
-import { ref, computed, watch, inject, getCurrentInstance, type Ref } from "vue";
+import PackagingTaxPreview from "./PackagingTaxPreview.vue";
+import { ref, computed, watch, inject, getCurrentInstance, onBeforeUnmount, type Ref } from "vue";
 import DOMPurify from "dompurify";
 import { routeSlug } from "../../../../../frontend/shared/routeValues";
 
@@ -158,6 +171,7 @@ const fieldsToDisplay = computed(
 const resolvedMeasureId: Ref<string | number | null> = ref(null);
 const measureData: Ref<Record<string, unknown>> = ref({});
 const municipalityName: Ref<string | null> = ref(null);
+const municipalityState = ref<string | null>(null);
 const loading: Ref<boolean> = ref(false);
 const error: Ref<string | null> = ref(null);
 const selectedSearchEngineId: Ref<string> = ref(SearchEngines[0].id);
@@ -196,96 +210,85 @@ const recommendedSearchQueries = computed(() =>
 // bound to a text field that the user is actively editing.
 let fetchDebounce: ReturnType<typeof setTimeout> | null = null;
 
+let generation = 0;
 function scheduleFetch() {
+  const request = ++generation;
   if (fetchDebounce) clearTimeout(fetchDebounce);
-  fetchDebounce = setTimeout(() => ensureMeasureLoaded(), 300);
+  fetchDebounce = setTimeout(() => ensureMeasureLoaded(request), 300);
 }
 
-watch(() => props.primaryKey, scheduleFetch, { immediate: true });
+watch(
+  () => props.primaryKey,
+  () => {
+    // A reused form must never show the prior municipality's assessment.
+    measureData.value = {};
+    municipalityName.value = municipalityState.value = null;
+    resolvedMeasureId.value = null;
+    scheduleFetch();
+  },
+  { immediate: true },
+);
 watch(() => props.value, scheduleFetch);
 watch(() => props.options, scheduleFetch, { deep: true });
+onBeforeUnmount(() => {
+  generation++;
+  if (fetchDebounce) clearTimeout(fetchDebounce);
+});
 
-// ─── Data loading ─────────────────────────────────────────────────────────────
-
-async function ensureMeasureLoaded(): Promise<void> {
-  const pk = props.primaryKey ?? null;
-  const boundValue = props.value ?? null;
-
+async function ensureMeasureLoaded(request: number): Promise<void> {
+  const pk = props.primaryKey;
+  let id: unknown = props.field === measureField.value ? props.value : null;
   if (pk && pk !== "+") {
-    let parentItem: Record<string, unknown> = {};
     try {
-      parentItem = await fetchParentItem(pk);
-      municipalityName.value = extractMunicipalityName(parentItem);
+      const parent = await fetchParentItem(pk);
+      if (request !== generation) return;
+      municipalityName.value = extractMunicipalityName(parent);
+      const municipalities = asRecord(parent.localteam_id)?.municipality_id;
+      const state =
+        Array.isArray(municipalities) && municipalities.length !== 1 ? null : firstRecord(municipalities)?.state;
+      municipalityState.value = typeof state === "string" ? state.trim() : null;
+      if (props.field !== measureField.value) id = parent[measureField.value];
     } catch (err) {
+      if (request !== generation) return;
       clientFailure("app.custom-slk-interfaces.measure-infos.interface.ensureMeasureLoaded.failed", err);
-      municipalityName.value = null;
-      if (props.field !== measureField.value) {
-        measureData.value = {};
-        resolvedMeasureId.value = null;
-        return;
-      }
+      municipalityName.value = municipalityState.value = null;
     }
-
-    if (props.field === measureField.value) {
-      // This field IS the measure_id field — use its current (possibly unsaved) value
-      const id = boundValue;
-      if (id) {
-        resolvedMeasureId.value = id as string | number;
-        await fetchMeasure(id as string | number);
-      } else {
-        measureData.value = {};
-        resolvedMeasureId.value = null;
-      }
-    } else {
-      // Fetch the parent record to resolve the measure_id from a sibling field
-      const id = parentItem[measureField.value] ?? null;
-      if (id) {
-        resolvedMeasureId.value = id as string | number;
-        await fetchMeasure(id as string | number);
-      } else {
-        measureData.value = {};
-        resolvedMeasureId.value = null;
-      }
-    }
+  }
+  if (!id || (typeof id !== "string" && typeof id !== "number") || !api) {
+    measureData.value = {};
+    resolvedMeasureId.value = null;
+    loading.value = false;
     return;
   }
-
-  // New record (pk is '+' or null) — only usable if this field is the measure_id field
-  if (props.field === measureField.value && boundValue) {
-    resolvedMeasureId.value = boundValue as string | number;
-    await fetchMeasure(boundValue as string | number);
-    return;
-  }
-
-  measureData.value = {};
-  resolvedMeasureId.value = null;
-  municipalityName.value = null;
-}
-
-async function fetchParentItem(pk: string | number): Promise<Record<string, unknown>> {
-  const resp = await api?.get(`/items/${props.collection}/${pk}`, {
-    params: {
-      fields: "*,localteam_id.municipality_name,localteam_id.municipality_id.name",
-    },
-  });
-  return (resp?.data?.data as Record<string, unknown>) ?? {};
-}
-
-async function fetchMeasure(id: string | number): Promise<void> {
-  if (!id || !api) return;
+  resolvedMeasureId.value = id;
   loading.value = true;
   error.value = null;
   try {
     const fields = [...new Set([...fieldsToDisplay.value, "slug", "measure_id", "catalog_version.name"])].join(",");
     const response = await api.get(`/items/measures/${id}`, { params: { fields } });
-    measureData.value = (response?.data?.data as Record<string, unknown>) ?? {};
+    if (request === generation) measureData.value = asRecord(response?.data?.data) ?? {};
   } catch (err) {
+    if (request !== generation) return;
     clientFailure("app.custom-slk-interfaces.measure-infos.interface.fetchMeasure.failed", err);
     error.value = (err as Error)?.message || "Failed to fetch measure";
     measureData.value = {};
   } finally {
-    loading.value = false;
+    if (request === generation) loading.value = false;
   }
+}
+
+async function fetchParentItem(pk: string | number): Promise<Record<string, unknown>> {
+  const resp = await api?.get(`/items/${props.collection}/${pk}`, {
+    params: {
+      fields: [
+        measureField.value,
+        "localteam_id.municipality_name",
+        "localteam_id.municipality_id.name",
+        "localteam_id.municipality_id.state",
+      ].join(","),
+    },
+  });
+  return asRecord(resp?.data?.data) ?? {};
 }
 
 function parseSearchQueries(value: unknown): string[] {
