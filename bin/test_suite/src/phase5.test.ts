@@ -22,6 +22,7 @@ import { BETTERPLACE_PROJECT_URL, getBetterplaceWidgetUrl } from "../../../src/f
 import { legacyImageButton } from "../../../src/frontend/utils/legacyImageButtons.js";
 import { legacyCmsHtml } from "../../../src/frontend/utils/legacyCmsHtml.js";
 import { collectionCoverImage } from "../../../src/frontend/utils/dataProducts.js";
+import { imageCreditParts } from "../../../src/frontend/utils/dataAttribution.js";
 import { sanitizeHtml } from "../../../src/frontend/utils/sanitizeHtml.js";
 import { parse as parseYaml } from "yaml";
 
@@ -819,13 +820,13 @@ test("collection chart axes preprocessing retains visible axes without mutating 
 });
 
 test("municipality facts show the CMS teaser with escaped credits and preserve legacy breaks without enabling HTML", async () => {
-  const facts = (image: string | null) =>
+  const facts = (image: string | null, credits = "Photo <Credit>") =>
     render(
       "DetailMunicipalityQuickInfoDesktop.vue",
       {
         municipality: {
           image,
-          image_credits: "Photo <Credit>",
+          image_credits: credits,
           description: "First<br><br />Second\nThird<script>alert(1)</script>",
         },
       },
@@ -838,6 +839,7 @@ test("municipality facts show the CMS teaser with escaped credits and preserve l
         "~/assets/images/minor-city-dark.svg?raw": "",
         "markdown-it": frontend("markdown-it"),
         "sanitize-html": frontend("sanitize-html"),
+        "~/utils/dataAttribution": { imageCreditParts },
         "~/shared/utils": {},
         "~/shared/svg-logic": {},
       },
@@ -846,7 +848,20 @@ test("municipality facts show the CMS teaser with escaped credits and preserve l
   const html = await facts("picture");
   assert.match(html, /cms\.example\.org\/assets\/picture\?width=800.*format=webp/);
   assert.match(html, /Photo &lt;Credit&gt;/);
+  assert.match(html, /<figcaption[^>]*tabindex="0"/);
   assert.match(html, /First<\/p>\s*<p>Second<br\s*\/?>(?:\s*)Third/);
   assert.doesNotMatch(html, /<script>/);
   assert.doesNotMatch(await facts(null), /<figure|Photo/);
+  assert.doesNotMatch(await facts("picture", " "), /<figcaption/);
+
+  const linked = await facts(
+    "picture",
+    "Rufus46 · https://commons.wikimedia.org/?curid=115932124 · CC BY-SA 4.0 · https://creativecommons.org/licenses/by-sa/4.0 · Bildausschnitt",
+  );
+  assert.match(linked, /<a href="https:\/\/commons\.wikimedia\.org\/\?curid=115932124"[^>]*>Rufus46<\/a>/);
+  assert.match(linked, /<a href="https:\/\/creativecommons\.org\/licenses\/by-sa\/4\.0"[^>]*>CC BY-SA 4\.0<\/a>/);
+  assert.match(linked, /Bildausschnitt/);
+  assert.doesNotMatch(linked, />https?:/);
+  const unsafe = await facts("picture", "Photo · javascript:alert(1) · License · https://user:pass@example.org/");
+  assert.doesNotMatch(unsafe, /<a /);
 });

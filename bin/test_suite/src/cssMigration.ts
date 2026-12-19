@@ -115,7 +115,7 @@ try {
       const page = await context.newPage();
       const errors = collectPublicPageErrors(page);
       try {
-        for (const path of ["/", "/measures"]) {
+        for (const path of ["/", "/measures?view=list"]) {
           // Start the response timeout only after the navigation slot is available.
           await waitForPageStart(origin);
           // Nuxt fetches build metadata after hydration. Hard navigation while it
@@ -220,7 +220,7 @@ try {
             preference === "light" ? "rgb(255, 255, 255)" : "rgb(23, 33, 43)",
             "Newsletter input keeps an opaque theme background",
           );
-          if (path === "/measures") {
+          if (path === "/measures?view=list") {
             const card = page.locator("main .card-body").first();
             await card.waitFor();
             assert.equal(await card.evaluate((element) => getComputedStyle(element).padding), "32px");

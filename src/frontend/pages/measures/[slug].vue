@@ -109,7 +109,9 @@
         <article v-if="measure" class="mb-8">
           <div class="mb-4 flex flex-wrap items-center gap-3">
             <span class="shrink-0 rounded-lg bg-gray px-2 py-1 font-mono text-base-100">{{ measure.measure_id }}</span>
-            <h1 class="font-heading text-h1 font-bold text-gray">{{ measure.name }}</h1>
+            <h1 class="min-w-0 font-heading text-4xl font-black wrap-break-word hyphens-auto text-gray sm:text-6xl">
+              {{ measure.name }}
+            </h1>
           </div>
 
           <div v-if="measureImageId" class="mb-2 overflow-hidden rounded-xl">

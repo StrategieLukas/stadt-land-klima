@@ -842,6 +842,11 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
         await page.locator('a[href="/measures"]').first().click();
         await page.waitForURL((url) => url.pathname === "/measures" && Boolean(url.searchParams.get("v")));
         await waitForHydration(page);
+        assert(
+          await page.locator('main [role="radio"][data-value="cards"]').isChecked(),
+          "The measure catalogue must open in card view",
+        );
+        const catalogueTitleSize = await page.locator("main h1").evaluate((title) => getComputedStyle(title).fontSize);
         const practiceToggle = page.locator('button[aria-controls="rating-practice"]');
         await practiceToggle.click();
         await page.locator('button[aria-controls="rating-practice"][aria-expanded="true"]').waitFor();
@@ -883,6 +888,11 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
         );
         await page.locator(`a[href^="/measures/${slug}?"]`).first().click();
         await page.getByRole("heading", { name: firstTitle, exact: true }).waitFor();
+        const measureTitle = page.locator("main h1");
+        assert(
+          (await measureTitle.evaluate((title) => getComputedStyle(title).fontSize)) === catalogueTitleSize,
+          "The measure title must match the catalogue heading size",
+        );
         const indicators = page.locator("#section-feasibility figure");
         const socialImpact = page.getByRole("meter", { name: "Soziale Wirkung", exact: true });
         assert((await socialImpact.getAttribute("aria-valuenow")) === "0", "Social impact must show zero");
@@ -923,6 +933,12 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
         await page.setViewportSize({ width: 390, height: 844 });
         await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
         await page.locator('html[data-theme="staedteChallengeDark"]').waitFor({ state: "attached" });
+        assert(
+          await measureTitle.evaluate(
+            (title) => getComputedStyle(title).fontSize === "36px" && title.scrollWidth <= title.clientWidth,
+          ),
+          "The narrow measure title must use the mobile heading size and wrap within its column",
+        );
         assert(
           (await indicators.evaluateAll(
             (elements) => new Set(elements.map((element) => element.getBoundingClientRect().top)).size,
