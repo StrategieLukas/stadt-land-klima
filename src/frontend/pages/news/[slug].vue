@@ -364,7 +364,6 @@ async function saveMetadata() {
 usePageSeo({
   title: () => item.value?.title || $t("news.type.news"),
   description: () => item.value?.teaser,
-  image: () => item.value?.image,
   type: "article",
 });
 </script>

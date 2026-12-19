@@ -92,7 +92,7 @@ const sanitizedDescription = computed(() => sanitizeHtml(event.value?.descriptio
 function eventTypeLabel(type?: string | null) {
   return type ? $translateDynamic(`events.type.${type}`) : "";
 }
-usePageSeo({ title: () => event.value?.title, description: () => event.value?.description, image: cover });
+usePageSeo({ title: () => event.value?.title, description: () => event.value?.description });
 </script>
 <style scoped>
 .event-detail {

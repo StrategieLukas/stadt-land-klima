@@ -23,6 +23,9 @@ import {
   markAssessmentEdit,
   recordRatingHistory,
 } from "../../../src/directus/extensions/hook-calc-score-and-ranks/src/history.ts";
+import { fileURLToPath } from "node:url";
+import { socialSvg } from "../../../src/frontend/server/utils/socialArtwork.ts";
+import { previewPercent } from "../../../src/frontend/shared/socialPreview.ts";
 import { sectorPreviewSvg } from "../../../src/frontend/server/utils/sectorPreview.ts";
 import { createMapProgressFormatter } from "../../../src/frontend/shared/leafletMarker.js";
 
@@ -516,21 +519,64 @@ test("history API checks current publication, strips internal fields, and pagina
 });
 
 test("sector social preview is a real 1200×630 PNG with bounded scores and escaped names", () => {
-  const svg = sectorPreviewSvg(
-    "Town <script>alert(1)</script>",
-    "v2026 & next",
-    150,
-    [
-      { label: "<Energy>", score: -4 },
-      { label: "Buildings", score: 75 },
-    ],
-    "Assessment",
+  const fontFiles = ["RobotoCondensed-Regular", "RobotoCondensed-Bold", "Inter-Regular"].map((file) =>
+    fileURLToPath(new URL(`../../../src/frontend/server/assets/fonts/${file}.ttf`, import.meta.url)),
   );
-  assert.doesNotMatch(svg, /<script|<Energy>|href=|NaN/);
+  const font = { font: { fontFiles, loadSystemFonts: false } };
+  const logo =
+    "data:image/svg+xml;base64," +
+    readFileSync(new URL("../../../src/frontend/assets/images/Stadt-Land-Klima-Logo.svg", import.meta.url), "base64");
+  const art = { logo, flower: logo, wahlcheck: logo, font };
+  const sectors = Array.from({ length: 7 }, (_, i) => ({ label: i ? "Buildings" : "<Energy>", score: i ? 75 : -4 }));
+  const svg = socialSvg(
+    {
+      title: "Town <script>alert(1)</script>",
+      section: "municipalities",
+      caption: "Assessment",
+      assessment: { percent: previewPercent(150, "en-GB"), catalog: "v2026 & next", sectors },
+    },
+    art,
+  );
+  assert.doesNotMatch(svg, /<script|<Energy>|href="https?:|NaN/);
   assert.match(svg, /&lt;script&gt;/);
   assert.match(svg, /100.0%/);
+  assert.ok(svg.includes(logo));
+  assert.equal(svg.match(/fill="#AFCA0B" d=/g)?.length, 6);
+  assert.equal(svg.match(/stroke="#969696"/g)?.length, 7);
+  for (const [section, accent] of [
+    ["municipalities", "#AFCA0B"],
+    ["projects", "#16BAE7"],
+    ["tour", "#16BAE7"],
+    ["measures", "#505050"],
+    ["stats", "#F39200"],
+    ["data", "#F39200"],
+    ["news", "#339737"],
+  ] as const) {
+    const card = socialSvg({ section, caption: "Topic", title: "Long headline ".repeat(10) }, art);
+    assert.ok(card.includes(`fill="${accent}"`), section);
+    assert.ok(card.includes('<rect x="600" y="0" width="600" height="630"'));
+    assert.match(card, /font-size="42">Topic</);
+    assert.match(card, /…<\/text>/);
+  }
+  const cover = socialSvg({ section: "measures", title: "Test", photo: logo }, art);
+  const frame = 'x="616" y="48" width="518" height="518"';
+  assert.ok(cover.includes(`<rect ${frame}`));
+  assert.ok(cover.includes(`${frame} preserveAspectRatio="xMidYMid meet"`));
+  const background = socialSvg(
+    {
+      section: "municipalities",
+      title: "Berlin",
+      photo: logo,
+      assessment: { percent: "50 %", catalog: "Maßnahmenkatalog v1.0", sectors },
+    },
+    art,
+  );
+  assert.match(background, /linearGradient id="wash"/);
+  assert.match(background, /Maßnahmenkatalog v1.0/);
+  const quarter = sectorPreviewSvg([{ label: "Energy", score: 25 }], () => 30);
+  assert.match(quarter, /r="46.4" fill="#F27C00"/);
   const { Resvg } = frontend("@resvg/resvg-js");
-  const png = new Resvg(svg).render().asPng() as Buffer;
+  const png = new Resvg(svg, font).render().asPng() as Buffer;
   assert.equal(png.subarray(1, 4).toString(), "PNG");
   assert.equal(png.readUInt32BE(16), 1200);
   assert.equal(png.readUInt32BE(20), 630);

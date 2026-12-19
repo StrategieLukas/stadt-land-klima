@@ -312,6 +312,7 @@
 </template>
 
 <script setup lang="ts">
+import { previewPercent } from "~/shared/socialPreview";
 import type { Municipality } from "~/types/components/municipality";
 import { Icon } from "@iconify/vue";
 import { useMunicipalityPageState } from "~/composables/useMunicipalityPageState";
@@ -516,6 +517,15 @@ const { $locale } = useNuxtApp();
 usePageSeo({
   title,
   description: () => seoText("seo.municipality.description", { ":name": title.value }),
+  imageAlt: () => {
+    const score = directusData?.municipalityScore;
+    if (!score?.published || Number(score.percentage_rated) < 100 || score.municipality.status !== "published")
+      return title.value;
+    return seoText("seo.preview.score_alt", {
+      ":name": title.value,
+      ":score": previewPercent(score.score_total ?? 0, $locale),
+    });
+  },
   socialImagePath: () => {
     const score = directusData?.municipalityScore;
     return score?.published === true &&

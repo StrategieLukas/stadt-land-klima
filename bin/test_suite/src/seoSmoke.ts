@@ -3,8 +3,16 @@ import assert from "node:assert/strict";
 import { launchBrowser, waitForHydration } from "./lib/browser.js";
 import { ProjectListSchema, NewsListSchema, EventSchema } from "../../../src/frontend/shared/contracts/content.js";
 import { SiteLayoutSchema } from "../../../src/frontend/shared/contracts/navigation.js";
-import { MeasureSchema, StatisticsSchema } from "../../../src/frontend/shared/contracts/municipality.js";
+import {
+  MeasureSchema,
+  MunicipalitySchema,
+  TeamIdentitySchema,
+  StatisticsSchema,
+} from "../../../src/frontend/shared/contracts/municipality.js";
 import { CatalogSchema } from "../../../src/frontend/shared/contracts/search.js";
+import { fixedPreviewPaths, staticImagePath } from "../../../src/frontend/shared/socialPreview.js";
+import { locales } from "../../../src/frontend/shared/i18n.js";
+import { isPageSlug, pagePath } from "../../../src/frontend/shared/pageRouting.js";
 import { routeSlug } from "../../../src/frontend/shared/routeValues.js";
 
 /** Read-only acceptance against the actual Nuxt server, including JS-disabled crawler requests. */
@@ -20,6 +28,18 @@ const crawler = await browser.newContext({
 });
 try {
   const page = await crawler.newPage();
+  for (const locale of locales) {
+    for (const path of fixedPreviewPaths) {
+      const url = staticImagePath(path, locale);
+      const response = await crawler.request.get(base + url);
+      assert.equal(response.status(), 200, url);
+      assert.match(response.headers()["content-type"] ?? "", /^image\/png/);
+      const image = await response.body();
+      assert.equal(image.readUInt32BE(16), 1200, url);
+      assert.equal(image.readUInt32BE(20), 630, url);
+      await response.dispose();
+    }
+  }
   const paths = ["/", "/news", "/measures", "/projects", "/spenden"];
   const projectResponse: { articles?: unknown } = await (
     await crawler.request.get(`${base}/api/public/articles?limit=100`)
@@ -62,9 +82,16 @@ try {
     assert.equal(await read("og:url"), canonical);
     const image = await read("og:image");
     assert.ok(image && /^https?:/.test(image));
+    assert.equal(await read("twitter:card"), "summary_large_image");
+    assert.equal(await read("twitter:image"), image);
+    assert.equal(await read("og:image:width"), "1200");
+    assert.equal(await read("og:image:height"), "630");
     const imageResponse = await crawler.request.get(image);
     assert.equal(imageResponse.status(), 200, `${path}: anonymous preview image`);
-    assert.match(imageResponse.headers()["content-type"] ?? "", /^image\//);
+    assert.equal(imageResponse.headers()["content-type"], "image/png");
+    const png = await imageResponse.body();
+    assert.equal(png.readUInt32BE(16), 1200);
+    assert.equal(png.readUInt32BE(20), 630);
     console.log(`PASS crawler SSR: ${path}`);
   }
   const preview = await visitPage(page, `${base}/?blokkliPreview=1&preview_token=seo-test-sentinel`, {
@@ -93,17 +120,28 @@ try {
   const sitemapOrigin = urls[0]!.origin;
   const layout = SiteLayoutSchema.parse(await (await crawler.request.get(`${base}/api/public/site-layout`)).json());
   for (const item of layout.pages) {
-    if (item.slug && item.slug !== "index")
-      assert.ok(urls.some((url) => url.pathname === `/${encodeURIComponent(item.slug)}`));
+    if (item.slug && isPageSlug(item.slug)) {
+      const path = pagePath(item.slug);
+      assert.ok(
+        urls.some((url) => url.pathname === path),
+        path,
+      );
+    }
+  }
+  for (const redirect of ["/feedback", "/spenden-statt-schenken", "/wahlcheck"]) {
+    assert.ok(!urls.some((url) => url.pathname === redirect), redirect);
   }
   const { measures: rawMeasures, catalogVersion: rawCatalog }: { measures: unknown; catalogVersion: unknown } = await (
     await crawler.request.get(`${base}/api/public/measures`)
   ).json();
   const measures = MeasureSchema.array().parse(rawMeasures);
   const catalog = CatalogSchema.parse(rawCatalog);
-  const { scores } = StatisticsSchema.parse(
-    await (await crawler.request.get(`${base}/api/public/stats/${encodeURIComponent(catalog.name)}`)).json(),
-  );
+  // The endpoint has already projected Directus team IDs to { id } in its public response.
+  const municipality = MunicipalitySchema.extend({ localteam_id: TeamIdentitySchema.pick({ id: true }).nullable() });
+  const { scores } = StatisticsSchema.extend({
+    municipalities: municipality.array(),
+    scores: StatisticsSchema.shape.scores.element.extend({ municipality }).array(),
+  }).parse(await (await crawler.request.get(`${base}/api/public/stats/${encodeURIComponent(catalog.name)}`)).json());
   const detailPaths = urls
     .map((url) => url.pathname)
     .filter((path) => /^\/(?:measures|municipalities)\//.test(path))
@@ -128,6 +166,12 @@ try {
     const profile = await visitPage(page, `${base}${path}`, { waitUntil: "domcontentloaded" });
     assert.equal(profile?.status(), 200, `${path}: anonymous profile`);
     assert.equal(await page.locator('head link[rel="canonical"]').getAttribute("href"), `${sitemapOrigin}/ki`);
+    for (const selector of ['meta[property="og:image"]', 'meta[name="twitter:image"]']) {
+      assert.equal(
+        await page.locator(selector).getAttribute("content"),
+        sitemapOrigin + staticImagePath("/ki", "de-DE"),
+      );
+    }
     assert.equal(await page.locator("h1").textContent(), "Kommunaler Klimaschutzcheck und Ranking");
     const sitemapLink = page.locator("#quellen").getByRole("link", { name: "Sitemap (XML)", exact: true });
     assert.equal(await sitemapLink.getAttribute("href"), `${sitemapOrigin}/sitemap.xml`);

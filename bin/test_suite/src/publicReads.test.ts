@@ -905,16 +905,6 @@ test("site layout projects website settings and rejects private logos and unsafe
 test("municipality social image returns 429 before reading or rendering", async () => {
   const { default: handler } = load("server/api/public/municipalities/[slug]/social-image.get.ts", {
     h3,
-    "@resvg/resvg-js": {
-      Resvg: class {
-        constructor() {
-          assert.fail("Rendered after rate-limit denial");
-        }
-      },
-    },
-    "node:fs/promises": {},
-    "node:path": {},
-    "node:os": {},
     "~/server/utils/municipalityPageData": {
       loadMunicipalityPageData: () => assert.fail("Read after rate-limit denial"),
     },
@@ -923,11 +913,40 @@ test("municipality social image returns 429 before reading or rendering", async 
     },
     "~/server/utils/rateLimit": { rateLimit: async () => false },
     "~/server/utils/publicQuery": {},
-    "~/server/utils/sectorPreview": {},
+    "~/server/utils/socialRenderer": {},
+    "~/shared/socialPreview": {},
     "~/shared/seoMessages": {},
     "~/shared/municipality-score-publishing": {},
   });
   await assert.rejects(handler({ params: { slug: "city" } }), { statusCode: 429 });
+});
+
+test("page social images reject excessive, private and arbitrary requests before reading data", async () => {
+  let allowed = false;
+  const { default: handler } = load("server/api/public/social-image.get.ts", {
+    h3,
+    "~/server/utils/rateLimit": { rateLimit: async () => allowed },
+    "~/server/utils/publicQuery": load("server/utils/publicQuery.ts", { h3 }),
+    "~/shared/i18n": { locales: ["de-DE", "en-GB", "it-IT"] },
+    "~/shared/socialPreview": frontend("./shared/socialPreview.ts"),
+    "~/server/utils/socialContent": { socialContent: () => assert.fail("Unexpected data read") },
+    "~/server/utils/socialRenderer": { sendSocialImage: () => assert.fail("Unexpected render") },
+  });
+  const path = "/news/example";
+  await assert.rejects(handler({ query: { path } }), { statusCode: 429 });
+  allowed = true;
+  for (const query of [
+    { path, lang: ["it-IT", "en-GB"] },
+    { path, lang: "xx" },
+    { path, v: "draft" },
+    { path, preview: "secret" },
+    { path, url: "https://other.invalid" },
+    { path: "/elections/thesen/private" },
+    { path: "//example.org" },
+    { path: "/news" },
+  ]) {
+    await assert.rejects(handler({ query }), { statusCode: 400 });
+  }
 });
 
 test("fixed public reads share one attempt, propagate CMS outages and discard failed and successful results", async () => {
@@ -1034,4 +1053,65 @@ test("landing page shares a published count and three cards per feed without loa
   assert.equal((await route({ context: {} })).measureCount, 0);
   total = "";
   await assert.rejects(route({ context: {} }), { statusCode: 502 });
+});
+
+test("social content uses public area labels, visible products and published tour covers only", async () => {
+  const assets: string[] = [];
+  const data: Row = {
+    "/api/area-by-slug": { name: "München", prefix: "Stadt" },
+    "/api/public/measures/solar": { measure: { name: "Solar", image: "teaser", sectorDetails: { title: "Energie" } } },
+    "/api/public/area-municipalities": {
+      municipalities: [{ slug: "city", status: "published", name: "Berlin", image: "berlin" }],
+    },
+    "/api/public/data-page-config": { config: { collection_ids: ["secret"] } },
+    "/api/public/tour-detail": { series: { id: "tour", title: "Tour" } },
+    "/api/public/tour-stops-by-tour": {
+      stops: [
+        {
+          slug: "city",
+          title: "City",
+          report_status: "draft",
+          report_title: "Private",
+          image: "private",
+          itinerary_image: "public",
+        },
+      ],
+    },
+  };
+  const { socialContent } = load(
+    "server/utils/socialContent.ts",
+    {
+      h3,
+      "../../shared/staticSearchMessages": frontend("./shared/staticSearchMessages.ts"),
+      "../../shared/seoMessages": frontend("./shared/seoMessages.ts"),
+      "../../shared/contracts/sectors": frontend("./shared/contracts/sectors.ts"),
+      "../../shared/contracts/slz": frontend("./shared/contracts/slz.ts"),
+      "../../shared/seo": { metadataText: (s: string) => s, socialAssetId: (id: string) => id },
+      "../../utils/dataPageVisibility": frontend("./utils/dataPageVisibility.ts"),
+      "./stadtlandzahl": {
+        fetchStadtlandzahl: async () => ({ id: "wind", title: { "en-US": "Wind energy" }, description: {} }),
+      },
+      "./jobShareAssets": {
+        shareRaster: (id: string) => {
+          assets.push(id);
+          return Buffer.from(id);
+        },
+      },
+      "./directusServerClient": {},
+      "./wahlcheckRoute": {},
+    },
+    { $fetch: async (path: string) => data[path], encodeURIComponent },
+  );
+  const area = { kind: "data", slug: "city" };
+  assert.equal((await socialContent(area, "de-DE")).title, "München");
+  assert.equal((await socialContent({ ...area, child: "wind" }, "en-GB")).title, "Wind energy");
+  await assert.rejects(socialContent({ ...area, child: "secret" }, "de-DE"), { statusCode: 404 });
+  assert.equal((await socialContent({ kind: "tour", slug: "tour", child: "city" }, "de-DE")).title, "City");
+  const measure = await socialContent({ kind: "measures", slug: "solar" }, "de-DE");
+  assert.equal(measure.caption, "Maßnahme · Energie");
+  assert.equal(measure.photo, "data:image/png;base64," + Buffer.from("teaser").toString("base64"));
+  const city = await socialContent({ kind: "municipalities", slug: "city" }, "de-DE");
+  assert.equal(city.title, "Berlin");
+  assert.equal(city.photo, "data:image/png;base64," + Buffer.from("berlin").toString("base64"));
+  assert.deepEqual(assets, ["public", "teaser", "berlin"]);
 });

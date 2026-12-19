@@ -1,6 +1,6 @@
 import { computed, toValue, type MaybeRefOrGetter } from "vue";
 import { useHead, useNuxtApp, useRoute, useRuntimeConfig, useSeoMeta, useState } from "#imports";
-import logo from "~/assets/images/Stadt-Land-Klima-Logo_quad_bordered.png";
+import { pageImagePath } from "~/shared/socialPreview";
 import { seoMessages } from "~/shared/seoMessages";
 import type { TranslationParams } from "~/shared/i18n";
 import {
@@ -10,7 +10,6 @@ import {
   metadataTitle,
   resolveSiteOrigin,
   SITE_NAME,
-  socialAssetUrl,
 } from "~/shared/seo";
 
 // Keep crawler metadata before styles/preloads, after charset, viewport and CSP.
@@ -18,11 +17,12 @@ const SEO_TAG_PRIORITY = 15;
 
 type SeoKey = keyof (typeof seoMessages)["de-DE"];
 type SeoText = MaybeRefOrGetter<string | null | undefined>;
-type SeoAsset = { id: string; type?: string | null | undefined } | string | null | undefined;
 type PageSeoOptions = {
   title?: SeoText;
   description?: SeoText;
-  image?: MaybeRefOrGetter<SeoAsset>;
+  catalogue?: SeoText;
+  imageAlt?: SeoText;
+  fallbackPath?: SeoText;
   socialImagePath?: SeoText;
   type?: "website" | "article";
 };
@@ -62,9 +62,11 @@ export function usePageSeo(options: MaybeRefOrGetter<PageSeoOptions> = {}) {
       text(sectionDescriptions[route.path.split("/")[1] ?? ""] ?? "seo.description"),
   );
   const site = resolveSiteOrigin(config.public.siteUrl);
-  const privateRoute = computed(() => isPrivateSeoRoute(route.path, route.query));
-  const image = computed(() => {
-    if (privateRoute.value) return null;
+  const { $locale } = useNuxtApp();
+  const noindexPath = useState<string | null>("slk-noindex-path", () => null);
+  const privateRoute = computed(() => noindexPath.value === route.path || isPrivateSeoRoute(route.path, route.query));
+  const imageUrl = computed(() => {
+    if (privateRoute.value) return new URL(pageImagePath("/", $locale), site).href;
     const path = toValue(toValue(options).socialImagePath);
     if (
       path &&
@@ -72,9 +74,18 @@ export function usePageSeo(options: MaybeRefOrGetter<PageSeoOptions> = {}) {
         /^\/api\/public\/jobs\/[a-z0-9-]{1,160}\/social-image(?:\?|$)/.test(path))
     )
       return new URL(path, site).href;
-    return socialAssetUrl(config.public.clientDirectusUrl, toValue(toValue(options).image), site);
+    return new URL(
+      pageImagePath(
+        toValue(toValue(options).fallbackPath) ?? route.path,
+        $locale,
+        toValue(toValue(options).catalogue) ?? undefined,
+      ),
+      site,
+    ).href;
   });
-  const imageUrl = computed(() => image.value || new URL(logo, site).href);
+  const imageAlt = computed(() =>
+    privateRoute.value ? text("seo.title") : metadataText(toValue(toValue(options).imageAlt)) || title.value,
+  );
   const shareTitle = computed(() => (privateRoute.value ? SITE_NAME : metadataTitle(title.value)));
   const shareDescription = computed(() => (privateRoute.value ? text("seo.description") : description.value));
   useHead(
@@ -82,11 +93,11 @@ export function usePageSeo(options: MaybeRefOrGetter<PageSeoOptions> = {}) {
       title: title.value,
       // Explicit tags retain compatibility with messenger clients and older card consumers.
       meta: [
-        { name: "twitter:card", content: image.value ? "summary_large_image" : "summary" },
+        { name: "twitter:card", content: "summary_large_image" },
         { name: "twitter:title", content: shareTitle.value },
         { name: "twitter:description", content: shareDescription.value },
         { name: "twitter:image", content: imageUrl.value },
-        { name: "twitter:image:alt", content: image.value ? title.value : text("seo.image_alt") },
+        { name: "twitter:image:alt", content: imageAlt.value },
       ],
     }),
     { tagPriority: SEO_TAG_PRIORITY },
@@ -98,9 +109,10 @@ export function usePageSeo(options: MaybeRefOrGetter<PageSeoOptions> = {}) {
       ogDescription: shareDescription,
       ogType: () => (privateRoute.value ? "website" : (toValue(options).type ?? "website")),
       ogImage: imageUrl,
-      ogImageWidth: () => (image.value ? 1200 : 452),
-      ogImageHeight: () => (image.value ? 630 : 447),
-      ogImageAlt: () => (image.value ? title.value : text("seo.image_alt")),
+      ogImageType: "image/png",
+      ogImageWidth: 1200,
+      ogImageHeight: 630,
+      ogImageAlt: imageAlt,
     },
     { tagPriority: SEO_TAG_PRIORITY },
   );
