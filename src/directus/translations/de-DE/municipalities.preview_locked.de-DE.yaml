@@ -1,4 +1,3 @@
 language: de-DE
 key: municipalities.preview_locked
-value: Diese Gemeinde wird aktuell durch ein Lokalteam eingerichtet und ist noch
-  nicht öffentlich zugänglich.
+value: "Das Lokalteam prüft die Klimaschutzmaßnahmen der Kommune. Sobald es die Bewertung veröffentlicht, kannst du hier die Ergebnisse sehen."

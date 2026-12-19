@@ -1062,6 +1062,54 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
       },
     );
 
+    await runner.step("Public UI: locked municipality shows facts and projects without rating controls", async () => {
+      // The first catalogue is fully published. Its results must not appear on the second.
+      const path = `/municipalities/${fixture.municipality.slug}?v=${slug}-second`;
+      const detail = await json(`/api/public${path}`);
+      assert(Object.keys(detail.directusData).length === 0, "Locked responses must omit scores, ratings and sectors");
+      const page = await context.newPage();
+      try {
+        await visitPage(page, config.frontendUrl + path, { waitUntil: "domcontentloaded" });
+        await waitForHydration(page);
+        for (const width of [1440, 390]) {
+          await page.setViewportSize({ width, height: 900 });
+          await page.getByTestId("municipality-locked-assessment").waitFor();
+          await page.getByTestId("municipality-facts").getByText(climateRegion, { exact: true }).waitFor();
+          await page.getByTestId("municipality-population").filter({ hasText: "50.000" }).waitFor();
+          const projectTitle = page.locator(`article a[href="/projects/${slug}"] h2`);
+          await projectTitle.waitFor();
+          assert(
+            await projectTitle.evaluate((heading) => {
+              const card = heading.closest(".card")?.getBoundingClientRect();
+              const title = heading.getBoundingClientRect();
+              return card && title.bottom <= card.bottom && title.right <= card.right;
+            }),
+            "The linked project title must fit inside the project card",
+          );
+          const actions = page.getByTestId("municipality-sidebar-actions");
+          await actions.locator('a[href="/data/110000000001"]').waitFor();
+          await actions.locator(`a[href="/elections/${fixture.municipality.slug}"]`).waitFor();
+          const assessment = page
+            .locator("article")
+            .locator(
+              [
+                '[name^="sector-"]',
+                '[name^="measure-"]',
+                "canvas",
+                "form",
+                '[data-testid="municipality-polar-chart"]',
+                '[data-testid="municipality-assessment-summary"]',
+                '[data-testid="rating-changes"]',
+                'a[href^="/municipalities/updates"]',
+              ].join(","),
+            );
+          assert((await assessment.count()) === 0, "Locked profile must omit assessment markup at every width");
+        }
+      } finally {
+        await page.close();
+      }
+    });
+
     await runner.step("Public UI: only eligible unrated areas show a city type", async () => {
       const page = await context.newPage();
       try {

@@ -52,6 +52,8 @@ function load(path: string, dependencies: Record<string, unknown>, globals: Row 
           if (id === "~/shared/contracts/navigation") return frontend("./shared/contracts/navigation.ts");
           if (id === "zod") return frontend("zod");
           if (id === "~/shared/municipalityClassification") return { municipalitySize, municipalityType };
+          if (id === "~/shared/municipality-score-publishing")
+            return frontend("./shared/municipality-score-publishing.ts");
           if (id === "~/shared/contracts/municipality") return municipalityContracts;
           if (id === "~/shared/contracts/sectors") return frontend("./shared/contracts/sectors.ts");
           if (id.endsWith("/measureSectors"))
@@ -570,6 +572,59 @@ test("measure projections select real columns rather than the feasibility interf
   assert.ok(!publicMeasureFields.includes("feasibility"));
   assert.ok(publicMeasureFields.includes("feasibility_economical"));
   assert.ok(publicMeasureFields.includes("description_about"));
+});
+
+test("locked municipality reads stop at structured facts even with an incomplete published score", async () => {
+  const identity = {
+    id: "city",
+    slug: "city",
+    name: "City",
+    ars: "110000000001",
+    status: "published",
+    localteam_id: { id: "team", date_created: null },
+    state: "Berlin",
+    population: 50000,
+    municipality_type: "small_city",
+    climate_region_type: null,
+    geolocation: { type: "Point", coordinates: [13, 52] },
+  };
+  const transport = cms(({ collection, query }) => {
+    if (collection === "measure_catalog") return catalogs;
+    if (collection === "municipalities") {
+      assert.ok(!query.fields.includes("description"));
+      return [
+        { ...identity, description: "private draft", public_contact: "private", overall_status_comment: "private" },
+      ];
+    }
+    assert.equal(collection, "municipality_scores");
+    assert.equal(query.filter.published._eq, true);
+    assert.equal(query.filter.percentage_rated._gte, 100);
+    return [
+      {
+        id: "partial",
+        published: true,
+        percentage_rated: 99,
+        score_total: 82,
+        score_max: 100,
+        score_points: 82,
+        rank: 1,
+        score_agriculture: 50,
+        score_buildings: 50,
+        score_energy: 50,
+        score_industry: 50,
+        score_management: 50,
+        score_transport: 50,
+      },
+    ];
+  });
+  const { loadMunicipalityPageData } = load("server/utils/municipalityPageData.ts", {
+    ...transport.dependencies,
+    "./municipalityPreview": { verifyMunicipalityPreview: async () => false },
+  });
+  const result = await loadMunicipalityPageData(transport.client, "city");
+  assert.deepEqual(plain(result.municipality), identity);
+  assert.deepEqual(plain(result.directusData), {});
+  assert.equal(transport.commands.length, 3);
 });
 
 test("municipality public query accepts content locale without widening preview or unknown query access", async () => {

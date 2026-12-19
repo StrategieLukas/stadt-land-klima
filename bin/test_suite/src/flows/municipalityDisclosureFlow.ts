@@ -245,9 +245,7 @@ export async function runMunicipalityDisclosureFlow(runner: TestRunner, fixture:
             if (!app) throw new Error("Nuxt application not hydrated");
             await app.config.globalProperties.$router.push(target);
           }, publicPath);
-          await page
-            .getByText("Diese Gemeinde wird aktuell durch ein Lokalteam eingerichtet", { exact: false })
-            .waitFor({ timeout: 15_000 });
+          await page.getByTestId("municipality-locked-assessment").waitFor({ timeout: 15_000 });
           assert(
             !(await page.locator("body").innerText()).includes(draftText),
             "Client navigation to public view must remove private draft content",
@@ -271,9 +269,7 @@ export async function runMunicipalityDisclosureFlow(runner: TestRunner, fixture:
               document.querySelector("#__nuxt, #nuxt-root") as any
             ).__vue_app__.config.globalProperties.$router.push(target);
           }, `${publicPath}&preview=${otherToken}`);
-          await page
-            .getByText("Diese Gemeinde wird aktuell durch ein Lokalteam eingerichtet", { exact: false })
-            .waitFor({ timeout: 15_000 });
+          await page.getByTestId("municipality-locked-assessment").waitFor({ timeout: 15_000 });
           assert(
             !(await page.locator("body").innerText()).includes(draftText),
             "Changing preview credentials must reauthorize and remove the draft",

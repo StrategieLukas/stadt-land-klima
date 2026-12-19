@@ -76,7 +76,7 @@
         </div>
       </div>
 
-      <MunicipalityDetailActions :score="municipalityScore" class="mb-4" />
+      <MunicipalityDetailActions :municipality="municipality" :score="municipalityScore" class="mb-4" />
 
       <MunicipalityRatingChanges
         v-if="municipalityScore.changes?.length"
@@ -87,7 +87,7 @@
 
       <!-- Mobile: Associated Projects Link -->
       <div
-        v-if="municipalityProjects && municipalityProjects.length > 0"
+        v-if="municipalityProjects.length"
         class="mt-4 rounded-xs border border-(--slk-border) bg-(--slk-blue-tint) p-4 shadow-list"
       >
         <CanonicalButton
@@ -189,7 +189,7 @@
           <!-- Municipality Quick Info -->
           <DetailMunicipalityQuickInfoDesktop :municipality="municipality" :municipality-score="municipalityScore" />
 
-          <MunicipalityDetailActions :score="municipalityScore" />
+          <MunicipalityDetailActions :municipality="municipality" :score="municipalityScore" />
 
           <!-- Participate Section -->
           <div
@@ -213,41 +213,7 @@
             </div>
           </div>
 
-          <!-- Associated Projects -->
-          <div
-            v-if="municipalityProjects && municipalityProjects.length > 0"
-            class="collapse-plus collapse rounded-xs p-2 shadow-list md:px-2"
-          >
-            <div class="mb-4 flex items-center gap-3 p-3">
-              <img
-                src="~/assets/icons/icon_invest.svg"
-                alt=""
-                class="slk-sector-detail-icon slk-theme-icon--light h-6 w-6 opacity-60"
-              />
-              <img
-                src="~/assets/icons/icon_invest-dark.svg"
-                alt=""
-                class="slk-sector-detail-icon slk-theme-icon--dark h-6 w-6 opacity-60"
-              />
-              <h3 class="font-heading text-h3 text-green">{{ $t("projects.title") }}</h3>
-            </div>
-            <div class="space-y-4">
-              <ProjectCard
-                v-for="project in municipalityProjects"
-                :key="project.id"
-                :slug="project.slug"
-                :title="project.title"
-                :municipality_name="project.municipality_name ?? undefined"
-                :state="project.state ?? undefined"
-                :abstract="project.abstract ?? undefined"
-                :author="project.author ?? undefined"
-                :date="project.date"
-                :image_id="project.image_id ?? undefined"
-                :image_is_raster="project.image_is_raster ?? undefined"
-                :organisation="project.organisation"
-              />
-            </div>
-          </div>
+          <MunicipalityProjects :projects="municipalityProjects" :municipality-name="municipality.name" />
 
           <!-- Last Update Info -->
           <div v-if="municipalityScore.assessedAt" class="rounded-xs p-2 shadow-list md:px-4">
@@ -278,20 +244,17 @@
 <script setup lang="ts">
 import type { LocalGroup } from "~/shared/contracts/localGroups";
 import { isMunicipalityScoreComplete } from "~/shared/municipality-score-publishing";
-import { clientFailure } from "~/shared/securityLog";
 
-import type { Project } from "~/types/components/content";
 import type { MeasureSector } from "~/shared/contracts/sectors";
 import type { MunicipalityScore, RatingsBySector } from "~/types/components/municipality";
 
 import type { PropType } from "vue";
 
-import { ref, onMounted, computed } from "vue";
+import { ref, computed } from "vue";
 import MarkdownIt from "markdown-it";
 import { sanitizeHtml } from "~/utils/sanitizeHtml";
 
-import { isRaster, formatLastUpdated } from "~/shared/utils";
-const fetchContent = useContentFetch();
+import { formatLastUpdated } from "~/shared/utils";
 
 const md = new MarkdownIt({
   html: false, // XSS safety
@@ -331,44 +294,5 @@ const chartOptions = computed(() => [
   { value: "treemap" as const, label: $t("generic.view.treemap"), icon: "mdi:view-dashboard" },
 ]);
 
-// Fetch projects associated with this municipality
-const municipalityProjects = ref<Project[]>([]);
-const loadingProjects = ref(false);
-
-// Defensive check for municipality data
-const hasMunicipalityData = computed(() => {
-  return municipality && typeof municipality === "object";
-});
-
-onMounted(async () => {
-  // Fetch municipality projects
-  if (hasMunicipalityData.value) {
-    await fetchMunicipalityProjects();
-  }
-});
-
-async function fetchMunicipalityProjects() {
-  if (!municipality?.slug) return;
-
-  loadingProjects.value = true;
-  try {
-    const { articles } = await fetchContent("/api/public/articles", {
-      query: { municipality: municipality.name, limit: 5, sort: "-date_created" },
-    });
-    municipalityProjects.value = articles.map((article) => ({
-      ...article,
-      date: article.date_created,
-      image_id: article.image?.id ?? null,
-      image_is_raster: isRaster(article.image?.type),
-      measures: article.measures?.flatMap((link) => (link.measures_id ? [link.measures_id] : [])) ?? [],
-    }));
-  } catch (err) {
-    clientFailure("app.components.DetailMunicipality.fetchMunicipalityProjects.failed", err);
-    municipalityProjects.value = [];
-  } finally {
-    loadingProjects.value = false;
-  }
-}
+const municipalityProjects = useMunicipalityProjects(municipality.name);
 </script>
-
-<style lang=""></style>
