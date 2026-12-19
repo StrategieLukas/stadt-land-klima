@@ -20,7 +20,8 @@ export function metadataText(value: string | null | undefined, limit = 180): str
 }
 
 export function metadataTitle(value: string | null | undefined): string {
-  const title = metadataText(value, 110);
+  // Older election labels include the site suffix without its final exclamation mark.
+  const title = metadataText(value, 110).replace(/ - Stadt\.Land\.Klima$/, "");
   return !title || title === SITE_NAME || title.endsWith(` - ${SITE_NAME}`)
     ? title || SITE_NAME
     : `${title} - ${SITE_NAME}`;
@@ -32,7 +33,8 @@ export function canonicalUrl(origin: string, path: string, query: Readonly<Recor
   // Assign pathname instead of resolving path: a //evil.example path must stay on our origin.
   url.pathname = path.replace(/\/+$/, "") || "/";
   const version = query.v;
-  if (typeof version === "string" && /^[a-zA-Z0-9_-]{1,80}$/.test(version)) url.searchParams.set("v", version);
+  if (typeof version === "string" && /^[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,79}$/.test(version))
+    url.searchParams.set("v", version);
   return url.href;
 }
 
@@ -62,22 +64,11 @@ export function contentDescription(contents: string | null | undefined, blocks: 
 }
 
 /** Only public raster CMS assets are eligible; never accept arbitrary or signed URLs. */
-export function socialAssetUrl(
-  cmsUrl: string,
+export function socialAssetId(
   asset: { id: string; type?: string | null | undefined } | string | null | undefined,
-  siteUrl: string,
-): string | null {
+): string | undefined {
   const id = typeof asset === "string" ? asset : asset?.id;
-  if (!id || !/^[a-f\d]{8}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{12}$/i.test(id)) return null;
-  if (typeof asset === "object" && asset?.type && !/^image\/(?:jpeg|png|webp|avif)$/i.test(asset.type)) return null;
-  try {
-    const base = new URL(cmsUrl, resolveSiteOrigin(siteUrl));
-    if (!["http:", "https:"].includes(base.protocol) || base.username || base.password || base.search || base.hash)
-      return null;
-    base.pathname = `${base.pathname.replace(/\/+$/, "")}/assets/${id}`;
-    base.search = new URLSearchParams({ width: "1200", height: "630", fit: "cover", format: "jpg" }).toString();
-    return base.href;
-  } catch {
-    return null;
-  }
+  if (!id || !/^[a-f\d]{8}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{12}$/i.test(id)) return;
+  if (typeof asset === "object" && asset?.type && !/^image\/(?:jpeg|png|webp|avif)$/i.test(asset.type)) return;
+  return id;
 }

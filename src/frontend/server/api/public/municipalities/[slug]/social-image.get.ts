@@ -1,32 +1,16 @@
 import { sectorTitle } from "~/shared/contracts/sectors";
-import { Resvg } from "@resvg/resvg-js";
-import { mkdtemp, writeFile } from "node:fs/promises";
-import { join } from "node:path";
-import { tmpdir } from "node:os";
 import { createError, defineEventHandler, getQuery, getRouterParam, setResponseHeader } from "h3";
 import { loadMunicipalityPageData } from "~/server/utils/municipalityPageData";
 import { createDirectusServerClient } from "~/server/utils/directusServerClient";
 import { rateLimit } from "~/server/utils/rateLimit";
 import { queryChoice, queryText } from "~/server/utils/publicQuery";
-import { sectorPreviewSvg } from "~/server/utils/sectorPreview";
+import { sendSocialImage, sectorArtwork, municipalityBackground } from "~/server/utils/socialRenderer";
+import { previewPercent } from "~/shared/socialPreview";
 import { seoMessages } from "~/shared/seoMessages";
 import { isMunicipalityScoreComplete } from "~/shared/municipality-score-publishing";
 
-let fontFile: Promise<string> | undefined;
-async function previewFont(): Promise<string> {
-  fontFile ??= (async () => {
-    const font = await useStorage("assets:server").getItemRaw<Buffer>("fonts/RobotoCondensed-Regular.ttf");
-    if (!font) throw new Error("Preview font is unavailable");
-    const path = join(await mkdtemp(join(tmpdir(), "slk-preview-")), "font.ttf");
-    await writeFile(path, font, { mode: 0o600 });
-    return path;
-  })().catch((error: unknown) => {
-    fontFile = undefined;
-    throw error;
-  });
-  return fontFile;
-}
 export default defineEventHandler(async (event) => {
+  setResponseHeader(event, "Cache-Control", "no-store");
   if (!(await rateLimit(event, "municipality-social-image")))
     throw createError({ statusCode: 429, statusMessage: "Too many requests" });
   const slug = getRouterParam(event, "slug") ?? "";
@@ -39,23 +23,26 @@ export default defineEventHandler(async (event) => {
   if (!score || !isMunicipalityScoreComplete(score) || score.municipality.status !== "published")
     throw createError({ statusCode: 404, statusMessage: "Assessment not found" });
   const labels = seoMessages[locale];
-  const svg = sectorPreviewSvg(
-    score.municipality.name,
-    page.selectedCatalogVersion.name,
-    score.score_total,
-    (page.directusData.sectors ?? []).map((sector) => ({
-      label: sectorTitle(sector, locale),
-      score: score.sector_scores[sector.id] ?? null,
-    })),
-    labels["seo.preview.assessment"],
-  );
-  const png = new Resvg(svg, {
-    font: { loadSystemFonts: false, fontFiles: [await previewFont()], defaultFontFamily: "Roboto Condensed" },
-  })
-    .render()
-    .asPng();
-  setResponseHeader(event, "Content-Type", "image/png");
-  setResponseHeader(event, "Cache-Control", "public, max-age=300");
-  setResponseHeader(event, "X-Content-Type-Options", "nosniff");
-  return png;
+  const sectors = page.directusData.sectors ?? [];
+  const [photo, items] = await Promise.all([
+    municipalityBackground(score.municipality.image),
+    Promise.all(
+      sectors.map(async (sector) => ({
+        label: sectorTitle(sector, locale).slice(0, 120),
+        score: score.sector_scores[sector.id] ?? null,
+        icon: sectors.length <= 12 ? await sectorArtwork(sector) : undefined,
+      })),
+    ),
+  ]);
+  return sendSocialImage(event, {
+    section: "municipalities",
+    photo,
+    title: score.municipality.name.slice(0, 160),
+    caption: labels["seo.preview.assessment"],
+    assessment: {
+      percent: previewPercent(score.score_total ?? 0, locale),
+      catalog: labels["municipality.hero.catalog"].replace(":version", page.selectedCatalogVersion.name),
+      sectors: items,
+    },
+  });
 });

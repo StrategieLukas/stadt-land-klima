@@ -336,6 +336,10 @@ const electionData = ref<
     })
   | null
 >(null);
+// Render the public descriptor for crawlers. Restore personal answers only after mounting.
+const { data: initialElection } = await useAsyncData(`public-wahlcheck:${municipalitySlug}`, () =>
+  fetchContent(`/api/public/wahlcheck/${municipalitySlug}`),
+);
 const pending = ref(true);
 const error = ref(false);
 const errorMessage = ref("");
@@ -348,8 +352,9 @@ async function loadElectionData() {
   errorMessage.value = "";
 
   try {
-    const data = await fetchContent(`/api/public/wahlcheck/${municipalitySlug}`);
+    const data = initialElection.value ?? (await fetchContent(`/api/public/wahlcheck/${municipalitySlug}`));
 
+    if (!data) throw createError({ statusCode: 404, statusMessage: "Election not found" });
     electionData.value = {
       ...data,
       election: data.election,
@@ -459,10 +464,13 @@ onMounted(() => {
   void loadElectionData();
 });
 
+const descriptor = computed(() => (electionData.value ?? initialElection.value)?.election.descriptor);
 usePageSeo({
+  description: $t("elections.wahlcheck.meta_description"),
+  fallbackPath: () => (electionData.value || initialElection.value ? undefined : "/elections/wahlcheck"),
   title: computed(() =>
-    electionData.value?.election?.descriptor
-      ? $t("elections.wahlcheck.head_title_for", { ":descriptor": electionData.value.election.descriptor })
+    descriptor.value
+      ? $t("elections.wahlcheck.head_title_for", { ":descriptor": descriptor.value })
       : $t("elections.wahlcheck.title"),
   ),
 });
