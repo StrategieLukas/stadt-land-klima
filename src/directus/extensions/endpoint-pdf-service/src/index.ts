@@ -1,3 +1,4 @@
+import { municipalityAssessmentHref } from "../../../../frontend/shared/municipalityLinks.ts";
 import { categoryComparison, type ComparisonScore } from "./comparison.ts";
 import { reportSectors } from "./polarChart.ts";
 import { readSectorIcon } from "../../shared/sectorIcon.ts";
@@ -30,6 +31,7 @@ const PDF_COMPILE_TIMEOUT_MS = 30_000; // 30 seconds
 
 interface MunicipalityScore {
   comparison?: ReturnType<typeof categoryComparison>;
+  assessmentUrl?: string;
   published: boolean;
   catalog_version: { hidden: boolean };
   date_updated: string;
@@ -55,6 +57,7 @@ interface Sector {
   id: string;
   slug: string;
   title: string;
+  description?: string | null;
   report_title: string | null;
   sort: number | null;
   report_sort: number | null;
@@ -63,15 +66,19 @@ interface Sector {
 }
 
 interface Measure {
-  id: number;
+  id: string;
+  measure_id: string;
+  weight: number | null;
   sector_id: Sector | null;
 }
 
 interface RatingMeasure {
   date_updated?: string | null;
   date_created?: string | null;
-  measure_id: number;
+  measure_id: string;
   rating?: string | number | null;
+  applicable: boolean;
+  url?: string;
   measure?: Measure;
 }
 
@@ -217,6 +224,7 @@ async function fetchReportData(
     municipality: { status: { _eq: "published" } },
   };
 
+  const extended = includeComparison && req.body?.includeSectors === true;
   // Scores and measures are independent — fetch in parallel.
   const [scores, measures] = await Promise.all([
     makeService("municipality_scores").readByQuery({
@@ -256,6 +264,7 @@ async function fetchReportData(
         "name",
         "sector_id.id",
         "sector_id.title",
+        ...(extended ? ["sector_id.description"] : []),
         "sector_id.slug",
         "sector_id.report_title",
         "sector_id.sort",
@@ -290,6 +299,10 @@ async function fetchReportData(
 
   const municipalityScore = scores[0];
   municipalityScore.municipality.municipality_type = municipalityType(municipalityScore.municipality) ?? "";
+  if (includeComparison) {
+    municipalityScore.assessmentUrl =
+      "https://www.stadt-land-klima.de" + municipalityAssessmentHref(municipalitySlug, catalogVersionName);
+  }
   if (includeComparison && municipalityScore.municipality.municipality_type) {
     const peers = (await makeService("municipality_scores").readByQuery({
       fields: [
@@ -346,8 +359,45 @@ async function fetchReportData(
       icon_dark: await readSectorIcon(sector.icon_dark, uploads),
     });
   }
+  const groups = sortMeasuresBySector(ratingMeasures, measures);
   municipalityScore.sectors = reportSectors(report);
-  return [municipalityScore, sortMeasuresBySector(ratingMeasures, measures)];
+  if (extended) {
+    // Match the score denominator, including measures without a sector.
+    const weights = new Map<string, number>();
+    let total = 0;
+    for (const [sector, rows] of Object.entries(groups)) {
+      let weight = 0;
+      for (const row of rows) {
+        row.url =
+          "https://www.stadt-land-klima.de" +
+          municipalityAssessmentHref(municipalitySlug, catalogVersionName, { measureCode: row.measure?.measure_id });
+        const value = Number(row.measure?.weight);
+        if (row.applicable && row.rating != null && Number.isFinite(value) && value > 0) weight += value;
+      }
+      weights.set(sector, weight);
+      total += weight;
+    }
+    for (const sector of municipalityScore.sectors) {
+      sector.share = total > 0 ? (100 * (weights.get(sector.id) ?? 0)) / total : null;
+      const description = sectors.get(sector.id)?.description;
+      if (description) {
+        const plain = convert(description.slice(0, 2000), { wordwrap: false })
+          .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+          .replace(/[*_#`]+/g, "")
+          .replace(/\s+/g, " ")
+          .trim();
+        const excerpt = plain.slice(0, 360);
+        const sentence = excerpt.lastIndexOf(". ");
+        sector.description =
+          plain.length <= 360
+            ? plain
+            : sentence >= 120
+              ? excerpt.slice(0, sentence + 1)
+              : excerpt.replace(/\s+\S*$/, "") + "…";
+      }
+    }
+  }
+  return [municipalityScore, groups];
 }
 
 // ---------------------------------------------------------------------------

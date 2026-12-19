@@ -1,3 +1,4 @@
+import * as municipalityLinks from "../../../src/frontend/shared/municipalityLinks.ts";
 import * as pdfComparison from "../../../src/directus/extensions/endpoint-pdf-service/src/comparison.ts";
 import * as searchDocumentContent from "../../../src/frontend/shared/searchDocumentContent.js";
 import * as polarChart from "../../../src/directus/extensions/endpoint-pdf-service/src/polarChart.ts";
@@ -527,6 +528,7 @@ test("PDF compilation passes a native kill timeout and bounded binary buffers to
   const extension = load(
     "src/directus/extensions/endpoint-pdf-service/src/index.ts",
     {
+      "../../../../frontend/shared/municipalityLinks.ts": municipalityLinks,
       "./comparison.ts": pdfComparison,
       "./filename.ts": pdfFilename,
       "./polarChart.ts": polarChart,
@@ -1196,6 +1198,7 @@ test("PDF report data refuses unpublished/incomplete assessments and reads only 
   const extension = load(
     "src/directus/extensions/endpoint-pdf-service/src/index.ts",
     {
+      "../../../../frontend/shared/municipalityLinks.ts": municipalityLinks,
       "./comparison.ts": pdfComparison,
       "./filename.ts": pdfFilename,
       "./polarChart.ts": polarChart,
@@ -1219,25 +1222,48 @@ test("PDF report data refuses unpublished/incomplete assessments and reads only 
     constructor(readonly collection: string) {}
     async readByQuery(query: Row) {
       commands.push({ collection: this.collection, query });
-      if (this.collection === "municipality_scores") return [score];
+      if (this.collection === "municipality_scores") return [structuredClone(score)];
       if (this.collection === "measures")
         return [
-          { id: "measure", sector_id: null },
-          { id: "another", sector_id: { id: "other-sector", slug: "b", title: "Another", sort: null, icon: null } },
-          { id: "missing-icon", sector_id: { id: "new-sector", slug: "a", title: "Test", sort: null, icon: null } },
+          { id: "measure", measure_id: "M0", weight: 1, sector_id: null },
+          {
+            id: "another",
+            measure_id: "M1",
+            weight: 3,
+            sector_id: {
+              id: "other-sector",
+              slug: "b",
+              title: "Another",
+              description: "[Klima](https://example.org) **vor Ort**",
+              sort: null,
+              icon: null,
+            },
+          },
+          {
+            id: "missing-icon",
+            measure_id: "M2",
+            weight: 99,
+            sector_id: { id: "new-sector", slug: "a", title: "Test", sort: null, icon: null },
+          },
         ];
-      return [{ measure_id: "measure", rating: 1, applicable: true, date_updated: "2026-01-01" }];
+      return [
+        { measure_id: "measure", rating: 1, applicable: true, date_updated: "2026-01-01" },
+        { measure_id: "another", rating: 0, applicable: true },
+        { measure_id: "missing-icon", rating: 1, applicable: false },
+      ];
     }
   }
-  const read = (includeComparison = true) =>
+  const read = (includeComparison = true, includeSectors = false) =>
     extension.fetchReportDataForTest(
-      { params: { slug: "town", version: "v2026" }, accountability: { admin: false } },
+      { params: { slug: "town", version: "v2026" }, body: { includeSectors }, accountability: { admin: false } },
       {},
       ItemsService,
       includeComparison,
     );
   const [report, groups] = await read();
   assert.equal(report.comparison.rank, 1);
+  assert.equal(report.assessmentUrl, "https://www.stadt-land-klima.de/municipalities/town?v=v2026");
+  assert.equal(groups.unassigned[0].url, undefined);
   assert.equal(report.rank, 7);
   const peers = commands.find(
     (command) => command.collection === "municipality_scores" && command.query.limit > 1,
@@ -1264,8 +1290,23 @@ test("PDF report data refuses unpublished/incomplete assessments and reads only 
   assert.equal(ratings.filter.measure_id.catalog_version.name._eq, "v2026");
   assert.equal(ratings.fields.includes("*"), false);
   assert.equal(ratings.limit, 501);
+  assert.equal(sectorFields.includes("sector_id.description"), false);
   commands.length = 0;
-  await read(false);
+  const [detail, details] = await read(true, true);
+  assert.ok(
+    commands.find((command) => command.collection === "measures")!.query.fields.includes("sector_id.description"),
+  );
+  assert.equal(detail.sectors[1].share, 75, "Weight includes zero-rated measures and excludes inapplicable ones");
+  assert.equal(detail.sectors[0].share, 0);
+  assert.equal(detail.sectors[1].description, "Klima vor Ort");
+  assert.equal(details["other-sector"][0].url, report.assessmentUrl + "#measure-M1");
+  commands.length = 0;
+  const [election] = await read(false, true);
+  assert.equal(election.assessmentUrl, undefined);
+  assert.equal(
+    commands.find((command) => command.collection === "measures")!.query.fields.includes("sector_id.description"),
+    false,
+  );
   assert.equal(
     commands.filter((command) => command.collection === "municipality_scores").length,
     1,

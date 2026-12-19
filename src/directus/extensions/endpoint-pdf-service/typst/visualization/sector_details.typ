@@ -1,34 +1,62 @@
 #import "utils.typ" as colors
 
+#let decimal(n) = str(calc.round(n, digits: 1)).replace(".", ",")
+
 #let sector-page(name, sector, ratings) = {
   if ratings.len() == 0 { return }
   pagebreak()
-  set text(size: 11pt, fill: rgb("#101820"))
+  let ink = rgb("#101820")
+  set text(size: 11pt, fill: ink)
   let applicable = ratings.filter(row => row.applicable and row.rating != none)
-  let score = str(calc.round(sector.score, digits: 1)).replace(".", ",")
+  let share = sector.at("share", default: none)
+  let description = sector.at("description", default: "")
   grid(
-    columns: (auto, 1fr, auto), column-gutter: 10pt, align: horizon,
-    if sector.icon != none { image(bytes(sector.icon), format: "svg", width: 35pt) },
-    [#text(size: 12pt, name) #linebreak() #text(size: 20pt, weight: "bold", sector.title)],
-    text(size: 16pt, weight: "bold", [#score von 100 Punkten]),
+    columns: (auto, 1fr), column-gutter: 12pt, align: horizon,
+    if sector.icon != none { image(bytes(sector.icon), format: "svg", width: 44pt) },
+    [
+      #text(size: 11pt, name)
+      #linebreak()
+      #text(size: 20pt, weight: "bold", sector.title)
+    ],
   )
-  v(8pt)
+  v(12pt)
+  grid(
+    columns: (1fr, auto), column-gutter: 15pt, align: horizon,
+    rect(width: 100%, height: 12pt, fill: rgb("#e1e6e9"), inset: 0pt, stroke: none,
+      rect(width: sector.score * 1%, height: 12pt, fill: colors.select_color_from_range(sector.score), stroke: none)),
+    text(size: 14pt, weight: "bold", [#decimal(sector.score) von 100 Punkten]),
+  )
+  v(4pt)
   [#(applicable.len()) von #(ratings.len()) Maßnahmen bewertet]
-  v(8pt)
+  if share != none [#h(12pt)·#h(12pt)#decimal(share) % Gewicht in der Gesamtbewertung]
+  if description != "" {
+    v(6pt)
+    block(width: 100%, inset: 10pt, fill: rgb("#f2f4f5"), text(description))
+  }
+  v(12pt)
+  text(size: 15pt, weight: "bold", "Maßnahmen im Detail")
+  if ratings.any(row => row.at("url", default: none) != none) {
+    parbreak()
+    [Über die verlinkten Maßnahmen gelangst du zu den Begründungen und Quellen.]
+  }
+  v(6pt)
   table(
-    columns: (auto, 1fr, 24pt, 120pt),
-    align: horizon, inset: (x: 5pt, y: 6pt),
-    stroke: (x: none, top: none, bottom: 0.6pt + rgb("#d5dce0")),
+    columns: (auto, 1fr, 24pt, 118pt),
+    align: horizon, inset: (x: 6pt, y: 6pt),
+    stroke: (x: none, top: none, bottom: 1.2pt + white),
     table.header(
       [*ID*], [*Maßnahme*], table.cell(colspan: 2)[*Bewertung*],
     ),
-    ..ratings.sorted(key: row => lower(row.measure.measure_id)).map(row => {
+    ..ratings.sorted(key: row => (if row.applicable and row.rating != none { -row.rating } else { 1 }, lower(row.measure.measure_id))).map(row => {
       let rating = if row.applicable { row.rating }
+      let url = row.at("url", default: none)
+      let tint = colors.select_color_from_range(rating, factor: 100).lighten(81%)
       (
-        row.measure.measure_id, row.measure.name,
-        image(colors.select_pin_from_range(rating), height: 12pt),
+        row.measure.measure_id,
+        if url != none { link(url, underline(offset: 2pt, stroke: 0.4pt, row.measure.name)) } else { row.measure.name },
+        image(colors.select_pin_from_range(rating), height: 14pt),
         if row.applicable and rating == none { "noch nicht bewertet" } else { colors.select_label_from_range(rating) },
-      )
+      ).map(cell => table.cell(fill: tint, cell))
     }).flatten()
   )
 }

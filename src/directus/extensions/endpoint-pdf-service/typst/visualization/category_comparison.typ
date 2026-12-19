@@ -10,19 +10,19 @@
   }
   let ink = rgb("#101820")
   let tint = colors.slk_light_green.lighten(80%)
-  block(width: 100%, breakable: false, above: 12pt, below: 12pt)[
+  block(width: 100%, breakable: false, above: 7pt, below: 6pt)[
     #set text(size: 10pt, fill: ink)
     #grid(columns: (1fr, auto), column-gutter: 12pt,
       text(size: 14pt, weight: "bold", "Vergleich innerhalb der Größenklasse"),
       text(size: 14pt, weight: "bold", [Platz #group.rank von #group.total]),
     )
     #v(3pt)
-    #category · Gesamtplatz #score.rank über alle Größenklassen
+    #category #if score.rank != none [· Gesamtplatz #score.rank über alle Größenklassen]
     #v(4pt)
     #table(
       columns: (40pt, 1fr, 34%, 57pt),
       align: (center + horizon, left + horizon, left + horizon, right + horizon),
-      stroke: none, inset: (x: 6pt, y: 3pt),
+      stroke: none, inset: (x: 6pt, y: 2pt),
       table.header(
         ..("Platz", "Kommune", "Bewertung", "Punkte").map(label =>
           table.cell(fill: rgb("#e9edf0"), text(weight: "bold", label)))

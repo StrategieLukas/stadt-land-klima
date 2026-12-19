@@ -218,13 +218,18 @@ Reserve a column for the QR code so long municipality URLs wrap beside it.
 See the [PDF sector data](../src/directus/extensions/endpoint-pdf-service/src/polarChart.ts)
 and [Typst chart](../src/directus/extensions/endpoint-pdf-service/typst/visualization/circular_barplot.typ).
 
-Keep the catalogue-wide rank in both pins. Below the compact chart, show
-the size group, its population threshold and the rank within that group.
-Highlight the selected municipality and mark gaps between the leaders and
-its immediate neighbours. A labelled checkbox below the progress bar on
+Keep the catalogue-wide rank in both pins. Use the space below the cover
+chart for the size group, population threshold and rank within that group.
+Highlight the selected municipality, preserve tied ranks and mark any gaps
+between leaders and the closest higher and lower scores. Link the QR code
+to the selected catalogue. Keep the compact chart and table together on
+page two for the normal 37 measures. Repeat table headings on overflow
+pages so longer catalogues and names stay readable. A labelled checkbox below the progress bar on
 the detail card adds sector pages to the native PDF export. Leave it
 unchecked by default. Each populated sector starts on a new page in report
-order, with a score, count and text labels beside the rating icons.
+order, with a score bar, a count, its share of the applicable measure
+weight and any available introduction. Pair tinted rows with icons and
+labels. Underline measure names that link to the original assessment.
 
 Sector cards retain the original SVG artwork where configured and use the
 transparent themed mask for dark variants. The ring and cards share a

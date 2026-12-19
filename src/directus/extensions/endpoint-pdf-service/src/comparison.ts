@@ -26,12 +26,22 @@ export function categoryComparison(scores: ComparisonScore[], slug: string) {
   const position = ordered.findIndex((row) => row.current);
   if (position < 0) return null;
 
+  // Show the nearest better and worse score even inside a tie. Avoid
+  // duplicating leaders and mark any skipped peers on either side.
+  const rank = ordered[position]!.rank;
+  const previous = ordered.findIndex((row) => row.rank === rank) - 1;
+  const next = ordered.findIndex((row) => row.rank > rank);
+  const visible = new Set([0, 1, 2, previous, position, next]);
+  let last = -1;
   return {
     category,
     total: ordered.length,
-    rank: ordered[position]!.rank,
-    rows: ordered.flatMap((row, index) =>
-      index < 3 || Math.abs(index - position) <= 1 ? [{ ...row, gap: index > 3 && index === position - 1 }] : [],
-    ),
+    rank,
+    rows: ordered.flatMap((row, index) => {
+      if (!visible.has(index)) return [];
+      const gap = index > last + 1;
+      last = index;
+      return [{ ...row, gap }];
+    }),
   };
 }

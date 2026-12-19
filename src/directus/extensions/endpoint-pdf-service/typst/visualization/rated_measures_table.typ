@@ -11,13 +11,23 @@
   }
 }
 
-#let table_row_height = 1.6em
-
 #let table_pin(rating) = table.cell(
   fill: white,
-  inset: 0pt,
-)[#align(center+horizon, image(util.select_pin_from_range(rating), height: table_row_height+0.2em))]
+  inset: (y: 1.2pt),
+  align: center + horizon,
+  image(util.select_pin_from_range(rating), height: 9.5pt)
+)
 
+#let legend = grid(
+  columns: (auto,) * 6,
+  column-gutter: 9pt,
+  align: center + horizon,
+  ..(0, 0.25, 0.5, 0.75, 1, none).map(value => stack(
+    dir: ttb, spacing: 2pt,
+    image(util.select_pin_from_range(value), height: 17pt),
+    text(size: 8pt, util.select_label_from_range(value)),
+  )),
+)
 
 #let draw_measures_table(rating_measures) = {
   let color_gray = rgb("#EDEDED")
@@ -46,81 +56,17 @@
   }
   rating_table_data = rating_table_data.flatten().sorted(key: it => (it.sortable_rating, lower(it.measure.measure_id)))
 
-  // todo - refactor the cells from static svg/text to using the helper functions from utils for that
   table(
-    columns: (0.5cm, 1.4cm, 100%-7.0cm, 1.9cm, 1.9cm, 1.9cm),
-    stroke: white + 0.25em,
-    rows: (3em, table_row_height),
-    table.cell(colspan: 3)[
-      #stack(
-        dir: ltr,
-        spacing: 2em,
-        box(
-          align(center + top)[
-            #stack(
-              dir: ttb,
-              image("../slk_resources/icon_rating_0.svg", height: 100%-3pt),
-              text(size: 8pt, fill: black, "nicht erfüllt"),
-            )
-          ]),
-        box(
-          align(center + horizon)[
-            #stack(
-              dir: ttb,
-              spacing: 3pt,
-              image("../slk_resources/icon_rating_1.svg", height: 100%-3pt),
-              text(size: 8pt, fill: black, "ansatzweise erfüllt"),
-            )
-          ]
-
-        ),
-        box(
-          align(center + horizon)[
-            #stack(
-              dir: ttb,
-              spacing: 3pt,
-              image("../slk_resources/icon_rating_2.svg", height: 100%-3pt),
-              text(size: 8pt, fill: black, "halbwegs erfüllt"),
-            )
-          ]
-
-          ),
-        box(
-          align(center + horizon)[
-            #stack(
-              dir: ttb,
-              spacing: 3pt,
-              image("../slk_resources/icon_rating_3.svg", height: 100%-3pt),
-              text(size: 8pt, fill: black, "größtenteils erfüllt"),
-            )
-          ]
-        ),
-        box(
-          align(center + horizon)[
-            #stack(
-              dir: ttb,
-              spacing: 3pt,
-              image("../slk_resources/icon_rating_4.svg", height: 100%-3pt),
-              text(size: 8pt, fill: black, "vollständig erfüllt"),
-            )
-          ]
-        ),
-        box(
-          align(center + horizon)[
-            #stack(
-              dir: ttb,
-              spacing: 3pt,
-              image("../slk_resources/icon_rating_na.svg", height: 100%-3pt),
-              text(size: 8pt, fill: black, "nicht anwendbar"),
-            )
-          ]
-        )
-      )
-    ],
-    [#align(center + horizon, [#image("../slk_resources/icon_impact.svg")])],
-    [#align(center + horizon, [#image("../slk_resources/icon_politics.svg")])],
-    [#align(center + horizon, [#image("../slk_resources/icon_invest.svg")])],
-    [], [ID], [Maßnahme], [Impact], [Kontroverse], [Kosten],
+    columns: (0.5cm, 1.4cm, 100%-7.6cm, 1.9cm, 1.9cm, 1.9cm),
+    stroke: white + 1.4pt,
+    inset: (x: 2pt, y: 1.6pt),
+    align: horizon,
+    table.header(
+      table.cell(colspan: 3, inset: (y: 4pt), legend),
+      ..("impact", "politics", "invest").map(icon =>
+        align(center + horizon, image("../slk_resources/icon_" + icon + ".svg", height: 23pt))),
+      [], [ID], [Maßnahme], [Impact], [Kontroverse], [Kosten],
+    ),
 
     ..for (rating, measure, applicable) in rating_table_data{
         let table_row_color = util.select_color_from_range(rating, factor : 100).transparentize(80%)
@@ -134,7 +80,7 @@
             star_generator(measure.feasibility_political),
             star_generator(measure.feasibility_economical)
           ).map(cell => table.cell(fill: table_row_color)[
-             #text(size: 10pt)[#cell]
+             #text(size: 9pt)[#cell]
            ])
         ).flatten()
     }

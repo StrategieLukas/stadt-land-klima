@@ -308,9 +308,15 @@ SET
   content = 'Anonymisierter Inhalt',
   internal_response_summary = NULL;
 
--- Remove transient account quotas as well as screenshots. Both are absent on older installations.
+-- Omit private rating evidence, transient account quotas and screenshots, including on older installations.
 DO $$
 BEGIN
+  IF to_regclass('rating_documents') IS NOT NULL THEN
+    TRUNCATE rating_documents;
+  END IF;
+  IF to_regclass('rating_document_requests') IS NOT NULL THEN
+    TRUNCATE rating_document_requests;
+  END IF;
   IF to_regclass('newsletter_requests') IS NOT NULL THEN
     TRUNCATE newsletter_requests;
   END IF;

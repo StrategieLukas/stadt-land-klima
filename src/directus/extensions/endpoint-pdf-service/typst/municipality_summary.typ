@@ -36,35 +36,15 @@
   margin: (x: 9mm, top:20mm, bottom:10mm),
 );
 
-#v(2*unit)
-#align(
-  center,
-  box(
-    width: 70%,
-    [
-      #box(
-        item_ranking.item_ranking(
-          municipalityScore,
-          unit,
-          true,
-          true,
-        ),
-        width: 100%,
-      )
-      #align(
-        left,
-        [
-          #if(municipalityScore.municipality.overall_status_comment != none){
-          [
-            = Anmerkungen & Aktuelles zur Bewertung
-            #text(municipalityScore.municipality.overall_status_comment)]
-          }
-        ]
-      )
-
-    ]
-  )
-)
+#v(unit)
+#align(center, box(width: 70%, item_ranking.item_ranking(municipalityScore, unit, true, true)))
+#comparison(municipalityScore)
+#if municipalityScore.municipality.overall_status_comment != none {
+  set text(size: 10pt)
+  strong("Anmerkungen & Aktuelles zur Bewertung")
+  parbreak()
+  text(municipalityScore.municipality.overall_status_comment)
+}
 
 // SECOND PAGE
 
@@ -83,7 +63,6 @@
   )
 }
 
-#comparison(municipalityScore)
 
 #{
   show table.cell: set text(size: 8pt)
