@@ -107,8 +107,23 @@ export async function assertRatingDocuments(browser: Browser, fixture: TestFixtu
     await documents.getByRole("button", { name: "PDF löschen" }).click();
     await documents.getByText(citation, { exact: true }).waitFor({ state: "detached" });
     assert.ok((await textValues()).includes(original + "\n" + citation));
-    const saved = await member.client.readItem<{ source: string }>("ratings_measures", rating, ["source"]);
+    const dialogue = page.getByTestId("rating-dialogue");
+    await dialogue.getByText("Entwurf gespeichert", { exact: true }).waitFor();
+    const saved = await member.client.readItem<{ source: string; assessment_draft: { fields: { source: string } } }>(
+      "ratings_measures",
+      rating,
+      ["source", "assessment_draft"],
+    );
     assert.equal(saved.source, original, "Only a normal rating save can change the public citation");
+    assert.equal(saved.assessment_draft.fields.source, original + "\n" + citation);
+    await assert.rejects(outsider.client.readItem("ratings_measures", rating, ["assessment_draft"]), /403/);
+    const reopened = await context.newPage();
+    await gotoDirectusContent(reopened, backend, "ratings_measures", rating);
+    await reopened.getByTestId("rating-dialogue").getByText("Entwurf geladen", { exact: true }).waitFor();
+    const restored = await reopened
+      .locator("textarea:visible")
+      .evaluateAll((items) => items.map((item) => (item as HTMLTextAreaElement).value));
+    assert.ok(restored.includes(original + "\n" + citation));
   } finally {
     await context.close();
   }

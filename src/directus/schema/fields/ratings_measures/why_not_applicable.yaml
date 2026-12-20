@@ -28,7 +28,7 @@ meta:
   readonly: false
   required: false
   searchable: true
-  sort: 4
+  sort: 15
   special: null
   translations:
     - language: de-DE
