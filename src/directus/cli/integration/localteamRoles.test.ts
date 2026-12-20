@@ -21,7 +21,7 @@ test(
       CREATE TABLE directus_policies(id uuid PRIMARY KEY, name text, admin_access boolean DEFAULT false);
       CREATE TABLE directus_access(role uuid, "user" uuid, policy uuid);
       CREATE TABLE localteams(id uuid PRIMARY KEY, admin_id uuid UNIQUE REFERENCES directus_users ON DELETE SET NULL);
-      CREATE TABLE junction_directus_users_localteams(directus_users_id uuid REFERENCES directus_users ON DELETE SET NULL, localteam_id uuid, receive_mail boolean DEFAULT false);
+      CREATE TABLE junction_directus_users_localteams(directus_users_id uuid NOT NULL REFERENCES directus_users ON DELETE CASCADE, localteam_id uuid NOT NULL REFERENCES localteams ON DELETE CASCADE, receive_mail boolean DEFAULT false);
       CREATE TABLE directus_activity("user" uuid, action text, collection text DEFAULT 'directus_users', "timestamp" timestamptz);
       CREATE TABLE retained(user_id uuid REFERENCES directus_users);
     `);

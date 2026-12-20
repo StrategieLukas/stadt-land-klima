@@ -1,0 +1,3 @@
+language: it-IT
+key: localteam.admin_note
+value: "La responsabilità del gruppo e l’appartenenza sono salvate separatamente. Controlla la voce Appartenenza al gruppo locale nell’account utente. Entrambe devono riferirsi allo stesso gruppo."

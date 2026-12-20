@@ -66,7 +66,9 @@ controls leadership. Verification stays personal. The [importer](src/directus/cl
 migrates the former role before retirement and installs succession on account deletion.
 An account may have zero or one local team. Each team retains its full roster.
 [Membership migration](src/directus/cli/migrateLocalteamMemberships.ts) preserves
-the existing Directus junction and its mail preference. It enforces uniqueness
+complete Directus membership links and their mail preferences. After checking
+for conflicts it prunes incomplete legacy rows before applying the required
+keys. Unlinking or deleting either parent removes the junction row. It enforces uniqueness
 on complete links and prevents a conflicting administrator designation. The [read-only Studio roster](src/directus/extensions/custom-slk-interfaces/src/localteam-roster/endpoint.ts)
 joins the current membership and verification checks in one query. Full
 administrators can review every linked account. Verified local viewers see
