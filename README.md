@@ -509,7 +509,14 @@ image labels and output fingerprint, then imports Directus YAML and verifies the
 running application. If the branch advances during the transfer, rerun the command.
 
 The workstation needs rootless Podman and `podman-compose`. Builds use the
-checked-in inputs without private configuration. The runtime base images
+checked-in inputs without private configuration. The local frontend builder
+defaults to 6 GiB of RAM and 8 GiB including swap. On a workstation with no
+swap, the native bundler needs room alongside the 3 GiB Node heap. Setting
+either `SLK_FRONTEND_BUILD_MEMORY_LIMIT` or `SLK_FRONTEND_BUILD_SWAP_LIMIT`
+uses the configured Compose limits, including the Compose default for any
+unset limit. Server builds and running services keep their existing limits.
+
+The runtime base images
 (`slk-runtime-env`, `slk-podman-{directus,frontend}-runtime:local`) are rebuilt
 when their inputs differ. The staging image import requires at least 3 GiB
 free after retention. Podman buffers the archive and then extracts new layers
