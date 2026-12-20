@@ -269,7 +269,12 @@ export async function runMunicipalityDisclosureFlow(runner: TestRunner, fixture:
               document.querySelector("#__nuxt, #nuxt-root") as any
             ).__vue_app__.config.globalProperties.$router.push(target);
           }, `${publicPath}&preview=${otherToken}`);
-          await page.getByTestId("municipality-locked-assessment").waitFor({ timeout: 15_000 });
+          const locked = page.getByTestId("municipality-locked-assessment");
+          await locked.waitFor({ timeout: 15_000 });
+          assert(
+            (await locked.getByRole("link").getAttribute("href")) === `/measures?${query}`,
+            "The public catalogue link must never carry preview credentials",
+          );
           assert(
             !(await page.locator("body").innerText()).includes(draftText),
             "Changing preview credentials must reauthorize and remove the draft",

@@ -132,6 +132,7 @@ export const NewsletterListsSchema = z.object({
     ),
   }),
 });
+export const MeasureCatalogPdfRequestSchema = z.strictObject({ catalogId: z.uuid().toLowerCase() });
 export const MunicipalityPdfRequestSchema = z.strictObject({
   includeSectors: z.boolean().optional(),
   slug: z

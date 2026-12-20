@@ -1,3 +1,8 @@
+import { readMeasureCatalog } from "../../../src/directus/extensions/endpoint-pdf-service/src/measureCatalog.ts";
+import {
+  catalogFilename,
+  inlinePdfDisposition,
+} from "../../../src/directus/extensions/endpoint-pdf-service/src/filename.ts";
 import { reportSectors } from "../../../src/directus/extensions/endpoint-pdf-service/src/polarChart.ts";
 import { readFileSync } from "node:fs";
 import { isSquareSectorSvg } from "../../../src/directus/extensions/shared/sectorIcon.ts";
@@ -235,4 +240,77 @@ test("sector images require a square SVG without external or active content", ()
   assert.equal(isSquareSectorSvg(svg('viewBox="0 0 144 144" width="72" height="144"')), false);
   assert.equal(isSquareSectorSvg(svg('width="144" height="144"', '<image href="https://example.com/image"/>')), false);
   assert.equal(isSquareSectorSvg("not an SVG"), false);
+});
+
+test("catalogue PDF uses published measures only, groups by catalogue order and omits assessment data", async () => {
+  const catalog = { id: a, name: "v1.0", hidden: false };
+  const measure = {
+    status: "published",
+    catalog_version: catalog,
+    measure_id: "EN_01",
+    name: "Solar",
+    slug: "solar",
+    description_about: '<p>Solar &amp; wind</p><img src="https://example.org/private">',
+    description_benefit: null,
+    description_evaluation_criteria: "<ol><li>Plan</li><li>Act</li></ol>",
+    impact: 4,
+    social_impact: 0,
+    feasibility_political: "3",
+    feasibility_economical: "4",
+    rating: "PRIVATE",
+    notes: "PRIVATE",
+    municipality_scores: [{ score_total: "PRIVATE" }],
+  };
+  const last = { id: b, slug: "energy", title: "Energy", catalog_sort: 3 };
+  const first = { id: a, slug: "wind", title: "Wind", catalog_sort: 1 };
+  const rows = [
+    { ...measure, sector_id: null },
+    { ...measure, sector_id: last },
+    { ...measure, sector_id: first, social_impact: null },
+    { ...measure, sector_id: last, measure_id: "EN_02" },
+  ];
+  const data = await readMeasureCatalog(
+    {
+      readByQuery: async (query) => {
+        assert.deepEqual(query?.filter, {
+          catalog_version: { id: { _eq: a }, hidden: { _eq: false } },
+          status: { _eq: "published" },
+        });
+        assert.equal(query?.limit, 501);
+        assert.deepEqual(query?.sort, ["measure_id", "id"]);
+        assert.doesNotMatch(JSON.stringify(query?.fields), /rating|municipality|score|notes|\*/);
+        return rows;
+      },
+    },
+    a,
+  );
+  assert(data);
+  assert.equal(data.count, 4);
+  assert.deepEqual(
+    data.sectors.map((group) => group.title),
+    ["Wind", "Energy", "Ohne Sektor"],
+  );
+  const entries = data.sectors[1]!.entries;
+  assert.deepEqual(
+    entries.map((entry) => entry.code),
+    ["EN_01", "EN_02"],
+  );
+  assert.equal(entries[0]!.social, 0);
+  assert.equal(data.sectors[0]!.entries[0]!.social, null);
+  assert.equal(entries[0]!.url, "https://www.stadt-land-klima.de/measures/solar?v=v1.0");
+  assert.equal(entries[0]!.overview, "Solar & wind");
+  assert.match(entries[0]!.criteria, /Plan[\s\S]*Act/);
+  assert.doesNotMatch(JSON.stringify(data), /PRIVATE|example.org|<li>/);
+  for (const excluded of [
+    [],
+    [{ ...measure, status: "draft" }],
+    [{ ...measure, catalog_version: { ...catalog, hidden: true } }],
+    [{ ...measure, catalog_version: { ...catalog, id: b } }],
+  ]) {
+    assert.equal(await readMeasureCatalog({ readByQuery: async () => excluded }, a), null);
+  }
+  await assert.rejects(readMeasureCatalog({ readByQuery: async () => Array(501).fill(measure) }, a), /limit/);
+  const disposition = inlinePdfDisposition(catalogFilename("v1.0\r\n/"));
+  assert.match(disposition, /^inline; filename="StadtLandKlima-Massnahmenkatalog_v1.0.pdf"/);
+  assert.match(disposition, /Ma%C3%9Fnahmenkatalog_v1.0.pdf/);
 });

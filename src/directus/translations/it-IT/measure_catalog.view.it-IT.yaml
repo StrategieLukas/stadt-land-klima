@@ -1,0 +1,3 @@
+language: it-IT
+key: measure_catalog.view
+value: "Consulta il catalogo delle misure :version"

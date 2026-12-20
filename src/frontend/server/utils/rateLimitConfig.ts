@@ -68,11 +68,12 @@ export const RATE_LIMIT_CONFIG: Record<string, RateLimitPreset> = {
 
   // ========================================================================
   // PDF ENDPOINTS (expensive server-side rendering)
-  // These trigger Puppeteer/Playwright PDF generation — high CPU/memory cost.
+  // These trigger Typst PDF generation — high CPU/memory cost.
   // ========================================================================
 
   /** Election PDF generation */
   "election-pdf": { max: 5, windowSeconds: 60 },
+  "measure-catalog-pdf": { max: 5, windowSeconds: 60 },
   /** Municipality PDF generation */
   "municipality-pdf": { max: 5, windowSeconds: 60 },
 

@@ -5,13 +5,14 @@ import { readSectorIcon } from "../../shared/sectorIcon.ts";
 import { extensionDiagnostic } from "../../shared/securityLogger.ts";
 import { municipalityType } from "../../../../frontend/shared/municipalityClassification.ts";
 import path from "path";
-import { reportFilename, inlinePdfDisposition } from "./filename.ts";
+import { catalogFilename, reportFilename, inlinePdfDisposition } from "./filename.ts";
 import { execFile } from "child_process";
 import { promisify } from "util";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "fs";
 import { convert } from "html-to-text";
 import type { Request, Response, Router } from "express";
-import type { SchemaOverview, AbstractService } from "@directus/types";
+import { readMeasureCatalog } from "./measureCatalog.ts";
+import type { Accountability, ApiExtensionContext, SchemaOverview, AbstractService } from "@directus/types";
 
 type ItemsService = AbstractService;
 type Schema = SchemaOverview;
@@ -93,6 +94,7 @@ interface AuthenticatedRequest extends Request {
 }
 
 interface ExtensionContext {
+  database: ApiExtensionContext["database"];
   services: { ItemsService: new (...args: any[]) => ItemsService };
   getSchema: () => Promise<Schema>;
 }
@@ -516,8 +518,39 @@ function makeRouteHandler(
 export default {
   id: "pdf-service",
 
-  handler: async (router: Router, { services, getSchema }: ExtensionContext) => {
+  handler: async (router: Router, { services, getSchema, database }: ExtensionContext) => {
     const { ItemsService } = services;
+
+    router.post(
+      "/measure-catalog/:catalogId",
+      async (req: Request & { accountability?: Accountability }, res: Response) => {
+        const actor = req.accountability;
+        if (!actor?.user || actor.share || !actor.role) return res.sendStatus(403);
+        const { catalogId } = req.params;
+        if (typeof catalogId !== "string" || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(catalogId)) {
+          return res.sendStatus(400);
+        }
+        try {
+          // Only the rate-limited Nuxt proxy can trigger compilation.
+          const role = await database("directus_roles").where({ id: actor.role, name: "Frontend-Server" }).first("id");
+          if (!role) return res.sendStatus(403);
+          const measures = new ItemsService("measures", { schema: await getSchema(), accountability: actor });
+          const catalog = await readMeasureCatalog(measures, catalogId);
+          if (!catalog) return res.sendStatus(404);
+
+          const { typstRoot, inputs, cleanup } = createTypstWorkspace(resolveTypstDir(), { catalog });
+          try {
+            const pdf = await compilePdf(path.join(typstRoot, "measure_catalog.typ"), typstRoot, typstRoot, inputs);
+            sendPdf(res, pdf, catalogFilename(catalog.version));
+          } finally {
+            cleanup();
+          }
+        } catch {
+          extensionDiagnostic("error", "app.endpoint-pdf-service.index.measureCatalog.failed");
+          res.status(500).send("PDF generation failed");
+        }
+      },
+    );
 
     // ── Municipality summary ──────────────────────────────────────────────
 

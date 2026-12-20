@@ -1,7 +1,7 @@
 import { MunicipalityPdfRequestSchema } from "~/shared/contracts/submissions";
-import { createError, defineEventHandler, getRouterParam, readBody, setResponseHeader } from "h3";
-import { useRuntimeConfig } from "#imports";
-import { pdfRequestBody, pdfResponseDisposition } from "~/server/utils/pdfResponse";
+import { createError, defineEventHandler, getRouterParam, readBody } from "h3";
+import { proxyPdf } from "~/server/utils/pdfService";
+import { pdfRequestBody } from "~/server/utils/pdfResponse";
 import { rateLimit } from "../../../utils/rateLimit";
 
 /**
@@ -23,34 +23,5 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 400, statusMessage: "Invalid PDF request" });
   const { catalogVersion, includeSectors } = parsed.data;
 
-  const config = useRuntimeConfig();
-  const directusUrl = config.directusServerUrl || "http://directus:8055";
-  const token = config.directusFrontendServerToken as string | undefined;
-
-  if (!token) {
-    throw createError({ statusCode: 500, statusMessage: "Server token not configured" });
-  }
-
-  const response = await fetch(`${directusUrl}/pdf-service/municipality/${slug}/${catalogVersion}`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${token}`,
-    },
-    body: JSON.stringify({ slug, includeSectors }),
-  });
-
-  if (!response.ok) {
-    throw createError({ statusCode: response.status, statusMessage: "PDF generation failed" });
-  }
-
-  const arrayBuffer = await response.arrayBuffer();
-  const buffer = Buffer.from(arrayBuffer);
-
-  setResponseHeader(event, "Content-Type", "application/pdf");
-  setResponseHeader(event, "Content-Disposition", pdfResponseDisposition(response.headers.get("Content-Disposition")));
-  setResponseHeader(event, "Content-Length", buffer.length);
-  setResponseHeader(event, "Cache-Control", "private, no-store");
-
-  return buffer;
+  return proxyPdf(event, `municipality/${slug}/${catalogVersion}`, { slug, includeSectors });
 });

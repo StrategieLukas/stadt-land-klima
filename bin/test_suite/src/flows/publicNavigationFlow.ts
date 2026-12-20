@@ -1083,6 +1083,50 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
       },
     );
 
+    await runner.step("Public UI: PDF opens the full selected catalogue from a filtered view", async () => {
+      const page = await context.newPage();
+      try {
+        await visitPage(page, `${config.frontendUrl}/measures?v=${slug}-second`, { waitUntil: "domcontentloaded" });
+        await waitForHydration(page);
+        await page.locator(`a[href="/measures?v=${slug}"]`).first().click();
+        await page.getByText(firstTitle, { exact: true }).first().waitFor();
+        await page
+          .locator("button")
+          .filter({ has: page.locator(energyIconSelector) })
+          .click();
+        await page.waitForURL((url) => url.searchParams.get("sector") === "energy");
+        const direct = await page.request.post(`${config.backendUrl}/pdf-service/measure-catalog/${catalog.id}`);
+        assert([401, 403].includes(direct.status()), "Anonymous users cannot bypass the website PDF rate limit");
+        const form = page.locator('form[action="/api/pdf/measure-catalog"]');
+        const button = form.getByRole("button");
+        assertIncludes(await button.innerText(), slug, "The PDF action identifies the selected version");
+        const [response, viewer] = await Promise.all([
+          context.waitForEvent("response", {
+            predicate: (response) =>
+              response.url().endsWith("/api/pdf/measure-catalog") && response.request().method() === "POST",
+          }),
+          context.waitForEvent("page"),
+          button.press("Enter"),
+        ]);
+        await viewer.close();
+        const payload = new URLSearchParams(response.request().postData() ?? "").get("request");
+        assert(payload === JSON.stringify({ catalogId: catalog.id }), "Only the selected catalogue may be submitted");
+        assert(
+          response.request().isNavigationRequest() && response.ok(),
+          `Expected a native PDF, got ${response.status()}`,
+        );
+        assertIncludes(response.headers()["content-type"] ?? "", "application/pdf", "Catalogue PDF type");
+        assertIncludes(
+          response.headers()["content-disposition"] ?? "",
+          `inline; filename="StadtLandKlima-Massnahmenkatalog_${slug}.pdf"`,
+          "Catalogue PDF filename",
+        );
+        assert(Number(response.headers()["content-length"]) > 1000, "Catalogue PDF has content");
+      } finally {
+        await page.close();
+      }
+    });
+
     await runner.step("Public UI: locked municipality shows facts and projects without rating controls", async () => {
       // The first catalogue is fully published. Its results must not appear on the second.
       const path = `/municipalities/${fixture.municipality.slug}?v=${slug}-second`;
@@ -1094,7 +1138,9 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
         await waitForHydration(page);
         for (const width of [1440, 390]) {
           await page.setViewportSize({ width, height: 900 });
-          await page.getByTestId("municipality-locked-assessment").waitFor();
+          const locked = page.getByTestId("municipality-locked-assessment");
+          await locked.locator(`a[href="/measures?v=${slug}-second"]`).waitFor();
+          await page.locator("article h1").filter({ hasText: fixture.municipalityName }).waitFor();
           await page.getByTestId("municipality-facts").getByText(climateRegion, { exact: true }).waitFor();
           await page.getByTestId("municipality-population").filter({ hasText: "50.000" }).waitFor();
           const projectTitle = page.locator(`article a[href="/projects/${slug}"] h2`);
@@ -1126,6 +1172,14 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
             );
           assert((await assessment.count()) === 0, "Locked profile must omit assessment markup at every width");
         }
+        await page.getByTestId("municipality-locked-assessment").getByRole("link").click();
+        await page.waitForURL((url) => url.pathname === "/measures" && url.searchParams.get("v") === `${slug}-second`);
+        await page.getByText(`Second version ${config.runId}`, { exact: true }).first().waitFor();
+        const form = page.locator('form[action="/api/pdf/measure-catalog"]');
+        assert(
+          JSON.parse(await form.locator('[name="request"]').inputValue()).catalogId === secondCatalog.id,
+          "The public catalogue link must preserve the locked profile's version",
+        );
       } finally {
         await page.close();
       }

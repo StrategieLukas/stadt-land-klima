@@ -27,6 +27,7 @@ export const SECURITY_LOG_ROUTES = [
   "/api/public/wahlcheck/:municipalitySlug",
   "/api/candidate/session",
   "/api/editor/session",
+  "/api/pdf/measure-catalog",
   "/api/public/area-municipalities",
   "/api/public/article-tour-visits",
   "/api/public/articles",
