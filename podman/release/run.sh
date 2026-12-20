@@ -216,13 +216,28 @@ case "$action" in
     fi
     compose -f "$state/stage.yaml" run --rm --no-deps -T frontend node scripts/productionOutput.mts verify
     compose run --rm --no-deps -T --entrypoint node directus --input-type=module -e 'await import("/opt/slk-directus-runtime-security/test-runtime.ts"); process.exit(0);'
+    # Check the effective transport with the real environment, without sending mail.
+    probe="$(node --input-type=module -e 'import {directusRuntimeConfigProbe} from "./bin/lib/podman-environment.ts"; process.stdout.write(directusRuntimeConfigProbe())')"
+    compose run --rm --no-deps -T --entrypoint /usr/local/bin/slk-env directus node --input-type=module -e "$probe"
     # Exercise the incoming startup guard against the current database before taking the site offline.
     compose run --rm --no-deps -T --entrypoint /usr/local/bin/slk-env directus /directus/cli/node_modules/.bin/tsx /directus/cli/security/startupChecks.ts
+    # Run the incoming read-only membership checks before maintenance. The
+    # importer repeats these checks and revalidates assignments under lock.
+    compose run --rm --no-deps -T --entrypoint /usr/local/bin/slk-env directus /directus/cli/node_modules/.bin/tsx /directus/cli/migrateLocalteamMemberships.ts --preflight
     # An application rollback keeps imported policies. Require a compatible previous image in production.
     if [[ "$deployment_target" == production ]]; then
+      compose run --rm --no-deps -T --entrypoint /usr/local/bin/slk-env directus /directus/cli/node_modules/.bin/tsx /directus/cli/security/startupChecks.ts --consent-readiness
       SLK_PODMAN_TAG="$previous_tag" compose run --rm --no-deps -T --entrypoint /directus/cli/node_modules/.bin/tsx directus --eval '
-        import { isAllowedSensitiveAccessor } from "/directus/cli/security/startupChecks.ts";
-        if (!["read", "update"].every(action => isAllowedSensitiveAccessor("feedback", action, "Compliance-Reviewer")))
+        import { isAllowedSensitiveAccessor, isAllowedSensitivePermission } from "/directus/cli/security/startupChecks.ts";
+        const reviewer = { collection: "feedback", accessor_name: "Compliance-Reviewer", policy_name: "Compliance-Reviewer",
+          enforce_tfa: true, admin_access: false, permissions: { type: { _in: ["illegal_content", "privacy_request"] } } };
+        const read = { ...reviewer, action: "read", fields: ["*"] };
+        const update = { ...reviewer, action: "update", fields: ["decision_automation", "decision_basis", "decision_redress", "decision_scope", "internal_response_summary", "status"] };
+        if (typeof isAllowedSensitivePermission !== "function" ||
+            ![read, update].every(row => isAllowedSensitiveAccessor(row.collection, row.action, row.accessor_name) && isAllowedSensitivePermission(row)) ||
+            isAllowedSensitivePermission({ ...read, permissions: null }) ||
+            isAllowedSensitivePermission({ ...read, enforce_tfa: false }) ||
+            isAllowedSensitivePermission({ ...update, fields: ["*"] }))
           throw new Error("Deploy a reviewer-compatible Directus startup guard before importing the reviewer policy");
       '
     fi
@@ -260,6 +275,13 @@ case "$action" in
     compose exec -T directus /directus/cli/import-all.sh
     # Newly imported permissions must also pass the next cold start.
     compose exec -T directus /directus/cli/node_modules/.bin/tsx /directus/cli/security/startupChecks.ts
+    if ! compose exec -T directus /directus/cli/node_modules/.bin/tsx /directus/cli/security/startupChecks.ts --consent-readiness; then
+      if [[ "$deployment_target" == production ]]; then
+        echo 'Consent is not ready for production.' >&2
+        false # Trigger the activation rollback trap.
+      fi
+      echo 'Staging consent pending. Enable all consent components, verify the approved agreements and repeat --consent-readiness before acceptance.' >&2
+    fi
     host_command translation-worker
     copy_output "$staged" "$active"
     persist_tag "$next_tag"

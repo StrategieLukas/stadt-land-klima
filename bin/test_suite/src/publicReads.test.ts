@@ -429,6 +429,8 @@ test("statistics accept dotted catalog names and retain map coordinates through 
     "../../../utils/publicItems": {
       readPublicItems: async (collection: string, query: Row) => {
         reads.push({ collection, query: plain(query) });
+        if (collection === "municipality_scores" && query.fields.length === 2)
+          return [{ municipality: "city", percentage_rated: 100 }];
         if (collection === "municipality_scores")
           return [
             {
@@ -459,6 +461,7 @@ test("statistics accept dotted catalog names and retain map coordinates through 
   assert.ok(scoreQuery.fields.includes("municipality.geolocation"));
   assert.equal(scoreQuery.filter.catalog_version._eq, "current-id");
   assert.equal(scoreQuery.filter.published._eq, true);
+  assert.equal(scoreQuery.filter.percentage_rated._gte, 100);
   assert.equal(scoreQuery.filter.municipality.status._eq, "published");
   assert.ok(!JSON.stringify(scoreQuery).includes("localteam_id."));
   assert.deepEqual(reads.find((read) => read.collection === "ratings_measures")!.query.filter.localteam_id._in, [
@@ -473,6 +476,13 @@ test("statistics accept dotted catalog names and retain map coordinates through 
   assert.deepEqual(plain(ranking.scores), plain(result.scores));
   assert.equal(ranking.assessedAt, "2026-05-01T10:00:00Z");
   assert.deepEqual(plain(ranking.ratings), []);
+  assert.equal(reads[0]!.query.filter.percentage_rated._gte, 100);
+  reads.length = 0;
+  await route.default({ params: { catalog: "v1.0" }, query: { view: "statistics" } });
+  const scores = reads.filter((r) => r.collection === "municipality_scores");
+  assert.equal(scores[0]!.query.filter.percentage_rated._gte, 100);
+  assert.deepEqual(scores[1]!.query.fields, ["municipality", "percentage_rated"]);
+  assert.equal(scores[1]!.query.filter.percentage_rated, undefined);
   await assert.rejects(() => route.default({ params: { catalog: "../private" } }), { statusCode: 400 });
   await assert.rejects(() => route.default({ params: { catalog: "missing" } }), { statusCode: 404 });
 });
@@ -684,6 +694,7 @@ test("area enrichment joins municipality scores, keeps catalog metadata and pref
   assert.equal(result.municipalities[0].scores[0].score_total, 75);
   const query = transport.commands.find((c) => c.collection === "municipality_scores")!.query;
   assert.deepEqual(query.filter.municipality, { _in: ["city"] });
+  assert.equal(query.filter.percentage_rated._gte, 100);
   assert.equal(query.filter.published._eq, true);
   assert.ok(!("localteam_id" in query.filter));
   await assert.rejects(() => route.default({ query: { ars: "invalid" } }), { statusCode: 400 });

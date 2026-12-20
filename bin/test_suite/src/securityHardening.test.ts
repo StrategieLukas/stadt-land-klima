@@ -1259,7 +1259,7 @@ test("PDF report data refuses unpublished/incomplete assessments and reads only 
   const score = {
     published: true,
     percentage_rated: 100,
-    catalog_version: { hidden: false },
+    catalog_version: { hidden: false, name: "v2026" },
     municipality: { status: "published", localteam_id: "team", slug: "town", name: "Town", population: 20000 },
     id: "s1",
     score_total: 55,
@@ -1360,6 +1360,12 @@ test("PDF report data refuses unpublished/incomplete assessments and reads only 
     1,
     "Election PDF skips peers",
   );
+  score.municipality.slug = "oranienburg";
+  await assert.rejects(read(), { status: 404 });
+  score.municipality.slug = "town";
+  score.catalog_version.name = "another-version";
+  await assert.rejects(read(), { status: 404 });
+  score.catalog_version.name = "v2026";
   score.published = false;
   await assert.rejects(read(), { status: 404 });
   score.published = true;

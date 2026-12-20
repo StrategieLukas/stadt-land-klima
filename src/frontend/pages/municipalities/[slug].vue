@@ -89,20 +89,28 @@
       <Icon icon="mdi:information-outline" class="mt-0.5 h-6 w-6 shrink-0 text-(--slk-blue)" :ariaHidden="true" />
       <div class="min-w-0 flex-1">
         <p class="mb-1 font-heading text-base leading-snug font-bold text-gray">
-          Älterer Maßnahmenkatalog: „{{ selectedCatalogVersion.name }}"
+          {{ $t("municipality.older.title", { ":version": selectedCatalogVersion.name }) }}
         </p>
         <p class="mb-3 text-sm leading-snug text-mid-gray">
-          Diese Bewertung basiert auf einem älteren Maßnahmenkatalog. Hilf dem Lokalteam, die Bewertung auf den
-          aktuellen Katalog zu aktualisieren!
+          {{ $t("municipality.older.body") }}
         </p>
         <div class="flex flex-wrap gap-x-6 gap-y-2 text-sm">
           <NuxtLink :to="`/municipalities/${slug}`" class="text-gray underline underline-offset-4 hover:no-underline"
-            >Zur aktuellen Bewertung →</NuxtLink
+            >{{ $t("municipality.older.current") }} →</NuxtLink
           >
           <NuxtLink
-            :to="`/contact?title=${encodeURIComponent('Bewertung aktualisieren: ' + directusData.municipalityScore.municipality.name)}&type=localteam&content=${encodeURIComponent('Ich möchte das Lokalteam in ' + directusData.municipalityScore.municipality.name + ' dabei unterstützen, die Bewertung auf den aktuellen Maßnahmenkatalog zu aktualisieren.\n\nMeine Kontaktdaten:\n')}`"
+            :to="{
+              path: '/contact',
+              query: {
+                type: 'localteam',
+                title: $t('municipality.older.subject', { ':name': directusData.municipalityScore.municipality.name }),
+                content: $t('municipality.older.message', {
+                  ':name': directusData.municipalityScore.municipality.name,
+                }),
+              },
+            }"
             class="text-gray underline underline-offset-4 hover:no-underline"
-            >Lokalteam kontaktieren →</NuxtLink
+            >{{ $t("localteam.contact_action") }} →</NuxtLink
           >
         </div>
       </div>
@@ -110,6 +118,7 @@
     <NuxtLink :to="backHref" class="font-heading text-h4 text-light-blue"> ← {{ backLabel }} </NuxtLink>
     <article class="mt-5 mb-8">
       <detail-municipality
+        :key="directusData.municipalityScore.id"
         :municipality-score="directusData.municipalityScore"
         :ratings-by-sector="directusData.ratingsBySector ?? {}"
         :sectors="directusData.sectors ?? []"

@@ -76,6 +76,7 @@ export default defineEventHandler(async (event) => {
             municipality: { _in: municipalityIds },
             catalog_version: { _in: catalogs.map((catalog) => catalog.id) },
             published: { _eq: true },
+            percentage_rated: { _gte: 100 },
           },
           fields: [...scoreFields, "municipality.id"],
         })

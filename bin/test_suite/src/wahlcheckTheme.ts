@@ -239,7 +239,20 @@ async function assertKeyboardAndRecovery(page: Page) {
       ),
     ).toString("base64"),
   }).toString();
-  // A fragment-only navigation would reuse the already mounted wizard.
+  await first.press("Space");
+  await page.locator(`input[name="question-${secondQuestionId}"]`).first().waitFor();
+  const progress = () => page.evaluate(() => sessionStorage.getItem("wahlcheck_theme-test"));
+  const before = await progress();
+  assert(before, "An answer exists before opening the shared result");
+  await page.evaluate((hash) => {
+    location.hash = hash;
+  }, shared.hash);
+  await page.getByTestId("wahlcheck-results-overview").waitFor();
+  assertEqual(new URL(page.url()).hash, "", "Same-document shares are consumed");
+  assertEqual(await progress(), before, "Shared answers preserve the personal ballot");
+  await page.getByTestId("wahlcheck-results-prev").click();
+  await page.locator(`input[name="question-${secondQuestionId}"]`).first().waitFor();
+  assertEqual(await progress(), before, "Returning resumes the same question");
   await visitPage(page, "about:blank");
   await visitPage(page, shared.href, { waitUntil: "domcontentloaded" });
   const retry = page.getByTestId("wahlcheck-retry");
@@ -254,6 +267,7 @@ async function assertKeyboardAndRecovery(page: Page) {
     detail,
     "Retry restores the shared result without adding answers back to the URL",
   );
+  assertEqual(await progress(), before, "Full navigation and retry preserve the visitor's ballot");
 }
 
 async function assertConfettiViewport(page: Page) {
@@ -549,6 +563,8 @@ try {
     }
     await page.screenshot({ path: resolve(directory, `results-${mode}.png`), fullPage: true });
     await page.setViewportSize({ width: 390, height: 844 });
+    // Start the embed layout check with a fresh ballot. A completed personal result survives navigation.
+    await page.evaluate(() => sessionStorage.clear());
     await visitPage(page, `${origin}/embed/wahlcheck/theme-test?theme=localzero`, { waitUntil: "domcontentloaded" });
     await page.locator(`input[name="question-${questionId}"]`).first().waitFor();
     assert(
@@ -619,6 +635,11 @@ try {
             }
           }
         }
+        await page.locator(`input[name="question-${questionId}"]`).first().press("Space");
+        await page.locator(`input[name="question-${secondQuestionId}"]`).first().press("Space");
+        const weight = page.locator(".weight-toggle-checkbox").first();
+        await weight.press("Space");
+        assert(await weight.isChecked(), "The personal summary has a double weight");
         const shared = new URL(`${origin}${path}`);
         shared.searchParams.set(
           "share",
@@ -636,7 +657,8 @@ try {
           "Shared results use the same creation-date cutoff",
         );
         await page.getByTestId("wahlcheck-results-prev").click();
-        await page.locator(".weight-toggle-checkbox").first().waitFor();
+        await weight.waitFor();
+        assert(await weight.isChecked(), "Legacy result links leave the personal summary and weights intact");
         assertEqual(
           await page.getByTestId("wahlcheck-footer").count(),
           branded ? 1 : 0,

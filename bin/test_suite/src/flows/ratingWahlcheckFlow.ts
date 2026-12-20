@@ -285,6 +285,15 @@ async function assertPdfButtonGeneratesValidPdf(
     .filter({ visible: true })
     .getByRole("checkbox", { name: "Sektorseiten im PDF ergänzen" });
   assertEqual(await sectors.isChecked(), false, "Sector pages are optional");
+  const [toggle, button] = await Promise.all([sectors.boundingBox(), pdfButton.boundingBox()]);
+  assert(
+    toggle &&
+      button &&
+      Math.abs(toggle.y + toggle.height / 2 - button.y - button.height / 2) < 3 &&
+      toggle.x >= button.x + button.width &&
+      toggle.x - button.x - button.width <= 20,
+    "Sector checkbox sits directly beside the PDF button",
+  );
   const includeSectors = (page.viewportSize()?.width ?? 0) < 640;
   if (includeSectors) {
     await sectors.focus();
@@ -298,6 +307,8 @@ async function assertPdfButtonGeneratesValidPdf(
   const response = await responsePromise;
   const payload = new URLSearchParams(response.request().postData() ?? "").get("request");
   assert(payload && JSON.parse(payload).includeSectors === includeSectors, "PDF form must submit the selected variant");
+  assertEqual(JSON.parse(payload).slug, fixture.municipality.slug, "Export uses the selected municipality");
+  assertEqual(JSON.parse(payload).catalogVersion, catalogVersion, "Export uses the selected catalogue");
   const disposition = response.headers()["content-disposition"] ?? "";
   assert(
     disposition.startsWith('inline; filename="StadtLandKlima-Bewertung_'),

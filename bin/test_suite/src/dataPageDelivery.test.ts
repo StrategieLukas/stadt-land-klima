@@ -42,6 +42,13 @@ const feature = (id: number) => ({
 });
 const input = "/api/stadtlandzahl/api/collections/solar-plants/items/?area=081110000000&no_page=1";
 
+test("an incomplete collection without a next link cannot be downloaded", async () => {
+  const { fetchCollectionItems } = load(async () =>
+    Response.json({ type: "FeatureCollection", numberMatched: 2, features: [feature(0)] }),
+  );
+  await assert.rejects(fetchCollectionItems(input), /Incomplete collection/);
+});
+
 test("point maps follow OGC next links beyond the unpaged energy limit", async () => {
   const calls: number[] = [];
   const { fetchCollectionItems } = load(async (url, options) => {

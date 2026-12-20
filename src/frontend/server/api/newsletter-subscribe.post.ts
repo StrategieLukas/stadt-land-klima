@@ -17,7 +17,11 @@ export default defineEventHandler(async (event) => {
   const token = config.listmonkApiToken as string | undefined;
   const defaultListId = config.listmonkListId as string | undefined;
 
-  if (!endpoint || !username || !token || !config.directusServerUrl || !config.directusFrontendServerToken) {
+  if (
+    !config.directusServerUrl ||
+    !config.directusFrontendServerToken ||
+    (listIds && (!endpoint || !username || !token))
+  ) {
     requestLog(event, "error", "nuxt.newsletter.configuration_failed", {
       outcome: "failed",
       failureKind: "configuration",
@@ -25,52 +29,57 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 503, message: "Newsletter-Dienst nicht konfiguriert." });
   }
 
-  const targetIds = listIds ?? [Number(defaultListId)];
-  if (!listIds && (!Number.isSafeInteger(Number(defaultListId)) || Number(defaultListId) <= 0)) {
-    requestLog(event, "error", "nuxt.newsletter.configuration_failed", {
-      outcome: "failed",
-      failureKind: "configuration",
-    });
-    throw createError({ statusCode: 503, statusMessage: "Newsletter configuration unavailable" });
-  }
-
-  // Resolve list IDs → UUIDs (required by the public subscription endpoint)
-  const credentials = Buffer.from(`${username}:${token}`).toString("base64");
-  let lists: { id: number; uuid: string; type: string }[];
-  try {
-    const listsResult = z
-      .object({
-        data: z.object({
-          results: z.array(z.object({ id: z.number().int(), uuid: z.string().min(1), type: z.string() })),
-        }),
-      })
-      .parse(
-        await $fetch<unknown>(`${endpoint}/api/lists`, {
-          timeout: 10_000,
-          redirect: "error",
-          headers: { Authorization: `Basic ${credentials}` },
-          query: { page: 1, per_page: 100 },
-        }),
-      );
-    lists = listsResult.data.results;
-  } catch (error) {
-    requestFailure(event, "nuxt.newsletter.lists_failed", error);
-    throw createError({ statusCode: 502, statusMessage: "Newsletter service unavailable" });
-  }
-
-  // Only the server-owned default can target a private list.
-  const listUuids = targetIds.map((id) => {
-    const list = lists.find((item) => item.id === id && (!listIds || item.type === "public"));
-    if (!list) {
-      if (!listIds)
-        requestLog(event, "error", "nuxt.newsletter.configuration_failed", {
-          outcome: "failed",
-          failureKind: "configuration",
-        });
-      throw createError({ statusCode: listIds ? 400 : 503, statusMessage: "Invalid newsletter list" });
+  // An empty selection is only valid for a simulated default signup.
+  // The trusted Directus transport rejects it before any live provider call.
+  let listUuids: string[] = [];
+  if (endpoint && username && token) {
+    const targetIds = listIds ?? [Number(defaultListId)];
+    if (!listIds && (!Number.isSafeInteger(Number(defaultListId)) || Number(defaultListId) <= 0)) {
+      requestLog(event, "error", "nuxt.newsletter.configuration_failed", {
+        outcome: "failed",
+        failureKind: "configuration",
+      });
+      throw createError({ statusCode: 503, statusMessage: "Newsletter configuration unavailable" });
     }
-    return list.uuid;
-  });
+
+    // Resolve list IDs → UUIDs (required by the public subscription endpoint)
+    const credentials = Buffer.from(`${username}:${token}`).toString("base64");
+    let lists: { id: number; uuid: string; type: string }[];
+    try {
+      const listsResult = z
+        .object({
+          data: z.object({
+            results: z.array(z.object({ id: z.number().int(), uuid: z.string().min(1), type: z.string() })),
+          }),
+        })
+        .parse(
+          await $fetch<unknown>(`${endpoint}/api/lists`, {
+            timeout: 10_000,
+            redirect: "error",
+            headers: { Authorization: `Basic ${credentials}` },
+            query: { page: 1, per_page: 100 },
+          }),
+        );
+      lists = listsResult.data.results;
+    } catch (error) {
+      requestFailure(event, "nuxt.newsletter.lists_failed", error);
+      throw createError({ statusCode: 502, statusMessage: "Newsletter service unavailable" });
+    }
+
+    // Only the server-owned default can target a private list.
+    listUuids = targetIds.map((id) => {
+      const list = lists.find((item) => item.id === id && (!listIds || item.type === "public"));
+      if (!list) {
+        if (!listIds)
+          requestLog(event, "error", "nuxt.newsletter.configuration_failed", {
+            outcome: "failed",
+            failureKind: "configuration",
+          });
+        throw createError({ statusCode: listIds ? 400 : 503, statusMessage: "Invalid newsletter list" });
+      }
+      return list.uuid;
+    });
+  }
 
   // Never call a provider signup API. Only Directus can prepare the opt-in
   // link and deliver it through the deployment's guarded mail transport.
@@ -87,6 +96,10 @@ export default defineEventHandler(async (event) => {
     z.strictObject({ success: z.literal(true) }).parse(response);
   } catch (err: unknown) {
     const status = requestErrorStatus(err);
+    if (status === 403 || status === 404 || status === 503) {
+      requestFailure(event, "nuxt.newsletter.subscription_failed", err);
+      throw createError({ statusCode: 503, statusMessage: "Newsletter service unavailable" });
+    }
     if (status === 429) throw createError({ statusCode: 429, statusMessage: "Too many requests" });
     if (status === 400 || status === 422) {
       requestLog(event, "warn", "nuxt.newsletter.subscription_rejected", { status, outcome: "rejected" });

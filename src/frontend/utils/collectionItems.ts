@@ -54,6 +54,8 @@ export async function fetchCollectionItems(input: string, signal?: AbortSignal):
     url = next ? new URL(next, url) : undefined;
   }
   if (!firstPage) throw new Error("Collection returned no page");
+  const expected = firstPage.numberMatched;
+  if (typeof expected === "number" && expected !== features.length) throw new Error("Incomplete collection");
   return {
     ...firstPage,
     features,

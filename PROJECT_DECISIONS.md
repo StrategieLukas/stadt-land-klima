@@ -1186,3 +1186,13 @@ fallback. No-store/private, Set-Cookie, unsupported Vary, member/search response
 and errors are excluded. Tile bytes and upstream cache restrictions are preserved.
 Publication/withdrawal/snapshot checks before 304 are required in the backend
 handoff. No dependencies or private credentials were added to browser state.
+
+Each Nuxt worker can share up to 512 explicitly public CARTO raster and SLZ
+overview/detail vector tiles (48 MiB total, 2 MiB per tile). The cache fills
+on demand after rate limiting. Up to 32 simultaneous tile loads can serve
+other requests for the identical URL, representation and upstream identity.
+Freshness follows upstream shared-cache lifetimes, capped at one day.
+`no-cache` and expired entries require a successful conditional request before
+reuse. A failed validation discards the old tile. Requests for ranges and
+client conditionals bypass the cache, as do private, cookie-setting, partial
+or unsupported responses. Snapshots and themes have separate keys.

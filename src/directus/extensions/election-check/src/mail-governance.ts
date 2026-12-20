@@ -8,6 +8,12 @@ const DELIVERIES = "election_mail_deliveries";
 export type ElectionPublication = { is_public: boolean | null; has_been_public: boolean };
 export const publicationMessage = "Nach der Veröffentlichung können nur noch Dankes-E-Mails versendet werden.";
 
+// Directus coerces environment booleans. Refuse unknown values as well.
+export function assertElectionMailEnabled(disabled: unknown) {
+  if (disabled !== undefined && disabled !== false && disabled !== "false")
+    throw new ActionValidationError("Der Wahlcheck-Mailversand ist deaktiviert.");
+}
+
 function isUnpublished(election: ElectionPublication | undefined) {
   return election?.has_been_public === false && (election.is_public === false || election.is_public === null);
 }
@@ -48,6 +54,45 @@ export async function recordDispatchApproval(database: Knex, election: string, r
 
 type Recipient = { candidate: string | number; recipient: string };
 
+function latestApproval(trx: Knex, election: string | number) {
+  return trx(APPROVALS)
+    .where({ election })
+    .orderBy("approved_at", "desc")
+    .orderBy("id", "desc")
+    .first("id", "approval_digest");
+}
+
+// Keep eligibility and destination stable through one handoff. A recipient
+// answering in the middle of a batch should not receive a late reminder.
+export async function handoffCandidate(
+  database: Knex,
+  input: { election: string | number; candidate: string | number; kind: string; digest: string; test: boolean },
+  eligible: (row: { email: string | null; has_answered: boolean | null; access_token: string | null }) => boolean,
+  send: () => Promise<unknown>,
+) {
+  return database.transaction(async (trx) => {
+    const current = await trx("elections")
+      .where({ id: input.election })
+      .forShare()
+      .first("is_public", "has_been_public", "is_approved");
+    if (!isLiveThankYou(input.kind, input.test) && !isUnpublished(current)) return "published";
+    if (!input.test) {
+      if (
+        current?.is_approved !== true ||
+        (await latestApproval(trx, input.election))?.approval_digest !== input.digest
+      )
+        return "revoked";
+      const row = await trx("candidate")
+        .where({ id: input.candidate, election: input.election })
+        .forShare()
+        .first("email", "has_answered", "access_token");
+      if (!row || !eligible(row)) return "changed";
+    }
+    if ((await send()) == null) throw new Error("Election transport cancelled");
+    return "accepted";
+  });
+}
+
 export async function reserveDispatch(
   database: Knex,
   input: {
@@ -70,13 +115,7 @@ export async function reserveDispatch(
     if (!input.test && current?.is_approved !== true) {
       throw new ActionValidationError("Dieser Wahlcheck muss vor dem Versand freigegeben werden.");
     }
-    const approval = input.test
-      ? null
-      : await trx(APPROVALS)
-          .where({ election: input.election })
-          .orderBy("approved_at", "desc")
-          .orderBy("id", "desc")
-          .first("id", "approval_digest");
+    const approval = input.test ? null : await latestApproval(trx, input.election);
     if (!input.test && approval?.approval_digest !== input.digest) {
       throw new ActionValidationError(
         "Die Wahlunterlagen, Texte oder Empfänger:innen müssen erneut freigegeben werden.",

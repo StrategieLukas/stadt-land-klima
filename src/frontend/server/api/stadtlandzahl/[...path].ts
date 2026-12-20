@@ -1,3 +1,4 @@
+import { fetchMapTile, isMapTile } from "../../utils/mapTileCache";
 import type { H3Event } from "h3";
 import { readUpstreamReason, upstreamFailure } from "../../utils/upstreamFailure";
 import { requestLog } from "../../utils/securityLogging";
@@ -28,6 +29,7 @@ const REQUEST_HEADERS_TO_REMOVE = [
 ];
 
 const RESPONSE_HEADERS = [
+  "age",
   "cache-control",
   "content-type",
   "content-language",
@@ -186,13 +188,15 @@ export default defineEventHandler(async (event) => {
     downstream?.once("close", onClose);
     const timeout = AbortSignal.timeout(Math.max(1, Math.floor(remaining / (origins.length - index))));
     try {
-      let response = await fetch(target, {
+      const requestTile = isMapTile(upstreamPath);
+      const options = {
         method,
         headers: upstreamHeaders,
         ...(body ? { body: Uint8Array.from(body) } : {}),
         redirect: "manual",
         signal: AbortSignal.any([timeout, disconnect.signal]),
-      });
+      } satisfies RequestInit;
+      let response = requestTile ? await fetchMapTile(target, options, fetch) : await fetch(target, options);
       if (cached && response.status === 304) response = revalidatedStadtlandzahlResponse(response, cached);
 
       if (response.status >= 400) {

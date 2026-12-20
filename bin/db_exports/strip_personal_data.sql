@@ -311,6 +311,17 @@ SET
 -- Omit private rating evidence, transient account quotas and screenshots, including on older installations.
 DO $$
 BEGIN
+  -- Drop answers and links in both structured and free-text fields.
+  IF to_regclass('form_responses') IS NOT NULL THEN
+    TRUNCATE form_responses;
+  END IF;
+  IF to_regclass('role_invitation_requests') IS NOT NULL THEN
+    TRUNCATE role_invitation_requests;
+  END IF;
+  IF EXISTS (SELECT FROM pg_attribute WHERE attrelid = to_regclass('articles')
+             AND attname = 'submitter_email' AND NOT attisdropped) THEN
+    UPDATE articles SET submitter_email = NULL WHERE submitter_email IS NOT NULL;
+  END IF;
   IF to_regclass('rating_documents') IS NOT NULL THEN
     TRUNCATE rating_documents;
   END IF;

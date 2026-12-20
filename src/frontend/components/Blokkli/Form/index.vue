@@ -339,7 +339,7 @@ async function submitForm() {
         entityUuid: formScope?.value.entityUuid,
         formKey: formKey.value,
         formTitle: props.title?.trim() || $t("form_block.default_title"),
-        pagePath: route.fullPath,
+        pagePath: route.path,
         notificationEmail: String(options.value.notificationEmail || "").trim(),
         sendCopy: options.value.sendCopy !== false,
         fields: fieldDefinitions.value,

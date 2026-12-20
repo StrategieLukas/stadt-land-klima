@@ -271,7 +271,22 @@ rejections and other bounces, including for entries the report marks accepted.
 If the report itself fails, check `directus.election.mail_report_failed` in the
 CMS logs and consult the recorded delivery entries. Review reserved or uncertain
 entries through a designated mail operator before any retry. Use
-`ELECTION_MAIL_DISABLED=true` to suspend the sender. Verify SPF, DKIM, DMARC,
+`ELECTION_MAIL_DISABLED=true` to suspend new review requests, tests, invitations,
+reminders and thank-you batches. Restart Directus after changing the setting.
+Both the boolean and string values work. Unrecognised values stop dispatch.
+Allow for an already active batch when managing an incident. Each live handoff
+rechecks approval, address, access token and response eligibility under lock.
+Check the recorded outcomes for skipped or uncertain deliveries.
+
+During simulation the restricted mailbox receives original messages, including
+blind recipients and attachments. Use synthetic recipients and data, limit
+mailbox access to authorised testers and delete test mail after verification.
+Use the runtime audit to check the effective mode without sending. Simulated
+newsletter confirmation contains no working link and requires no provider
+credentials for the default signup. Use an isolated provider to test the real
+double opt-in and withdrawal workflow.
+
+Verify SPF, DKIM, DMARC,
 bounce handling and real delivery before enabling production dispatch.
 
 ## Processing, providers and recurring review

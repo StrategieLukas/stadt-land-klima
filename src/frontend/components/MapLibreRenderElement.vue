@@ -4,14 +4,16 @@
       <div ref="containerRef" class="h-full w-full" />
       <div
         v-if="canExport"
-        class="pointer-events-none absolute bottom-2 left-2 z-20 flex items-center gap-1 rounded-full border border-gray-300 bg-white/95 p-1 opacity-0 shadow-md transition-opacity group-hover/maplibre:pointer-events-auto group-hover/maplibre:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100 dark:border-slate-600 dark:bg-slate-800/95"
+        class="slk-map-export pointer-events-none absolute bottom-2 left-2 z-20 flex items-center gap-1 rounded-full border border-gray-300 bg-white/95 p-1 opacity-0 shadow-md transition-opacity group-hover/maplibre:pointer-events-auto group-hover/maplibre:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100 dark:border-slate-600 dark:bg-slate-800/95"
       >
         <button
           v-if="resolvedFeatureApiUrl"
+          :disabled="downloading"
+          :aria-busy="downloading"
           type="button"
           class="btn h-7 min-h-0 w-7 btn-ghost px-0 btn-xs"
-          title="Kartendaten herunterladen"
-          aria-label="Kartendaten herunterladen"
+          :title="$t('data.map.download_data')"
+          :aria-label="$t('data.map.download_data')"
           @click.stop="downloadData"
         >
           <Icon icon="mdi:database-arrow-down-outline" class="h-4 w-4" />
@@ -19,8 +21,8 @@
         <button
           type="button"
           class="btn h-7 min-h-0 w-7 btn-ghost px-0 btn-xs"
-          title="Karte als PNG herunterladen"
-          aria-label="Karte als PNG herunterladen"
+          :title="$t('data.map.download_image')"
+          :aria-label="$t('data.map.download_image')"
           @click.stop="downloadPng"
         >
           <Icon icon="mdi:file-image-outline" class="h-4 w-4" />
@@ -29,8 +31,8 @@
           v-if="resolvedFeatureApiUrl"
           type="button"
           class="btn h-7 min-h-0 w-7 btn-ghost px-0 btn-xs"
-          title="API-Aufruf kopieren"
-          aria-label="API-Aufruf kopieren"
+          :title="$t('data.map.copy_api')"
+          :aria-label="$t('data.map.copy_api')"
           @click.stop="copyApiCall"
         >
           <Icon icon="mdi:content-copy" class="h-4 w-4" />
@@ -40,10 +42,14 @@
         <SlkFlowerSpinner :size="24" />
       </div>
       <div
-        v-if="error"
-        class="absolute inset-0 flex items-center justify-center text-sm text-gray-400 dark:text-slate-400"
+        v-if="error || downloadFailed"
+        role="alert"
+        class="absolute inset-x-2 top-14 flex flex-wrap items-center justify-center gap-2 rounded-sm bg-(--slk-surface) p-2 text-sm text-(--slk-text) shadow-md"
       >
-        Karte konnte nicht geladen werden.
+        {{ $t(error ? "data.map.incomplete" : "data.map.export_failed") }}
+        <button type="button" class="btn btn-sm" @click="error ? renderMap() : downloadData()">
+          {{ $t("generic.try_again") }}
+        </button>
       </div>
     </div>
   </VisualizationFullscreen>
@@ -92,6 +98,9 @@ const containerRef = ref<HTMLElement | null>(null);
 const { $t } = useNuxtApp();
 const loading = ref(true);
 const error = ref(false);
+const downloadFailed = ref(false);
+const downloading = ref(false);
+let downloadController: AbortController | null = null;
 const mapReady = ref(false);
 const { isDark } = useTheme();
 
@@ -217,6 +226,10 @@ async function renderMap() {
 
     map.on("error", (event) => {
       if (map !== renderingMap || clientFailureCategory(event.error) === "abort") return;
+      if (initialBounds || ("sourceId" in event && event.sourceId === "features")) {
+        error.value = true;
+        loading.value = false;
+      }
       clientDiagnostic(
         "app.components.MapLibreRenderElement.renderMap.degraded",
         "warn",
@@ -238,6 +251,10 @@ async function renderMap() {
 }
 
 function destroyMap() {
+  downloadController?.abort();
+  downloadController = null;
+  downloading.value = false;
+  downloadFailed.value = false;
   mapReady.value = false;
   loadedFeatureCollection = null;
   if (densityTimer) clearTimeout(densityTimer);
@@ -274,7 +291,8 @@ function observeTheme() {
 }
 
 async function downloadPng() {
-  if (!map) return;
+  if (!map || !canExport.value) return;
+  const exporting = map;
   try {
     if (typeof document !== "undefined" && document.fonts) {
       await document.fonts.ready;
@@ -288,6 +306,7 @@ async function downloadPng() {
       footer: pngFooterLines.value,
     });
     const blob = await canvasToBlob(exportCanvas);
+    if (map !== exporting || !canExport.value) return;
     downloadBlob(blob, "image/png", `${baseFilename.value}.png`);
   } catch {
     clientDiagnostic("app.components.MapLibreRenderElement.downloadPng.degraded", "warn");
@@ -296,22 +315,35 @@ async function downloadPng() {
 
 async function downloadData() {
   const url = resolvedFeatureApiUrl.value;
-  if (!url) return;
+  if (!url || downloading.value) return;
+  const controller = new AbortController();
+  downloadController = controller;
+  downloading.value = true;
+  downloadFailed.value = false;
   try {
-    if (loadedFeatureCollection) {
-      downloadBlob(
-        JSON.stringify(loadedFeatureCollection),
-        "application/geo+json;charset=utf-8",
-        `${baseFilename.value}-data.geojson`,
-      );
-      return;
+    let data: unknown = loadedFeatureCollection;
+    if (!data && isCollectionItemsUrl(url)) data = await fetchCollectionItems(url, controller.signal);
+    if (!data) {
+      const response = await fetch(visualizationUrl(url, window.location.origin), {
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(60000)]),
+        credentials: "omit",
+        redirect: "error",
+      });
+      if (!response.ok) throw new Error("Map data unavailable");
+      data = parseGeoData(await response.json());
+      if (!data) throw new Error("Invalid map data");
     }
-    const response = await fetch(url);
-    const text = await response.text();
-    const contentType = response.headers.get("content-type") || "application/geo+json;charset=utf-8";
-    downloadBlob(text, contentType, `${baseFilename.value}-data.geojson`);
+    if (!controller.signal.aborted)
+      downloadBlob(JSON.stringify(data), "application/geo+json;charset=utf-8", `${baseFilename.value}-data.geojson`);
   } catch {
+    if (controller.signal.aborted) return;
+    downloadFailed.value = true;
     clientDiagnostic("app.components.MapLibreRenderElement.downloadData.degraded", "warn");
+  } finally {
+    if (downloadController === controller) {
+      downloading.value = false;
+      downloadController = null;
+    }
   }
 }
 
@@ -1279,5 +1311,15 @@ function escapeHtml(value: string) {
 
 :global(html[data-theme="staedteChallengeDark"] .slk-maplibre-render .maplibregl-ctrl-attrib a) {
   color: rgb(173 195 212);
+}
+@media (hover: none), (pointer: coarse) {
+  .slk-map-export {
+    pointer-events: auto;
+    opacity: 1;
+  }
+  .slk-map-export button {
+    min-height: 44px;
+    min-width: 44px;
+  }
 }
 </style>

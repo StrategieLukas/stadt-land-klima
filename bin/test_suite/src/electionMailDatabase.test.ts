@@ -6,7 +6,10 @@ import {
 } from "../../../src/directus/extensions/consent-management/src/consent/agreements.ts";
 import consent from "../../../src/directus/extensions/consent-management/src/consent/endpoint/index.ts";
 import { createHash } from "node:crypto";
-import { syncAccountNewsletter } from "../../../src/directus/extensions/consent-management/src/consent/endpoint/newsletter.js";
+import {
+  syncAccountNewsletter,
+  syncWebsiteNewsletter,
+} from "../../../src/directus/extensions/consent-management/src/consent/endpoint/newsletter.js";
 import { migrateFeedbackCategories } from "../../../src/directus/cli/migrateFeedbackCategories.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -140,7 +143,7 @@ test(
       let signalResume!: () => void;
       const resume = new Promise<void>((resolve) => (signalResume = resolve));
       const order: string[] = [];
-      const resend = syncAccountNewsletter(database, actor, "resend", async () => {
+      const resend = syncWebsiteNewsletter(database, "account@example.org", async () => {
         signalStarted();
         await resume;
         order.push("resent");
@@ -155,7 +158,7 @@ test(
         const {
           rows: [lock],
         } = await client.query("SELECT pg_try_advisory_xact_lock(hashtextextended($1, 0)) AS available", [
-          "slk-newsletter:" + actor,
+          "slk-newsletter:" + createHash("sha256").update("account@example.org").digest("hex"),
         ]);
         assert.equal(lock.available, false);
       } finally {
@@ -271,7 +274,21 @@ test(
         script.indexOf("UPDATE feedback"),
         script.indexOf(";", script.indexOf("DELETE FROM feedback")) + 1,
       );
+      await client.query(`
+        CREATE TABLE form_responses (sender_email text, response_data jsonb);
+        INSERT INTO form_responses VALUES ('private@example.invalid', '{"text":"private"}');
+        CREATE TABLE role_invitation_requests (subject text);
+        INSERT INTO role_invitation_requests VALUES ('private');
+        CREATE TABLE articles (title text, submitter_email text);
+        INSERT INTO articles VALUES ('Public title', 'private@example.invalid');
+      `);
       await client.query(sanitize);
+      assert.deepEqual(await database("form_responses"), []);
+      assert.deepEqual(await database("role_invitation_requests"), []);
+      assert.deepEqual(await database("articles"), [{ title: "Public title", submitter_email: null }]);
+      await client.query(
+        "DROP TABLE form_responses, role_invitation_requests; ALTER TABLE articles DROP COLUMN submitter_email",
+      );
       assert.deepEqual(await database("feedback").orderBy("id").pluck("type"), [
         "bug",
         "suggestion",

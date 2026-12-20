@@ -269,9 +269,12 @@ Highlight the selected municipality, preserve tied ranks and mark any gaps
 between leaders and the closest higher and lower scores. Link the QR code
 to the selected catalogue. Keep the compact chart and table together on
 page two for the normal 37 measures. Repeat table headings on overflow
-pages so longer catalogues and names stay readable. A labelled checkbox below the progress bar on
-the detail card adds sector pages to the native PDF export. Leave it
-unchecked by default. Each populated sector starts on a new page in report
+pages so longer catalogues and names stay readable. Identify the selected
+municipality and catalogue in the document title and name the municipality
+again above the peer comparison. Place the PDF button and its labelled sector
+checkbox side by side below the progress bar. Let the label wrap and keep
+both controls clear of the mobile menu on focus. Leave the checkbox unchecked
+by default. Each populated sector starts on a new page in report
 order, with a score bar, a count, its share of the applicable measure
 weight and any available introduction. Pair tinted rows with icons and
 labels. Underline measure names that link to the original assessment.
@@ -591,6 +594,10 @@ References: [diagram](../src/frontend/components/Organisation/FlowerDiagram.vue)
 
 ## Data explorer and visualization details
 
+- Show map export controls on touch screens and on keyboard focus. A failed
+  feature tile must leave a visible warning with a retry action and disable
+  image export. Keep the map usable when a separate data download fails and
+  offer to retry the download.
 - Keep `/data` visual panels full width within the shared gutter. From 1024px,
   use equal unboxed columns: chooser/histogram on the left, compact filters/search
   and map/legend on the right, with aligned edges. The complete information row
@@ -741,6 +748,9 @@ threshold bar share this direction; missing values retain their neutral state.
 - Keep the ordinary Wahlcheck result address free of answers. Copying the result
   link requires an explicit action and a disclosure that recipients can see the
   answers. Link-only social actions retain the general election link.
+  Display a shared result temporarily, including links opened in the same tab.
+  Clear the link contents from the address bar. Offer a return to the visitor’s
+  own step and keep their answers and weights intact.
 - Refresh restores the Wahlcheck stage, active question by ID, answers, skips
   and weights in the current tab. Restart clears that progress. Keep navigation
   state out of shared links and never count restoration as a new completion.

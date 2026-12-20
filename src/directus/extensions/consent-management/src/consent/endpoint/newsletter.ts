@@ -12,6 +12,38 @@ type Action = NewsletterAction | "status";
 type AccountRequest = Request & { accountability?: Accountability };
 const bodySchema = z.strictObject({ action: z.enum(["subscribe", "resend", "unsubscribe"]) });
 
+// All entry points lock the same normalised address until provider verification
+// and transport handoff finish. Keep quota debits even on provider failure.
+async function syncAddress(
+  trx: Context["database"],
+  email: string,
+  sync: () => Promise<NewsletterStatus>,
+  website = false,
+) {
+  const subject = createHash("sha256").update(email).digest("hex");
+  await trx.raw("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", ["slk-newsletter:" + subject]);
+  if (website && !(await consumeAccountQuota(trx, subject, ["newsletter-confirmation"])))
+    throw new NewsletterFailure("rate_limit", "validation", 429);
+  const result = await Promise.resolve()
+    .then(sync)
+    .then(
+      (value) => ({ value }),
+      (error: unknown) => ({ error }),
+    );
+  await pruneAccountQuotas(trx);
+  return result;
+}
+
+export async function syncWebsiteNewsletter(
+  database: Context["database"],
+  email: string,
+  sync: () => Promise<NewsletterStatus>,
+) {
+  const outcome = await database.transaction((trx) => syncAddress(trx, email, sync, true));
+  if ("error" in outcome) throw outcome.error;
+  return outcome.value;
+}
+
 // A resend and a cancellation must not interleave across CMS replicas. Lock
 // only newsletter operations for this account, never the Directus user row.
 export async function syncAccountNewsletter(
@@ -29,16 +61,7 @@ export async function syncAccountNewsletter(
     const email = z.email().max(254).safeParse(account.email?.trim().toLowerCase());
     if (!email.success) throw new NewsletterFailure("account_email", "validation", 422);
     if (!(await consumeAccountQuota(trx, user, limits))) throw new NewsletterFailure("rate_limit", "validation", 429);
-    // Keep the rate-limit debit even if the provider fails. Do not hold
-    // locks on other accounts' expired reservations during network I/O.
-    const result = await Promise.resolve()
-      .then(() => sync(email.data, action))
-      .then(
-        (value) => ({ value }),
-        (error: unknown) => ({ error }),
-      );
-    await pruneAccountQuotas(trx);
-    return result;
+    return syncAddress(trx, email.data, () => sync(email.data, action));
   });
   if ("error" in outcome) throw outcome.error;
   return outcome.value;
@@ -62,25 +85,18 @@ export function registerNewsletter(router: Router, { database, env, logger, serv
     try {
       const role = await database("directus_roles").where({ id: actor.role, name: "Frontend-Server" }).first("id");
       if (!role) return res.sendStatus(403);
-      const subject = createHash("sha256").update(email).digest("hex");
-      const allowed = await database.transaction(async (trx) => {
-        await trx.raw("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", ["slk-newsletter:" + subject]);
-        const ok = await consumeAccountQuota(trx, subject, ["newsletter-confirmation"]);
-        await pruneAccountQuotas(trx);
-        return ok;
-      });
-      if (!allowed) return res.sendStatus(429);
-      await sync(email, body.data);
+      await syncWebsiteNewsletter(database, email, () => sync(email, body.data));
       // Do not disclose suppression, membership or a subscriber UUID to Nuxt.
       return res.json({ success: true });
     } catch (error) {
       const failure = error instanceof NewsletterFailure ? error : new NewsletterFailure("local", "application");
+      if (failure.status === 429) return res.sendStatus(429);
       extensionLog(logger, "error", "directus.newsletter.sync_failed", {
         resource: "website." + failure.reason,
         failureKind: failure.kind,
         outcome: "failed",
       });
-      return res.sendStatus(failure.kind === "validation" ? 422 : 502);
+      return res.sendStatus(failure.kind === "validation" ? 422 : failure.kind === "configuration" ? 503 : 502);
     }
   });
 

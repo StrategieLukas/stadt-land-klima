@@ -61,6 +61,7 @@ export default defineEventHandler(async (event) => {
           municipality: { localteam_id: { _eq: localteamId }, status: { _eq: "published" } },
           catalog_version: { _eq: selectedCatalog.id },
           published: { _eq: true },
+          percentage_rated: { _gte: 100 },
         },
         fields: ["id"],
         limit: 1,

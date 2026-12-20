@@ -1030,6 +1030,30 @@ test("newsletter selection never permits client-requested private lists, includi
   assert.equal(writes, 2);
 });
 
+test("default signup without provider credentials can request only guarded simulation", async () => {
+  const requests: Row[] = [];
+  const handler = load(
+    "server/api/newsletter-subscribe.post.ts",
+    {},
+    {
+      useRuntimeConfig: () => ({
+        directusServerUrl: "https://cms.example",
+        directusFrontendServerToken: "private-server",
+      }),
+      readRequestBody: async (event: Row) => event.body,
+      $fetch: async (url: string, options: Row) => {
+        assert.equal(url, "https://cms.example/consent/newsletter/website");
+        requests.push(plain(options.body));
+        return { success: true };
+      },
+    },
+  ).default;
+  const email = "person@example.org";
+  await handler({ body: { email } });
+  await assert.rejects(handler({ body: { email, listIds: [2] } }), { statusCode: 503 });
+  assert.deepEqual(requests, [{ email, listUuids: [], useDefault: true }]);
+});
+
 test("newsletter normalizes provider URLs, validates acknowledgement and hides provider failures", async () => {
   let response: unknown = { success: true };
   let defaultListId = "1";
@@ -1102,6 +1126,13 @@ test("newsletter normalizes provider URLs, validates acknowledgement and hides p
         error.statusCode === 422 &&
         !error.message.includes("private-provider-detail") &&
         newsletterErrorKey(error) === "newsletter.check_input",
+    );
+  }
+  for (const status of [403, 404, 503]) {
+    response = Object.assign(new Error("unavailable"), { status });
+    await assert.rejects(
+      handler(event),
+      (error: Row) => error.statusCode === 503 && newsletterErrorKey(error) === "newsletter.unavailable",
     );
   }
   rejectLookup = true;

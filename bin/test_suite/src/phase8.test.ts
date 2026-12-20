@@ -1,5 +1,6 @@
 import { EventEmitter } from "node:events";
 import * as stadtlandzahlAvailability from "../../../src/frontend/server/utils/stadtlandzahlAvailability.js";
+import * as mapTileCache from "../../../src/frontend/server/utils/mapTileCache.js";
 import * as stadtlandzahlResponseCache from "../../../src/frontend/server/utils/stadtlandzahlResponseCache.js";
 import { loggingModule } from "./lib/loggingModules.js";
 import { test } from "node:test";
@@ -215,6 +216,7 @@ test("StadtLandZahl proxy forwards Node request bytes while replacing credential
       const logging = loggingModule(id);
       if (logging) return logging;
       if (id === "../../utils/stadtlandzahlAvailability") return stadtlandzahlAvailability;
+      if (id === "../../utils/mapTileCache") return mapTileCache;
       if (id === "../../utils/stadtlandzahlResponseCache") return stadtlandzahlResponseCache;
       assert.equal(id, "../../utils/rateLimit");
       return {
@@ -469,4 +471,82 @@ test("StadtLandZahl proxy forwards Node request bytes while replacing credential
   });
   assert.equal(completed.status, 200);
   assert.equal(downstream.listenerCount("close"), 0);
+});
+
+test("server tile reuse coalesces cold requests, isolates variants and bypasses conditional and ranged reads", async () => {
+  const url = new URL("https://upstream.example/api/collections/wind-turbines/overview/tiles/6/33/21.pbf?snapshot=1");
+  assert.ok(mapTileCache.isMapTile(url.pathname));
+  assert.ok(mapTileCache.isMapTile("/api/collections/cycleway-infrastructure/maps/1234/tiles/10/22/23.pbf"));
+  assert.equal(mapTileCache.isMapTile("/api/collections/solar/items/"), false);
+  let calls = 0;
+  const transport: typeof fetch = async (_url, init) => {
+    assert.equal(new Headers(init?.headers).has("cookie"), false);
+    return new Response(String(++calls), {
+      headers: {
+        "content-type": "application/vnd.mapbox-vector-tile",
+        "cache-control": "public,max-age=3600",
+        vary: "Accept,Cookie,origin",
+      },
+    });
+  };
+  const read = async (headers: Record<string, string> = {}, target = url) =>
+    (await mapTileCache.fetchMapTile(target, { headers }, transport)).text();
+  assert.deepEqual(await Promise.all([read(), read(), read({ cookie: "session=other" })]), ["1", "1", "1"]);
+  assert.equal(await read(), "1");
+  assert.equal(await read({ authorization: "Bearer other" }), "2");
+  assert.equal(await read({ accept: "text/plain" }), "3");
+  assert.equal(await read({}, new URL("?snapshot=2", url)), "4");
+  assert.equal(await read({ range: "bytes=0-5" }), "5");
+  assert.equal(await read({ "if-none-match": '"x"' }), "6");
+  assert.equal(await read(), "1");
+});
+
+test("zero lifetime tiles require validation and are never served stale on upstream errors", async () => {
+  const url = new URL("https://tiles.example.org/validate");
+  let calls = 0;
+  const transport: typeof fetch = async (_url, init) => {
+    ++calls;
+    const tag = new Headers(init?.headers).get("if-none-match");
+    if (calls === 1) {
+      assert.equal(tag, null);
+      return new Response("bytes", {
+        headers: {
+          "content-type": "application/x-protobuf",
+          "cache-control": "public, no-cache, max-age=0, must-revalidate",
+          etag: 'W/"tile"',
+        },
+      });
+    }
+    assert.equal(tag, 'W/"tile"');
+    return new Response(null, { status: calls === 2 ? 304 : 503 });
+  };
+  const read = () => mapTileCache.fetchMapTile(url, {}, transport);
+  assert.equal(await (await read()).text(), "bytes");
+  assert.equal(await (await read()).text(), "bytes");
+  assert.equal((await read()).status, 503);
+  assert.equal(calls, 3);
+});
+
+test("tile responses with unsupported sharing or invalid representations never enter the cache", async () => {
+  const cases: Record<string, string>[] = [
+    { "cache-control": "public, no-store" },
+    { "cache-control": "private,max-age=3600" },
+    { "set-cookie": "fixture=1" },
+    { "content-type": "text/html" },
+    { "content-range": "bytes 1-3/7" },
+    { vary: "*" },
+    { "content-length": "3000000" },
+    { age: "100" },
+  ];
+  for (const [index, extra] of cases.entries()) {
+    const url = new URL("https://tiles.example.org/dark/" + index);
+    let count = 0;
+    const transport: typeof fetch = async () =>
+      new Response(String(++count), {
+        headers: { "content-type": "image/png", "cache-control": "public, max-age=60", ...extra },
+      });
+    const read = async () => (await mapTileCache.fetchMapTile(url, {}, transport)).text();
+    assert.equal(await read(), "1");
+    assert.equal(await read(), "2");
+  }
 });

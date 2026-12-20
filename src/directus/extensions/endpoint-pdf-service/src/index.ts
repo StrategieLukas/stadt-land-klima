@@ -34,7 +34,7 @@ interface MunicipalityScore {
   comparison?: ReturnType<typeof categoryComparison>;
   assessmentUrl?: string;
   published: boolean;
-  catalog_version: { hidden: boolean };
+  catalog_version: { hidden: boolean; name: string };
   date_updated: string;
   score_total: number;
   sector_scores: Record<string, number | null> | null;
@@ -233,6 +233,7 @@ async function fetchReportData(
       fields: [
         "published",
         "catalog_version.hidden",
+        "catalog_version.name",
         "municipality.status",
         "date_updated",
         "score_total",
@@ -290,6 +291,8 @@ async function fetchReportData(
     !scores?.[0] ||
     scores[0].published !== true ||
     Number(scores[0].percentage_rated) < 100 ||
+    scores[0].municipality.slug !== municipalitySlug ||
+    scores[0].catalog_version.name !== catalogVersionName ||
     scores[0].municipality.status !== "published" ||
     scores[0].catalog_version.hidden !== false
   ) {

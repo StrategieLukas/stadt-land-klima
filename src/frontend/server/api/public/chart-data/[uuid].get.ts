@@ -149,6 +149,7 @@ export default defineEventHandler(async (event) => {
     },
     municipality_scores: {
       published: { _eq: true },
+      percentage_rated: { _gte: 100 },
       municipality: { status: { _eq: "published" } },
       catalog_version: catalog,
     },

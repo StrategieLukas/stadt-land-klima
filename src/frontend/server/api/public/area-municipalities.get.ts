@@ -64,6 +64,7 @@ export default defineEventHandler(async (event) => {
               municipality: { _in: municipalities.map((row) => row.id) },
               catalog_version: { _in: catalogs.map((catalog) => catalog.id) },
               published: { _eq: true },
+              percentage_rated: { _gte: 100 },
             },
             fields: ["municipality", "published", "percentage_rated", "score_total", "catalog_version", "rank"],
             limit: 10001,
