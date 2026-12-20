@@ -1269,7 +1269,7 @@ test("PDF report data refuses unpublished/incomplete assessments and reads only 
   class ItemsService {
     constructor(readonly collection: string) {}
     async readByQuery(query: Row) {
-      commands.push({ collection: this.collection, query });
+      commands.push({ collection: this.collection, query: structuredClone(query) });
       if (this.collection === "municipality_scores") return [structuredClone(score)];
       if (this.collection === "measures")
         return [
@@ -1316,26 +1316,47 @@ test("PDF report data refuses unpublished/incomplete assessments and reads only 
   const peers = commands.find(
     (command) => command.collection === "municipality_scores" && command.query.limit > 1,
   )!.query;
-  assert.equal(peers.filter.published._eq, true);
-  assert.equal(peers.filter.percentage_rated._gte, 100);
-  assert.equal(peers.filter.catalog_version.name._eq, "v2026");
-  assert.equal(peers.filter.catalog_version.hidden._eq, false);
-  assert.equal(peers.filter.municipality.status._eq, "published");
+  // Directus 11.17.4 only traverses the first path in each raw nested relation.
+  // A sibling slug after status would select the first published town before limit: 1.
+  const visibleCatalog = [
+    { catalog_version: { name: { _eq: "v2026" } } },
+    { catalog_version: { hidden: { _eq: false } } },
+  ];
+  const publishedScores = [
+    { published: { _eq: true } },
+    { percentage_rated: { _gte: 100 } },
+    ...visibleCatalog,
+    { municipality: { status: { _eq: "published" } } },
+  ];
+  const selected = commands.find(
+    (command) => command.collection === "municipality_scores" && command.query.limit === 1,
+  )!.query;
+  assert.deepEqual(selected.filter, { _and: [...publishedScores, { municipality: { slug: { _eq: "town" } } }] });
+  assert.deepEqual(peers.filter, { _and: publishedScores });
   assert.equal(peers.fields.includes("municipality.localteam_id"), false);
   assert.equal(peers.fields.includes("*"), false);
   assert.equal(report.sectors.length, 2);
   assert.equal(report.sectors[0].id, "new-sector", "Tied sector positions follow the same slug order as the website");
   assert.equal(report.sectors[0].outline, null);
   assert.equal(report.sectors[0].ring.lines[0], "Test");
-  const sectorFields = commands.find((command) => command.collection === "measures")!.query.fields;
+  const measures = commands.find((command) => command.collection === "measures")!.query;
+  assert.deepEqual(measures.filter, { _and: [...visibleCatalog, { status: { _eq: "published" } }] });
+  const sectorFields = measures.fields;
   assert.ok(sectorFields.includes("sector_id.icon_dark.filename_disk"));
   assert.equal(report.sectors[0].score, 0);
   assert.equal(report.sectors[0].icon, null);
   assert.equal(groups.unassigned[0].measure_id, "measure");
   const ratings = commands.find((command) => command.collection === "ratings_measures")!.query;
-  assert.equal(ratings.filter.status._eq, "published");
-  assert.equal(ratings.filter.approved._eq, true);
-  assert.equal(ratings.filter.measure_id.catalog_version.name._eq, "v2026");
+  assert.deepEqual(ratings.filter, {
+    _and: [
+      { localteam_id: { _eq: "team" } },
+      { approved: { _eq: true } },
+      { status: { _eq: "published" } },
+      { measure_id: { status: { _eq: "published" } } },
+      { measure_id: { catalog_version: { name: { _eq: "v2026" } } } },
+      { measure_id: { catalog_version: { hidden: { _eq: false } } } },
+    ],
+  });
   assert.equal(ratings.fields.includes("*"), false);
   assert.equal(ratings.limit, 501);
   assert.equal(sectorFields.includes("sector_id.description"), false);
@@ -1369,6 +1390,8 @@ test("PDF report data refuses unpublished/incomplete assessments and reads only 
   score.published = false;
   await assert.rejects(read(), { status: 404 });
   score.published = true;
+  score.percentage_rated = NaN;
+  await assert.rejects(read(), { status: 404 });
   score.percentage_rated = 99;
   await assert.rejects(read(), { status: 404 });
   score.percentage_rated = 100;
