@@ -51,8 +51,11 @@ function catalogEntry(row: CatalogMeasure, version: string) {
 export async function readMeasureCatalog(measures: Pick<AbstractService, "readByQuery">, catalogId: string) {
   const rows = (await measures.readByQuery({
     filter: {
-      catalog_version: { id: { _eq: catalogId }, hidden: { _eq: false } },
-      status: { _eq: "published" },
+      _and: [
+        { catalog_version: { id: { _eq: catalogId } } },
+        { catalog_version: { hidden: { _eq: false } } },
+        { status: { _eq: "published" } },
+      ],
     },
     fields: [
       "catalog_version.id",

@@ -12,7 +12,13 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } fro
 import { convert } from "html-to-text";
 import type { Request, Response, Router } from "express";
 import { readMeasureCatalog } from "./measureCatalog.ts";
-import type { Accountability, ApiExtensionContext, SchemaOverview, AbstractService } from "@directus/types";
+import type {
+  Accountability,
+  ApiExtensionContext,
+  SchemaOverview,
+  AbstractService,
+  FieldFilter,
+} from "@directus/types";
 
 type ItemsService = AbstractService;
 type Schema = SchemaOverview;
@@ -46,7 +52,7 @@ interface MunicipalityScore {
     id: number;
     name: string;
     slug: string;
-    localteam_id: number;
+    localteam_id: string;
     municipality_type: string;
     population?: number | string | null;
     state: string;
@@ -219,12 +225,18 @@ async function fetchReportData(
 
   const makeService = (collection: string) => new ItemsServiceClass(collection, { schema, accountability });
 
-  const publishedScores = {
-    published: { _eq: true },
-    percentage_rated: { _gte: 100 },
-    catalog_version: { name: { _eq: catalogVersionName }, hidden: { _eq: false } },
-    municipality: { status: { _eq: "published" } },
-  };
+  // Raw ItemsService filters follow only the first path inside each relation.
+  // Keep every condition on a related field in its own root _and clause.
+  const visibleCatalog: FieldFilter[] = [
+    { catalog_version: { name: { _eq: catalogVersionName } } },
+    { catalog_version: { hidden: { _eq: false } } },
+  ];
+  const publishedScores: FieldFilter[] = [
+    { published: { _eq: true } },
+    { percentage_rated: { _gte: 100 } },
+    ...visibleCatalog,
+    { municipality: { status: { _eq: "published" } } },
+  ];
 
   const extended = includeComparison && req.body?.includeSectors === true;
   // Scores and measures are independent — fetch in parallel.
@@ -249,18 +261,12 @@ async function fetchReportData(
         "municipality.state",
         "municipality.overall_status_comment",
       ],
-      filter: {
-        ...publishedScores,
-        municipality: { ...publishedScores.municipality, slug: { _eq: municipalitySlug } },
-      },
+      filter: { _and: [...publishedScores, { municipality: { slug: { _eq: municipalitySlug } } }] },
       limit: 1,
     }) as Promise<MunicipalityScore[]>,
 
     makeService("measures").readByQuery({
-      filter: {
-        catalog_version: { name: { _eq: catalogVersionName }, hidden: { _eq: false } },
-        status: { _eq: "published" },
-      },
+      filter: { _and: [...visibleCatalog, { status: { _eq: "published" } }] },
       fields: [
         "id",
         "measure_id",
@@ -290,6 +296,7 @@ async function fetchReportData(
   if (
     !scores?.[0] ||
     scores[0].published !== true ||
+    !Number.isFinite(Number(scores[0].percentage_rated)) ||
     Number(scores[0].percentage_rated) < 100 ||
     scores[0].municipality.slug !== municipalitySlug ||
     scores[0].catalog_version.name !== catalogVersionName ||
@@ -322,7 +329,7 @@ async function fetchReportData(
         "municipality.population",
         "municipality.municipality_type",
       ],
-      filter: publishedScores,
+      filter: { _and: publishedScores },
       limit: 5001,
     })) as ComparisonScore[];
     // Never print a rank from a truncated group.
@@ -332,10 +339,13 @@ async function fetchReportData(
 
   const ratingMeasures = (await makeService("ratings_measures").readByQuery({
     filter: {
-      localteam_id: { _eq: localteam_id },
-      approved: { _eq: true },
-      status: { _eq: "published" },
-      measure_id: { catalog_version: { name: { _eq: catalogVersionName } }, status: { _eq: "published" } },
+      _and: [
+        { localteam_id: { _eq: localteam_id } },
+        { approved: { _eq: true } },
+        { status: { _eq: "published" } },
+        { measure_id: { status: { _eq: "published" } } },
+        ...visibleCatalog.map((condition) => ({ measure_id: condition })),
+      ],
     },
     fields: ["measure_id", "rating", "applicable", "date_updated", "date_created"],
     limit: 501,

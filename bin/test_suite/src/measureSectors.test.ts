@@ -294,8 +294,11 @@ test("catalogue PDF uses published measures only, groups by catalogue order and 
     {
       readByQuery: async (query) => {
         assert.deepEqual(query?.filter, {
-          catalog_version: { id: { _eq: a }, hidden: { _eq: false } },
-          status: { _eq: "published" },
+          _and: [
+            { catalog_version: { id: { _eq: a } } },
+            { catalog_version: { hidden: { _eq: false } } },
+            { status: { _eq: "published" } },
+          ],
         });
         assert.equal(query?.limit, 501);
         assert.deepEqual(query?.sort, ["measure_id", "id"]);
