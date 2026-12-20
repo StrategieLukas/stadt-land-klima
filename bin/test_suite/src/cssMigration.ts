@@ -1,4 +1,5 @@
 /** Explicit, read-only layout/interaction regression gate for dev or production. */
+import { solveMathChallenge, solveNativeAltcha } from "./lib/captcha.js";
 import { guardPublicReads, visitPage, waitForPageStart } from "./lib/browserPacing.js";
 import assert from "node:assert/strict";
 import { firefox, webkit, type Page } from "playwright";
@@ -229,16 +230,28 @@ try {
         // Replace only the browser-facing response; this gate never sends live newsletter mail.
         let subscriptions = 0;
         await page.route("**/api/newsletter-subscribe", async (route) => {
+          const body = route.request().postDataJSON();
+          assert(body.mathChallenge.token && body.mathChallenge.answer && body.altcha);
           subscriptions++;
           await route.fulfill({ json: { success: true, alreadySubscribed: false } });
         });
         const newsletter = page.locator("footer form");
         const email = newsletter.locator('input[type="email"]');
+        assert.equal(await newsletter.locator("altcha-widget").count(), 0, "Footer verification loads on demand");
         await email.fill("invalid");
         await newsletter.locator('button[type="submit"]').click();
         assert.equal(subscriptions, 0, "Invalid email must not reach the subscription API");
         await email.fill("style-regression@example.invalid");
-        await email.press("Enter");
+        const answer = newsletter.locator('input[inputmode="numeric"]');
+        const challengeRequest = page.waitForRequest((request) => new URL(request.url()).pathname === "/api/altcha");
+        await solveNativeAltcha(page);
+        assert.equal(new URL((await challengeRequest).url()).searchParams.get("purpose"), "newsletter");
+        await answer.fill("0");
+        await answer.press("Enter");
+        await newsletter.getByRole("alert").waitFor();
+        assert.equal(subscriptions, 0, "An incorrect answer must keep the address local");
+        await solveMathChallenge(page);
+        await answer.press("Enter");
         await newsletter.waitFor({ state: "detached" });
         assert.equal(subscriptions, 1, "Enter submits the newsletter form once and renders success");
         if (width < 640) {

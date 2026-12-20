@@ -89,6 +89,8 @@ export const RegistrationRequestSchema = z.strictObject({
 export type RegistrationRequest = z.input<typeof RegistrationRequestSchema>;
 export const NewsletterRequestSchema = z.strictObject({
   email,
+  altcha: captcha,
+  mathChallenge,
   name: z.string().trim().max(255).optional(),
   listIds: z.array(z.number().int().positive()).min(1).max(50).optional(),
 });

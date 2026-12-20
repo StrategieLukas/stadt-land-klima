@@ -2,6 +2,9 @@ import { requestLog, requestFailure } from "../utils/securityLogging";
 import { requestErrorStatus } from "~/shared/requestError";
 import { z } from "zod";
 import { NewsletterRequestSchema } from "~/shared/contracts/submissions";
+import { abuseProtection } from "../utils/abuseProtection";
+import { verifyAltcha } from "../utils/verifyAltcha";
+import { verifyMathChallenge } from "../utils/verifyMathChallenge";
 import { rateLimit } from "../utils/rateLimit";
 export default defineEventHandler(async (event) => {
   // Rate limit: see server/utils/rateLimitConfig.ts
@@ -10,7 +13,15 @@ export default defineEventHandler(async (event) => {
   }
   const parsedBody = NewsletterRequestSchema.safeParse(await readRequestBody(event, 64 * 1024));
   if (!parsedBody.success) throw createError({ statusCode: 400, statusMessage: "Invalid subscription" });
-  const { email, name, listIds } = parsedBody.data;
+  const { email, name, listIds, mathChallenge, altcha } = parsedBody.data;
+  const { hmacKey, devMode } = abuseProtection();
+  if (
+    !verifyMathChallenge(mathChallenge.token, mathChallenge.answer, hmacKey, "newsletter", devMode) ||
+    !(await verifyAltcha(altcha, hmacKey, { devMode, purpose: "newsletter" }))
+  ) {
+    throw createError({ statusCode: 403, statusMessage: "Newsletter verification required" });
+  }
+
   const config = useRuntimeConfig();
   const endpoint = config.listmonkEndpoint?.replace(/\/+$/, "");
   const username = config.listmonkApiUsername as string | undefined;

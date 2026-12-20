@@ -1,6 +1,8 @@
 // Registers the <altcha-widget> web component on the client side.
 // Importing the package is enough — it self-registers the custom element.
 import "altcha/external";
+import "altcha/i18n/de";
+import "altcha/i18n/it";
 import "altcha/altcha.css";
 import ShaWorker from "altcha/workers/sha?worker";
 

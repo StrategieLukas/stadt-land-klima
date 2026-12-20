@@ -289,6 +289,14 @@ production asset host does not provide. Incomplete
 assessments retain visible measures without a sector in a separately labeled
 accordion. See [the sector migration inventory](MEASURE_SECTOR_MIGRATION.md).
 
+## Newsletter signup
+
+Keep the email and button compact until signup begins. The footer, newsletter
+block and post-registration offer use the same local verification form.
+Show the contact form’s addition question and ALTCHA after interaction.
+Keep the address and list selection on retry, refresh consumed verification
+and keep the verification controls keyboard accessible in both themes.
+
 ## Measure catalogue and details
 
 Open the catalogue in card view, including filtered sectors and older versions.
