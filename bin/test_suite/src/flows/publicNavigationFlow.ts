@@ -1138,14 +1138,26 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
         const [response, viewer] = await Promise.all([
           context.waitForEvent("response", {
             predicate: (response) =>
-              response.url().endsWith("/api/pdf/measure-catalog") && response.request().method() === "POST",
+              new URL(response.url()).pathname === "/api/pdf/measure-catalog" && response.request().method() === "GET",
           }),
           context.waitForEvent("page"),
           button.press("Enter"),
         ]);
         await viewer.close();
-        const payload = new URLSearchParams(response.request().postData() ?? "").get("request");
-        assert(payload === JSON.stringify({ catalogId: catalog.id }), "Only the selected catalogue may be submitted");
+        const options = new URL(response.url()).searchParams;
+        assert(
+          options.size === 1 && options.get("catalogId") === catalog.id,
+          "Only the selected catalogue may be submitted",
+        );
+        const reopened = await page.request.get(response.url());
+        assert(
+          reopened.ok() && (await reopened.body()).subarray(0, 5).toString() === "%PDF-",
+          "Copied catalogue URLs must work without the form",
+        );
+        assert(
+          reopened.headers()["content-disposition"] === response.headers()["content-disposition"],
+          "Reload preserves the selected catalogue",
+        );
         assert(
           response.request().isNavigationRequest() && response.ok(),
           `Expected a native PDF, got ${response.status()}`,
@@ -1212,7 +1224,7 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
         await page.getByText(`Second version ${config.runId}`, { exact: true }).first().waitFor();
         const form = page.locator('form[action="/api/pdf/measure-catalog"]');
         assert(
-          JSON.parse(await form.locator('[name="request"]').inputValue()).catalogId === secondCatalog.id,
+          (await form.locator('[name="catalogId"]').inputValue()) === secondCatalog.id,
           "The public catalogue link must preserve the locked profile's version",
         );
       } finally {

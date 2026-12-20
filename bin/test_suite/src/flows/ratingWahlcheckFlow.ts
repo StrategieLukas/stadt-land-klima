@@ -273,8 +273,8 @@ async function assertPdfButtonGeneratesValidPdf(
   assert(fixture.municipality.slug, "Fixture municipality must have a slug before PDF generation");
   const responsePromise = page.context().waitForEvent("response", {
     predicate: (response) =>
-      response.request().method() === "POST" &&
-      response.url().includes(`/api/pdf/municipality/${fixture.municipality.slug}`),
+      response.request().method() === "GET" &&
+      new URL(response.url()).pathname === `/api/pdf/municipality/${fixture.municipality.slug}`,
     timeout: 90_000,
   });
 
@@ -305,10 +305,10 @@ async function assertPdfButtonGeneratesValidPdf(
   const viewer = await viewerPromise;
 
   const response = await responsePromise;
-  const payload = new URLSearchParams(response.request().postData() ?? "").get("request");
-  assert(payload && JSON.parse(payload).includeSectors === includeSectors, "PDF form must submit the selected variant");
-  assertEqual(JSON.parse(payload).slug, fixture.municipality.slug, "Export uses the selected municipality");
-  assertEqual(JSON.parse(payload).catalogVersion, catalogVersion, "Export uses the selected catalogue");
+  const options = new URL(response.url()).searchParams;
+  assertEqual(options.size, 2, "Only public report options belong in a PDF URL");
+  assertEqual(options.get("includeSectors"), String(includeSectors), "PDF form must submit the selected variant");
+  assertEqual(options.get("catalogVersion"), catalogVersion, "Export uses the selected catalogue");
   const disposition = response.headers()["content-disposition"] ?? "";
   assert(
     disposition.startsWith('inline; filename="StadtLandKlima-Bewertung_'),
@@ -333,10 +333,8 @@ async function assertPdfButtonGeneratesValidPdf(
   );
   await viewer.close();
 
-  // Re-fetch the PDF via the same server route to validate the binary content
-  const pdfResponse = await page.request.post(response.url(), {
-    data: { slug: fixture.municipality.slug, catalogVersion, includeSectors },
-  });
+  // A copied URL must return a PDF without the original form body.
+  const pdfResponse = await page.request.get(response.url());
   const body = await pdfResponse.body();
   const apiContentType = pdfResponse.headers()["content-type"] ?? "";
   assert(

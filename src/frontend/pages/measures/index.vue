@@ -30,7 +30,7 @@
         <PdfExportForm
           v-if="measuresData?.catalogVersion.id === currentCatalogVersion.id && measureList.length"
           action="/api/pdf/measure-catalog"
-          :request="{ catalogId: currentCatalogVersion.id }"
+          :public-query="{ catalogId: currentCatalogVersion.id }"
           class="min-w-0"
         >
           <CanonicalButton

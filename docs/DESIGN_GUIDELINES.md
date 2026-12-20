@@ -276,7 +276,10 @@ municipality and catalogue in the document title and name the municipality
 again above the peer comparison. Place the PDF button and its labelled sector
 checkbox side by side below the progress bar. Let the label wrap and keep
 both controls clear of the mobile menu on focus. Leave the checkbox unchecked
-by default. Each populated sector starts on a new page in report
+by default. Keep the catalogue version and sector choice in the public PDF
+URL so copied links and reloads show the same report. A bare report link
+follows the public profile’s catalogue selection. Keep election answers
+in the POST body. Each populated sector starts on a new page in report
 order, with a score bar, a count, its share of the applicable measure
 weight and any available introduction. Pair tinted rows with icons and
 labels. Underline measure names that link to the original assessment.
@@ -307,7 +310,8 @@ the content column.
 
 Use a gray CanonicalButton in the measures hero for the selected version’s
 PDF. It opens a native document and covers the entire catalogue even when
-the list is filtered. Keep the existing spreadsheet links. The German report
+the list is filtered. A copied PDF URL keeps the selected catalogue ID.
+The bare PDF URL opens the current public version. Keep the existing spreadsheet links. The German report
 uses the SLK logo, a lime rule, linked contents and sector headings in the
 catalogue order. Keep short entries together and allow long criteria to flow
 across pages. Distinguish missing indicators from zero. See the
