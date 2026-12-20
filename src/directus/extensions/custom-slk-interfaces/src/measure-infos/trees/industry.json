@@ -1,0 +1,288 @@
+[
+  {
+    "measure": "IWK_03",
+    "catalogue": "v1.0",
+    "version": 1,
+    "start": "autonomous",
+    "questions": {
+      "autonomous": {
+        "label": "criteria.iwk_03.autonomous",
+        "yes": "green",
+        "no": "subsidy"
+      },
+      "subsidy": {
+        "label": "criteria.iwk_03.subsidy",
+        "yes": "lime",
+        "no": "twoThirds"
+      },
+      "twoThirds": {
+        "label": "criteria.iwk_03.twoThirds",
+        "yes": "lime",
+        "no": "complete"
+      },
+      "complete": {
+        "label": "criteria.iwk_03.complete",
+        "yes": "yellow",
+        "no": "partial"
+      },
+      "partial": {
+        "label": "criteria.iwk_03.partial",
+        "yes": "yellow",
+        "no": "project"
+      },
+      "project": {
+        "label": "criteria.iwk_03.project",
+        "yes": "yellow",
+        "no": "planned"
+      },
+      "planned": {
+        "label": "criteria.iwk_03.planned",
+        "yes": "orange",
+        "no": "red"
+      }
+    },
+    "outcomes": {
+      "green": {
+        "rating": "1"
+      },
+      "lime": {
+        "rating": "0.75"
+      },
+      "yellow": {
+        "rating": "0.5"
+      },
+      "orange": {
+        "rating": "0.25"
+      },
+      "red": {
+        "rating": "0"
+      }
+    }
+  },
+  {
+    "measure": "IWK_05",
+    "catalogue": "v1.0",
+    "version": 1,
+    "start": "annual",
+    "questions": {
+      "annual": {
+        "label": "criteria.iwk_05.annual",
+        "yes": "reports",
+        "no": "red"
+      },
+      "reports": {
+        "label": "criteria.iwk_05.reports",
+        "yes": "frequent",
+        "no": "red"
+      },
+      "frequent": {
+        "label": "criteria.iwk_05.frequent",
+        "yes": "goal",
+        "no": "orange"
+      },
+      "goal": {
+        "label": "criteria.iwk_05.goal",
+        "yes": "commitments",
+        "no": "orange"
+      },
+      "commitments": {
+        "label": "criteria.iwk_05.commitments",
+        "yes": "priority",
+        "no": "orange"
+      },
+      "priority": {
+        "label": "criteria.iwk_05.priority",
+        "yes": "early",
+        "no": "lime"
+      },
+      "early": {
+        "label": "criteria.iwk_05.early",
+        "yes": "green",
+        "no": "lime"
+      }
+    },
+    "outcomes": {
+      "red": {
+        "rating": "0"
+      },
+      "orange": {
+        "rating": "0.25"
+      },
+      "lime": {
+        "rating": "0.75"
+      },
+      "green": {
+        "rating": "1"
+      }
+    }
+  },
+  {
+    "measure": "IWK_08",
+    "catalogue": "v1.0",
+    "version": 1,
+    "start": "certified",
+    "questions": {
+      "certified": {
+        "label": "criteria.iwk_08.certified",
+        "yes": "green",
+        "no": "strategy"
+      },
+      "strategy": {
+        "label": "criteria.iwk_08.strategy",
+        "yes": "bin",
+        "no": "red"
+      },
+      "bin": {
+        "label": "criteria.iwk_08.bin",
+        "yes": "project",
+        "no": "project",
+        "points": 1
+      },
+      "project": {
+        "label": "criteria.iwk_08.project",
+        "yes": "data",
+        "no": "data",
+        "points": 1
+      },
+      "data": {
+        "label": "criteria.iwk_08.data",
+        "yes": "analysis",
+        "no": "analysis",
+        "points": 1
+      },
+      "analysis": {
+        "label": "criteria.iwk_08.analysis",
+        "yes": "score",
+        "no": "score",
+        "points": 1
+      }
+    },
+    "outcomes": {
+      "green": {
+        "rating": "1"
+      },
+      "red": {
+        "rating": "0"
+      },
+      "lime": {
+        "rating": "0.75"
+      },
+      "yellow": {
+        "rating": "0.5"
+      },
+      "orange": {
+        "rating": "0.25"
+      },
+      "score": {
+        "bands": [
+          {
+            "min": 4,
+            "next": "green"
+          },
+          {
+            "min": 3,
+            "next": "lime"
+          },
+          {
+            "min": 2,
+            "next": "yellow"
+          },
+          {
+            "min": 1,
+            "next": "orange"
+          },
+          {
+            "min": 0,
+            "next": "red"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "measure": "IWK_10",
+    "catalogue": "v1.0",
+    "version": 1,
+    "start": "promoted",
+    "questions": {
+      "promoted": {
+        "label": "criteria.iwk_10.promoted",
+        "yes": "supported",
+        "no": "red"
+      },
+      "supported": {
+        "label": "criteria.iwk_10.supported",
+        "yes": "joint",
+        "no": "orange"
+      },
+      "joint": {
+        "label": "criteria.iwk_10.joint",
+        "yes": "shared",
+        "no": "size"
+      },
+      "size": {
+        "label": "criteria.iwk_10.size",
+        "yes": "small",
+        "no": "large",
+        "fact": "population",
+        "visibleWhen": ["yes", "no", "equal"],
+        "branchLabels": {
+          "yes": "criteria.iwk_10.population_small",
+          "no": "criteria.iwk_10.population_large",
+          "equal": "criteria.iwk_10.population_boundary"
+        },
+        "below": 50000,
+        "equal": "review",
+        "missing": "shared"
+      },
+      "shared": {
+        "label": "criteria.iwk_10.shared",
+        "yes": "small",
+        "no": "larger"
+      },
+      "larger": {
+        "label": "criteria.iwk_10.larger",
+        "yes": "large",
+        "no": "review"
+      },
+      "small": {
+        "label": "criteria.iwk_10.small",
+        "yes": "green",
+        "no": "monthly"
+      },
+      "monthly": {
+        "label": "criteria.iwk_10.monthly",
+        "yes": "lime",
+        "no": "orange"
+      },
+      "large": {
+        "label": "criteria.iwk_10.large",
+        "yes": "green",
+        "no": "twice"
+      },
+      "twice": {
+        "label": "criteria.iwk_10.twice",
+        "yes": "lime",
+        "no": "orange"
+      }
+    },
+    "outcomes": {
+      "red": {
+        "rating": "0"
+      },
+      "orange": {
+        "rating": "0.25"
+      },
+      "review": {
+        "review": "measure_rating.dialogue.review_gap",
+        "allowManual": true
+      },
+      "green": {
+        "rating": "1"
+      },
+      "lime": {
+        "rating": "0.75"
+      }
+    }
+  }
+]

@@ -1,0 +1,118 @@
+{
+  "measure": "IWK_11",
+  "catalogue": "v1.0",
+  "version": 1,
+  "start": "jurisdiction",
+  "questions": {
+    "jurisdiction": {
+      "fact": "state",
+      "equals": "Bayern",
+      "visibleWhen": "yes",
+      "label": "packaging_tax.jurisdiction",
+      "yes": "excluded",
+      "no": "adopted",
+      "missing": "unknown"
+    },
+    "adopted": {
+      "label": "packaging_tax.adopted",
+      "yes": "active",
+      "no": "planned"
+    },
+    "planned": {
+      "label": "packaging_tax.planned",
+      "yes": "review",
+      "no": "none"
+    },
+    "active": {
+      "label": "packaging_tax.active",
+      "yes": "revenue",
+      "no": "pending"
+    },
+    "revenue": {
+      "label": "packaging_tax.revenue",
+      "points": 3,
+      "yes": "materials",
+      "no": "materials"
+    },
+    "materials": {
+      "label": "packaging_tax.materials",
+      "points": 2,
+      "yes": "events",
+      "no": "events"
+    },
+    "events": {
+      "label": "packaging_tax.events",
+      "points": 2,
+      "yes": "support",
+      "no": "support"
+    },
+    "support": {
+      "label": "packaging_tax.support",
+      "points": 2,
+      "yes": "drinks",
+      "no": "drinks"
+    },
+    "drinks": {
+      "label": "packaging_tax.drinks",
+      "points": 2,
+      "yes": "food",
+      "no": "food"
+    },
+    "food": {
+      "label": "packaging_tax.food",
+      "points": 2,
+      "yes": "cutlery",
+      "no": "cutlery"
+    },
+    "cutlery": {
+      "label": "packaging_tax.cutlery",
+      "points": 1,
+      "yes": "quality",
+      "no": "quality"
+    }
+  },
+  "outcomes": {
+    "review": {
+      "review": "packaging_tax.review"
+    },
+    "none": {
+      "rating": "0"
+    },
+    "pending": {
+      "rating": "0.25"
+    },
+    "quality": {
+      "bands": [
+        {
+          "min": 12,
+          "next": "green"
+        },
+        {
+          "min": 8,
+          "next": "lime"
+        },
+        {
+          "min": 0,
+          "next": "yellow"
+        }
+      ]
+    },
+    "excluded": {
+      "reason": "packaging_tax.bavaria",
+      "law": "packaging_tax.law",
+      "url": "https://www.gesetze-bayern.de/Content/Document/BayKAG-3"
+    },
+    "unknown": {
+      "review": "packaging_tax.unknown"
+    },
+    "green": {
+      "rating": "1"
+    },
+    "lime": {
+      "rating": "0.75"
+    },
+    "yellow": {
+      "rating": "0.5"
+    }
+  }
+}

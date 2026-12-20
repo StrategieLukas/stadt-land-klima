@@ -10,8 +10,11 @@
       <span v-else class="slk-badge slk-badge--info">{{ $t("practice.example") }}</span>
       <h2 ref="heading" tabindex="-1" class="mt-2 mb-3 scroll-mt-24 font-heading text-3xl font-bold text-green">
         <template v-if="complete">{{ $t("practice.success") }}</template>
-        <NuxtLink v-else :to="`/measures/${measure.slug}?v=v1.0`" class="underline underline-offset-4"
-          >{{ measure.measure_id }} · {{ measure.name }} (v1.0)</NuxtLink
+        <NuxtLink
+          v-else
+          :to="`/measures/${measure.slug}?v=${practiceTree.catalogue}`"
+          class="underline underline-offset-4"
+          >{{ measure.measure_id }} · {{ measure.name }} ({{ practiceTree.catalogue }})</NuxtLink
         >
       </h2>
       <template v-if="!complete">
@@ -28,7 +31,7 @@
           <footer class="mt-2 text-sm text-(--slk-text-muted)">{{ $t("practice.source") }}</footer>
         </blockquote>
         <fieldset v-for="step in result.steps" :key="step" class="mb-4" :data-question="step">
-          <legend class="mb-2 font-bold">{{ $t(practiceQuestions[step].label) }}</legend>
+          <legend class="mb-2 font-bold">{{ $translateDynamic(practiceTree.questions[step].label) }}</legend>
           <div class="flex flex-wrap gap-2">
             <label
               v-for="option in [true, false]"
@@ -101,7 +104,8 @@ import { Icon } from "@iconify/vue";
 import ratingIcons from "~/shared/ratingIcons";
 import {
   practiceLevels,
-  practiceQuestions,
+  practiceTree,
+  practicePalette,
   practicePath,
   type PracticeAnswers,
   type PracticeQuestion,
@@ -114,7 +118,7 @@ type Catalogue = {
   measures: (Measure & { choices_rating?: string | null | undefined })[];
 };
 const props = defineProps<{ catalogue: Catalogue | null | undefined }>();
-const { $t } = useNuxtApp();
+const { $t, $translateDynamic } = useNuxtApp();
 const fetchContent = useContentFetch();
 const measure = shallowRef<Measure>();
 const pending = ref(true);
@@ -122,12 +126,15 @@ onMounted(async () => {
   // A different catalogue may reuse this code with different criteria.
   try {
     const data =
-      props.catalogue?.catalogVersion.name === "v1.0"
+      props.catalogue?.catalogVersion.name === practiceTree.catalogue
         ? props.catalogue
-        : await fetchContent("/api/public/measures", { query: { v: "v1.0" } });
-    if (data.catalogVersion.name === "v1.0") {
+        : await fetchContent("/api/public/measures", { query: { v: practiceTree.catalogue } });
+    if (data.catalogVersion.name === practiceTree.catalogue) {
       measure.value = data.measures.find(
-        (row) => row.measure_id === "EN_03" && row.choices_rating === "7" && row.description_evaluation_criteria,
+        (row) =>
+          row.measure_id === practiceTree.measure &&
+          row.choices_rating === practicePalette &&
+          row.description_evaluation_criteria,
       );
     }
   } catch {

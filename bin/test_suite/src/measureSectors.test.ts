@@ -1,4 +1,4 @@
-import { practicePath } from "../../../src/frontend/shared/ratingPractice.ts";
+import { practiceLevels, practicePath } from "../../../src/frontend/shared/ratingPractice.ts";
 import { readMeasureCatalog } from "../../../src/directus/extensions/endpoint-pdf-service/src/measureCatalog.ts";
 import {
   catalogFilename,
@@ -244,6 +244,10 @@ test("sector images require a square SVG without external or active content", ()
 });
 
 test("EN_03 practice follows the structured v1.0 branches and uses its four ratings", () => {
+  assert.deepEqual(
+    practiceLevels.map(({ id }) => id),
+    [0, 1, 3, 4],
+  );
   assert.deepEqual(practicePath({}), { steps: ["own"], rating: null });
   assert.deepEqual(practicePath({ own: true, promote: true }), { steps: ["own"], rating: 4 });
   assert.deepEqual(practicePath({ own: false, promote: true, subsidy: true }), {

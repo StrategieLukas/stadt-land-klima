@@ -9,7 +9,7 @@ meta:
     template: "{{name}}"
   field: measure_id
   group: null
-  hidden: false
+  hidden: true
   interface: select-dropdown-m2o
   note: null
   options:
