@@ -20,6 +20,9 @@ npm --prefix "$SCRIPT_DIR" run typecheck
 # Link legacy members before the YAML snapshot removes duplicate email storage.
 "$SCRIPT_DIR/node_modules/.bin/tsx" "$SCRIPT_DIR/migrateEditorUsers.ts"
 
+# Remove only legacy incomplete links before the YAML makes both keys mandatory.
+"$SCRIPT_DIR/node_modules/.bin/tsx" "$SCRIPT_DIR/migrateLocalteamMemberships.ts" --prune-incomplete
+
 # Move users before removal of the old role can null their primary role.
 "$SCRIPT_DIR/node_modules/.bin/tsx" "$SCRIPT_DIR/migrateLocalteamMemberships.ts" --consolidate-roles
 

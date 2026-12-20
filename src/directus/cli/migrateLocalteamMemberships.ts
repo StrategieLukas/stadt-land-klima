@@ -5,6 +5,8 @@ import { inspectLocalteamRoles, consolidateLocalteamRoles, installLocalteamSucce
 import clearDirectusCache from "./tasks/shared/clearDirectusCache.ts";
 
 const memberships = "junction_directus_users_localteams";
+const memberGuard = `CREATE OR REPLACE TRIGGER slk_check_team_member BEFORE INSERT OR UPDATE ON ${memberships}
+  FOR EACH ROW EXECUTE FUNCTION slk_check_localteam_assignment()`;
 
 // Check legacy data before import:all changes any permissions. Never choose between
 // teams, infer membership from a role or editor record, or guess a mail preference.
@@ -43,6 +45,41 @@ export async function preflightLocalteamMemberships(db: pg.Client) {
     throw new Error("Conflicting localteam membership data. Review duplicate rows and mail preferences before import.");
 }
 
+// Legacy SET NULL relations retain incomplete rows. Prune them before the
+// YAML import marks both keys NOT NULL. A fresh database has no junction yet.
+export async function pruneIncompleteMemberships(db: pg.Client) {
+  await db.query("BEGIN");
+  try {
+    let count = 0;
+    const table = await db.query<{ name: string | null }>(
+      "SELECT to_regclass(format('%I.%I', current_schema(), $1::text)) AS name",
+      [memberships],
+    );
+    if (table.rows[0]?.name) {
+      await db.query(`LOCK TABLE localteams, ${memberships} IN SHARE ROW EXCLUSIVE MODE`);
+      await preflightLocalteamMemberships(db);
+      // Directus re-casts UUID columns when applying NOT NULL. PostgreSQL refuses this
+      // while an UPDATE OF trigger names those columns. Keep enforcement in place
+      // throughout the upgrade, even if the subsequent schema import fails.
+      const legacy = await db.query(
+        `SELECT 1 FROM pg_trigger WHERE tgrelid=$1::regclass
+         AND tgname='slk_check_team_member' AND cardinality(tgattr)>0`,
+        [memberships],
+      );
+      if (legacy.rowCount) await db.query(memberGuard);
+      const removed = await db.query(
+        `DELETE FROM ${memberships} WHERE directus_users_id IS NULL OR localteam_id IS NULL`,
+      );
+      count = removed.rowCount ?? 0;
+    }
+    await db.query("COMMIT");
+    return count;
+  } catch (error) {
+    await db.query("ROLLBACK");
+    throw error;
+  }
+}
+
 export async function migrateLocalteamMemberships(db: pg.Client) {
   await db.query("BEGIN");
   try {
@@ -53,8 +90,7 @@ export async function migrateLocalteamMemberships(db: pg.Client) {
       WHERE duplicate.directus_users_id = original.directus_users_id
         AND duplicate.localteam_id = original.localteam_id AND duplicate.id > original.id`);
 
-    // SET NULL on either foreign key can leave an inactive row. A plain unique
-    // field in the Directus snapshot would prevent a user joining again.
+    // Keep the existing unique index on complete links across upgrades.
     await db.query(`
       CREATE UNIQUE INDEX IF NOT EXISTS slk_one_localteam_per_user
         ON ${memberships} (directus_users_id)
@@ -72,7 +108,8 @@ export async function migrateLocalteamMemberships(db: pg.Client) {
           person_field := 'directus_users_id';
           person := NEW.directus_users_id;
           team := NEW.localteam_id;
-          IF TG_OP = 'UPDATE' AND (OLD.directus_users_id, OLD.localteam_id) IS DISTINCT FROM (person, team) THEN
+          IF TG_OP = 'UPDATE' THEN
+            IF (OLD.directus_users_id, OLD.localteam_id) IS NOT DISTINCT FROM (person, team) THEN RETURN NEW; END IF;
             NEW.receive_mail := false;
           END IF;
         END IF;
@@ -98,8 +135,7 @@ export async function migrateLocalteamMemberships(db: pg.Client) {
 
       CREATE OR REPLACE TRIGGER slk_check_team_admin BEFORE INSERT OR UPDATE OF admin_id, id ON localteams
         FOR EACH ROW EXECUTE FUNCTION slk_check_localteam_assignment();
-      CREATE OR REPLACE TRIGGER slk_check_team_member BEFORE INSERT OR UPDATE OF localteam_id, directus_users_id ON ${memberships}
-        FOR EACH ROW EXECUTE FUNCTION slk_check_localteam_assignment();
+      ${memberGuard};
     `);
     await db.query("COMMIT");
     return duplicates.rowCount ?? 0;
@@ -125,6 +161,10 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       await preflightLocalteamMemberships(db);
       await inspectLocalteamRoles(db);
       await db.query("COMMIT");
+    } else if (process.argv[2] === "--prune-incomplete") {
+      const removed = await pruneIncompleteMemberships(db);
+      if (removed) await clearDirectusCache();
+      console.info(`Removed ${removed} incomplete localteam membership(s).`);
     } else if (process.argv[2] === "--consolidate-roles") {
       const moved = await consolidateLocalteamRoles(db);
       if (moved) await clearDirectusCache();

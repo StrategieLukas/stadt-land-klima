@@ -6,19 +6,20 @@ This change enforces the membership limit and protects individual grants during 
 
 ## Membership and migration
 
-The [Studio field](../src/directus/schema/fields/directus_users/localteams.yaml) is optional. Its existing list format keeps the API, `$CURRENT_USER.localteams.localteam_id` filters, [registration](LOCALTEAM_REGISTRATION.md), invitations and per-membership mail preference compatible. A complete row in `junction_directus_users_localteams` represents membership. Removing a team or user can leave a null foreign key. Such rows grant no membership and do not prevent joining later.
+The [Studio field](../src/directus/schema/fields/directus_users/localteams.yaml) is optional. Its existing list format keeps the API, `$CURRENT_USER.localteams.localteam_id` filters, [registration](LOCALTEAM_REGISTRATION.md), invitations and per-membership mail preference compatible. A row in `junction_directus_users_localteams` requires both a user and a team. Unlinking a membership or deleting either parent removes just the corresponding junction rows and their mail preferences. The other parent survives. The hidden junction collection shows the two linked records as read-only fields to people who already have access.
 
-[import-all.sh](../src/directus/cli/import-all.sh) runs the [membership migration](../src/directus/cli/migrateLocalteamMemberships.ts) in two stages.
+[import-all.sh](../src/directus/cli/import-all.sh) runs the [membership migration](../src/directus/cli/migrateLocalteamMemberships.ts) in three stages.
 
 1. Before schema and permission changes, check all complete links and `localteams.admin_id` together. Stop if a person points to different teams or duplicate rows differ in any stored attribute apart from ID. A fresh installation can proceed without the application tables.
-2. After the YAML import, lock the two tables for writes and repeat the check. Keep the oldest ID of identical duplicates. Install a partial unique index on the user for complete links. Guard both the membership and administrator write paths, serializing them on the account. A transfer clears the previous team's mail opt-in. Repeat imports preserve valid IDs and preferences.
+2. Before applying the required foreign keys, lock the membership and local team tables and repeat the conflict check. Delete only legacy rows with a null user or team. A row that looks blank in older Studio versions may still have both keys. The old junction layout hid both fields.
+3. After the YAML import, lock the two tables for writes and repeat the check. Keep the oldest ID of identical duplicates. Install a partial unique index on the user for complete links. Guard both the membership and administrator write paths, serializing them on the account. A transfer clears the previous team's mail opt-in. Repeat imports preserve valid IDs and preferences.
 
 The existing unique `admin_id` designates the person who receives team mail automatically. It can be set before the founder's membership is written. When both links exist, they must agree. Neither a designated administrator nor an old editor record causes the migration to grant new membership. To move an administrator, clear the old designation before changing the membership. Review any retained editor records as part of the transfer.
 
 ### Rollout and recovery
 
 - Back up the target database. Rehearse on a restored copy with the new CLI image. Run `/directus/cli/node_modules/.bin/tsx /directus/cli/migrateLocalteamMemberships.ts --preflight` in the configured CMS container. The check is read-only and reports conflicts without listing personal data.
-- For conflicts, have the responsible team confirm the correct membership, administrator and mail choice. Reconcile through the existing administrative interfaces. Never select a team by row order or merge conflicting mail choices. Repeat preflight.
+- For conflicts, have the responsible team confirm the correct membership, administrator and mail choice. In Studio, check **Local team membership** on the user profile and **Admin** on each local team, including drafts. The separate **Teams** field controls organisation teams. Save each changed record. Never select a team by row order or merge conflicting mail choices. Repeat preflight.
 - Keep assignment changes paused during the configuration import. Use the normal importer from the repository root, for example `./bin/slk stack compose --env development -- exec directus /directus/cli/import-all.sh`. Compare assignments, admin IDs, opt-ins and direct grants with the backup. Verify a second import and check the anonymous permission set.
 - A failure under the migration lock rolls back that transaction. Earlier importer steps may already have committed. Keep traffic off a failed upgrade, resolve the conflict and retry, or restore the pre-import backup. An application rollback alone leaves database guards installed. Keep the fixed role CLI for subsequent imports.
 

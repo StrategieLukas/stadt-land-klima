@@ -135,6 +135,40 @@ export async function runAddUserFlow(runner: TestRunner, fixture: TestFixture, b
     deepStrictEqual(await assignments(member), before);
   });
 
+  await runner.step("Add user: unlinking or deleting either side removes the membership row", async () => {
+    const { admin, config } = fixture;
+    const links = "junction_directus_users_localteams";
+    const team = await admin.createItem<{ id: string }>("localteams", {
+      name: `Automated unlink ${config.runId}`,
+      municipality_name: `Unlink ${config.runId}`,
+      slug: `automated-unlink-${config.runId}`,
+      status: "draft",
+    });
+    const person = await fixture.createMemberForTeam(team.id, "unlink");
+    const find = (filter: Record<string, unknown>) =>
+      admin.readItems<{ id: number }>(links, { filter, fields: ["id"] });
+    const membership = async () => {
+      const [link] = await find({ directus_users_id: { _eq: person.id } });
+      assert(link, "Expected a linked account");
+      return link.id;
+    };
+    const gone = async (id: number) =>
+      assertEqual((await find({ id: { _eq: id } })).length, 0, "Remove the junction row");
+    const first = await membership();
+    await admin.updateUser(person.id, { localteams: { delete: [first] } });
+    await gone(first);
+    await admin.updateUser(person.id, { localteams: { create: [{ localteam_id: team.id }] } });
+    const second = await membership();
+    await admin.deleteUser(person.id);
+    await gone(second);
+    const third = await admin.createItem<{ id: number }>(links, {
+      directus_users_id: fixture.wahlcheckAdmin.id,
+      localteam_id: team.id,
+    });
+    await admin.deleteItem("localteams", team.id);
+    await gone(third.id);
+  });
+
   await runner.step("Add user: only the verified designated team admin can invite", async () => {
     const { localteamAdmin: owner, localteamMember: member, admin } = fixture;
     const invite = (client: DirectusClient) =>
