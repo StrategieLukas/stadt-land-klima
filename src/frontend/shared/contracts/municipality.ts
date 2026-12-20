@@ -124,6 +124,7 @@ export const RatingChangeSchema = z.object({
 export type RatingChange = z.output<typeof RatingChangeSchema>;
 export const MunicipalityPageSchema = z.object({
   selectedCatalogVersion: CatalogSchema,
+  hasCurrentAssessment: z.boolean().optional(),
   municipality: MunicipalityIdentitySchema.nullable(),
   previewAuthorized: z.boolean(),
   directusData: z.object({

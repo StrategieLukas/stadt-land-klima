@@ -109,6 +109,7 @@ permissions:
       - name
       - municipality_name
       - admin_id
+      - roster
       - public_contact
       - slug
       - municipality_id
@@ -148,6 +149,7 @@ permissions:
     presets: null
     fields:
       - name
+      - localteam_id
       - mayor
       - party_mayor
       - id

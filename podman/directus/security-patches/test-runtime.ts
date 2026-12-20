@@ -16,6 +16,20 @@ import { Readable } from "node:stream";
 const require = createRequire("/directus/package.json");
 const root = dirname(require.resolve("@directus/api/package.json"));
 const api = createRequire(join(root, "package.json"));
+// The pinned Studio defaults to the first built-in layer, ahead of settings.basemaps.
+const studio = readFileSync(
+  join(dirname(api.resolve("@directus/app/package.json")), "dist/assets/v-form-DeyhrAq5.js"),
+  "utf8",
+);
+assert.ok(!studio.includes(".tile.openstreetmap.org"));
+assert.ok(!studio.includes("removeControl(N.attribution)"));
+assert.equal(studio.split("new fY.AttributionControl({compact:!1})").length, 3);
+assert.ok(studio.includes("https://tile.openstreetmap.org/{z}/{x}/{y}.png"));
+assert.ok(studio.includes('href="https://www.openstreetmap.org/copyright"'));
+assert.ok(studio.includes('e.url.startsWith("https://tile.openstreetmap.org/")'));
+assert.ok(studio.includes('referrerPolicy:"strict-origin",credentials:"omit"'));
+const studioHtml = readFileSync(join(dirname(api.resolve("@directus/app/package.json")), "dist/index.html"), "utf8");
+assert.match(studioHtml, /index\.It9epdPJ\.entry\.js\?slk=([a-f0-9]{16})[\s\S]*v-form-DeyhrAq5\.js\?slk=\1/);
 const silent = { warn() {}, error() {}, info() {} };
 function load(file: string, dependencies: Record<string, unknown> = {}): Record<string, any> {
   const source = readFileSync(join(root, file), "utf8");

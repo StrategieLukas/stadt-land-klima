@@ -8,23 +8,23 @@ meta:
   display_options: null
   field: source_key
   group: null
-  hidden: false
+  hidden: true
   interface: input
   note: null
   options:
     trim: true
   readonly: true
   required: false
-  searchable: true
+  searchable: false
   sort: 7
   special: null
   translations:
   - language: de-DE
-    translation: Quellschlüssel
+    translation: Import-ID beim Anbieter
   - language: en-GB
-    translation: Source key
+    translation: Provider record ID
   - language: it-IT
-    translation: Chiave sorgente
+    translation: ID presso il fornitore
   validation: null
   validation_message: null
   width: full

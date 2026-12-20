@@ -10,7 +10,7 @@ meta:
   group: null
   hidden: false
   interface: input
-  note: null
+  note: $t:local_groups.url_note
   options:
     trim: true
   readonly: false

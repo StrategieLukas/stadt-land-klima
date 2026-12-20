@@ -1,7 +1,7 @@
 import type { Accountability, ApiExtensionContext } from "@directus/types";
 
 type Database = ApiExtensionContext["database"];
-type LocalAction = "invite" | "readDocuments" | "writeDocuments";
+type LocalAction = "roster" | "invite" | "readDocuments" | "writeDocuments";
 
 // These operations use privileged services or private tables. An ordinary
 // membership, a role label, or general read access alone cannot authorize them.
@@ -45,6 +45,11 @@ export function authorizedLocalteams(db: Database, actor: Accountability, action
   }
 
   teams.whereExists(grant("Lokalteam-Mitglied", "localteams", "read", "id"));
+  if (action === "roster") {
+    return teams
+      .where("account.verified", true)
+      .whereExists(grant("Lokalteam-Mitglied", "localteams", "read", "roster"));
+  }
   if (action === "invite") {
     return teams
       .join("localteams as team", "team.id", "membership.localteam_id")

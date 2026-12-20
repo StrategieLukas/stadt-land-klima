@@ -168,7 +168,18 @@ export with an array of `{ "key", "name", "url", "place", "state", "ars" }` reco
 Use JSON null for an unavailable field. Place, state and ARS can be omitted. For
 district chapters, review coverage manually and add each municipality in Directus.
 
-Select a curated asset from `local_group_logos` before publishing. To add an
+Save a draft without a logo. Before publishing, upload the approved image in
+the logo field or select an existing PNG, JPEG, WebP or SVG from `local_group_logos`.
+Replace a logo by selecting another approved file. Editing the shared file
+itself changes it for all groups using it.
+
+Three hidden admin fields describe imported entries. `source_key` combines
+the provider with its stable entry identifier. `source_snapshot` holds the last
+observation for comparison. `source_seen_at` records when the importer last
+saw the entry. Manual groups need none of them. Refreshing an import leaves
+editorial fields, logo and assignments untouched.
+
+To add an
 independent initiative, create it in **Lokale Klimagruppen** and add its coverage
 under **Einsatzorte** using the Stadt.Land.Zahl place picker or a known ARS. For an
 existing CMS municipality, its local group picker uses the saved ARS. Assignments

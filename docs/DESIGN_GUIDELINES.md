@@ -200,7 +200,9 @@ Keep the standard SLK hero scale, shared gutters, heading-coloured CanonicalButt
 actions and the original campaign text. The campaign poster uses flat inks and
 offset dots around the real state outline. Keep the workshop text in document
 order. A sticky illustration follows the current step on wide screens, with
-inline artwork on narrow screens, in the editor and with reduced motion.
+inline artwork on narrow or short screens, in the editor, in print and with reduced motion.
+Keep the step and poster heights aligned on desktop. Bound the whitespace even
+on tall displays and let longer chapter text expand to its natural height.
 Keep unpublished nested blocks legible in the editor without multiplying opacity.
 Give each campaign block a distinct monochrome picker icon. For direct draft
 links, show signed-out editors the internal login and keep the requested URL.
@@ -324,7 +326,9 @@ rating markers with text so changes remain understandable without colour.
 Show three entries initially and offer a disclosure for up to ten.
 
 The practice action in the measures header opens an inline example above the
-filters. Keep the exercise separate from real assessments. Use native radio
+filters. Show the real EN_03 v1.0 criteria and indicators alongside a clearly
+labelled fictional source. Follow the structured questions and pair rating
+icons with colour names and percentages. Keep the exercise separate from real assessments. Use native radio
 controls, visible focus, announced hints and a focusable completion heading.
 On project details, keep the existing return navigation and place the canonical
 similar and contrasting project links after the article. Omit a link when its
@@ -464,6 +468,11 @@ separate loading-error state.
   following them. Preserve plain text and crop notes. Omit the figure and credit
   together when the image is missing or fails. Keep the existing Markdown
   sanitization and interpret simple legacy line breaks as newlines.
+- When the current assessment is missing or incomplete, show the latest
+  fully published older assessment if available. Identify the older catalogue,
+  explain that its score and rank are historical and omit the current link.
+  For an explicit historical visit, offer a link to the current assessment
+  only when it is public and complete. Keep preview selection independent.
 - While an assessment is locked, keep the municipality hero, facts, public
   projects and navigation visible on phones and desktops. Use a static grey
   polar grid with a central lock and translated explanation. Keep the illustration

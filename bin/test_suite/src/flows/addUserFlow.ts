@@ -1,3 +1,4 @@
+import { assertLocalGroups } from "./localGroups.js";
 import { deepStrictEqual, rejects } from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import type { Browser } from "playwright";
@@ -49,6 +50,10 @@ async function readInvitedUser(admin: DirectusClient, email: string): Promise<Di
 export async function runAddUserFlow(runner: TestRunner, fixture: TestFixture, browser: Browser): Promise<void> {
   let hiddenLocalteamId: string | null = null;
   const hiddenMunicipalityName = `Hidden Municipality ${fixture.config.runId}`;
+
+  await runner.step("Local groups: create a draft, add and replace an approved logo", () =>
+    assertLocalGroups(fixture.admin),
+  );
 
   await runner.step("Add user: backend app shows only the permitted localteam", async () => {
     const hiddenLocalteam = await fixture.admin.createItem<{ id: string }>("localteams", {
@@ -317,6 +322,13 @@ export async function runAddUserFlow(runner: TestRunner, fixture: TestFixture, b
         `Automated ${fixture.localteamAdmin.roleName}`,
         "The administrator’s name is visible in the team list",
       );
+      await gotoDirectusContent(page, fixture.config.backendUrl, "localteams", fixture.localteam.id);
+      const roster = page.getByTestId("localteam-roster");
+      await roster.getByText(fixture.invitedEmail, { exact: true }).waitFor();
+      const contacts = await roster.innerText();
+      assertIncludes(contacts, fixture.localteamAdmin.email, "The roster includes its administrator");
+      assertIncludes(contacts, "Team Kontakt", "Show the linked account details");
+      assertIncludes(contacts, "Nicht verifiziert", "Show unverified active teammates");
     } finally {
       await context.close();
       await fixture.admin.updateUser(fixture.localteamMember.id, { verified: false });
@@ -346,6 +358,34 @@ export async function runAddUserFlow(runner: TestRunner, fixture: TestFixture, b
     const { localteamAdmin: owner, localteamMember: member, admin } = fixture;
     const outsider = await fixture.createMemberForTeam(hiddenLocalteamId, "outside");
     await admin.updateUser(outsider.id, { verified: true });
+    const roster = (viewer: DirectusClient, team = fixture.localteam.id) =>
+      viewer.request<{ id: string; leader: boolean; verified: boolean; status: string; email: string }[]>(
+        "GET",
+        `/localteam-roster-api/${team}`,
+      );
+    await rejects(roster(member.client), /403/);
+    await rejects(roster(owner.client, hiddenLocalteamId), /403/);
+    const rows = await roster(owner.client);
+    assertEqual(rows[0]?.id, owner.id, "The leader appears first");
+    assertEqual(rows[0]?.leader, true, "Label the current administrator");
+    assertEqual(
+      rows.find((row) => row.id === member.id)?.verified,
+      false,
+      "Show verification without filtering out active members",
+    );
+    assert(
+      rows.every((row) => row.status === "active" && row.id !== outsider.id),
+      "Only active teammates are visible",
+    );
+    deepStrictEqual(Object.keys(rows[0]!).sort(), [
+      "email",
+      "first_name",
+      "id",
+      "last_name",
+      "leader",
+      "status",
+      "verified",
+    ]);
     const contact = async (viewer: DirectusClient, id: string) => {
       const [user] = await viewer.readUsers({
         fields: ["id", "first_name", "last_name", "email"],
@@ -365,6 +405,10 @@ export async function runAddUserFlow(runner: TestRunner, fixture: TestFixture, b
     );
     await admin.updateUser(member.id, { verified: true });
     try {
+      assert(
+        (await roster(member.client)).some((row) => row.email === owner.email),
+        "Verification enables the roster",
+      );
       deepStrictEqual(await contact(member.client, owner.id), {
         id: owner.id,
         first_name: "Automated",
@@ -379,6 +423,7 @@ export async function runAddUserFlow(runner: TestRunner, fixture: TestFixture, b
       assertEqual(await contact(outsider.client, owner.id), undefined, "Other teams cannot see the administrator");
       await admin.updateUser(member.id, { verified: false });
       assertEqual(await contact(member.client, owner.id), undefined, "Revocation must take effect in the same session");
+      await rejects(roster(member.client), /403/);
     } finally {
       await admin.updateUser(member.id, { verified: false });
     }

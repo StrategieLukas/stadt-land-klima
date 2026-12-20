@@ -97,6 +97,7 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
       sector: "energy",
       status: "published",
       catalog_version: catalog.id,
+      choices_rating: "7",
       impact: 4,
       social_impact: 0,
       description_about: "Public regression measure description",
@@ -852,24 +853,6 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
           "The measure catalogue must open in card view",
         );
         const catalogueTitleSize = await page.locator("main h1").evaluate((title) => getComputedStyle(title).fontSize);
-        const practiceToggle = page.locator('button[aria-controls="rating-practice"]');
-        await practiceToggle.click();
-        await page.locator('button[aria-controls="rating-practice"][aria-expanded="true"]').waitFor();
-        const practice = page.getByTestId("practice");
-        const choices = practice.getByRole("radio");
-        await choices.last().check();
-        await practice.getByRole("button").click();
-        assertIncludes(
-          await practice.getByRole("status").innerText(),
-          "Bewilligtes Geld",
-          "Premature credit gets a hint",
-        );
-        await choices.nth(1).check();
-        await practice.getByRole("button").click();
-        await practice.getByRole("heading", { name: /Geschafft/ }).waitFor();
-        await practice.getByRole("button", { name: "Noch einmal üben" }).click();
-        assert(!(await choices.nth(1).isChecked()), "Replay clears practice answers");
-        await practiceToggle.click();
         await page.evaluate(() => {
           (window as unknown as Record<string, unknown>).publicNavigationMarker = true;
         });
@@ -877,6 +860,58 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
         await page.waitForURL((url) => url.searchParams.get("v") === slug);
         await page.getByText(firstTitle, { exact: true }).first().waitFor();
         await page.getByText(secondTitle, { exact: true }).first().waitFor();
+        // A clean development database need not contain the production v1.0
+        // catalogue. Supply its two stable identifiers on the disposable CMS
+        // entry, leaving the palette, metrics and criteria from the public API.
+        await page.route(
+          (url) => url.pathname === "/api/public/measures" && url.searchParams.get("v") === "v1.0",
+          async (route) => {
+            const catalogue = await json(`/api/public/measures?v=${slug}`);
+            const entry = catalogue.measures.find((row: { id: string }) => row.id === measure.id);
+            await route.fulfill({
+              json: {
+                catalogVersion: { ...catalogue.catalogVersion, name: "v1.0" },
+                measures: [{ ...entry, measure_id: "EN_03" }],
+              },
+            });
+          },
+          { times: 1 },
+        );
+        const practiceToggle = page.locator('button[aria-controls="rating-practice"]');
+        await practiceToggle.click();
+        await page.locator('button[aria-controls="rating-practice"][aria-expanded="true"]').waitFor();
+        const practice = page.getByTestId("practice");
+        await practice.getByRole("link", { name: `EN_03 · ${firstTitle} (v1.0)` }).waitFor();
+        await practice.locator("#section-criteria").getByText("First criterion").waitFor();
+        await practice.getByText("Public regression verification").waitFor();
+        await practice.locator("#section-feasibility figure").nth(3).waitFor();
+        const answer = (question: string, value: boolean) =>
+          practice
+            .locator(`[data-question="${question}"]`)
+            .getByRole("radio")
+            .nth(value ? 0 : 1);
+        const check = practice.getByRole("button", { name: "Antwort prüfen" });
+        await answer("own", true).check();
+        await check.click();
+        assertIncludes(
+          await practice.getByRole("status").innerText(),
+          "Wer organisiert",
+          "Premature credit gets a hint",
+        );
+        await answer("own", false).check();
+        await answer("promote", false).check();
+        await answer("link", true).check();
+        await check.click();
+        assertIncludes(await practice.getByRole("status").innerText(), "Kosten", "Missing subsidy gets a hint");
+        await answer("promote", true).check();
+        assert(await check.isDisabled(), "Changing an answer clears the previous path");
+        await answer("subsidy", true).check();
+        assertIncludes(await practice.getByRole("status").innerText(), "75 %", "Subsidised advice earns light green");
+        await check.click();
+        await practice.getByRole("heading", { name: /Geschafft/ }).waitFor();
+        await practice.getByRole("button", { name: "Noch einmal üben" }).click();
+        assert(!(await answer("own", false).isChecked()), "Replay clears practice answers");
+        await practiceToggle.click();
         await page
           .locator("button")
           .filter({ has: page.locator(energyIconSelector) })

@@ -1155,9 +1155,19 @@ test("catalogue PDF accepts only a catalogue ID and forwards no caller content o
   const calls: Row[] = [];
   let allowed = true;
   let output = "%PDF-fixture";
+  let upstream = 200;
+  let visible = true;
+  let available = true;
   const handler = load(
     "server/api/pdf/measure-catalog.post.ts",
     {
+      "~/server/utils/municipalityPageData": {
+        readPublicCatalogs: async () => {
+          assert.equal(upstream, 404);
+          if (!available) throw new Error("private-cms-detail");
+          return visible ? [{ id: catalogId }] : [];
+        },
+      },
       "#imports": {
         useRuntimeConfig: () => ({ directusServerUrl: "https://cms.example", directusFrontendServerToken: "secret" }),
       },
@@ -1171,7 +1181,8 @@ test("catalogue PDF accepts only a catalogue ID and forwards no caller content o
     {
       fetch: async (url: string, options: Row) => {
         calls.push({ url, options });
-        return new Response(output);
+        if (!upstream) throw new Error("private-network-detail");
+        return new Response(output, { status: upstream });
       },
     },
   ).default;
@@ -1189,6 +1200,14 @@ test("catalogue PDF accepts only a catalogue ID and forwards no caller content o
   allowed = false;
   await assert.rejects(handler({ body: { catalogId } }), { statusCode: 429 });
   assert.equal(calls.length, 2);
+  allowed = true;
+  for (upstream of [0, 401, 403, 404]) {
+    await assert.rejects(handler({ body: { catalogId } }), { statusCode: 502 });
+  }
+  visible = false;
+  await assert.rejects(handler({ body: { catalogId } }), { statusCode: 404, message: "Catalogue not found" });
+  available = false;
+  await assert.rejects(handler({ body: { catalogId } }), { statusCode: 503 });
 });
 
 test("PDF proxy accepts legacy redundant slug, rejects mismatches and never reflects upstream errors", async () => {

@@ -19,10 +19,16 @@ meta:
   readonly: true
   required: false
   searchable: true
-  sort: 13
+  sort: 14
   special:
     - o2m
-  translations: null
+  translations:
+    - language: de-DE
+      translation: Kommune
+    - language: en-GB
+      translation: Municipality
+    - language: it-IT
+      translation: Comune
   validation: null
   validation_message: null
   width: full
