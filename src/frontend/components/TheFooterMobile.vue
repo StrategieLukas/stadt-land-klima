@@ -47,36 +47,7 @@
     <div class="relative z-10 mb-8 w-full">
       <h3 class="mb-0.5 text-base font-bold">Newsletter</h3>
       <p class="mb-3 text-sm text-rating-4-very-light">{{ $t("newsletter.footer.description") }}</p>
-      <div v-if="newsletterState === 'success'" class="flex items-center gap-2 text-sm font-medium">
-        <svg class="h-4 w-4 shrink-0" fill="currentColor" viewBox="0 0 20 20">
-          <path
-            fill-rule="evenodd"
-            d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z"
-            clip-rule="evenodd"
-          />
-        </svg>
-        {{ newsletterAlreadySubscribed ? $t("newsletter.already_subscribed") : $t("newsletter.confirmation_sent") }}
-      </div>
-      <form v-else class="flex flex-col gap-2" @submit.prevent="subscribeNewsletter">
-        <input
-          v-model="footerEmail"
-          type="email"
-          required
-          autocomplete="email"
-          :aria-label="$t('newsletter.email.placeholder')"
-          :placeholder="$t('newsletter.email.placeholder')"
-          class="w-full min-w-0 rounded-md bg-white px-3 py-2 text-sm text-black placeholder-gray-600 focus:ring-2 focus:ring-white focus:outline-hidden"
-        />
-        <CanonicalButton
-          type="submit"
-          :label="newsletterState === 'subscribing' ? '\u2026' : $t('newsletter.subscribe')"
-          icon-slug="icon_newsletter_click"
-          color="green"
-          class="w-full shrink-0"
-          :disabled="newsletterState === 'subscribing'"
-        />
-      </form>
-      <p v-if="newsletterError" class="mt-1 text-xs text-red-300">{{ newsletterError }}</p>
+      <NewsletterSignupForm variant="mobile" />
     </div>
 
     <!-- Navigation Links: footer_columns -->
@@ -146,7 +117,6 @@
 <script setup lang="ts">
 import FooterCopyright from "~/components/FooterCopyright.vue";
 import WebsiteLogo from "~/components/WebsiteLogo.vue";
-import { newsletterErrorKey } from "~/shared/requestError";
 import type { PropType } from "vue";
 import type { NavigationItem } from "~/types/components/navigation";
 
@@ -170,33 +140,6 @@ const props = defineProps({
     default: () => [],
   },
 });
-
-// Newsletter signup state
-const footerEmail = ref("");
-const newsletterState = ref("idle");
-const newsletterAlreadySubscribed = ref(false);
-const newsletterError = ref("");
-
-async function subscribeNewsletter() {
-  if (newsletterState.value === "subscribing") return;
-  newsletterError.value = "";
-  if (!footerEmail.value.trim()) {
-    newsletterError.value = $t("newsletter.email.required");
-    return;
-  }
-  newsletterState.value = "subscribing";
-  try {
-    const result = await $fetch("/api/newsletter-subscribe", {
-      method: "POST",
-      body: { email: footerEmail.value.trim() },
-    });
-    newsletterAlreadySubscribed.value = result.alreadySubscribed;
-    newsletterState.value = "success";
-  } catch (err) {
-    newsletterState.value = "idle";
-    newsletterError.value = $t(newsletterErrorKey(err));
-  }
-}
 
 const footerColumnsData = computed(() =>
   Array.isArray(props.navItems) ? props.navItems.filter((col) => col && col.id && Array.isArray(col.links)) : [],

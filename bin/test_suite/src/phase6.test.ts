@@ -473,10 +473,34 @@ test("contact and registration reject malformed JSON, limits, invalid coordinate
     assert.equal(RegistrationRequestSchema.safeParse({ ...registration, ...extra }).success, false);
 });
 
+const signupVerification = { altcha: "proof", mathChallenge: { token: "signed", answer: "20" } };
+const newsletterProtection = {
+  "../utils/abuseProtection": { abuseProtection: () => ({ hmacKey: "test-key", devMode: false }) },
+  "../utils/verifyMathChallenge": {
+    verifyMathChallenge(token: string, answer: string, key: string, purpose: string, devMode: boolean) {
+      assert.deepEqual([key, purpose, devMode], ["test-key", "newsletter", false]);
+      return token === "signed" && answer === "20";
+    },
+  },
+  "../utils/verifyAltcha": {
+    async verifyAltcha(proof: string, key: string, options: Row) {
+      assert.equal(key, "test-key");
+      assert.deepEqual(plain(options), { purpose: "newsletter", devMode: false });
+      return proof === "proof";
+    },
+  },
+};
+
 test("newsletter and generic forms reject malformed list IDs, nested values and excessive field counts", () => {
-  assert.equal(NewsletterRequestSchema.safeParse({ email: "person@example.org", listIds: [1, 2] }).success, true);
+  assert.equal(
+    NewsletterRequestSchema.safeParse({ ...signupVerification, email: "person@example.org", listIds: [1, 2] }).success,
+    true,
+  );
   for (const listIds of [[1, "2"], [0], [], [Infinity], [1.2]])
-    assert.equal(NewsletterRequestSchema.safeParse({ email: "person@example.org", listIds }).success, false);
+    assert.equal(
+      NewsletterRequestSchema.safeParse({ ...signupVerification, email: "person@example.org", listIds }).success,
+      false,
+    );
   const form = {
     formUuid: "form-uuid",
     entityType: "pages",
@@ -992,42 +1016,82 @@ test("administrative proxies reject repeated queries and malformed upstream area
   }
 });
 
+test("newsletter rejects missing or invalid verification before list lookup or subscription", async () => {
+  const handler = load("server/api/newsletter-subscribe.post.ts", newsletterProtection, {
+    readRequestBody: async (event: Row) => event.body,
+    useRuntimeConfig: () => assert.fail("Unverified signup reached provider configuration"),
+    $fetch: async () => assert.fail("Unverified signup reached a service"),
+  }).default;
+  const email = "person@example.org";
+  for (const fields of [{}, { altcha: "proof" }, { mathChallenge: signupVerification.mathChallenge }]) {
+    await assert.rejects(handler({ body: { email, ...fields } }), { statusCode: 400 });
+  }
+  for (const fields of [
+    { altcha: "wrong" },
+    { mathChallenge: { token: "signed", answer: "0" } },
+    { mathChallenge: { token: "contact", answer: "20" } },
+  ]) {
+    await assert.rejects(handler({ body: { email, ...signupVerification, ...fields } }), { statusCode: 403 });
+  }
+});
+
 test("newsletter selection never permits client-requested private lists, including the configured default", async () => {
   let writes = 0;
-  const handler = load(
-    "server/api/newsletter-subscribe.post.ts",
-    {},
-    {
-      useRuntimeConfig: () => ({
-        listmonkEndpoint: "https://newsletter.example",
-        directusServerUrl: "https://cms.example/",
-        directusFrontendServerToken: "private-server",
-        listmonkApiUsername: "user",
-        listmonkApiToken: "secret",
-        listmonkListId: "2",
-      }),
-      readRequestBody: async (event: Row) => event.body,
-      $fetch: async (url: string) => {
-        if (url.endsWith("/api/lists"))
-          return {
-            data: {
-              results: [
-                { id: 1, uuid: "public-id", type: "public" },
-                { id: 2, uuid: "private-id", type: "private" },
-              ],
-            },
-          };
-        writes++;
-        return { success: true };
-      },
+  const handler = load("server/api/newsletter-subscribe.post.ts", newsletterProtection, {
+    useRuntimeConfig: () => ({
+      listmonkEndpoint: "https://newsletter.example",
+      directusServerUrl: "https://cms.example/",
+      directusFrontendServerToken: "private-server",
+      listmonkApiUsername: "user",
+      listmonkApiToken: "secret",
+      listmonkListId: "2",
+    }),
+    readRequestBody: async (event: Row) => event.body,
+    $fetch: async (url: string) => {
+      if (url.endsWith("/api/lists"))
+        return {
+          data: {
+            results: [
+              { id: 1, uuid: "public-id", type: "public" },
+              { id: 2, uuid: "private-id", type: "private" },
+            ],
+          },
+        };
+      writes++;
+      return { success: true };
     },
-  ).default;
+  }).default;
   for (const listIds of [[2], [1, 2], [3]])
-    await assert.rejects(handler({ body: { email: "person@example.org", listIds } }), { statusCode: 400 });
+    await assert.rejects(handler({ body: { ...signupVerification, email: "person@example.org", listIds } }), {
+      statusCode: 400,
+    });
   assert.equal(writes, 0);
-  assert.equal((await handler({ body: { email: "person@example.org", listIds: [1] } })).success, true);
-  assert.equal((await handler({ body: { email: "person@example.org" } })).success, true);
+  assert.equal(
+    (await handler({ body: { ...signupVerification, email: "person@example.org", listIds: [1] } })).success,
+    true,
+  );
+  assert.equal((await handler({ body: { ...signupVerification, email: "person@example.org" } })).success, true);
   assert.equal(writes, 2);
+});
+
+test("default signup without provider credentials can request only guarded simulation", async () => {
+  const requests: Row[] = [];
+  const handler = load("server/api/newsletter-subscribe.post.ts", newsletterProtection, {
+    useRuntimeConfig: () => ({
+      directusServerUrl: "https://cms.example",
+      directusFrontendServerToken: "private-server",
+    }),
+    readRequestBody: async (event: Row) => event.body,
+    $fetch: async (url: string, options: Row) => {
+      assert.equal(url, "https://cms.example/consent/newsletter/website");
+      requests.push(plain(options.body));
+      return { success: true };
+    },
+  }).default;
+  const email = "person@example.org";
+  await handler({ body: { ...signupVerification, email } });
+  await assert.rejects(handler({ body: { ...signupVerification, email, listIds: [2] } }), { statusCode: 503 });
+  assert.deepEqual(requests, [{ email, listUuids: [], useDefault: true }]);
 });
 
 test("newsletter normalizes provider URLs, validates acknowledgement and hides provider failures", async () => {
@@ -1035,40 +1099,36 @@ test("newsletter normalizes provider URLs, validates acknowledgement and hides p
   let defaultListId = "1";
   let rejectLookup = false;
   const requests: Row[] = [];
-  const handler = load(
-    "server/api/newsletter-subscribe.post.ts",
-    {},
-    {
-      useRuntimeConfig: () => ({
-        listmonkEndpoint: "https://newsletter.example/",
-        directusServerUrl: "https://cms.example/",
-        directusFrontendServerToken: "private-server",
-        listmonkApiUsername: "user",
-        listmonkApiToken: "secret",
-        listmonkListId: defaultListId,
-      }),
-      readRequestBody: async (event: Row) => event.body,
-      $fetch: async (url: string, options: Row) => {
-        if (rejectLookup) throw Object.assign(new Error("private-provider-detail"), { statusCode: 400 });
-        assert.ok(!url.includes("example//"));
-        assert.equal(options.redirect, "error");
-        if (url.endsWith("/api/lists")) {
-          assert.equal(options.timeout, 10_000);
-          assert.match(options.headers.Authorization, /^Basic /);
-          assert.equal(options.body, undefined);
-        } else {
-          assert.equal(url, "https://cms.example/consent/newsletter/website");
-          assert.equal(options.timeout, 45_000);
-          assert.equal(options.retry, 0);
-        }
-        if (url.endsWith("/api/lists")) return { data: { results: [{ id: 1, uuid: "public-id", type: "public" }] } };
-        requests.push(options);
-        if (response instanceof Error) throw response;
-        return response;
-      },
+  const handler = load("server/api/newsletter-subscribe.post.ts", newsletterProtection, {
+    useRuntimeConfig: () => ({
+      listmonkEndpoint: "https://newsletter.example/",
+      directusServerUrl: "https://cms.example/",
+      directusFrontendServerToken: "private-server",
+      listmonkApiUsername: "user",
+      listmonkApiToken: "secret",
+      listmonkListId: defaultListId,
+    }),
+    readRequestBody: async (event: Row) => event.body,
+    $fetch: async (url: string, options: Row) => {
+      if (rejectLookup) throw Object.assign(new Error("private-provider-detail"), { statusCode: 400 });
+      assert.ok(!url.includes("example//"));
+      assert.equal(options.redirect, "error");
+      if (url.endsWith("/api/lists")) {
+        assert.equal(options.timeout, 10_000);
+        assert.match(options.headers.Authorization, /^Basic /);
+        assert.equal(options.body, undefined);
+      } else {
+        assert.equal(url, "https://cms.example/consent/newsletter/website");
+        assert.equal(options.timeout, 45_000);
+        assert.equal(options.retry, 0);
+      }
+      if (url.endsWith("/api/lists")) return { data: { results: [{ id: 1, uuid: "public-id", type: "public" }] } };
+      requests.push(options);
+      if (response instanceof Error) throw response;
+      return response;
     },
-  ).default;
-  const event = { body: { email: "person@example.org" } };
+  }).default;
+  const event = { body: { ...signupVerification, email: "person@example.org" } };
   assert.equal((await handler(event)).success, true);
   assert.deepEqual(plain(requests[0]!.body), {
     email: "person@example.org",
@@ -1104,6 +1164,13 @@ test("newsletter normalizes provider URLs, validates acknowledgement and hides p
         newsletterErrorKey(error) === "newsletter.check_input",
     );
   }
+  for (const status of [403, 404, 503]) {
+    response = Object.assign(new Error("unavailable"), { status });
+    await assert.rejects(
+      handler(event),
+      (error: Row) => error.statusCode === 503 && newsletterErrorKey(error) === "newsletter.unavailable",
+    );
+  }
   rejectLookup = true;
   await assert.rejects(
     handler(event),
@@ -1124,9 +1191,19 @@ test("catalogue PDF accepts only a catalogue ID and forwards no caller content o
   const calls: Row[] = [];
   let allowed = true;
   let output = "%PDF-fixture";
+  let upstream = 200;
+  let visible = true;
+  let available = true;
   const handler = load(
     "server/api/pdf/measure-catalog.post.ts",
     {
+      "~/server/utils/municipalityPageData": {
+        readPublicCatalogs: async () => {
+          assert.equal(upstream, 404);
+          if (!available) throw new Error("private-cms-detail");
+          return visible ? [{ id: catalogId }] : [];
+        },
+      },
       "#imports": {
         useRuntimeConfig: () => ({ directusServerUrl: "https://cms.example", directusFrontendServerToken: "secret" }),
       },
@@ -1140,7 +1217,8 @@ test("catalogue PDF accepts only a catalogue ID and forwards no caller content o
     {
       fetch: async (url: string, options: Row) => {
         calls.push({ url, options });
-        return new Response(output);
+        if (!upstream) throw new Error("private-network-detail");
+        return new Response(output, { status: upstream });
       },
     },
   ).default;
@@ -1158,6 +1236,14 @@ test("catalogue PDF accepts only a catalogue ID and forwards no caller content o
   allowed = false;
   await assert.rejects(handler({ body: { catalogId } }), { statusCode: 429 });
   assert.equal(calls.length, 2);
+  allowed = true;
+  for (upstream of [0, 401, 403, 404]) {
+    await assert.rejects(handler({ body: { catalogId } }), { statusCode: 502 });
+  }
+  visible = false;
+  await assert.rejects(handler({ body: { catalogId } }), { statusCode: 404, message: "Catalogue not found" });
+  available = false;
+  await assert.rejects(handler({ body: { catalogId } }), { statusCode: 503 });
 });
 
 test("PDF proxy accepts legacy redundant slug, rejects mismatches and never reflects upstream errors", async () => {

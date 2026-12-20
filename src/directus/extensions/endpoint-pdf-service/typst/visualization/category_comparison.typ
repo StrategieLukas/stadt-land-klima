@@ -17,7 +17,9 @@
       text(size: 14pt, weight: "bold", [Platz #group.rank von #group.total]),
     )
     #v(3pt)
-    #category #if score.rank != none [· Gesamtplatz #score.rank über alle Größenklassen]
+    #strong(score.municipality.name) · #category #if score.rank != none [· Gesamtplatz #score.rank über alle Größenklassen]
+    #linebreak()
+    #text(size: 9pt, [Die Tabelle zeigt die Spitzengruppe und den Vergleich mit den nächsten Plätzen.])
     #v(4pt)
     #table(
       columns: (40pt, 1fr, 34%, 57pt),

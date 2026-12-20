@@ -12,9 +12,7 @@
 #let municipalityScore = json(sys.inputs.municipalityScore)
 #let rating_measures = json(sys.inputs.measures)
 
-// #let municipality = json("sample_data/municipality.json")
-// #let rating_measures = json("sample_data/sorted_measures.json")
-
+#set document(title: "Stadt.Land.Klima – Bewertung " + municipalityScore.municipality.name + " (" + municipalityScore.catalog_version.name + ")")
 
 #let unit = 0.75em;
 

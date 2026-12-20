@@ -66,6 +66,8 @@ const governance = load<typeof import("../../../src/directus/extensions/election
 );
 
 async function dispatchElectionMails(options: {
+  disabled?: unknown;
+  changeAfterFirst?: "answer" | "address" | "approval";
   published?: boolean;
   hiddenAgain?: boolean;
   publishAfter?: number;
@@ -86,6 +88,9 @@ async function dispatchElectionMails(options: {
     is_public: options.published ?? false,
     has_been_public: !!(options.published || options.hiddenAgain),
     already_sent_mails: options.kind === "thank_you" || options.kind === "reminder",
+    candidate_reminder_email_subject: "Erinnerung",
+    candidate_reminder_email_template:
+      '<!doctype html><html lang="de"><head><title>Erinnerung</title></head><body><p>{{personal_link}}</p></body></html>',
     candidate_thank_you_email_subject: "Vielen Dank",
     candidate_thank_you_email_template:
       '<!doctype html><html lang="de"><head><title>Danke</title></head><body><p>Vielen Dank!</p></body></html>',
@@ -105,15 +110,30 @@ async function dispatchElectionMails(options: {
       access_token: `private-token-${id}`,
     };
   });
+  let approvedDigest = "";
   const database = Object.assign(
     (table: string) => {
+      let id = 0;
       const query = {
         leftJoin: () => query,
-        where: () => query,
+        where: (filter: { id?: number }) => {
+          id = filter.id ?? 0;
+          return query;
+        },
         select: () => query,
         forShare: () => query,
-        first: async () => election,
-        orderBy: async () => (table === "questions" ? Array.from({ length: 7 }, (_, id) => ({ id })) : candidates),
+        first: async () =>
+          table === "candidate"
+            ? candidates[id - 1]
+            : table === "election_mail_approvals"
+              ? { approval_digest: approvedDigest }
+              : election,
+        orderBy: () =>
+          table === "election_mail_approvals"
+            ? query
+            : table === "questions"
+              ? Array.from({ length: 7 }, (_, id) => ({ id }))
+              : candidates,
       };
       return query;
     },
@@ -131,13 +151,15 @@ async function dispatchElectionMails(options: {
         blockRemainingDeliveries: async (_database: unknown, ids: string[]) => blocked.push(...ids),
         reserveDispatch: async (
           _database: unknown,
-          { recipients, test }: { recipients: Array<{ candidate: number }>; test: boolean },
-        ) =>
-          new Map(
+          { recipients, test, digest }: { recipients: Array<{ candidate: number }>; test: boolean; digest: string },
+        ) => {
+          approvedDigest = digest;
+          return new Map(
             (options.alreadyReserved ? [] : recipients.filter(({ candidate }) => test || candidate !== 41)).map(
               ({ candidate }) => [String(candidate), String(candidate)],
             ),
-          ),
+          );
+        },
         recordDispatchOutcome: async () => {},
       },
       "../../../shared/securityLogger.ts": {
@@ -152,7 +174,7 @@ async function dispatchElectionMails(options: {
       logger: {},
       accountability: { user: "test-operator" },
       getSchema: async () => ({}),
-      env: { FRONTEND_BASE_URL: "https://example.invalid" },
+      env: { FRONTEND_BASE_URL: "https://example.invalid", ELECTION_MAIL_DISABLED: options.disabled },
       services: {
         ItemsService: class {
           async readOne() {
@@ -164,11 +186,18 @@ async function dispatchElectionMails(options: {
         MailService: class {
           async send(message: (typeof messages)[number]) {
             messages.push(message);
+            if (messages.length === 1) {
+              if (options.changeAfterFirst === "answer") candidates[2]!.has_answered = true;
+              if (options.changeAfterFirst === "address")
+                candidates[2] = { ...candidates[2]!, email: "new@example.invalid" };
+              if (options.changeAfterFirst === "approval") election.is_approved = false;
+            }
             if (messages.length === options.publishAfter) election.is_public = election.has_been_public = true;
             const fail = message.to === reportAddress ? options.reportFails : options.candidateSendsFail;
             if (fail || message.to === "partei-40@example.invalid") {
               throw new Error("SMTP failure");
             }
+            return { accepted: true };
           }
         },
       },
@@ -176,6 +205,18 @@ async function dispatchElectionMails(options: {
   );
   return { messages, report: messages.find(({ to }) => to === reportAddress), diagnostics, result, blocked };
 }
+
+test("Wahlcheck respects parsed and string stop settings, rechecks pending recipients and stops on revoked approval", async () => {
+  for (const disabled of [true, "true", "invalid"])
+    await assert.rejects(dispatchElectionMails({ disabled }), /deaktiviert/);
+  for (const changeAfterFirst of ["answer", "address"] as const) {
+    const { messages, blocked } = await dispatchElectionMails({ kind: "reminder", changeAfterFirst, disabled: false });
+    assert.deepEqual(blocked, ["3"]);
+    assert.ok(messages.some((m) => m.to === "partei-4@example.invalid"));
+    assert.ok(!messages.some((m) => m.to === "partei-3@example.invalid"));
+  }
+  assert.equal((await dispatchElectionMails({ changeAfterFirst: "approval" })).result.sentCount, 1);
+});
 
 test("Wahlcheck only sends real responder thank-yous after publication, including after hiding again", async () => {
   for (const state of [{ published: true }, { hiddenAgain: true }]) {

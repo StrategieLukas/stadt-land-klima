@@ -463,6 +463,7 @@
         }}
       </p>
       <CanonicalButton
+        v-if="!shared"
         class="mt-6"
         :label="$t('generic.try_again')"
         icon-slug="mdi:restart"
@@ -584,12 +585,13 @@
         <CanonicalButton
           data-testid="wahlcheck-results-prev"
           class="flex-1 sm:flex-initial"
-          :label="$t('generic.back')"
+          :label="shared ? $t('elections.wahlcheck.results.personal') : $t('generic.back')"
           icon-slug="mdi:arrow-left"
           :color="isLocalzero ? 'yellow' : 'dark'"
           @click="$emit('prev')"
         />
         <CanonicalButton
+          v-if="!shared"
           data-testid="wahlcheck-results-restart"
           class="flex-1 sm:flex-initial"
           :label="$t('generic.restart')"
@@ -632,6 +634,7 @@ const { sectorLabel: labelForSector, sectorIcon } = useSectorPresentation();
 const { isLocalzero } = useWahlcheckTheme();
 
 const props = defineProps({
+  shared: Boolean,
   election: {
     type: Object as PropType<Election>,
     required: true,

@@ -91,8 +91,13 @@ export function directusRuntimeConfigProbe(root = "/directus") {
     const mode=getMailer()?.slkSendMode;
     if(mode!=='simulated' && !(mode==='live' && process.env.SLK_DEPLOYMENT_TARGET==='production'))
       throw Error('Missing or unsafe Directus mail guard');
+    if (process.env.SLK_DEPLOYMENT_TARGET==='production' &&
+        (process.env.SMTP_SEND_MODE==='live') !== (mode==='live'))
+      throw Error('Effective Directus mail mode differs from the requested production mode');
     console.log('Effective Directus mail mode: '+mode);
-    console.log('Effective Directus cache, TUS, WebSocket and MCP protections verified.');
+    // The configured mail transport can keep sockets or timers open. This
+    // standalone probe has finished once its final status line is flushed.
+    process.stdout.write('Effective Directus cache, TUS, WebSocket and MCP protections verified.\\n', () => process.exit(0));
   `;
 }
 

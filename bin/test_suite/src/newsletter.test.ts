@@ -119,7 +119,7 @@ test("website opt-in excludes existing memberships and prevents arbitrary privat
 test("simulated newsletter mail cannot contact a provider or carry an actionable consent link", async () => {
   let confirmations = 0;
   const sync = listmonk(
-    env,
+    {},
     {
       mailer: { slkSendMode: "simulated" },
       send: async (message) => {
@@ -132,7 +132,12 @@ test("simulated newsletter mail cannot contact a provider or carry an actionable
   await sync(email, "subscribe");
   await sync(email, "resend");
   await sync(email, { email, listUuids: [list.uuid], useDefault: true });
-  assert.equal(confirmations, 3);
+  const withoutProvider = { email, listUuids: [], useDefault: true };
+  await sync(email, withoutProvider);
+  assert.equal(confirmations, 4);
+  const live = provider();
+  await assert.rejects(live.sync(email, withoutProvider), { reason: "list_missing" });
+  assert.equal(live.calls.length, 0);
   assert.throws(() => listmonk(env, { mailer: {}, send: async () => null }), { reason: "transport" });
   const cancelled = listmonk(env, { mailer: { slkSendMode: "simulated" }, send: async () => null });
   await assert.rejects(cancelled(email, "subscribe"), { reason: "mail_cancelled" });

@@ -599,6 +599,7 @@ test("editorial preconditions produce 422/info while unexpected election failure
   const f = sink();
   let fail = false;
   let published = false;
+  const env = { ELECTION_MAIL_DISABLED: true };
   const query = {
     where: () => query,
     forUpdate: () => query,
@@ -626,6 +627,7 @@ test("editorial preconditions produce 422/info while unexpected election failure
     {
       getSchema: async () => ({}),
       services: { ItemsService, MailService: class {} },
+      env,
       database: { transaction: (run: (trx: unknown) => Promise<unknown>) => run(() => query) },
       logger: f.logger,
     },
@@ -641,6 +643,10 @@ test("editorial preconditions produce 422/info while unexpected election failure
       this.message = body.error;
     },
   };
+  await routes.get("/request-review")!({ body: { election_id: userB }, accountability: { user: userA } }, reply);
+  assert.equal(reply.code, 422);
+  assert.match(reply.message, /deaktiviert/);
+  env.ELECTION_MAIL_DISABLED = false;
   await routes.get("/request-review")!({ body: { election_id: userB }, accountability: { user: userA } }, reply);
   assert.equal(reply.code, 422);
   assert.equal(f.rows.at(-1)!.level, "info");

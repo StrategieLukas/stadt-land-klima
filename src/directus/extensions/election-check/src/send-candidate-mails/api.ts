@@ -7,7 +7,8 @@ import type { Knex } from "knex";
 import {
   blockRemainingDeliveries,
   checkMailPublication,
-  isLiveThankYou,
+  assertElectionMailEnabled,
+  handoffCandidate,
   type ElectionPublication,
   publicationMessage,
   sendBeforePublication,
@@ -29,7 +30,7 @@ interface HandlerContext {
   accountability: Accountability;
   services: Services;
   getSchema: GetSchema;
-  env: Record<string, string | undefined>;
+  env: ApiExtensionContext["env"];
   data: Record<string, unknown>;
   database: Knex;
 }
@@ -241,7 +242,7 @@ function getMailConfiguration(election: Election, mailType: CandidateMailType): 
   };
 }
 
-function isEligibleCandidate(candidate: Candidate, mailType: CandidateMailType): boolean {
+function isEligibleCandidate(candidate: Pick<Candidate, "has_answered">, mailType: CandidateMailType): boolean {
   if (mailType === "reminder") return candidate.has_answered !== true;
   if (mailType === "thank_you") return candidate.has_answered === true;
   return true;
@@ -542,8 +543,8 @@ export default {
     { logger, accountability, services, getSchema, env, database }: HandlerContext,
   ): Promise<SendResult> => {
     const actor = accountability?.user;
-    if (!actor || env.ELECTION_MAIL_DISABLED === "true")
-      throw new ActionValidationError("Der Wahlcheck-Mailversand ist deaktiviert.");
+    assertElectionMailEnabled(env.ELECTION_MAIL_DISABLED);
+    if (!actor) throw new ActionValidationError("Der Wahlcheck-Mailversand ist deaktiviert.");
     if (typeof test_mode !== "boolean" || !["invitation", "reminder", "thank_you"].includes(mail_type))
       throw new ActionValidationError("Unbekannte Versandart.");
     const schema = await getSchema();
@@ -743,11 +744,12 @@ export default {
       attachments.push(await loadInlineAttachment(customLogoId, CUSTOM_LOGO_CONTENT_ID, "wahlcheck-logo", assetsSvc));
     }
 
+    const digest = dispatchDigest({ ...snapshot, origin: frontendBaseUrl });
     const reservation = await reserveDispatch(database, {
       election: election_id,
       actor,
       kind: mail_type,
-      digest: dispatchDigest({ ...snapshot, origin: frontendBaseUrl }),
+      digest,
       test: test_mode,
       async prepare(trx, pending) {
         const candidateSvc = new ItemsService("candidate", { schema, accountability: sysAcc, knex: trx });
@@ -775,6 +777,7 @@ export default {
 
     const attempts: Array<{ name: string; accepted: boolean }> = [];
     let blockedFrom: number | undefined;
+    let blockReason = publicationMessage;
     for (const [index, candidate] of pending.entries()) {
       const recipient = test_mode ? ALWAYS_CC : normalizeEmail(candidate.email);
       if (!recipient) {
@@ -807,9 +810,28 @@ export default {
         });
       let accepted = false;
       try {
-        if (isLiveThankYou(mail_type, test_mode)) {
-          await send();
-        } else if (!(await sendBeforePublication(database, election_id, send))) {
+        const outcome = await handoffCandidate(
+          database,
+          {
+            election: election_id,
+            candidate: candidate.id,
+            kind: mail_type,
+            digest,
+            test: test_mode,
+          },
+          (row) =>
+            normalizeEmail(row.email) === recipient &&
+            row.access_token === candidate.access_token &&
+            isEligibleCandidate(row, mail_type),
+          send,
+        );
+        if (outcome === "changed") {
+          await blockRemainingDeliveries(database, [reservation.get(String(candidate.id))!]);
+          skipped.push(summarizeCandidate(candidate, "Empfangsadresse oder Teilnahmestatus hat sich geändert."));
+          continue;
+        }
+        if (outcome !== "accepted") {
+          if (outcome === "revoked") blockReason = "Die Versandfreigabe ist nicht mehr aktuell.";
           blockedFrom = index;
           break;
         }
@@ -851,7 +873,7 @@ export default {
         database,
         remaining.map(({ id }) => reservation.get(String(id))!),
       );
-      for (const blocked of remaining) skipped.push(summarizeCandidate(blocked, publicationMessage));
+      for (const blocked of remaining) skipped.push(summarizeCandidate(blocked, blockReason));
       extensionLog(logger, "warn", "directus.election.mail_batch_stopped", {
         resource: "elections",
         resourceId: election_id,

@@ -67,7 +67,11 @@ migrates the former role before retirement and installs succession on account de
 An account may have zero or one local team. Each team retains its full roster.
 [Membership migration](src/directus/cli/migrateLocalteamMemberships.ts) preserves
 the existing Directus junction and its mail preference. It enforces uniqueness
-on complete links and prevents a conflicting administrator designation. Shared
+on complete links and prevents a conflicting administrator designation. The [read-only Studio roster](src/directus/extensions/custom-slk-interfaces/src/localteam-roster/endpoint.ts)
+joins the current membership and verification checks in one query. Full
+administrators can review every linked account. Verified local viewers see
+active teammates. The new presentation field gives no general user or
+membership editing rights. Shared
 draft editing follows the author's current team. Publishing requires separate
 editorial permission.
 
@@ -324,6 +328,15 @@ rollback. Commands are in [the deployment runbook](DEPLOYMENT_CHECKLIST.md).
   profile. Third-party video is click-to-load.
 
 ## Pinned Directus and dependency security
+
+The [Studio map patch](podman/directus/security-patches/patch-studio.ts)
+checks the exact Directus 11.17.4 bundle before replacing the built-in
+subdomain template. Studio prepends that layer to any project basemaps.
+Use the [OpenStreetMap tile policy](https://operations.osmfoundation.org/policies/tiles/)
+URL, attribution and default browser caching. Only these tile requests set
+`strict-origin` and omit credentials. Keep the CMS document referrer policy
+and the website’s separate CARTO proxy unchanged. Recheck the upstream
+default and remove the patch when the supported Studio version complies.
 
 The pinned CMS image applies exact-source guards before startup. Unknown source
 digests/layouts fail the build. Keep authorization-before-side-effect checks,
@@ -1186,3 +1199,13 @@ fallback. No-store/private, Set-Cookie, unsupported Vary, member/search response
 and errors are excluded. Tile bytes and upstream cache restrictions are preserved.
 Publication/withdrawal/snapshot checks before 304 are required in the backend
 handoff. No dependencies or private credentials were added to browser state.
+
+Each Nuxt worker can share up to 512 explicitly public CARTO raster and SLZ
+overview/detail vector tiles (48 MiB total, 2 MiB per tile). The cache fills
+on demand after rate limiting. Up to 32 simultaneous tile loads can serve
+other requests for the identical URL, representation and upstream identity.
+Freshness follows upstream shared-cache lifetimes, capped at one day.
+`no-cache` and expired entries require a successful conditional request before
+reuse. A failed validation discards the old tile. Requests for ranges and
+client conditionals bypass the cache, as do private, cookie-setting, partial
+or unsupported responses. Snapshots and themes have separate keys.

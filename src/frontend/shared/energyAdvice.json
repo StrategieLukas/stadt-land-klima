@@ -1,0 +1,42 @@
+{
+  "measure": "EN_03",
+  "catalogue": "v1.0",
+  "version": 1,
+  "start": "own",
+  "questions": {
+    "own": {
+      "label": "criteria.en_03.own",
+      "yes": "green",
+      "no": "promote"
+    },
+    "promote": {
+      "label": "criteria.en_03.promote",
+      "yes": "subsidy",
+      "no": "link"
+    },
+    "subsidy": {
+      "label": "criteria.en_03.subsidy",
+      "yes": "lime",
+      "no": "link"
+    },
+    "link": {
+      "label": "criteria.en_03.link",
+      "yes": "orange",
+      "no": "red"
+    }
+  },
+  "outcomes": {
+    "green": {
+      "rating": "1"
+    },
+    "lime": {
+      "rating": "0.75"
+    },
+    "orange": {
+      "rating": "0.25"
+    },
+    "red": {
+      "rating": "0"
+    }
+  }
+}

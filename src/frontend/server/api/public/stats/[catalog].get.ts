@@ -86,6 +86,7 @@ export default defineEventHandler(async (event) => {
       filter: {
         catalog_version: { _eq: selectedCatalog.id },
         published: { _eq: true },
+        percentage_rated: { _gte: 100 },
         municipality: eligiblePublic,
       },
       fields: [...scoreFields, ...municipalityFields.map((field) => `municipality.${field}`)],

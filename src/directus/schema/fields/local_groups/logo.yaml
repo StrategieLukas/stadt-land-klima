@@ -4,27 +4,22 @@ type: uuid
 meta:
   collection: local_groups
   conditions: null
-  display: null
+  display: image
   display_options: null
   field: logo
   group: null
   hidden: false
-  interface: select-dropdown-m2o
-  note: null
+  interface: file-image
+  note: $t:local_groups.logo_note
   options:
-    enableCreate: false
-    enableSelect: true
-    template: '{{title}}'
-    filter:
-      folder:
-        name:
-          _eq: local_group_logos
+    folder: 64d8f39b-4561-48d3-9667-c2691c5ffaea
+    letterbox: true
   readonly: false
   required: false
   searchable: true
   sort: 4
   special:
-  - m2o
+  - file
   translations:
   - language: de-DE
     translation: Freigegebenes Logo

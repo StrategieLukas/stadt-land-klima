@@ -1,4 +1,4 @@
-import { checkMailPublication } from "../mail-governance.ts";
+import { assertElectionMailEnabled, checkMailPublication } from "../mail-governance.ts";
 import { ActionValidationError } from "../validationError.ts";
 import { extensionLog, extensionError } from "../../../shared/securityLogger.ts";
 import generateQuestions from "../generate-questions/api.js";
@@ -20,7 +20,7 @@ interface ActionContext {
   services: Services;
   getSchema: GetSchema;
   logger: Logger;
-  env: Record<string, string | undefined>;
+  env: ApiExtensionContext["env"];
 }
 
 interface ElectionForReview {
@@ -147,6 +147,7 @@ async function requestReview(
   electionId: string | number,
   ctx: ActionContext & { accountability: Accountability },
 ): Promise<RequestReviewResult> {
+  assertElectionMailEnabled(ctx.env.ELECTION_MAIL_DISABLED);
   return ctx.database.transaction(async (trx) => {
     const election = await trx("elections").where({ id: electionId }).forUpdate().first("is_public", "has_been_public");
     checkMailPublication(election, "review", false);

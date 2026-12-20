@@ -1,3 +1,4 @@
+import { practiceLevels, practicePath } from "../../../src/frontend/shared/ratingPractice.ts";
 import { readMeasureCatalog } from "../../../src/directus/extensions/endpoint-pdf-service/src/measureCatalog.ts";
 import {
   catalogFilename,
@@ -240,6 +241,26 @@ test("sector images require a square SVG without external or active content", ()
   assert.equal(isSquareSectorSvg(svg('viewBox="0 0 144 144" width="72" height="144"')), false);
   assert.equal(isSquareSectorSvg(svg('width="144" height="144"', '<image href="https://example.com/image"/>')), false);
   assert.equal(isSquareSectorSvg("not an SVG"), false);
+});
+
+test("EN_03 practice follows the structured v1.0 branches and uses its four ratings", () => {
+  assert.deepEqual(
+    practiceLevels.map(({ id }) => id),
+    [0, 1, 3, 4],
+  );
+  assert.deepEqual(practicePath({}), { steps: ["own"], rating: null });
+  assert.deepEqual(practicePath({ own: true, promote: true }), { steps: ["own"], rating: 4 });
+  assert.deepEqual(practicePath({ own: false, promote: true, subsidy: true }), {
+    steps: ["own", "promote", "subsidy"],
+    rating: 3,
+  });
+  for (const promote of [false, true]) {
+    const answers = { own: false, promote, subsidy: false };
+    const steps = promote ? ["own", "promote", "subsidy", "link"] : ["own", "promote", "link"];
+    assert.deepEqual(practicePath(answers), { steps, rating: null });
+    assert.deepEqual(practicePath({ ...answers, link: true }), { steps, rating: 1 });
+    assert.deepEqual(practicePath({ ...answers, link: false }), { steps, rating: 0 });
+  }
 });
 
 test("catalogue PDF uses published measures only, groups by catalogue order and omits assessment data", async () => {

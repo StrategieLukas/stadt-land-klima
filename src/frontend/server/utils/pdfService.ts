@@ -12,6 +12,7 @@ export async function proxyPdf(event: H3Event, path: string, body: Record<string
     throw createError({ statusCode: 500, statusMessage: "Server token not configured" });
   }
 
+  setResponseHeader(event, "Cache-Control", "private, no-store");
   const response = await fetch(`${directusUrl}/pdf-service/${path}`, {
     method: "POST",
     redirect: "error",
@@ -20,10 +21,15 @@ export async function proxyPdf(event: H3Event, path: string, body: Record<string
       Authorization: `Bearer ${token}`,
     },
     body: JSON.stringify(body),
+  }).catch(() => {
+    throw createError({ statusCode: 502, statusMessage: "PDF service unavailable" });
   });
 
   if (!response.ok) {
-    throw createError({ statusCode: response.status, statusMessage: "PDF generation failed" });
+    await response.body?.cancel();
+    // Authentication is between the servers. The visitor cannot fix a service credential.
+    const statusCode = [401, 403].includes(response.status) ? 502 : response.status;
+    throw createError({ statusCode, statusMessage: statusCode === 404 ? "PDF not found" : "PDF generation failed" });
   }
 
   const buffer = Buffer.from(await response.arrayBuffer());
@@ -34,7 +40,5 @@ export async function proxyPdf(event: H3Event, path: string, body: Record<string
   setResponseHeader(event, "Content-Type", "application/pdf");
   setResponseHeader(event, "Content-Disposition", pdfResponseDisposition(response.headers.get("Content-Disposition")));
   setResponseHeader(event, "Content-Length", buffer.length);
-  setResponseHeader(event, "Cache-Control", "private, no-store");
-
   return buffer;
 }

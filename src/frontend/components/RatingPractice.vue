@@ -1,46 +1,81 @@
 <template>
   <section class="mb-8 border border-(--slk-border) bg-(--slk-surface) p-4 sm:p-6" data-testid="practice">
-    <div class="mx-auto max-w-3xl">
+    <p v-if="pending" role="status">{{ $t("generic.loading") }}</p>
+    <p v-else-if="!measure" role="status">{{ $t("practice.unavailable") }}</p>
+    <div v-else class="mx-auto max-w-3xl wrap-anywhere">
       <span v-if="complete" class="slk-badge slk-badge--success inline-flex items-center gap-1">
         <Icon icon="mdi:medal-outline" :ariaHidden="true" class="h-5 w-5" />
         {{ $t("practice.badge") }}
       </span>
       <span v-else class="slk-badge slk-badge--info">{{ $t("practice.example") }}</span>
       <h2 ref="heading" tabindex="-1" class="mt-2 mb-3 scroll-mt-24 font-heading text-3xl font-bold text-green">
-        {{ $t(complete ? "practice.success" : "practice.title") }}
+        <template v-if="complete">{{ $t("practice.success") }}</template>
+        <NuxtLink
+          v-else
+          :to="`/measures/${measure.slug}?v=${practiceTree.catalogue}`"
+          class="underline underline-offset-4"
+          >{{ measure.measure_id }} · {{ measure.name }} ({{ practiceTree.catalogue }})</NuxtLink
+        >
       </h2>
       <template v-if="!complete">
         <p>{{ $t("practice.goal") }}</p>
+        <div class="practice-details">
+          <StaticMeasureDetails :measure="measure" hide-about />
+        </div>
+        <div v-if="measure.description_verification" class="border-t border-(--slk-border) pt-4">
+          <h3 class="font-bold">{{ $t("measure.description_verification_heading") }}</h3>
+          <div class="has-long-links prose" v-html="sanitizeHtml(measure.description_verification)" />
+        </div>
         <blockquote class="my-4 border-l-4 border-light-green bg-(--slk-surface-subdued) p-4">
           <p>{{ $t("practice.evidence") }}</p>
           <footer class="mt-2 text-sm text-(--slk-text-muted)">{{ $t("practice.source") }}</footer>
         </blockquote>
-        <fieldset>
-          <legend class="mb-3 font-bold">{{ $t("practice.question") }}</legend>
-          <div class="grid gap-2 sm:grid-cols-3">
+        <fieldset v-for="step in result.steps" :key="step" class="mb-4" :data-question="step">
+          <legend class="mb-2 font-bold">{{ $translateDynamic(practiceTree.questions[step].label) }}</legend>
+          <div class="flex flex-wrap gap-2">
             <label
-              v-for="level in levels"
-              :key="level.id"
-              class="flex cursor-pointer items-center gap-2 rounded-xs border border-(--slk-border) p-3 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-green has-checked:bg-(--slk-surface-subdued)"
+              v-for="option in [true, false]"
+              :key="String(option)"
+              class="flex cursor-pointer items-center gap-2 rounded-xs border border-(--slk-border) px-4 py-2 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-green has-checked:bg-(--slk-surface-subdued)"
             >
-              <input v-model="choice" type="radio" name="practice-level" :value="level.id" @change="hint = null" />
-              <img :src="ratingIcons[level.id]" class="w-5" alt="" />
-              <span>{{ $t(level.caption) }}</span>
+              <input
+                type="radio"
+                :name="`practice-${step}`"
+                :checked="answers[step] === option"
+                @change="answer(step, option)"
+              />
+              {{ $t(option ? "measure_rating.dialogue.yes" : "measure_rating.dialogue.no") }}
             </label>
           </div>
         </fieldset>
-        <p role="status" class="my-3 font-medium">{{ hint ? $t(hint) : "" }}</p>
+        <ul class="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <li
+            v-for="level in practiceLevels"
+            :key="level.id"
+            :aria-current="result.rating === level.id ? 'true' : undefined"
+            class="flex min-w-0 items-center gap-2 p-2 aria-current:bg-(--slk-surface-subdued) aria-current:font-bold aria-current:outline-2 aria-current:outline-green"
+          >
+            <img :src="ratingIcons[level.id]" class="w-5 shrink-0" alt="" />
+            <span
+              >{{ $t(level.label) }} <span class="block whitespace-nowrap">{{ level.id * 25 }} %</span></span
+            >
+          </li>
+        </ul>
+        <p role="status" class="my-3 font-medium">
+          <template v-if="hint">{{ $t(hint) }}</template>
+          <template v-else-if="selected">{{ $t(selected.label) }} · {{ selected.id * 25 }} %</template>
+        </p>
         <CanonicalButton
           :label="$t('practice.check')"
           color="dark-green"
           icon-slug="mdi:check"
-          :disabled="choice === null"
+          :disabled="result.rating === null"
           @click="check"
         />
       </template>
       <template v-else>
         <div class="my-4 flex items-center gap-4">
-          <img :src="ratingIcons[2]" class="w-8 shrink-0" alt="" />
+          <img :src="ratingIcons[3]" class="w-8 shrink-0" alt="" />
           <p>{{ $t("practice.explanation") }}</p>
         </div>
         <p class="mb-4">{{ $t("practice.transfer") }}</p>
@@ -67,21 +102,68 @@
 <script setup lang="ts">
 import { Icon } from "@iconify/vue";
 import ratingIcons from "~/shared/ratingIcons";
-const { $t } = useNuxtApp();
-const levels = [
-  { id: 0, caption: "practice.none" },
-  { id: 2, caption: "practice.half" },
-  { id: 4, caption: "practice.all" },
-] as const;
-const choice = ref<0 | 2 | 4 | null>(null);
+import {
+  practiceLevels,
+  practiceTree,
+  practicePalette,
+  practicePath,
+  type PracticeAnswers,
+  type PracticeQuestion,
+} from "~/shared/ratingPractice";
+import type { Measure } from "~/types/components/municipality";
+import { sanitizeHtml } from "~/utils/sanitizeHtml";
+
+type Catalogue = {
+  catalogVersion: { name: string };
+  measures: (Measure & { choices_rating?: string | null | undefined })[];
+};
+const props = defineProps<{ catalogue: Catalogue | null | undefined }>();
+const { $t, $translateDynamic } = useNuxtApp();
+const fetchContent = useContentFetch();
+const measure = shallowRef<Measure>();
+const pending = ref(true);
+onMounted(async () => {
+  // A different catalogue may reuse this code with different criteria.
+  try {
+    const data =
+      props.catalogue?.catalogVersion.name === practiceTree.catalogue
+        ? props.catalogue
+        : await fetchContent("/api/public/measures", { query: { v: practiceTree.catalogue } });
+    if (data.catalogVersion.name === practiceTree.catalogue) {
+      measure.value = data.measures.find(
+        (row) =>
+          row.measure_id === practiceTree.measure &&
+          row.choices_rating === practicePalette &&
+          row.description_evaluation_criteria,
+      );
+    }
+  } catch {
+    measure.value = undefined;
+  } finally {
+    pending.value = false;
+  }
+});
+
+const answers = ref<PracticeAnswers>({});
+const result = computed(() => practicePath(answers.value));
+const selected = computed(() => practiceLevels.find((level) => level.id === result.value.rating));
 const hint = ref<"practice.low" | "practice.high" | null>(null);
 const complete = ref(false);
 const heading = ref<HTMLElement>();
 
+function answer(step: PracticeQuestion, value: boolean) {
+  // A changed answer invalidates every subsequent decision, even on a shared branch.
+  const path = result.value.steps;
+  for (const later of path.slice(path.indexOf(step) + 1)) delete answers.value[later];
+  answers.value[step] = value;
+  hint.value = null;
+}
+
 async function check() {
-  if (choice.value === null) return;
-  if (choice.value !== 2) {
-    hint.value = choice.value === 0 ? "practice.low" : "practice.high";
+  const { rating } = result.value;
+  if (rating === null) return;
+  if (rating !== 3) {
+    hint.value = rating === 4 ? "practice.high" : "practice.low";
     return;
   }
   complete.value = true;
@@ -89,10 +171,18 @@ async function check() {
   heading.value?.focus();
 }
 async function reset() {
-  choice.value = null;
+  answers.value = {};
   hint.value = null;
   complete.value = false;
   await nextTick();
   heading.value?.focus();
 }
 </script>
+
+<style scoped>
+@media (max-width: 32rem) {
+  .practice-details :deep(#section-criteria figure) {
+    display: none;
+  }
+}
+</style>

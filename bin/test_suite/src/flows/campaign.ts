@@ -56,8 +56,20 @@ export async function assertCampaign(context: BrowserContext, origin: string, ad
     await expect(page.locator(".blokkli-block-form form p").filter({ hasText: "Datenschutzerklärung" })).toContainText(
       "Anfrage absenden",
     );
-    await page.locator('[data-layout="step"]').nth(2).scrollIntoViewIfNeeded();
-    await expect(page.locator(".campaign-stage")).toHaveAttribute("data-scene", "council");
+    const stage = page.locator(".campaign-stage");
+    const steps = page.locator('[data-layout="step"]');
+    for (const [index, scene] of ["check", "strategy", "council", "bike", "network"].entries()) {
+      const step = steps.nth(index);
+      await step.evaluate((el) => el.scrollIntoView({ block: "center", behavior: "instant" }));
+      await expect(stage).toHaveAttribute("data-scene", scene);
+      await expect(stage).toBeInViewport({ ratio: 0.95 });
+      const box = await step.boundingBox();
+      expect(box!.height).toBeLessThan(500);
+    }
+    await page.emulateMedia({ media: "print" });
+    await expect(stage).toBeHidden();
+    await expect(steps.last().locator(".chapter-art")).toBeVisible();
+    await page.emulateMedia({ media: "screen" });
     const towns = page.locator(".campaign-map select");
     const input = page.locator('[name="municipality"]');
     if (await towns.isEnabled()) {

@@ -23,11 +23,11 @@
               <div
                 class="flex h-10 w-10 items-center justify-center rounded-full font-bold transition-all duration-300"
                 :class="{
-                  'bg-ff-green text-white': currentStep >= index + 1,
-                  'bg-solid-gray-20 text-solid-gray-50': currentStep < index + 1,
+                  'bg-ff-green text-white': displayStep >= index + 1,
+                  'bg-solid-gray-20 text-solid-gray-50': displayStep < index + 1,
                 }"
               >
-                {{ currentStep > index + 1 ? "✓" : index + 1 }}
+                {{ displayStep > index + 1 ? "✓" : index + 1 }}
               </div>
               <span class="mt-1 text-xs font-medium whitespace-nowrap text-stats-dark">
                 {{ step.label }}
@@ -37,8 +37,8 @@
               v-if="index < steps.length - 1"
               class="mx-2 h-1 flex-1 rounded-full transition-all duration-300"
               :class="{
-                'bg-ff-green': currentStep > index + 1,
-                'bg-solid-gray-30': currentStep <= index + 1,
+                'bg-ff-green': displayStep > index + 1,
+                'bg-solid-gray-30': displayStep <= index + 1,
               }"
             ></div>
           </div>
@@ -101,7 +101,7 @@
       <Transition name="step-fade" mode="out-in" @before-leave="rememberFocus" @enter="restoreFocus">
         <!-- Step 1: Answer Questions -->
         <ElectionsWahlCheckQuestions
-          v-if="currentStep === 1 && electionData"
+          v-if="displayStep === 1 && electionData"
           :key="1"
           :questions="electionData.questions"
           :election="electionData.election"
@@ -116,7 +116,7 @@
 
         <!-- Step 2: Review Answers & Select Double Weight -->
         <ElectionsWahlCheckSummary
-          v-else-if="currentStep === 2 && electionData"
+          v-else-if="displayStep === 2 && electionData"
           :key="2"
           :questions="electionData.questions"
           :user-answers="userAnswers"
@@ -129,22 +129,23 @@
 
         <!-- Step 3: View Results -->
         <ElectionsWahlCheckResults
-          v-else-if="currentStep === 3 && electionData"
-          :key="3"
+          v-else-if="displayStep === 3 && electionData"
+          :key="sharedProfile ? shareVersion : 3"
           :election="electionData.election"
           :candidates="electionData.candidates"
           :questions="electionData.questions"
-          :user-answers="userAnswers"
-          :double-weighted-questions="doubleWeightedQuestions"
+          :shared="!!sharedProfile"
+          :user-answers="sharedProfile?.answers ?? userAnswers"
+          :double-weighted-questions="sharedWeights"
           :candidate-answers="electionData.answers"
           @restart="handleRestart"
-          @prev="handlePrev"
+          @prev="sharedProfile ? closeSharedResult() : handlePrev()"
         />
       </Transition>
     </div>
     <ElectionsWahlCheckFooter
       :date-created="electionData?.election.date_created"
-      :class="{ 'sm:hidden': currentStep === 1 && electionData }"
+      :class="{ 'sm:hidden': displayStep === 1 && electionData }"
     />
   </div>
 </template>
@@ -153,7 +154,7 @@
 import { clientDiagnostic, clientFailure } from "~/shared/securityLog";
 
 import type { WahlcheckCompletionRequest } from "~/shared/contracts/submissions";
-import { computed, ref, onMounted } from "vue";
+import { computed, ref, onMounted, onBeforeUnmount, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 
 import { routeSlug } from "~/shared/routeValues";
@@ -263,6 +264,19 @@ function loadFromSessionStorage() {
   }
 }
 
+// Visiting a link is read-only. Keep the wizard step and all personal
+// progress separate, even when session storage is disabled.
+const sharedProfile = ref<ReturnType<typeof checkedWahlcheckState>>(null);
+const displayStep = computed(() => (sharedProfile.value ? 3 : currentStep.value));
+const sharedWeights = computed(() =>
+  sharedProfile.value ? new Set(sharedProfile.value.doubleWeighted) : doubleWeightedQuestions.value,
+);
+const shareVersion = ref(3);
+function closeSharedResult() {
+  sharedProfile.value = null;
+  scrollToProgress();
+}
+
 // Read explicitly shared profiles locally and remove them from the address bar.
 function takeSharedResult(): string | null {
   const url = new URL(window.location.href);
@@ -284,12 +298,8 @@ function checkForSharedResults(encoded: string | null) {
       electionData.value?.questions.map((question) => question.id) ?? [],
     );
     if (!shared || !Object.keys(shared.answers).length) return;
-    userAnswers.value = shared.answers;
-    doubleWeightedQuestions.value = new Set(shared.doubleWeighted);
-    currentStep.value = 3;
-    initialQuestionIndex.value = 0;
-    skipped.value = [];
-    saveToSessionStorage();
+    sharedProfile.value = shared;
+    shareVersion.value++;
   } catch (error) {
     clientFailure("app.pages.elections.wahlcheck._municipalitySlug_.checkForSharedResults.failed", error);
   }
@@ -459,10 +469,26 @@ function toggleDoubleWeight(questionId: string) {
 }
 
 // Both the embedded and standalone pages remount the flow for each route path.
+function captureSharedResult() {
+  const encoded = takeSharedResult();
+  if (!encoded) return;
+  if (electionData.value) checkForSharedResults(encoded);
+  else sharedResult = encoded;
+}
 onMounted(() => {
-  sharedResult = takeSharedResult();
+  captureSharedResult();
+  window.addEventListener("hashchange", captureSharedResult);
   void loadElectionData();
 });
+onBeforeUnmount(() => {
+  window.removeEventListener("hashchange", captureSharedResult);
+});
+watch(
+  () => route.fullPath,
+  () => {
+    if (route.params.municipalitySlug === municipalitySlug) captureSharedResult();
+  },
+);
 
 const descriptor = computed(() => (electionData.value ?? initialElection.value)?.election.descriptor);
 usePageSeo({

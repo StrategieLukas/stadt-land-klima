@@ -39,12 +39,14 @@ export class NewsletterFailure extends Error {
   }
 }
 
-export const websiteSignup = z.strictObject({
-  email: z.email().max(254).toLowerCase(),
-  name: z.string().trim().max(255).optional(),
-  listUuids: z.array(z.uuid()).min(1).max(50),
-  useDefault: z.boolean(),
-});
+export const websiteSignup = z
+  .strictObject({
+    email: z.email().max(254).toLowerCase(),
+    name: z.string().trim().max(255).optional(),
+    listUuids: z.array(z.uuid()).max(50),
+    useDefault: z.boolean(),
+  })
+  .refine((value) => value.useDefault || value.listUuids.length > 0);
 
 type WebsiteSignup = z.infer<typeof websiteSignup>;
 
@@ -66,6 +68,15 @@ export function listmonk(env: Record<string, unknown>, mail: NewsletterMail, fet
     if (accepted == null) throw new NewsletterFailure("mail_cancelled", "application");
   }
 
+  // The simulation sink never needs provider credentials or a reusable link.
+  if (mode === "simulated") {
+    return async (email: string, action: NewsletterAction | "status" | WebsiteSignup): Promise<NewsletterStatus> => {
+      if (action === "status") return { state: "not_subscribed", canRequest: true };
+      if (action === "unsubscribe") throw new NewsletterFailure("simulated", "configuration");
+      await sendConfirmation(email);
+      return { state: "pending", canRequest: true, confirmationRequested: true };
+    };
+  }
   const { LISTMONK_ENDPOINT, LISTMONK_API_USERNAME, LISTMONK_API_TOKEN, LISTMONK_LIST_ID } = env;
   const listId = Number(LISTMONK_LIST_ID);
   const base =
@@ -190,13 +201,8 @@ export function listmonk(env: Record<string, unknown>, mail: NewsletterMail, fet
   }
 
   return async (email: string, action: NewsletterAction | "status" | WebsiteSignup): Promise<NewsletterStatus> => {
-    // No subscriber lookup, provider mutation or reusable consent link in a redirected message.
-    if (mode === "simulated") {
-      if (action === "status") return { state: "not_subscribed", canRequest: true };
-      if (action === "unsubscribe") throw new NewsletterFailure("simulated", "configuration");
-      await sendConfirmation(email);
-      return { state: "pending", canRequest: true, confirmationRequested: true };
-    }
+    if (typeof action === "object" && !action.listUuids.length)
+      throw new NewsletterFailure("list_missing", "configuration");
     const { id, status, subscriber } = await lookup(email, "lookup");
     if (action === "status") {
       // Check the configured list before offering signup. Keep withdrawal

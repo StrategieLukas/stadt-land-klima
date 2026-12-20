@@ -1,0 +1,3 @@
+language: de-DE
+key: errors.invalid_local_group_logo
+value: "Wähle ein PNG-, JPEG-, WebP- oder SVG-Bild aus local_group_logos oder lade hier ein Logo hoch."

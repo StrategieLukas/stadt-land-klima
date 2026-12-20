@@ -823,6 +823,10 @@ test("release build failures preserve the live application and only staging can 
   mkdirSync(join(repo, "bin/cli"), { recursive: true });
   for (const name of ["host-environment.ts", "release-reads.ts", "process.ts"])
     copyFileSync(new URL("../../cli/" + name, import.meta.url), join(repo, "bin/cli", name));
+  symlinkSync(
+    fileURLToPath(new URL("../../lib/podman-environment.ts", import.meta.url)),
+    join(repo, "bin/lib/podman-environment.ts"),
+  );
   copyFileSync(new URL("../../lib/podman-security.ts", import.meta.url), join(repo, "bin/lib/podman-security.ts"));
   copyFileSync(new URL("../../package.json", import.meta.url), join(repo, "bin/package.json"));
   symlinkSync(fileURLToPath(new URL("../../node_modules", import.meta.url)), join(repo, "bin/node_modules"), "dir");
@@ -960,7 +964,7 @@ esac
   assert.equal(incompatibleGuard.status, 38, incompatibleGuard.stderr);
   assert.match(
     readFileSync(calls, "utf8"),
-    /release-deadbeef:production compose run .*startupChecks\.ts[\s\S]*release-b477ac14:production compose run .*--eval/,
+    /release-deadbeef:production compose run .*startupChecks\.ts[\s\S]*migrateLocalteamMemberships\.ts --preflight[\s\S]*release-b477ac14:production compose run .*--eval/,
   );
   assert.doesNotMatch(readFileSync(calls, "utf8"), /stop|up -d|import-all/);
   assert.throws(() => readFileSync(join(state, "stage.ok")));

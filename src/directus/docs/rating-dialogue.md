@@ -16,12 +16,18 @@ The [v1.0 catalogue](https://staging.stadt-land-klima.de/measures?v=v1.0) review
 
 | Sector                                                                                                    | Guided measures                                                                                                   | Direct colour selection                                               |
 | --------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| [Energy](../extensions/custom-slk-interfaces/src/measure-infos/trees/energy.json)                         | EN_02, EN_03, EN_05, EN_06, EN_07, EN_09, EN_10, EN_11, EN_13                                                     | EN_01 ground-mounted solar capacity                                   |
+| [Energy](../extensions/custom-slk-interfaces/src/measure-infos/trees/energy.json)                         | EN_02, [EN_03](../../frontend/shared/energyAdvice.json), EN_05, EN_06, EN_07, EN_09, EN_10, EN_11, EN_13          | EN_01 ground-mounted solar capacity                                   |
 | [Buildings and heat](../extensions/custom-slk-interfaces/src/measure-infos/trees/buildings.json)          | GW_02, GW_03, GW_04, GW_05                                                                                        |                                                                       |
 | [Industry](../extensions/custom-slk-interfaces/src/measure-infos/trees/industry.json)                     | IWK_03, IWK_05, IWK_08, IWK_10, [IWK_11](../extensions/custom-slk-interfaces/src/measure-infos/packagingTax.json) |                                                                       |
 | [Administration](../extensions/custom-slk-interfaces/src/measure-infos/trees/administration.json)         | KV_02, KV_03, KV_07, KV_08, KV_09, KV_10, KV_11                                                                   |                                                                       |
 | [Agriculture and nutrition](../extensions/custom-slk-interfaces/src/measure-infos/trees/agriculture.json) | LNE_02, LNE_05, LNE_08                                                                                            |                                                                       |
 | [Transport](../extensions/custom-slk-interfaces/src/measure-infos/trees/transport.json)                   | VK_03, VK_04, VK_06, VK_08, VK_20                                                                                 | VK_01 charging, VK_05 public transport score, VK_16 cycle route ratio |
+
+The public practice exercise and the Studio dialogue read the same EN_03 JSON and
+use the same [evaluator and rating palettes](../../frontend/shared/assessmentTree.ts).
+Practice uses the published catalogue details and example evidence. Answers stay
+in the browser. When changing this tree, check the practice hints and example
+against the revised criteria.
 
 The four direct selections each classify a single statistic or ratio. EN_02 also checks off-site wind investments. EN_11 asks whether the EEG component must be excluded before comparing the adjusted share. Editors still verify the source data and perform these calculations.
 

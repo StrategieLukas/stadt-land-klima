@@ -33,6 +33,11 @@
       },
       {
         "type": "endpoint",
+        "name": "localteam-roster-api",
+        "source": "./src/localteam-roster/endpoint.ts"
+      },
+      {
+        "type": "endpoint",
         "name": "local-group-areas",
         "source": "./src/local-group-area-picker/endpoint.ts"
       },
@@ -70,6 +75,11 @@
         "type": "interface",
         "name": "localteam-mail-preferences",
         "source": "./src/localteam-mail-preferences/index.ts"
+      },
+      {
+        "type": "interface",
+        "name": "localteam-roster",
+        "source": "./src/localteam-roster/index.ts"
       },
       {
         "type": "interface",

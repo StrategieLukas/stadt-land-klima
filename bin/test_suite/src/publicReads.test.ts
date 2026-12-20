@@ -429,6 +429,8 @@ test("statistics accept dotted catalog names and retain map coordinates through 
     "../../../utils/publicItems": {
       readPublicItems: async (collection: string, query: Row) => {
         reads.push({ collection, query: plain(query) });
+        if (collection === "municipality_scores" && query.fields.length === 2)
+          return [{ municipality: "city", percentage_rated: 100 }];
         if (collection === "municipality_scores")
           return [
             {
@@ -459,6 +461,7 @@ test("statistics accept dotted catalog names and retain map coordinates through 
   assert.ok(scoreQuery.fields.includes("municipality.geolocation"));
   assert.equal(scoreQuery.filter.catalog_version._eq, "current-id");
   assert.equal(scoreQuery.filter.published._eq, true);
+  assert.equal(scoreQuery.filter.percentage_rated._gte, 100);
   assert.equal(scoreQuery.filter.municipality.status._eq, "published");
   assert.ok(!JSON.stringify(scoreQuery).includes("localteam_id."));
   assert.deepEqual(reads.find((read) => read.collection === "ratings_measures")!.query.filter.localteam_id._in, [
@@ -473,6 +476,13 @@ test("statistics accept dotted catalog names and retain map coordinates through 
   assert.deepEqual(plain(ranking.scores), plain(result.scores));
   assert.equal(ranking.assessedAt, "2026-05-01T10:00:00Z");
   assert.deepEqual(plain(ranking.ratings), []);
+  assert.equal(reads[0]!.query.filter.percentage_rated._gte, 100);
+  reads.length = 0;
+  await route.default({ params: { catalog: "v1.0" }, query: { view: "statistics" } });
+  const scores = reads.filter((r) => r.collection === "municipality_scores");
+  assert.equal(scores[0]!.query.filter.percentage_rated._gte, 100);
+  assert.deepEqual(scores[1]!.query.fields, ["municipality", "percentage_rated"]);
+  assert.equal(scores[1]!.query.filter.percentage_rated, undefined);
   await assert.rejects(() => route.default({ params: { catalog: "../private" } }), { statusCode: 400 });
   await assert.rejects(() => route.default({ params: { catalog: "missing" } }), { statusCode: 404 });
 });
@@ -602,6 +612,7 @@ test("locked municipality reads stop at structured facts even with an incomplete
     return [
       {
         id: "partial",
+        catalog_version: "current-id",
         published: true,
         percentage_rated: 99,
         score_total: 82,
@@ -625,6 +636,73 @@ test("locked municipality reads stop at structured facts even with an incomplete
   assert.deepEqual(plain(result.municipality), identity);
   assert.deepEqual(plain(result.directusData), {});
   assert.equal(transport.commands.length, 3);
+});
+
+test("current profiles prefer complete publications, then the newest older catalogue without changing previews", async () => {
+  const versions = [
+    { id: "first", name: "alpha", date_created: "2023-02-01" },
+    { id: "future", name: "next", date_created: "2026-02-01" },
+    { id: "current", name: "v1.0", date_created: "2025-02-01", isCurrentFrontend: true, isCurrentBackend: true },
+    { id: "old", name: "beta", date_created: "2024-02-01" },
+  ];
+  const score = (catalog_version: string, published = true, percentage_rated = 100) => ({
+    id: catalog_version + "-score",
+    catalog_version,
+    published,
+    percentage_rated,
+    score_total: 72,
+    score_max: 100,
+    score_points: 72,
+    rank: 2,
+    score_agriculture: 50,
+    score_buildings: 50,
+    score_energy: 50,
+    score_industry: 50,
+    score_management: 50,
+    score_transport: 50,
+  });
+  let rows = [score("first"), score("old"), score("current", true, 99)];
+  const transport = cms(({ collection, query }) => {
+    if (collection === "measure_catalog") {
+      assert.equal(query.filter.hidden._eq, false);
+      return versions;
+    }
+    if (collection === "municipalities") {
+      return [{ id: "city", name: "City", slug: "city", status: "published", localteam_id: { id: "team" } }];
+    }
+    if (collection === "municipality_scores") {
+      assert(query.fields.includes("catalog_version"));
+      return rows.filter((entry) => query.filter.catalog_version._in.includes(entry.catalog_version));
+    }
+    return [];
+  });
+  const { loadMunicipalityPageData } = load("server/utils/municipalityPageData.ts", {
+    ...transport.dependencies,
+    "./municipalityPreview": { verifyMunicipalityPreview: async () => true },
+  });
+  const read = (v?: string, token?: string) => loadMunicipalityPageData(transport.client, "city", v, token);
+  const page = await read();
+  assert.equal(page.selectedCatalogVersion.name, "beta");
+  assert.equal(page.directusData.municipalityScore.id, "old-score");
+  assert.equal(page.hasCurrentAssessment, false);
+  for (const { collection, query } of transport.commands) {
+    if (collection === "municipality_scores")
+      assert.deepEqual(query.filter.catalog_version._in, ["current", "old", "first"]);
+    if (collection === "measures") assert.equal(query.filter.catalog_version._eq, "old");
+    if (collection === "ratings_measures") assert.equal(query.filter.measure_id.catalog_version._eq, "old");
+    if (collection === "municipality_rating_updates") assert.equal(query.filter.score.id._eq, "old-score");
+  }
+  assert.equal((await read("v1.0")).selectedCatalogVersion.name, "beta");
+  await assert.rejects(read("v1.0", "preview"), { statusCode: 404 });
+  assert.deepEqual(transport.commands.at(-1)?.query.filter.catalog_version._in, ["current"]);
+  rows = [score("old", false), score("future")];
+  assert.deepEqual(plain((await read()).directusData), {});
+  rows = [score("first"), score("current")];
+  assert.equal((await read()).selectedCatalogVersion.name, "v1.0");
+  assert.deepEqual(plain((await read("beta")).directusData), {});
+  const historical = await read("alpha");
+  assert.equal(historical.hasCurrentAssessment, true);
+  assert.equal(historical.selectedCatalogVersion.name, "alpha");
 });
 
 test("municipality public query accepts content locale without widening preview or unknown query access", async () => {
@@ -684,6 +762,7 @@ test("area enrichment joins municipality scores, keeps catalog metadata and pref
   assert.equal(result.municipalities[0].scores[0].score_total, 75);
   const query = transport.commands.find((c) => c.collection === "municipality_scores")!.query;
   assert.deepEqual(query.filter.municipality, { _in: ["city"] });
+  assert.equal(query.filter.percentage_rated._gte, 100);
   assert.equal(query.filter.published._eq, true);
   assert.ok(!("localteam_id" in query.filter));
   await assert.rejects(() => route.default({ query: { ars: "invalid" } }), { statusCode: 400 });

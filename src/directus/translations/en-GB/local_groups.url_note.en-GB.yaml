@@ -1,0 +1,3 @@
+language: en-GB
+key: local_groups.url_note
+value: "Enter the group website. We add https:// to addresses like example.org."

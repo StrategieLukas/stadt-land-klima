@@ -53,14 +53,20 @@ const scene = ref("poster");
 let frame = 0;
 function updateScene() {
   frame = 0;
+  const stage = root.value?.querySelector<HTMLElement>(".campaign-stage");
+  if (!stage?.offsetHeight) return;
   const center = window.innerHeight / 2;
+  let nearest = Infinity;
+  let selected = "poster";
   for (const step of root.value?.querySelectorAll<HTMLElement>('[data-layout="step"]') ?? []) {
     const box = step.getBoundingClientRect();
-    if (box.top <= center && box.bottom >= center) {
-      scene.value = step.dataset.scene || "poster";
-      return;
+    const distance = Math.max(box.top - center, center - box.bottom, 0);
+    if (distance < nearest) {
+      nearest = distance;
+      selected = step.dataset.scene || "poster";
     }
   }
+  scene.value = selected;
 }
 function queueUpdate() {
   if (!frame) frame = requestAnimationFrame(updateScene);
@@ -98,8 +104,9 @@ onBeforeUnmount(() => {
 .campaign-stage {
   display: none;
 }
-@media (min-width: 64rem) and (prefers-reduced-motion: no-preference) {
+@media screen and (min-width: 64rem) and (min-height: 32rem) and (prefers-reduced-motion: no-preference) {
   .campaign-scroll {
+    --step-height: clamp(18rem, 42vh, 27rem);
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     gap: 5%;
@@ -108,19 +115,30 @@ onBeforeUnmount(() => {
     display: block;
     position: sticky;
     align-self: start;
-    top: max(8rem, 18vh);
+    top: max(7rem, calc(50vh - var(--step-height) / 2));
   }
   .campaign-stage :deep(svg) {
-    max-height: 68vh;
+    height: var(--step-height);
   }
   .campaign-scroll :deep([data-layout="step"]) {
-    min-height: 60vh;
+    min-height: var(--step-height);
+    padding-block: 2rem;
     display: flex;
     justify-content: center;
     flex-direction: column;
   }
   .campaign-scroll :deep([data-layout="step"] > .chapter-art:not(.custom-art)) {
     display: none;
+  }
+}
+@media print {
+  .campaign-scroll :deep([data-layout="step"]) {
+    display: grid;
+    grid-template-columns: 30% 1fr;
+    align-items: center;
+    gap: 1.5rem;
+    padding-block: 1rem;
+    break-inside: avoid;
   }
 }
 </style>

@@ -1,0 +1,3 @@
+language: it-IT
+key: errors.invalid_local_group_name
+value: "Inserisci un nome di massimo 255 caratteri."

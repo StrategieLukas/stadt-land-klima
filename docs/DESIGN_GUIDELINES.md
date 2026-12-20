@@ -200,7 +200,9 @@ Keep the standard SLK hero scale, shared gutters, heading-coloured CanonicalButt
 actions and the original campaign text. The campaign poster uses flat inks and
 offset dots around the real state outline. Keep the workshop text in document
 order. A sticky illustration follows the current step on wide screens, with
-inline artwork on narrow screens, in the editor and with reduced motion.
+inline artwork on narrow or short screens, in the editor, in print and with reduced motion.
+Keep the step and poster heights aligned on desktop. Bound the whitespace even
+on tall displays and let longer chapter text expand to its natural height.
 Keep unpublished nested blocks legible in the editor without multiplying opacity.
 Give each campaign block a distinct monochrome picker icon. For direct draft
 links, show signed-out editors the internal login and keep the requested URL.
@@ -269,9 +271,12 @@ Highlight the selected municipality, preserve tied ranks and mark any gaps
 between leaders and the closest higher and lower scores. Link the QR code
 to the selected catalogue. Keep the compact chart and table together on
 page two for the normal 37 measures. Repeat table headings on overflow
-pages so longer catalogues and names stay readable. A labelled checkbox below the progress bar on
-the detail card adds sector pages to the native PDF export. Leave it
-unchecked by default. Each populated sector starts on a new page in report
+pages so longer catalogues and names stay readable. Identify the selected
+municipality and catalogue in the document title and name the municipality
+again above the peer comparison. Place the PDF button and its labelled sector
+checkbox side by side below the progress bar. Let the label wrap and keep
+both controls clear of the mobile menu on focus. Leave the checkbox unchecked
+by default. Each populated sector starts on a new page in report
 order, with a score bar, a count, its share of the applicable measure
 weight and any available introduction. Pair tinted rows with icons and
 labels. Underline measure names that link to the original assessment.
@@ -283,6 +288,14 @@ artwork loaded as an image. External CSS masks require CORS headers that the
 production asset host does not provide. Incomplete
 assessments retain visible measures without a sector in a separately labeled
 accordion. See [the sector migration inventory](MEASURE_SECTOR_MIGRATION.md).
+
+## Newsletter signup
+
+Keep the email and button compact until signup begins. The footer, newsletter
+block and post-registration offer use the same local verification form.
+Show the contact form’s addition question and ALTCHA after interaction.
+Keep the address and list selection on retry, refresh consumed verification
+and keep the verification controls keyboard accessible in both themes.
 
 ## Measure catalogue and details
 
@@ -321,7 +334,9 @@ rating markers with text so changes remain understandable without colour.
 Show three entries initially and offer a disclosure for up to ten.
 
 The practice action in the measures header opens an inline example above the
-filters. Keep the exercise separate from real assessments. Use native radio
+filters. Show the real EN_03 v1.0 criteria and indicators alongside a clearly
+labelled fictional source. Follow the structured questions and pair rating
+icons with colour names and percentages. Keep the exercise separate from real assessments. Use native radio
 controls, visible focus, announced hints and a focusable completion heading.
 On project details, keep the existing return navigation and place the canonical
 similar and contrasting project links after the article. Omit a link when its
@@ -461,6 +476,11 @@ separate loading-error state.
   following them. Preserve plain text and crop notes. Omit the figure and credit
   together when the image is missing or fails. Keep the existing Markdown
   sanitization and interpret simple legacy line breaks as newlines.
+- When the current assessment is missing or incomplete, show the latest
+  fully published older assessment if available. Identify the older catalogue,
+  explain that its score and rank are historical and omit the current link.
+  For an explicit historical visit, offer a link to the current assessment
+  only when it is public and complete. Keep preview selection independent.
 - While an assessment is locked, keep the municipality hero, facts, public
   projects and navigation visible on phones and desktops. Use a static grey
   polar grid with a central lock and translated explanation. Keep the illustration
@@ -591,6 +611,10 @@ References: [diagram](../src/frontend/components/Organisation/FlowerDiagram.vue)
 
 ## Data explorer and visualization details
 
+- Show map export controls on touch screens and on keyboard focus. A failed
+  feature tile must leave a visible warning with a retry action and disable
+  image export. Keep the map usable when a separate data download fails and
+  offer to retry the download.
 - Keep `/data` visual panels full width within the shared gutter. From 1024px,
   use equal unboxed columns: chooser/histogram on the left, compact filters/search
   and map/legend on the right, with aligned edges. The complete information row
@@ -741,6 +765,9 @@ threshold bar share this direction; missing values retain their neutral state.
 - Keep the ordinary Wahlcheck result address free of answers. Copying the result
   link requires an explicit action and a disclosure that recipients can see the
   answers. Link-only social actions retain the general election link.
+  Display a shared result temporarily, including links opened in the same tab.
+  Clear the link contents from the address bar. Offer a return to the visitor’s
+  own step and keep their answers and weights intact.
 - Refresh restores the Wahlcheck stage, active question by ID, answers, skips
   and weights in the current tab. Restart clears that progress. Keep navigation
   state out of shared links and never count restoration as a new completion.

@@ -44,7 +44,7 @@
       </div>
     </header>
     <div id="rating-practice">
-      <RatingPractice v-if="practiceOpen" />
+      <RatingPractice v-if="practiceOpen" :key="currentCatalogVersion.id" :catalogue="measuresData" />
     </div>
 
     <!-- Filter + Sort bar -->

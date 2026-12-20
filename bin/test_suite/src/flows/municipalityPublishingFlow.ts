@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import { reloadPage, visitPage } from "../lib/browserPacing.js";
 import { MunicipalityPageSchema, StatisticsSchema } from "../../../../src/frontend/shared/contracts/municipality.ts";
 import { MunicipalityUpdatesSchema } from "../../../../src/frontend/shared/contracts/municipalityUpdates.js";
@@ -190,8 +191,37 @@ export async function runMunicipalityPublishingFlow(runner: TestRunner, fixture:
     const context = await newContext(browser);
     const page = await context.newPage();
     try {
+      // Exercise the real Studio bundle without sending automated traffic to OSM.
+      const tiles: { url: string; referer?: string | undefined; credentials: boolean }[] = [];
+      await page.route(/^https?:\/\/(?:[a-z]+\.)?tile\.openstreetmap\.org\//i, async (route) => {
+        const headers = await route.request().allHeaders();
+        tiles.push({
+          url: route.request().url(),
+          referer: headers.referer,
+          credentials: Boolean(headers.cookie || headers.authorization),
+        });
+        await route.fulfill({
+          path: fileURLToPath(
+            new URL("../../../../src/frontend/public/SLK-favicon/favicon-256x256.png", import.meta.url),
+          ),
+          headers: { "Access-Control-Allow-Origin": "*", "Cache-Control": "public, max-age=604800" },
+        });
+      });
       await loginDirectus(page, fixture.config.backendUrl, member.email, member.password);
       await gotoDirectusContent(page, fixture.config.backendUrl, "municipalities", fixture.municipality.id);
+      await runner.step("Studio map: canonical tile URL, origin-only referrer and visible attribution", async () => {
+        const credit = page.locator('.mapboxgl-map a[href="https://www.openstreetmap.org/copyright"]').first();
+        await credit.waitFor({ state: "visible", timeout: 20000 });
+        assert(tiles.length > 0, "Studio should request the visible map");
+        for (const tile of tiles) {
+          assert(
+            /^https:\/\/tile\.openstreetmap\.org\/\d+\/\d+\/\d+\.png$/.test(tile.url),
+            "Use the canonical tile host and path",
+          );
+          assertEqual(tile.referer, new URL(fixture.config.backendUrl).origin + "/", "Only send the Studio origin");
+          assert(!tile.credentials, "No credentials on tiles");
+        }
+      });
       const row = page
         .locator(".municipality-scores-publisher .scores-row")
         .filter({ hasText: `publishing-${fixture.config.runId}` })

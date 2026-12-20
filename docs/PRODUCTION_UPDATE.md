@@ -30,8 +30,20 @@ images for rollback. The older guard rejects reviewer access after import.
 Application rollback retains imported permissions.
 
 During staging of a production release the updater checks that the previous
-Directus image recognises reviewer reads and updates. It also checks the
-incoming image against the current database before downtime and checks the
+Directus image accepts the restricted reviewer reads and updates and rejects
+missing MFA, unfiltered reads and unrestricted updates. Guard-only releases
+must also recognise any reviewed personal grants retained after import. Keep
+the rollout separate from importing policy or role changes.
+
+Before downtime the incoming image checks localteam memberships and leaders
+together. Resolve reported conflicts with the data owner as described in
+[Multiple roles](MULTIPLE_ROLES.md). The importer repeats the check under
+lock. Verify the effective transport mode against the intended production
+setting. Production also requires [consent readiness](COMPLIANCE_IMPLEMENTATION.md)
+before downtime and after import. Staging may report pending consent after
+import. Repeat the readiness check after enabling the approved components
+and documents, then test contributor access and newsletter signup before
+sign-off. The updater checks the
 imported permissions again before starting the website. Rehearse import,
 cold restart and rollback on an isolated production-configured copy. Never
 disable the guard to get past a failed check.

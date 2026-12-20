@@ -22,13 +22,14 @@ test("runtime audit checks effective Directus flags and rejects an autoloaded do
     writeFileSync(join(api, "package.json"), '{"name":"@directus/api"}');
     writeFileSync(join(env, "index.js"), "exports.useEnv=()=>JSON.parse(process.env.CONFIG_FIXTURE)");
     const flags = { CACHE_ENABLED: false, TUS_ENABLED: false, WEBSOCKETS_ENABLED: false, MCP_ENABLED: false };
-    const invoke = (values: Record<string, unknown>) =>
+    const invoke = (values: Record<string, unknown>, target = "staging", requested = "simulated") =>
       spawnSync(process.execPath, ["--input-type=module", "-e", directusRuntimeConfigProbe(root)], {
         encoding: "utf8",
         env: {
           ...process.env,
           CACHE_ENABLED: "false",
-          SLK_DEPLOYMENT_TARGET: "staging",
+          SLK_DEPLOYMENT_TARGET: target,
+          SMTP_SEND_MODE: requested,
           CONFIG_FIXTURE: JSON.stringify({ ...values, SECRET: "private-canary" }),
         },
       });
@@ -38,6 +39,8 @@ test("runtime audit checks effective Directus flags and rejects an autoloaded do
     writeFileSync(mailer, "module.exports=()=>({slkSendMode:'live'})");
     assert.match(invoke(flags).stderr, /Missing or unsafe Directus mail guard/);
     writeFileSync(mailer, "module.exports=()=>({slkSendMode:'simulated'})");
+    assert.match(invoke(flags, "production", "live").stderr, /differs from the requested/);
+    assert.equal(invoke(flags, "production", "simulated").status, 0);
     const safe = invoke(flags);
     assert.equal(safe.status, 0);
     assert.match(safe.stdout, /Effective Directus mail mode: simulated/);

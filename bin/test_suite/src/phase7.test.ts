@@ -331,6 +331,7 @@ test("the actual MapLibre component validates its constructed style before creat
   ]) {
     const created: State[] = [];
     let workerUrl = "";
+    let failTile: ((event: State) => void) | undefined;
     const module = { exports: {} as State };
     const mapModule = {
       addProtocol() {},
@@ -344,7 +345,9 @@ test("the actual MapLibre component validates its constructed style before creat
         }
         addControl() {}
         once() {}
-        on() {}
+        on(name: string, handler: (event: State) => void) {
+          if (name === "error") failTile = handler;
+        }
         remove() {}
       },
       NavigationControl: class {},
@@ -509,6 +512,18 @@ test("the actual MapLibre component validates its constructed style before creat
       ]);
       // A vector map frames from publication-owned bounds and never fetches the fallback feature list.
       await exposed.fitToFeatureData();
+      exposed.mapReady.value = true;
+      exposed.loading.value = false;
+      assert.equal(exposed.canExport.value, true);
+      await exposed.downloadData();
+      assert.equal(exposed.downloadFailed.value, true);
+      assert.ok(failTile);
+      failTile({ error: new Error("Unavailable tile"), sourceId: "features" });
+      assert.equal(exposed.error.value, true);
+      assert.equal(exposed.canExport.value, false);
+      await exposed.renderMap();
+      assert.equal(exposed.error.value, false);
+      assert.equal(exposed.downloadFailed.value, false);
     }
     exposed.destroyMap();
   }
