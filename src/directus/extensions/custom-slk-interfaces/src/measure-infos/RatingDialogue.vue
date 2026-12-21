@@ -32,16 +32,41 @@
             {{ $t("measure_rating.dialogue.automatic") }} ·
             {{ step.automatic ?? $t("measure_rating.dialogue.missing") }}
           </span>
-          <div v-else class="options" role="radiogroup" :aria-labelledby="uid + step.id">
-            <label v-for="choice in [true, false]" :key="String(choice)">
+          <div v-else-if="'number' in step" class="numeric">
+            <input
+              type="text"
+              inputmode="decimal"
+              autocomplete="off"
+              :aria-labelledby="uid + step.id"
+              :aria-describedby="uid + step.id + '-hint'"
+              :aria-invalid="invalidNumber === step.id"
+              :value="numberInputs[step.id] ?? result.answers[step.id] ?? ''"
+              @input="enterNumber(step.id, ($event.target as HTMLInputElement).value)"
+            />
+            <small :id="uid + step.id + '-hint'" aria-live="polite">
+              <span v-if="invalidNumber === step.id" class="invalid">{{
+                $t("measure_rating.dialogue.invalid_number")
+              }}</span>
+              <span v-if="step.number.min !== undefined">≥ {{ step.number.min }}</span>
+              <span v-if="step.number.max !== undefined">≤ {{ step.number.max }}</span>
+            </small>
+          </div>
+          <div
+            v-else
+            class="options"
+            :class="{ categories: 'options' in step }"
+            role="radiogroup"
+            :aria-labelledby="uid + step.id"
+          >
+            <label v-for="choice in 'options' in step ? step.options : yesNo" :key="String(choice.value)">
               <input
                 type="radio"
                 :name="uid + step.id"
-                :value="choice"
-                :checked="result.answers[step.id] === choice"
-                @change="answer(step.id, choice)"
+                :value="choice.value"
+                :checked="result.answers[step.id] === choice.value"
+                @change="answer(step.id, choice.value)"
               />
-              <span>{{ $t(choice ? "measure_rating.dialogue.yes" : "measure_rating.dialogue.no") }}</span>
+              <span>{{ $t(choice.label) }}</span>
             </label>
           </div>
         </div>
@@ -164,7 +189,7 @@ import {
   type Fields,
   type Draft,
 } from "./assessmentDraft";
-import { choicesFor, colours, evaluate, type Answers, type Rating, type Tree } from "./decisionTree";
+import { choicesFor, colours, evaluate, parseNumberInput, type Answers, type Rating, type Tree } from "./decisionTree";
 
 const props = defineProps<{
   id: string;
@@ -196,9 +221,20 @@ const scope = {
 const base = form.value;
 const initial = unref(values).assessment_draft;
 const restored = readDraft(initial, scope, base);
+const yesNo = [
+  { value: true, label: "measure_rating.dialogue.yes" },
+  { value: false, label: "measure_rating.dialogue.no" },
+];
 const answers = ref<Answers>({});
 const result = computed(() => (props.tree ? evaluate(props.tree, answers.value, facts) : null));
-const hasAnswers = computed(() => Object.keys(answers.value).length > 0);
+// Keep decimal separators and unfinished input visible, but out of the draft.
+const numberInputs = ref<Record<string, string>>({});
+const invalidNumber = computed(() => {
+  const last = result.value?.path.at(-1);
+  if (last && numberInputs.value[last.id] && !Object.hasOwn(answers.value, last.id)) return last.id;
+  return undefined;
+});
+const hasAnswers = computed(() => Object.keys(answers.value).length > 0 || !!invalidNumber.value);
 const automaticOnly = computed(() => result.value?.path.every((step) => step.fact));
 const showPath = computed(() => form.value.applicable || !!result.value?.exclusion);
 const scale = computed(() => {
@@ -292,14 +328,25 @@ function leaveExclusion() {
 function setApplicable(value: boolean) {
   if (value) leaveExclusion();
   else set("applicable", false);
+  numberInputs.value = {};
   answers.value = {};
   set("rating", null);
   set("status", value ? "draft" : "published");
 }
-function answer(id: string, choice: boolean) {
+function enterNumber(id: string, text: string) {
+  numberInputs.value[id] = text;
+  answer(id, parseNumberInput(text));
+}
+function answer(id: string, choice: Answers[string] | undefined) {
   if (!props.tree) return;
   leaveExclusion();
-  const next = evaluate(props.tree, { ...answers.value, [id]: choice }, facts);
+  const input = { ...answers.value };
+  if (choice === undefined) delete input[id];
+  else input[id] = choice;
+  const next = evaluate(props.tree, input, facts);
+  for (const key of Object.keys(numberInputs.value)) {
+    if (!next.path.some((step) => step.id === key)) delete numberInputs.value[key];
+  }
   answers.value = next.answers;
   if (next.exclusion) applyExclusion();
   else if (next.rating !== null) setRating(next.rating);
@@ -311,6 +358,7 @@ function answer(id: string, choice: boolean) {
 }
 function reset() {
   leaveExclusion();
+  numberInputs.value = {};
   answers.value = {};
   setRating(null);
 }
@@ -335,9 +383,10 @@ function snapshot(): Draft {
 watch([form, answers], ([fields, steps], [before, previous]) => {
   if (!editable.value) return;
   if (steps === previous && sameFields(fields, before)) return;
+  const typing = steps !== previous && Object.keys(numberInputs.value).some((id) => steps[id] !== previous[id]);
   writer.queue(
     snapshot(),
-    steps !== previous || fields.rating !== before.rating || fields.applicable !== before.applicable,
+    !typing && (steps !== previous || fields.rating !== before.rating || fields.applicable !== before.applicable),
   );
 });
 // An automatic rule can prefill an empty record. A conflicting saved assessment
@@ -426,6 +475,7 @@ button:hover {
 }
 select,
 textarea,
+.numeric input,
 .options,
 .palette label {
   border: 1px solid var(--theme--border-color-accent);
@@ -452,6 +502,7 @@ select {
 button:focus-visible,
 summary:focus-visible,
 select:focus-visible,
+.numeric input:focus-visible,
 textarea:focus-visible,
 a:focus-visible,
 label:has(input:focus-visible) {
@@ -518,9 +569,39 @@ label:has(input:focus-visible) {
   box-shadow: inset 0 0 0 1px var(--theme--primary);
   font-weight: 600;
 }
-.options label:last-child input:checked + span {
+.options:not(.categories) label:last-child input:checked + span {
   background: var(--theme--background-accent);
   box-shadow: inset 0 0 0 1px var(--theme--foreground);
+}
+.categories {
+  grid-column: 2 / -1;
+  display: grid;
+}
+.categories span {
+  justify-items: start;
+  white-space: normal;
+  padding-block: 6px;
+}
+.numeric {
+  width: min(100%, 12rem);
+  min-width: 0;
+}
+.numeric input {
+  cursor: text;
+  width: 100%;
+}
+.numeric input[aria-invalid="true"] {
+  border-color: var(--theme--danger);
+}
+.numeric small {
+  display: flex;
+  gap: 4px 8px;
+  flex-wrap: wrap;
+  margin-top: 4px;
+}
+.invalid {
+  flex-basis: 100%;
+  color: var(--theme--danger);
 }
 .palette label {
   flex: 1 0 auto;
@@ -572,6 +653,7 @@ progress {
     align-items: baseline;
   }
   .automatic,
+  .numeric,
   .options {
     grid-column: 1/-1;
   }

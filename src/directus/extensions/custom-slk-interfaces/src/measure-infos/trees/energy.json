@@ -158,7 +158,7 @@
   {
     "measure": "EN_07",
     "catalogue": "v1.0",
-    "version": 1,
+    "version": 2,
     "start": "monitor",
     "questions": {
       "monitor": {
@@ -168,18 +168,25 @@
       },
       "share": {
         "label": "criteria.en_07.share",
-        "yes": "all",
-        "no": "third"
-      },
-      "all": {
-        "label": "criteria.en_07.all",
-        "yes": "green",
-        "no": "lime"
-      },
-      "third": {
-        "label": "criteria.en_07.third",
-        "yes": "orange",
-        "no": "review"
+        "number": {
+          "min": 0,
+          "max": 100,
+          "bands": [
+            {
+              "min": 100,
+              "next": "green"
+            },
+            {
+              "min": 70,
+              "next": "lime"
+            },
+            {
+              "min": 33,
+              "next": "orange"
+            }
+          ],
+          "otherwise": "review"
+        }
       }
     },
     "outcomes": {
@@ -204,23 +211,33 @@
   {
     "measure": "EN_09",
     "catalogue": "v1.0",
-    "version": 1,
-    "start": "gas",
+    "version": 2,
+    "start": "membership",
     "questions": {
-      "gas": {
-        "label": "criteria.en_09.gas",
-        "yes": "both",
-        "no": "renewables"
-      },
-      "both": {
-        "label": "criteria.en_09.both",
-        "yes": "orange",
-        "no": "red"
-      },
-      "renewables": {
-        "label": "criteria.en_09.renewables",
-        "yes": "green",
-        "no": "orange"
+      "membership": {
+        "label": "criteria.en_09.membership",
+        "options": [
+          {
+            "value": "gas",
+            "label": "criteria.en_09.gas",
+            "next": "red"
+          },
+          {
+            "value": "renewables",
+            "label": "criteria.en_09.renewables",
+            "next": "green"
+          },
+          {
+            "value": "both",
+            "label": "criteria.en_09.both",
+            "next": "orange"
+          },
+          {
+            "value": "neither",
+            "label": "criteria.en_09.neither",
+            "next": "orange"
+          }
+        ]
       }
     },
     "outcomes": {
