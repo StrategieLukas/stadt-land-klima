@@ -5,13 +5,15 @@ type AutomaticCheck = {
   visibleWhen?: AutomaticBranch | AutomaticBranch[];
   branchLabels?: Partial<Record<AutomaticBranch, string>>;
 } & ({ fact: "state"; equals: string } | { fact: "population"; below: number; equal: string });
-type Question = { label: string; yes: string; no: string; points?: number } & ({ fact?: undefined } | AutomaticCheck);
+type BinaryQuestion = { yes: string; no: string; points?: number } & ({ fact?: undefined } | AutomaticCheck);
+type Band = { min: number; next: string };
+type Question = { label: string } & (
+  | BinaryQuestion
+  | { fact?: never; points?: never; options: { value: string; label: string; next: string }[] }
+  | { fact?: never; points?: never; number: { min?: number; max?: number; bands?: Band[]; otherwise: string } }
+);
 type Exclusion = { reason: string; law?: string; url?: string };
-type Outcome =
-  | { rating: string }
-  | { review: string; allowManual?: boolean }
-  | Exclusion
-  | { bands: { min: number; next: string }[] };
+type Outcome = { rating: string } | { review: string; allowManual?: boolean } | Exclusion | { bands: Band[] };
 
 export type Tree = {
   measure: string;
@@ -63,7 +65,7 @@ const states = new Set([
   "Thüringen",
 ]);
 
-export type Answers = Record<string, boolean>;
+export type Answers = Record<string, boolean | string | number>;
 export type Step = Question & { id: string; automatic?: string | number | null; hidden?: boolean };
 
 function automaticStep(
@@ -88,6 +90,26 @@ function automaticStep(
     return { value: null, next: question.missing, branch: "missing" };
   if (count === question.below) return { value: count, next: question.equal, branch: "equal" };
   return decide(count, count < question.below);
+}
+
+// Only the editor parses text. Stored answers must already have the correct type.
+export function parseNumberInput(text: string) {
+  const decimal = text.trim().replace(",", ".");
+  if (!/^[+-]?(?:\d+|\d*\.\d+)$/.test(decimal)) return undefined;
+  const value = Number(decimal);
+  return Number.isFinite(value) ? value : undefined;
+}
+
+function destination(question: Question, answer: Answers[string]) {
+  if ("options" in question) return question.options.find((option) => option.value === answer)?.next;
+  if ("number" in question) {
+    const { min, max, bands, otherwise } = question.number;
+    if (typeof answer !== "number" || !Number.isFinite(answer)) return undefined;
+    if ((min !== undefined && answer < min) || (max !== undefined && answer > max)) return undefined;
+    return bands?.find((band) => answer >= band.min)?.next ?? otherwise;
+  }
+  if (typeof answer !== "boolean") return undefined;
+  return answer ? question.yes : question.no;
 }
 
 // Replay from the root on every edit. Only the reachable prefix belongs to this
@@ -121,10 +143,12 @@ export function evaluate(tree: Tree, input: Answers, facts: Facts) {
       }
       path.push({ ...question, id });
       const answer = input[id];
-      if (typeof answer !== "boolean") break;
+      if (answer === undefined) break;
+      const next = destination(question, answer);
+      if (next === undefined) break;
       answers[id] = answer;
-      if (answer) points += question.points ?? 0;
-      id = answer ? question.yes : question.no;
+      if (answer === true) points += question.points ?? 0;
+      id = next;
       continue;
     }
     const outcome = tree.outcomes[id];

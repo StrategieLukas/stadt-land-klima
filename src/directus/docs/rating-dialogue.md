@@ -6,7 +6,7 @@ Open an existing row in **Bewertungen**. The measure title, municipality, catalo
 
 The form autosaves a shared working copy to `ratings_measures.assessment_draft` through the signed-in editor's existing Directus item API. Wait for the saved indicator before closing the tab. A failed write offers a retry. The ordinary Directus Save action applies the assessment to the existing rating fields and can affect scores and public history. Leaving the form without applying the assessment keeps the autosaved draft.
 
-The JSON holds the record and measure identifiers, tree and version, state, population where relevant, configured choices, original and edited form values, reachable questions and boolean answers. It can contain unpublished text and internal notes. Keep the field out of public DTOs, read-only reviewer permissions, translation jobs and [assessment exports](ratings-measures-import-export.md).
+The JSON holds the record and measure identifiers, tree and version, state, population where relevant, configured choices, original and edited form values, reachable questions and their answers (booleans, category identifiers or numbers). It can contain unpublished text and internal notes. Keep the field out of public DTOs, read-only reviewer permissions, translation jobs and [assessment exports](ratings-measures-import-export.md).
 
 Reopening resumes a matching working copy. A changed record, state, configuration or independently edited assessment invalidates stale input. Writes are serialized within one editor. The pre-write check warns about a changed team draft, but simultaneous requests are not locked. Coordinate changes to the same rating between editors.
 
@@ -31,6 +31,14 @@ against the revised criteria.
 
 The four direct selections each classify a single statistic or ratio. EN_02 also checks off-site wind investments. EN_11 asks whether the EEG component must be excluded before comparing the adjusted share. Editors still verify the source data and perform these calculations.
 
+## Category and numeric answers
+
+For EN_09, select one of four membership combinations. Gas only gives red, renewables only gives dark green, and both or neither give orange.
+
+For EN_07, answer the monitoring question first. Without published monitoring the result is red. Otherwise enter the percentage of properties using qualifying green electricity. Enter just the number, with a decimal point or comma if needed. From 33% the result is orange, from 70% light green and at 100% dark green. A share below 33%, including zero, still requires manual review. Clearing the number or entering an invalid value leaves the question open. Only valid answers are autosaved.
+
+Both trees now use version 2. Finish any pending version 1 drafts for these two measures before rollout. Their boolean answers cannot resume under the new questions. Saved ratings are unaffected.
+
 ## Editorial decisions and exceptions
 
 - For overlapping levels, use the highest fully evidenced level. For example, GW_04 with a 5% rate but no published five-year plan meets light green. In EN_06, misleading climate claims take precedence over other gas marketing. In EN_09, membership in both associations explicitly scores orange.
@@ -42,7 +50,11 @@ The four direct selections each classify a single statistic or ratio. EN_02 also
 ## Maintaining the trees
 
 1. Add the measure to its sector JSON. Set `catalogue`, `measure`, `version` and the starting question ID in `start`. Add translated labels to the Directus YAML for German, English and Italian. Regenerate the shared translation keys.
-2. Each question defines a label and destinations for yes and no. Optional points count once for yes. An automatic state question tests `equals`. Population questions use `below` and a separate `equal` destination. Both specify a `missing` branch. The current municipality supplies these facts on every replay.
+2. Each question has a translated `label`. Choose one of the following formats.
+   - For a binary question, set `yes` and `no` destinations. Optional `points` count once for yes.
+   - For a single selection, set `options` to an array of at least two entries. Each needs a unique stable string `value`, a translated `label` and a `next` destination. See EN_09 in [energy.json](../extensions/custom-slk-interfaces/src/measure-infos/trees/energy.json).
+   - For numeric input, set `number` to an object with an `otherwise` destination. Optional `min` and `max` bounds are inclusive and independent. Omit both to allow any finite decimal. Optional `bands` contain descending `min` thresholds and `next` destinations. The first matching threshold wins. Values below all thresholds follow `otherwise`. State the unit in the question. See EN_07 in the same file.
+   - An automatic state question tests `equals`. Population questions use `below` and a separate `equal` destination. Both specify a `missing` branch alongside `yes` and `no`. The current municipality supplies these facts on every replay.
    - Automatic steps are visible by default. `visibleWhen` accepts a single branch or an array of branches. IWK_11 uses `"yes"`. IWK_10 and KV_08 use `["yes", "no", "equal"]` to skip the automatic row on `missing`. Review and exclusion messages still appear independently.
    - Use `branchLabels` to explain the applicable rule for each branch. The default `label` covers any branch without an override. The editor uses the actual branch even if multiple branches lead to the same destination.
    - The editor numbers visible questions consecutively. Autosave retains every evaluated step. For IWK_11, only Bavarian municipalities see the state check. Elsewhere the adoption question appears first. No tree version change is needed for display-only changes.

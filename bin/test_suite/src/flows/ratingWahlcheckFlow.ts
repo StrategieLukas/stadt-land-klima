@@ -1,3 +1,4 @@
+import { assertStructuredRatings } from "./structuredRatings.js";
 import { assertRatingDocuments } from "./ratingDocuments.js";
 import { rejects } from "node:assert/strict";
 import { reloadPage, visitPage } from "../lib/browserPacing.js";
@@ -1127,6 +1128,10 @@ export async function runRatingWahlcheckFlow(
     });
     assert(row, "The test must use a rating owned by this disposable team");
     await assertRatingDocuments(browser, fixture, row.id);
+  });
+
+  await runner.step("Ratings: category and numeric answers persist in private Studio drafts", async () => {
+    await assertStructuredRatings(browser, fixture);
   });
 
   await runner.step("Ratings: preview is token-protected and not part of the public ranking", async () => {

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { choicesFor, type Rating } from "./decisionTree";
+import { choicesFor, evaluate, treeFor, type Rating } from "./decisionTree";
 
 const fields = z.object({
   applicable: z.boolean(),
@@ -43,7 +43,7 @@ const draftSchema = z.object({
   base: fields,
   fields,
   path: z.array(z.string()),
-  answers: z.record(z.string(), z.boolean()),
+  answers: z.record(z.string(), z.union([z.boolean(), z.string(), z.number()])),
 });
 export type Draft = z.infer<typeof draftSchema>;
 export function sameFields(left: Fields, right: Fields) {
@@ -80,6 +80,14 @@ export function readDraft(value: unknown, scope: Draft["scope"], current: Fields
   )
     return null;
   if (draft.fields.rating !== null && !choicesFor(scope.choices).includes(draft.fields.rating)) return null;
+  // A malformed or unreachable answer must not restore its associated grade.
+  const count = Object.keys(draft.answers).length;
+  if (count) {
+    const tree = treeFor(scope.tree, scope.catalogue);
+    if (!tree || tree.version !== scope.treeVersion) return null;
+    const replay = evaluate(tree, draft.answers, scope);
+    if (Object.keys(replay.answers).length !== count) return null;
+  }
   return draft;
 }
 

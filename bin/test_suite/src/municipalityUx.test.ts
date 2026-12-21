@@ -1,6 +1,7 @@
 import {
   choicesFor,
   evaluate,
+  parseNumberInput,
   trees,
   treeFor,
   type Answers,
@@ -47,15 +48,15 @@ const frontend = createRequire(new URL("../../../src/frontend/package.json", imp
 const facts = { state: "Hessen", population: 12_000 };
 
 test("the v1.0 catalogue produces the expected colour for each written level", () => {
-  // One representative sequence of yes/no answers per level in the measure's
+  // One representative sequence of answers per level in the measure's
   // palette, from red to dark green. Automatic facts consume no user input.
-  const routes: Record<string, string[]> = {
+  const routes: Record<string, (string | Answers)[]> = {
     EN_02: ["NN", "YNN", "YNY", "YYN", "YYY"],
     EN_03: ["NNN", "NNY", "NYY", "Y"],
     EN_05: ["NN", "NY", "YYN", "YYY"],
     EN_06: ["YY", "YNNN", "YNNY", "N"],
-    EN_07: ["N", "YNY", "YYN", "YYY"],
-    EN_09: ["YN", "YY", "NY"],
+    EN_07: ["N", { monitor: true, share: 33 }, { monitor: true, share: 70 }, { monitor: true, share: 100 }],
+    EN_09: [{ membership: "gas" }, { membership: "both" }, { membership: "renewables" }],
     EN_10: ["N", "YN", "YYN", "YYY"],
     EN_11: ["NNN", "YYNY", "NYN", "NYYN", "YYYYY"],
     EN_13: ["NN", "NY", "YN", "YYN", "YYY"],
@@ -91,8 +92,8 @@ test("the v1.0 catalogue produces the expected colour for each written level", (
     const tree = treeFor(code, "v1.0")!;
     const expected = choicesFor(examples.length === 5 ? "4" : examples.length === 4 ? "7" : "6");
     for (const [index, example] of examples.entries()) {
-      const answers: Answers = {};
-      for (const yn of example) {
+      const answers: Answers = typeof example === "string" ? {} : example;
+      for (const yn of typeof example === "string" ? example : "") {
         const { visiblePath, rating, review, exclusion } = evaluate(tree, answers, facts);
         assert.ok(!rating && !review && !exclusion, code + " " + example);
         const step = visiblePath.at(-1)!;
@@ -129,7 +130,22 @@ test("every branch terminates, uses translated labels and only keeps reachable r
       if (result.rating || result.review || result.exclusion) return;
       const last = result.path.at(-1)!;
       assert.ok(!last.fact && !Object.hasOwn(answers, last.id));
-      for (const choice of [true, false]) visit({ ...answers, [last.id]: choice }, state, population);
+      let choices: Answers[string][] = [true, false];
+      if ("options" in last) {
+        choices = last.options.map(({ value, label }) => {
+          keys.add(label);
+          assert.ok(value.trim());
+          return value;
+        });
+        assert.ok(choices.length >= 2 && new Set(choices).size === choices.length);
+      } else if ("number" in last) {
+        const { min, max, bands = [] } = last.number;
+        const thresholds = bands.map((band) => band.min);
+        assert.ok(thresholds.every((n, i) => !i || n < thresholds[i - 1]));
+        choices = [min ?? (thresholds.at(-1) ?? max ?? 0) - 1, ...thresholds];
+        if (max !== undefined) choices.push(max);
+      }
+      for (const choice of choices) visit({ ...answers, [last.id]: choice }, state, population);
     };
     visit({}, "Hessen", 12_000);
     if (Object.values(tree.questions).some((q) => q.fact)) {
@@ -146,6 +162,60 @@ test("every branch terminates, uses translated labels and only keeps reachable r
       assert.equal(row.key, key);
       assert.ok(row.value.trim());
     }
+});
+
+test("membership categories route by stable value and reject other answer types", () => {
+  const tree = treeFor("EN_09", "v1.0")!;
+  assert.equal(evaluate(tree, { membership: "neither" }, facts).rating, "0.25");
+  for (const membership of ["", "other", "criteria.en_09.both", "constructor", true, 0]) {
+    const result = evaluate(tree, { membership }, facts);
+    assert.deepEqual(result.answers, {});
+    assert.equal(result.rating, null);
+  }
+});
+
+test("numeric answers accept local decimals, enforce inclusive bounds and keep review distinct from missing", () => {
+  assert.equal(parseNumberInput(" 69,95 "), 69.95);
+  assert.equal(parseNumberInput("-0.5"), -0.5);
+  assert.equal(parseNumberInput("0"), 0);
+  for (const text of ["", " ", "-", "3,", "3..5", "1,2.3", "1e2", "0x10", "NaN", "Infinity", "35%"])
+    assert.equal(parseNumberInput(text), undefined);
+  const tree = treeFor("EN_07", "v1.0")!;
+  const run = (share: Answers[string]) => evaluate(tree, { monitor: true, share }, facts);
+  for (const share of [0, 32.99]) {
+    assert.equal(run(share).allowManual, true);
+    assert.deepEqual(run(share).answers, { monitor: true, share });
+  }
+  assert.equal(run(69.99).rating, "0.25");
+  assert.equal(run(99.99).rating, "0.75");
+  for (const share of [-0.01, 100.01, NaN, Infinity, -Infinity, true, "70", ""]) {
+    const result = run(share);
+    assert.deepEqual(result.answers, { monitor: true });
+    assert.equal(result.rating, null);
+    assert.equal(result.review, null);
+    assert.equal(result.path.at(-1)?.id, "share");
+  }
+  assert.deepEqual(evaluate(tree, { monitor: false, share: 100 }, facts).answers, { monitor: false });
+});
+
+test("numeric questions support open bounds and further questions without contributing to the score", () => {
+  const tree = structuredClone(treeFor("EN_07", "v1.0")!);
+  const share = tree.questions.share;
+  assert.ok("number" in share);
+  const run = (value: number) => evaluate(tree, { monitor: true, share: value }, facts);
+  delete share.number.min;
+  assert.equal(run(-5).allowManual, true);
+  assert.equal(run(101).rating, null);
+  delete share.number.max;
+  share.number.otherwise = "more";
+  tree.questions.more = { label: "more", yes: "green", no: "red", points: 2 };
+  assert.equal(run(-5).path.at(-1)?.id, "more");
+  assert.equal(run(500).rating, "1");
+  share.number.min = 0;
+  assert.equal(run(-5).path.at(-1)?.id, "share");
+  const result = evaluate(tree, { monitor: true, share: 5, more: true }, facts);
+  assert.equal(result.points, 2);
+  assert.deepEqual(evaluate(tree, { ...result.answers, share: 80 }, facts).answers, { monitor: true, share: 80 });
 });
 
 test("automated steps check municipal facts, abstain on ambiguous cutoffs and ignore forged answers", () => {
@@ -369,6 +439,22 @@ test("rating drafts are bound to their record, configuration and saved assessmen
   assert.deepEqual(upgraded?.answers, {});
   assert.equal(readDraft(legacy, { ...scope, measure: "other" }, base), null);
   assert.equal(readDraft(draft, { ...scope, population: 30_000 }, base), null);
+});
+
+test("drafts round-trip numeric and category answers only when valid for the active tree", () => {
+  const base = assessment({});
+  for (const [tree, answers, invalid] of [
+    ["EN_07", { monitor: true, share: 0 }, { monitor: true, share: 101 }],
+    ["EN_07", { monitor: true, share: 70.5 }, { monitor: true, share: "70.5" }],
+    ["EN_09", { membership: "neither" }, { membership: "unknown" }],
+  ] as const) {
+    const currentScope = { ...scope, tree, treeVersion: 2 };
+    const draft: Draft = { version: 1, scope: currentScope, base, fields: base, answers, path: Object.keys(answers) };
+    assert.deepEqual(readDraft(JSON.parse(JSON.stringify(draft)), currentScope, base), draft);
+    assert.equal(readDraft({ ...draft, answers: invalid }, currentScope, base), null);
+    assert.equal(readDraft({ ...draft, answers: { ...answers, other: true } }, currentScope, base), null);
+    assert.equal(readDraft({ ...draft, scope: { ...currentScope, treeVersion: 1 } }, currentScope, base), null);
+  }
 });
 
 test("rating draft autosave serializes queued changes, keeps the newest text and retries failures", async () => {

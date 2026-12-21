@@ -12,6 +12,7 @@ export {
   choicesFor,
   colours,
   evaluate,
+  parseNumberInput,
   type Answers,
   type Facts,
   type Rating,
