@@ -704,7 +704,9 @@ const canExport = computed(() => mapReady.value && !loading.value && !error.valu
 const resolvedFeatureApiUrl = computed(() => {
   const original = props.element.maplibre_spec ?? props.element.maplibreSpec;
   const url = spec.value?.sources?.features?.data ?? original?.sources?.features?.data;
-  return typeof url === "string" ? resolveUrl(url) : "";
+  // Vector tiles use the original GeoJSON source for downloads and API links.
+  if (typeof url !== "string") return "";
+  return resolveUrl(props.ars ? appendAreaParam(url, props.ars) : url);
 });
 const exportTitle = computed(() => props.exportTitle || localizedLabel(props.element.title, "Karte"));
 const exportSubtitle = computed(() => props.exportSubtitle || props.exportCollectionName || "");

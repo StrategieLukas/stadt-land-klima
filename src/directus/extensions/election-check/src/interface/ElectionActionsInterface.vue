@@ -159,7 +159,7 @@
         <v-button
           v-if="!alreadySentThankYou"
           :loading="loadingThankYou"
-          :disabled="isAnyLoading || !alreadySent"
+          :disabled="isAnyLoading || (!alreadySent && remote.published !== true)"
           @click="handleSendThankYouMails"
         >
           <v-icon name="send" left />

@@ -399,11 +399,10 @@ is retired; reassess the integrity guard when upgrading the fixed upstream relea
 `audit:directus-image` retains raw findings. The reviewed gate additionally checks
 production controls, vendor regressions and the exact package/version/advisory
 list in `bin/test_suite/src/lib/imageAdvisoryReview.ts`. **The review expires
-2026-12-22.** Unknown findings/versions and expired reviews fail. Current
-dispositions cover disabled Directus response caching, validated unspecified-IP
-fetching, bounded own-property stream-json handling, absent JSONC code, the
-source-verified legacy glob ignore implementation and scoped esbuild/PM2
-reachability. The image retains the source-verified deepmerge backport.
+2026-12-28.** Unknown findings/versions and expired reviews fail. Current
+dispositions cover disabled Directus response caching, share-update checks,
+validated unspecified-IP fetching, bounded own-property stream-json handling,
+absent JSONC code and scoped esbuild/PM2 reachability. The image retains the source-verified deepmerge backport.
 
 The 2026-11-12 dependency refresh upgrades compatible direct/transitive packages,
 including upstream node-forge and the SDK's decode-uri-component override. Raw
@@ -898,6 +897,34 @@ that Knex resolves the replaced driver, constructs it and compiles SQL
 without a network connection. They also verify that the installed stream-json
 parser rejects comments and has no JSONC parser. The SQL Server check does
 not cover live connections.
+
+### Directus dependency fixes (2026-12-21)
+
+Keep Directus at 11.17.4. Replace its PapaParse 5.5.3 with 5.7.2
+([GHSA-2m3w-6mh6-8j3w](https://github.com/advisories/GHSA-2m3w-6mh6-8j3w))
+and move the mysql2 replacement from 3.24.6 to 3.27.0
+([GHSA-f763-mv98-7rv9](https://github.com/advisories/GHSA-f763-mv98-7rv9)).
+The offline image checks exercise quoted CSV parsing, Knex driver resolution
+and parameter binding. The supported database remains PostgreSQL. The CMS CLI
+uses parse5 8.1.1 to fix
+[GHSA-wp8c-jm64-5g84](https://github.com/advisories/GHSA-wp8c-jm64-5g84).
+These fixes require no additional advisory exceptions.
+
+The 21 December Linux/amd64 image scan reported eight version matches. The
+rebuilt image passed all 23 runtime checks and the effective configuration
+probe. The upstream fixes for the three Directus and three stream-json
+advisories in the [November review](#image-advisory-reassessment-2026-11-27)
+still require 12.x and 3.x respectively. Retain the share, address, cache,
+property and depth controls and the check for absent JSONC support. Compose
+runs the Directus CLI through Node. It starts neither PM2 monitoring nor an
+esbuild development server. The esbuild finding remains Windows-specific.
+Reassess these eight exact entries by 28 December 2026.
+
+Remove the obsolete glob 7.2.3 disposition. The current
+[glob advisory](https://github.com/advisories/GHSA-c6wh-w8c3-cv3g)
+covers versions from 14.0.0 up to, but excluding, 14.0.6. Both installed
+versions, 7.2.3 and 14.0.6, fall outside that range. Keep the legacy source
+verification in the image suite.
 
 ### Directus semver replacement (2026-12-16)
 

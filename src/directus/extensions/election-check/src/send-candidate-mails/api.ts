@@ -9,6 +9,7 @@ import {
   checkMailPublication,
   assertElectionMailEnabled,
   handoffCandidate,
+  isLiveThankYou,
   type ElectionPublication,
   publicationMessage,
   sendBeforePublication,
@@ -583,10 +584,20 @@ export default {
       );
     }
 
+    // Publication can permanently interrupt invitations before the batch flag
+    // is set. Only confirmed handoffs to the same candidate and address count.
+    let acceptedInvitations: Map<string, string> | undefined;
     if (mail_type !== "invitation" && !election.already_sent_mails) {
-      throw new ActionValidationError(
-        "Die Einladungs-E-Mails müssen versendet worden sein, bevor diese E-Mails versendet werden können.",
-      );
+      if (isLiveThankYou(mail_type, test_mode) && (election.is_public || election.has_been_public)) {
+        const accepted = await database("election_mail_deliveries")
+          .where({ election: election_id, mail_kind: "invitation", delivery_state: "accepted" })
+          .select("candidate", "recipient");
+        acceptedInvitations = new Map(accepted.map(({ candidate, recipient }) => [String(candidate), recipient]));
+      }
+      if (!acceptedInvitations?.size)
+        throw new ActionValidationError(
+          "Die Einladungs-E-Mails müssen versendet worden sein, bevor diese E-Mails versendet werden können.",
+        );
     }
 
     if (!test_mode && mail_type !== "invitation" && election[mailConfiguration.sentFlag]) {
@@ -687,7 +698,12 @@ export default {
       );
     }
 
-    const eligibleCandidates = candidates.filter((candidate) => isEligibleCandidate(candidate, mail_type));
+    const eligibleCandidates = candidates.filter(
+      (candidate) =>
+        isEligibleCandidate(candidate, mail_type) &&
+        (!acceptedInvitations ||
+          acceptedInvitations.get(String(candidate.id)) === normalizeEmail(candidate.email)?.toLowerCase()),
+    );
 
     if (eligibleCandidates.length === 0) {
       throw new ActionValidationError(mailConfiguration.emptyRecipientsMessage);

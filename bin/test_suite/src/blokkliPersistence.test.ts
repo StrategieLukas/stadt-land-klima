@@ -84,7 +84,7 @@ test(
       const heading = page.locator(".blokkli-block-heading");
       await expect(heading).toHaveText("Original regression heading", { timeout: 30_000 });
       const drafts = () =>
-        admin.readItems<{ id: number; owner: string; base_revision: string }>("edit_states", {
+        admin.readItems<{ id: number; owner: string; base_revision: string; draft_revision: string }>("edit_states", {
           filter: { entity_uuid: { _eq: entity.id } },
         });
       assert.deepEqual(await drafts(), []);
@@ -164,20 +164,36 @@ test(
         entityUuid: entity.id,
         entityBundle: "page",
         editStateId: saved.id,
+        draftRevision: saved.draft_revision,
         ownerName: "Old tab",
         baseRevision: saved.base_revision,
         blocks: [],
         mutations: [],
         currentIndex: -1,
       };
-      for (const action of ["save", "discard", "publish"]) {
-        await assert.rejects(
-          formerEditor.request("POST", "/blokkli-persistence/" + (action === "publish" ? "publish" : "draft"), {
-            body: { ...stale, action },
-          }),
-          /409/,
-        );
-      }
+      const rejectOldTab = async () => {
+        for (const action of ["save", "discard", "publish"]) {
+          await assert.rejects(
+            formerEditor.request("POST", "/blokkli-persistence/" + (action === "publish" ? "publish" : "draft"), {
+              body: { ...stale, action },
+            }),
+            /409/,
+          );
+        }
+      };
+      assert.ok(saved.draft_revision);
+      await rejectOldTab();
+      // The old tab still knows the row ID and published revision after A → B → A.
+      await formerEditor.request("POST", "/blokkli-persistence/draft", {
+        body: { ...stale, action: "claim", ownerName: "Previous Editor" },
+      });
+      const [reclaimed] = await drafts();
+      assert.equal(reclaimed?.owner, first.id);
+      assert.notEqual(reclaimed?.draft_revision, saved.draft_revision);
+      await rejectOldTab();
+      await reloadPage(page);
+      await claim.click({ timeout: 15000 });
+      await expect(claim).toHaveCount(0);
       await page
         .locator("vite-devtools-dock-embedded")
         .evaluateAll((elements) => elements.forEach((element) => element.remove()));

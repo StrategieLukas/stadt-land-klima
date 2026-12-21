@@ -266,8 +266,11 @@ rolls back before any transport attempt and allows a retry. A batch interrupted
 before handoff leaves the unsent recipients marked `blocked`. After reviewing the
 current approval and eligibility, start the batch again. The ledger excludes
 accepted, uncertain and outstanding reservations. The 150-recipient
-daily limits remain in force. After publication even a thank-you batch sends
-no internal report.
+daily limits remain in force. If publication interrupts invitations, leave the
+batch incomplete. After first publication, approved thank-yous can still reach
+respondents whose invitation ledger entry records an accepted handoff for that
+candidate and current address. Do not mark the batch complete to enable them.
+After publication even a thank-you batch sends no internal report.
 
 Monitor the sending mailbox and the mail provider for later mailer-daemon
 rejections and other bounces, including for entries the report marks accepted.

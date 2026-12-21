@@ -1,7 +1,7 @@
 /** Exact, dated dispositions. New advisories/versions never inherit an exception. */
 // Reassessed against current upstream advisories and rebuilt-image controls on
-// 2026-12-15. See PROJECT_DECISIONS.md for evidence and version constraints.
-export const IMAGE_REVIEW_EXPIRES = "2026-12-22";
+// 2026-12-21. See PROJECT_DECISIONS.md for evidence and version constraints.
+export const IMAGE_REVIEW_EXPIRES = "2026-12-28";
 export const IMAGE_ADVISORY_REVIEW = [
   {
     name: "directus",
@@ -56,12 +56,5 @@ export const IMAGE_ADVISORY_REVIEW = [
     id: "GHSA-x5gf-qvw8-r2rm",
     control:
       "Operator monitoring CLI regex; maintained start scripts run Directus directly, not PM2. No request-controlled regex reaches its CLI.",
-  },
-  {
-    name: "glob",
-    version: "7.2.3",
-    id: "GHSA-c6wh-w8c3-cv3g",
-    control:
-      "Exact-source v7 ignore implementation compiles patterns directly. The image regression verifies the source for both v7 entry points and their shared ignore code.",
   },
 ] as const;

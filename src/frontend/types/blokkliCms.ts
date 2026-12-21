@@ -12,6 +12,7 @@ export interface EditState {
   mutations: MutationItem[];
   draft_blocks: EditorBlock[] | null;
   base_revision: string;
+  draft_revision: string | null;
   date_updated: string | null;
 }
 export interface ReusableBlock {

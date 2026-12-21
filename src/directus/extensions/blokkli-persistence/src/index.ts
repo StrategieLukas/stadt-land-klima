@@ -1,5 +1,5 @@
 import { extensionLog } from "../../shared/securityLogger.ts";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { Request, Response, Router } from "express";
 import type { Accountability, ApiExtensionContext, SchemaOverview, AbstractService } from "@directus/types";
 
@@ -42,6 +42,7 @@ interface PublishBody {
   baseRevision?: unknown;
   blocks?: unknown;
   editStateId?: unknown;
+  draftRevision?: unknown;
   action?: unknown;
   ownerName?: unknown;
   entityBundle?: unknown;
@@ -232,12 +233,17 @@ async function lockDraft(trx: Database, scope: ReturnType<typeof parseScope>, bo
   const row = (await trx("edit_states")
     .where({ entity_type: scope.entityType, entity_uuid: scope.entityUuid })
     .forUpdate()
-    .first()) as { id: number; owner: string | null; draft_blocks: unknown; mutations: unknown } | undefined;
+    .first()) as
+    | { id: number; owner: string | null; draft_revision: string | null; draft_blocks: unknown; mutations: unknown }
+    | undefined;
   const empty =
     row?.draft_blocks == null && (row?.mutations == null || (Array.isArray(row.mutations) && !row.mutations.length));
   if (
     (row?.id ?? null) !== (body.editStateId ?? null) ||
-    (row && !empty && row.owner !== user && body.action !== "claim")
+    // A transfer deliberately reads the latest draft. All other writes must
+    // match that exact revision, even if ownership has since returned to A.
+    (body.action !== "claim" &&
+      ((row?.draft_revision ?? null) !== (body.draftRevision ?? null) || (row && !empty && row.owner !== user)))
   ) {
     throw new HttpError(409, "The editing state has changed. Reload before continuing.");
   }
@@ -315,7 +321,7 @@ export default {
             if (row) await drafts.deleteOne(row.id);
             return { id: null };
           }
-          const owner = { owner: user, owner_name: ownerName };
+          const owner = { owner: user, owner_name: ownerName, draft_revision: randomUUID() };
           if (action === "claim") {
             if (!row) throw new HttpError(409, "The draft no longer exists.");
             // Transfer the latest persisted draft, including its original revision.
@@ -347,7 +353,7 @@ export default {
                 entity_bundle: entityBundle,
                 ...data,
               });
-          return { id };
+          return { id, draft_revision: owner.draft_revision };
         });
         return res.json(result);
       } catch (error) {
@@ -381,7 +387,7 @@ export default {
           const draft = await lockDraft(
             trx,
             scope,
-            { editStateId: req.body.editStateId },
+            { editStateId: req.body.editStateId, draftRevision: req.body.draftRevision },
             req.accountability?.user ?? "",
           );
 

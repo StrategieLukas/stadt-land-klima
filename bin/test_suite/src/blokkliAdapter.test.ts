@@ -106,9 +106,11 @@ function createHarness(
           draft = undefined;
           return { id: null };
         }
-        if (input.action === "claim") return (draft = { ...draft, owner: "editor-id", owner_name: input.ownerName });
+        if (input.action === "claim")
+          return (draft = { ...draft, draft_revision: randomUUID(), owner: "editor-id", owner_name: input.ownerName });
         return (draft = {
           id: 1,
+          draft_revision: randomUUID(),
           owner: "editor-id",
           owner_name: input.ownerName,
           current_index: input.currentIndex,
@@ -576,7 +578,49 @@ test("explicit takeover restores the latest server draft, history and original r
   assert.equal(h.adapter.mapState(state).currentUserIsOwner, true);
   assert.equal(h.adapter.mapState(state).mutations.length, 1);
   assert.equal(state.blocks[0].props.text, "Latest");
+  const claimed = h.draft()?.draft_revision;
+  assert.ok(claimed);
   await h.adapter.publish();
   const request = h.requests.find((command) => command.path === "/blokkli-persistence/publish")!;
   assert.equal(JSON.parse(request.body!).baseRevision, "older-revision");
+  assert.equal(JSON.parse(request.body!).draftRevision, claimed);
+});
+
+test("a newer local timestamp cannot revive a previous ownership revision", async () => {
+  const draft = {
+    id: 7,
+    owner: "editor-id",
+    draft_revision: randomUUID(),
+    date_updated: "2026-01-01T00:00:00Z",
+    draft_blocks: [{ uuid: "heading", bundle: "heading", props: { text: "Transferred" } }],
+    mutations: [],
+    current_index: -1,
+  };
+  const h = createHarness({ draft });
+  h.storage.set(
+    "slk:blokkli-draft:pages:page-id",
+    JSON.stringify({
+      ownerId: "editor-id",
+      draftRevision: randomUUID(),
+      updatedAt: "2026-01-02T00:00:00Z",
+      blocks: [{ uuid: "heading", bundle: "heading", props: { text: "Stale" } }],
+    }),
+  );
+  const state = await h.adapter.loadState();
+  assert.equal(state.blocks[0].props.text, "Transferred");
+  await h.adapter.updateFieldValue({ uuid: "heading", fieldName: "text", fieldValue: "Edited" });
+  h.failPublish(409);
+  await h.adapter.publish();
+  const saved = h.draft()?.draft_revision;
+  assert.ok(saved && saved !== draft.draft_revision);
+  assert.equal(JSON.parse([...h.storage.values()][0]!).draftRevision, saved);
+  await h.adapter.revertAllChanges();
+  const writes = h.requests.filter((r) => r.path === "/blokkli-persistence/draft").map((r) => JSON.parse(r.body!));
+  assert.deepEqual(
+    writes.map(({ action, draftRevision }) => [action, draftRevision]),
+    [
+      ["save", draft.draft_revision],
+      ["discard", saved],
+    ],
+  );
 });

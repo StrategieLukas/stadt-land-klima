@@ -74,6 +74,7 @@ async function dispatchElectionMails(options: {
   kind?: "invitation" | "reminder" | "thank_you";
   testMode?: boolean;
   alreadyReserved?: boolean;
+  interruptedInvitations?: { candidate: string; recipient: string }[];
   candidateSendsFail?: boolean;
   reportFails?: boolean;
 }) {
@@ -88,7 +89,8 @@ async function dispatchElectionMails(options: {
     is_approved: true,
     is_public: options.published ?? false,
     has_been_public: !!(options.published || options.hiddenAgain),
-    already_sent_mails: options.kind === "thank_you" || options.kind === "reminder",
+    already_sent_mails:
+      !options.interruptedInvitations && (options.kind === "thank_you" || options.kind === "reminder"),
     candidate_reminder_email_subject: "Erinnerung",
     candidate_reminder_email_template:
       '<!doctype html><html lang="de"><head><title>Erinnerung</title></head><body><p>{{personal_link}}</p></body></html>',
@@ -118,10 +120,12 @@ async function dispatchElectionMails(options: {
       const query = {
         leftJoin: () => query,
         where: (filter: { id?: number }) => {
+          if (table === "election_mail_deliveries")
+            assert.deepEqual({ ...filter }, { election: 1, mail_kind: "invitation", delivery_state: "accepted" });
           id = filter.id ?? 0;
           return query;
         },
-        select: () => query,
+        select: () => (table === "election_mail_deliveries" ? options.interruptedInvitations : query),
         forShare: () => query,
         first: async () =>
           table === "candidate"
@@ -250,7 +254,7 @@ test("Wahlcheck only sends real responder thank-yous after publication, includin
 });
 
 test("Wahlcheck stops an invitation batch between recipients and omits the internal report", async () => {
-  const { messages, result, blocked, diagnostics } = await dispatchElectionMails({ publishAfter: 1 });
+  const { messages, result, blocked, diagnostics, completed } = await dispatchElectionMails({ publishAfter: 1 });
   assert.deepEqual(
     messages.map(({ to }) => to),
     ["partei-1@example.invalid"],
@@ -262,6 +266,28 @@ test("Wahlcheck stops an invitation batch between recipients and omits the inter
     Array.from({ length: 39 }, (_, i) => String(i + 2)),
   );
   assert.ok(diagnostics.includes("directus.election.mail_batch_stopped"));
+  assert.deepEqual(completed, []);
+  const interruptedInvitations = [{ candidate: "1", recipient: messages[0]!.to }];
+  for (const state of [{ published: true }, { hiddenAgain: true }]) {
+    const input = { ...state, kind: "thank_you" as const, interruptedInvitations };
+    const thanks = await dispatchElectionMails(input);
+    assert.deepEqual(
+      thanks.messages.map(({ to }) => to),
+      [messages[0]!.to],
+    );
+    assert.deepEqual(thanks.completed, ["already_sent_thank_you_mails"]);
+    assert.equal((await dispatchElectionMails({ ...input, alreadyReserved: true })).messages.length, 0);
+    await assert.rejects(dispatchElectionMails({ ...input, interruptedInvitations: [] }), /Einladungs/);
+    await assert.rejects(
+      dispatchElectionMails({
+        ...input,
+        interruptedInvitations: [{ candidate: "1", recipient: "old@example.invalid" }],
+      }),
+      /keine/,
+    );
+  }
+  await assert.rejects(dispatchElectionMails({ kind: "reminder", interruptedInvitations }), /Einladungs/);
+  await assert.rejects(dispatchElectionMails({ kind: "thank_you", interruptedInvitations }), /Einladungs/);
 });
 
 test("Wahlcheck reports all 40 attempted deliveries once without sharing addresses or access links", async () => {
