@@ -311,9 +311,6 @@ const remote = ref({
 // Session-level optimistic flags — set immediately on success so the UI
 // reflects the change without waiting for the next fetchStatus call.
 const sessionGenerated = ref(false);
-const sessionSent = ref(false);
-const sessionSentReminder = ref(false);
-const sessionSentThankYou = ref(false);
 const sessionReviewRequested = ref(false);
 
 // ---------------------------------------------------------------------------
@@ -324,14 +321,14 @@ const alreadyGenerated = computed(
   () => sessionGenerated.value || remote.value.alreadyGenerated || !!props.values?.already_generated_questions,
 );
 
-const alreadySent = computed(() => sessionSent.value || remote.value.alreadySent || !!props.values?.already_sent_mails);
+const alreadySent = computed(() => remote.value.alreadySent || !!props.values?.already_sent_mails);
 
 const alreadySentReminder = computed(
-  () => sessionSentReminder.value || remote.value.alreadySentReminder || !!props.values?.already_sent_reminder_mails,
+  () => remote.value.alreadySentReminder || !!props.values?.already_sent_reminder_mails,
 );
 
 const alreadySentThankYou = computed(
-  () => sessionSentThankYou.value || remote.value.alreadySentThankYou || !!props.values?.already_sent_thank_you_mails,
+  () => remote.value.alreadySentThankYou || !!props.values?.already_sent_thank_you_mails,
 );
 
 const reviewRequested = computed(
@@ -385,6 +382,7 @@ interface MailCandidateSummary {
 interface MailSendResult extends Record<string, unknown> {
   success?: boolean;
   testMode?: boolean;
+  interrupted?: boolean;
   sentCount?: number;
   failedCount?: number;
   skippedCount?: number;
@@ -558,9 +556,6 @@ async function handleSendMails() {
     endpoint: "send-mails",
     confirmation: `E-Mails wirklich an alle ${participantPlural.value} mit hinterlegter E-Mail-Adresse versenden? ${participantPlural.value} ohne E-Mail werden übersprungen.`,
     loading: loadingMails,
-    setSessionSent: () => {
-      sessionSent.value = true;
-    },
   });
 }
 
@@ -569,9 +564,6 @@ async function handleSendReminders() {
     endpoint: "send-reminders",
     confirmation: `Reminder-E-Mails wirklich einmalig an alle ${participantPlural.value} ohne eingereichte Antworten versenden?`,
     loading: loadingReminders,
-    setSessionSent: () => {
-      sessionSentReminder.value = true;
-    },
   });
 }
 
@@ -580,9 +572,6 @@ async function handleSendThankYouMails() {
     endpoint: "send-thank-you-mails",
     confirmation: `Dankes-E-Mails wirklich einmalig an alle ${participantPlural.value} mit eingereichten Antworten versenden?`,
     loading: loadingThankYou,
-    setSessionSent: () => {
-      sessionSentThankYou.value = true;
-    },
   });
 }
 
@@ -590,12 +579,10 @@ async function handleBulkMail({
   endpoint,
   confirmation,
   loading,
-  setSessionSent,
 }: {
   endpoint: string;
   confirmation: string;
   loading: Ref<boolean>;
-  setSessionSent: () => void;
 }) {
   const confirmed = window.confirm(confirmation);
   if (!confirmed) return;
@@ -608,9 +595,14 @@ async function handleBulkMail({
     const skippedCount = result.skippedCount ?? 0;
 
     mailSummary.value = result;
-    if (sentCount > 0) setSessionSent();
 
-    if (failedCount > 0) {
+    if (result.interrupted) {
+      showFeedback(
+        "danger",
+        "Versand unterbrochen. Prüfe die Freigabe und die übersprungenen Empfänger:innen vor einem erneuten Versand.",
+        9000,
+      );
+    } else if (failedCount > 0) {
       showFeedback(
         "danger",
         `E-Mail-Versand abgeschlossen: ${sentCount} versendet, ${failedCount} fehlgeschlagen, ${skippedCount} übersprungen.`,
@@ -630,7 +622,7 @@ async function handleBulkMail({
       );
     }
 
-    fetchStatus();
+    await fetchStatus();
   } catch (err) {
     showFeedback("danger", `Fehler: ${extractErrorMessage(err)}`);
   } finally {

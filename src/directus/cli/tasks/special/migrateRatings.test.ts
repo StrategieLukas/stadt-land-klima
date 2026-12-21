@@ -5,6 +5,7 @@ import { buildNewRatingUpdate, migrateRatingVersions, type RatingMigrationStore 
 type Rating = Parameters<RatingMigrationStore["update"]>[0];
 const source = (): Rating => ({
   id: "source",
+  assessment_draft: null,
   localteam_id: "team",
   status: "published",
   internal_note: "Internal research",
@@ -16,6 +17,7 @@ const source = (): Rating => ({
 });
 const target = (): Rating => ({
   id: "target",
+  assessment_draft: null,
   localteam_id: "team",
   status: "draft",
   internal_note: null,
@@ -163,4 +165,13 @@ test("same or absent catalog versions never write; archived sources are retained
   f.oldRatings[0]!.status = "archived";
   assert.deepEqual(await migrateRatingVersions(f.store, "beta", "v1"), { copied: 0, drafted: 0, skipped: 1 });
   assert.deepEqual(f.writes, []);
+});
+
+test("migration refuses a recoverable draft on either side before writing", async () => {
+  for (const side of ["oldRatings", "newRatings"] as const) {
+    const f = fixture();
+    f[side][0]!.assessment_draft = { fields: { internal_note: "work in progress" } };
+    await assert.rejects(migrateRatingVersions(f.store, "beta", "v1"), /assessment drafts/);
+    assert.deepEqual(f.writes, []);
+  }
 });

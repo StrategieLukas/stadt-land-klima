@@ -81,6 +81,7 @@ async function dispatchElectionMails(options: {
   const messages: Array<{ to: string; subject: string; html: string; text?: string }> = [];
   const diagnostics: string[] = [];
   const blocked: string[] = [];
+  const completed: string[] = [];
   const election = {
     id: 1,
     descriptor: "Landtagswahl & Klima\r\n2026",
@@ -180,7 +181,9 @@ async function dispatchElectionMails(options: {
           async readOne() {
             return election;
           }
-          async updateOne() {}
+          async updateOne(_id: number, patch: Record<string, unknown>) {
+            completed.push(...Object.keys(patch));
+          }
         },
         AssetsService: class {},
         MailService: class {
@@ -203,19 +206,27 @@ async function dispatchElectionMails(options: {
       },
     },
   );
-  return { messages, report: messages.find(({ to }) => to === reportAddress), diagnostics, result, blocked };
+  return { messages, report: messages.find(({ to }) => to === reportAddress), diagnostics, result, blocked, completed };
 }
 
 test("Wahlcheck respects parsed and string stop settings, rechecks pending recipients and stops on revoked approval", async () => {
   for (const disabled of [true, "true", "invalid"])
     await assert.rejects(dispatchElectionMails({ disabled }), /deaktiviert/);
   for (const changeAfterFirst of ["answer", "address"] as const) {
-    const { messages, blocked } = await dispatchElectionMails({ kind: "reminder", changeAfterFirst, disabled: false });
+    const { messages, blocked, completed } = await dispatchElectionMails({
+      kind: "reminder",
+      changeAfterFirst,
+      disabled: false,
+    });
     assert.deepEqual(blocked, ["3"]);
+    assert.deepEqual(completed, []);
     assert.ok(messages.some((m) => m.to === "partei-4@example.invalid"));
     assert.ok(!messages.some((m) => m.to === "partei-3@example.invalid"));
   }
-  assert.equal((await dispatchElectionMails({ changeAfterFirst: "approval" })).result.sentCount, 1);
+  const stopped = await dispatchElectionMails({ changeAfterFirst: "approval" });
+  assert.equal(stopped.result.sentCount, 1);
+  assert.deepEqual(stopped.completed, []);
+  assert.deepEqual((await dispatchElectionMails({ kind: "reminder" })).completed, ["already_sent_reminder_mails"]);
 });
 
 test("Wahlcheck only sends real responder thank-yous after publication, including after hiding again", async () => {
@@ -1089,4 +1100,20 @@ test("feedback screenshots stay on private feedback records and outside general 
       assert(!entry.fields.some((key: string) => key === "*" || key === "screenshot"));
   }
   assert.deepEqual(permissions("Feedback-Manager")[0].permissions.type._nin, ["illegal_content", "privacy_request"]);
+});
+
+test("general and API rating readers cannot read private assessment drafts", () => {
+  const yaml = frontend("yaml");
+  for (const policy of ["Read-Everything", "API-StadtLandZahl", "Frontend-Server"]) {
+    const entries = yaml.parse(
+      readFileSync(new URL("../policies/" + policy + ".yaml", extensions), "utf8"),
+    ).permissions;
+    const ratings = entries.filter((entry: any) => entry.collection === "ratings_measures" && entry.action === "read");
+    assert.ok(ratings.length);
+    for (const entry of ratings) {
+      assert.ok(entry.fields.includes("rating"));
+      assert.ok(!entry.fields.includes("*") && !entry.fields.includes("assessment_draft"));
+      if (policy === "Frontend-Server") assert.ok(entry.fields.includes("assessment_edited_at"));
+    }
+  }
 });

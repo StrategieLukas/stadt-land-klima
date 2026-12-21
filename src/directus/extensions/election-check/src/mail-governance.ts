@@ -126,6 +126,8 @@ export async function reserveDispatch(
       ? []
       : await trx(DELIVERIES)
           .where({ election: input.election, mail_kind: input.kind })
+          // Only a confirmed pre-transport block is safe to retry.
+          .whereRaw("delivery_state IS DISTINCT FROM ?", ["blocked"])
           .whereIn(
             "candidate",
             input.recipients.map(({ candidate }) => String(candidate)),

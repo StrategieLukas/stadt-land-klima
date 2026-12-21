@@ -8,6 +8,8 @@ The form autosaves a shared working copy to `ratings_measures.assessment_draft` 
 
 The JSON holds the record and measure identifiers, tree and version, state, population where relevant, configured choices, original and edited form values, reachable questions and their answers (booleans, category identifiers or numbers). It can contain unpublished text and internal notes. Keep the field out of public DTOs, read-only reviewer permissions, translation jobs and [assessment exports](ratings-measures-import-export.md).
 
+Before migrating a catalogue, review working copies on both source and destination ratings. Apply any outstanding changes in Directus, retain any needed answer history, then have an authorized editor clear the reviewed `assessment_draft` through the item API. Migration stops on any remaining working copy, including one retained after Save.
+
 Reopening resumes a matching working copy. A changed record, state, configuration or independently edited assessment invalidates stale input. Writes are serialized within one editor. The pre-write check warns about a changed team draft, but simultaneous requests are not locked. Coordinate changes to the same rating between editors.
 
 ## Catalogue coverage

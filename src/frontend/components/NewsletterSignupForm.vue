@@ -6,7 +6,7 @@
     :class="{ 'text-green': !onColor, 'justify-center': variant === 'block' }"
   >
     <Icon icon="mdi:check" class="h-4 w-4 shrink-0" :ariaHidden="true" />
-    {{ alreadySubscribed ? $t("newsletter.already_subscribed") : $t("newsletter.confirmation_sent") }}
+    {{ $t("newsletter.confirmation_sent") }}
   </div>
   <form
     v-else
@@ -108,7 +108,6 @@ const email = ref(props.initialEmail ?? "");
 const started = ref(false);
 const submitting = ref(false);
 const success = ref(false);
-const alreadySubscribed = ref(false);
 const error = ref("");
 const answerInput = ref<HTMLInputElement>();
 const widget = ref<HTMLElement>();
@@ -153,7 +152,7 @@ async function subscribe() {
   }
   submitting.value = true;
   try {
-    const result = await $fetch("/api/newsletter-subscribe", {
+    await $fetch("/api/newsletter-subscribe", {
       method: "POST",
       retry: 0,
       body: {
@@ -164,7 +163,6 @@ async function subscribe() {
         altcha,
       } satisfies NewsletterRequest,
     });
-    alreadySubscribed.value = result.alreadySubscribed;
     success.value = true;
   } catch (err) {
     error.value = requestErrorStatus(err) === 403 ? $t("captcha.required") : $t(newsletterErrorKey(err));

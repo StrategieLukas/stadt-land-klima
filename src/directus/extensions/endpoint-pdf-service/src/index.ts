@@ -80,7 +80,7 @@ interface Measure {
 }
 
 interface RatingMeasure {
-  date_updated?: string | null;
+  assessment_edited_at?: string | null;
   date_created?: string | null;
   measure_id: string;
   rating?: string | number | null;
@@ -347,7 +347,7 @@ async function fetchReportData(
         ...visibleCatalog.map((condition) => ({ measure_id: condition })),
       ],
     },
-    fields: ["measure_id", "rating", "applicable", "date_updated", "date_created"],
+    fields: ["measure_id", "rating", "applicable", "assessment_edited_at", "date_created"],
     limit: 501,
   })) as RatingMeasure[];
 
@@ -449,7 +449,7 @@ async function compilePdf(
 function reportDates(measures: SortedMeasures, fallback: string): string[] {
   const dates = Object.values(measures)
     .flat()
-    .map((measure) => measure.date_updated || measure.date_created)
+    .map((measure) => measure.assessment_edited_at || measure.date_created)
     .filter((value): value is string => Boolean(value));
   return dates.length ? dates : [fallback];
 }

@@ -606,8 +606,6 @@
 </template>
 
 <script setup lang="ts">
-import { clientFailure } from "~/shared/securityLog";
-
 import type { PropType } from "vue";
 import type {
   Election,
@@ -970,71 +968,6 @@ const sortedResults = computed(() => {
 // Toggle expand
 function toggleExpand(candidateId: string) {
   expandedCandidate.value = expandedCandidate.value === candidateId ? null : candidateId;
-}
-
-// Encode answers and double-weighted questions for sharing
-function encodeShareableData() {
-  try {
-    // Convert Set to Array for JSON serialization
-    const doubleWeightedArray = Array.from(props.doubleWeightedQuestions);
-
-    const shareData = {
-      answers: props.userAnswers,
-      doubleWeighted: doubleWeightedArray,
-      electionId: props.election.id,
-      timestamp: new Date().toISOString(),
-    };
-
-    // Convert to JSON and encode as base64
-    const jsonString = JSON.stringify(shareData);
-    const encoded = btoa(encodeURIComponent(jsonString));
-
-    return encoded;
-  } catch (error) {
-    clientFailure("app.components.Elections.WahlCheckResults.encodeShareableData.failed", error);
-    return null;
-  }
-}
-
-// Generate shareable URL
-function generateShareableUrl() {
-  const encodedData = encodeShareableData();
-  if (!encodedData) return null;
-
-  // Get current URL and add share parameter
-  const currentUrl = window.location.href.split("?")[0];
-  return `${currentUrl}?share=${encodedData}`;
-}
-
-// Copy shareable link to clipboard
-function _copyShareableLink() {
-  const url = generateShareableUrl();
-  if (!url) {
-    alert($t("elections.wahlcheck.results.share.create_error"));
-    return;
-  }
-
-  // Copy to clipboard
-  navigator.clipboard
-    .writeText(url)
-    .then(() => {
-      alert($t("elections.wahlcheck.results.share.copied"));
-    })
-    .catch((err: unknown) => {
-      clientFailure("app.components.Elections.WahlCheckResults._copyShareableLink.failed", err);
-      alert($t("elections.wahlcheck.results.share.copy_error"));
-    });
-}
-
-// Decode shareable data from URL (for future use)
-function _decodeShareableData(encodedString: string) {
-  try {
-    const decoded = decodeURIComponent(atob(encodedString));
-    return JSON.parse(decoded) as unknown;
-  } catch (error) {
-    clientFailure("app.components.Elections.WahlCheckResults._decodeShareableData.failed", error);
-    return null;
-  }
 }
 </script>
 

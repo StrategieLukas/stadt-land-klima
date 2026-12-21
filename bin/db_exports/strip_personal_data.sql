@@ -322,6 +322,10 @@ BEGIN
              AND attname = 'submitter_email' AND NOT attisdropped) THEN
     UPDATE articles SET submitter_email = NULL WHERE submitter_email IS NOT NULL;
   END IF;
+  IF EXISTS (SELECT FROM pg_attribute WHERE attrelid = to_regclass('ratings_measures')
+             AND attname = 'assessment_draft' AND NOT attisdropped) THEN
+    UPDATE ratings_measures SET assessment_draft = NULL WHERE assessment_draft IS NOT NULL;
+  END IF;
   IF to_regclass('rating_documents') IS NOT NULL THEN
     TRUNCATE rating_documents;
   END IF;
@@ -358,10 +362,8 @@ SET
   public_contact = NULL,
   preview_token = md5(id::text || ':municipality-preview-token');
 
-UPDATE edit_states
-SET
-  owner_name = NULL,
-  mutations = NULL;
+-- Draft blocks can contain personal details even after removing the owner's name.
+TRUNCATE edit_states;
 
 TRUNCATE directus_notifications, directus_sessions, directus_comments, directus_activity CASCADE;
 

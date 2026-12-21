@@ -1151,6 +1151,7 @@ test("rating migration uses paged SDK reads and snapshot-filtered updates; faile
     const source = {
       id: "source",
       localteam_id: "team",
+      assessment_draft: null,
       status: "published",
       internal_note: "Research",
       current_progress: "Umgesetzt",

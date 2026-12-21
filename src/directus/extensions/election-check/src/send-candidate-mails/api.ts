@@ -87,6 +87,7 @@ interface CandidateMailSummary {
 }
 
 interface SendResult {
+  interrupted: boolean;
   success: boolean;
   testMode: boolean;
   sentCount: number;
@@ -776,6 +777,7 @@ export default {
     // -----------------------------------------------------------------------
 
     const attempts: Array<{ name: string; accepted: boolean }> = [];
+    let recipientChanged = false;
     let blockedFrom: number | undefined;
     let blockReason = publicationMessage;
     for (const [index, candidate] of pending.entries()) {
@@ -826,6 +828,7 @@ export default {
           send,
         );
         if (outcome === "changed") {
+          recipientChanged = true;
           await blockRemainingDeliveries(database, [reservation.get(String(candidate.id))!]);
           skipped.push(summarizeCandidate(candidate, "Empfangsadresse oder Teilnahmestatus hat sich geändert."));
           continue;
@@ -882,8 +885,9 @@ export default {
       });
     }
 
-    // A test email must never mark a mail run as completed.
-    if (!test_mode && sent.length > 0) {
+    // Keep an interrupted run open. The ledger excludes every prior transport attempt on retry.
+    const interrupted = blockedFrom !== undefined || recipientChanged;
+    if (!test_mode && sent.length > 0 && !interrupted) {
       await electionSvc.updateOne(election_id, { [mailConfiguration.sentFlag]: true });
     } else if (!test_mode) {
       extensionLog(logger, "warn", "app.election-check.send-candidate-mails.api.degraded");
@@ -923,7 +927,8 @@ export default {
     });
 
     return {
-      success: failed.length === 0 && sent.length > 0,
+      success: !interrupted && failed.length === 0 && sent.length > 0,
+      interrupted,
       testMode: test_mode,
       sentCount: sent.length,
       failedCount: failed.length,

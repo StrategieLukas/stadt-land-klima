@@ -95,17 +95,27 @@ function createHarness(
         return { blocks: liveBlocks, revision: "initial-revision" };
       if (command.path === "/blokkli-persistence/publish") {
         if (publishError) throw publishError;
+        draft = undefined;
         liveBlocks = JSON.parse(command.body!).blocks;
         return { blocks: plain(liveBlocks), revision: "published-revision" };
       }
-      if (command.collection === "edit_states") {
-        if (command.operation === "readItems") return draft ? [plain(draft)] : [];
-        if (command.operation === "createItem") return (draft = { id: 1, ...command.data });
-        if (command.operation === "updateItem") return (draft = { ...draft, ...command.data });
-        if (command.operation === "deleteItem") {
+      if (command.collection === "edit_states" && command.operation === "readItems") return draft ? [plain(draft)] : [];
+      if (command.path === "/blokkli-persistence/draft") {
+        const input = JSON.parse(command.body!);
+        if (input.action === "discard") {
           draft = undefined;
-          return;
+          return { id: null };
         }
+        if (input.action === "claim") return (draft = { ...draft, owner: "editor-id", owner_name: input.ownerName });
+        return (draft = {
+          id: 1,
+          owner: "editor-id",
+          owner_name: input.ownerName,
+          current_index: input.currentIndex,
+          mutations: input.mutations,
+          draft_blocks: input.blocks,
+          base_revision: input.baseRevision,
+        });
       }
       if (command.collection === "library_items") {
         if (command.operation === "createItem") {
@@ -227,7 +237,11 @@ test("legacy root and nested content remains visible without changing IDs, optio
 test("V2 user and bundle permissions follow the authenticated Directus permissions", async () => {
   const editor = createHarness();
   assert.deepEqual(plain(await editor.adapter.getCurrentUser()), { id: "editor-id", name: "Test Editor" });
-  assert.deepEqual(plain(await editor.adapter.getUserPermissions()), ["use_blokkli", "create_library_item"]);
+  assert.deepEqual(plain(await editor.adapter.getUserPermissions()), [
+    "use_blokkli",
+    "take_ownership",
+    "create_library_item",
+  ]);
   const bundles = await editor.adapter.getAllBundles();
   assert.deepEqual(
     plain(bundles.map((bundle: { id: string }) => bundle.id).sort()),
@@ -296,8 +310,7 @@ test("failed and conflicting publication retain drafts and revision; success upd
   assert.equal((await h.adapter.publish({ closeAfterPublish: false })).success, true);
   assert.equal(h.pageData.data.value[0].props!.text, "Draft");
   assert.equal(h.storage.size, 0);
-  assert.equal(h.draft()?.base_revision, "published-revision");
-  assert.equal(h.draft()?.draft_blocks, null);
+  assert.equal(h.draft(), null);
   const publications = h.requests.filter((request) => request.path === "/blokkli-persistence/publish");
   assert.ok(publications.every((request) => JSON.parse(request.body!).baseRevision === "initial-revision"));
 });
@@ -531,4 +544,39 @@ test("every registered bundle has checked defaults and unsupported additions lea
   });
   assert.equal(result.success, false);
   assert.deepEqual(plain(state.blocks), before);
+});
+
+test("opening and previewing never create a lock, and old empty locks do not block editing", async () => {
+  for (const draft of [undefined, { id: 5, owner: "another-editor", draft_blocks: null, mutations: [] }]) {
+    const h = createHarness({ draft });
+    const state = await h.adapter.loadState();
+    assert.equal(h.adapter.mapState(state).currentUserIsOwner, true);
+    assert.deepEqual(h.draft(), draft ?? null);
+  }
+});
+
+test("explicit takeover restores the latest server draft, history and original revision", async () => {
+  const draft = {
+    id: 5,
+    owner: "another-editor",
+    owner_name: "Test Editor",
+    current_index: 0,
+    mutations: [{ enabled: true }],
+    draft_blocks: [{ uuid: "heading", bundle: "heading", props: { text: "Unpublished" } }],
+    base_revision: "older-revision",
+  };
+  const h = createHarness({ draft, blocks: [{ uuid: "heading", bundle: "heading", props: { text: "Live" } }] });
+  const state = await h.adapter.loadState();
+  assert.equal(h.adapter.mapState(state).currentUserIsOwner, false);
+  assert.equal(state.blocks[0].props.text, "Live");
+  assert.equal((await h.adapter.publish()).success, false);
+  assert.equal((await h.adapter.revertAllChanges()).success, false);
+  draft.draft_blocks[0]!.props.text = "Latest";
+  assert.equal((await h.adapter.takeOwnership()).success, true);
+  assert.equal(h.adapter.mapState(state).currentUserIsOwner, true);
+  assert.equal(h.adapter.mapState(state).mutations.length, 1);
+  assert.equal(state.blocks[0].props.text, "Latest");
+  await h.adapter.publish();
+  const request = h.requests.find((command) => command.path === "/blokkli-persistence/publish")!;
+  assert.equal(JSON.parse(request.body!).baseRevision, "older-revision");
 });

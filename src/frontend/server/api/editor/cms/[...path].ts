@@ -8,6 +8,7 @@ import { rateLimit } from "../../../utils/rateLimit";
 
 export function allowedEditorPath(path: string, method: string) {
   if (path.includes("%") || path.includes("..") || path.includes("\\")) return false;
+  if (/^items\/edit_states(?:\/|$)/.test(path)) return method === "GET";
   if (/^items\/(?!directus_)[a-z][a-z0-9_]*(?:\/[A-Za-z0-9_-]+)?$/.test(path))
     return ["GET", "POST", "PATCH", "DELETE"].includes(method);
   if (/^(?:files|folders)(?:\/[a-f0-9-]{36})?$/.test(path)) return ["GET", "POST", "PATCH", "DELETE"].includes(method);
@@ -15,6 +16,7 @@ export function allowedEditorPath(path: string, method: string) {
   return (
     (path === "permissions/me" && method === "GET") ||
     (path === "blokkli-persistence/state" && method === "GET") ||
+    (path === "blokkli-persistence/draft" && method === "POST") ||
     (path === "blokkli-persistence/publish" && method === "POST")
   );
 }

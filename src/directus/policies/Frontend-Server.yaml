@@ -795,6 +795,7 @@ permissions:
     presets: null
     fields:
       - applicable
+      - assessment_edited_at
       - rating
       - localteam_id
       - measure_id
