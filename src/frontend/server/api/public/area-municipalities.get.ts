@@ -5,10 +5,10 @@ import { parseCms } from "~/server/utils/parseCms";
 import { readItems } from "@directus/sdk";
 import { createError, defineEventHandler, getQuery, setResponseHeader } from "h3";
 import { createDirectusServerClient } from "../../utils/directusServerClient";
-import { readMunicipalityCatalogs, catalogForRequest } from "../../utils/municipalityPageData";
+import { readPublicCatalogs, catalogForRequest } from "../../utils/municipalityPageData";
 
 export default defineEventHandler(async (event) => {
-  const client = createDirectusServerClient();
+  const client = createDirectusServerClient(event);
   const query = getQuery(event);
   const ars =
     typeof query.ars === "string"
@@ -35,7 +35,7 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 400, statusMessage: "Invalid municipality selection" });
   }
   if (!ars.length && !slugs.length && !arsPrefix) return { municipalities: [] };
-  const catalogs = await readMunicipalityCatalogs(client);
+  const catalogs = await readPublicCatalogs(event);
   const selectedCatalog = catalogForRequest(catalogs, query.v, false);
   const identities = [
     ...(ars.length ? [{ ars: { _in: ars } }] : []),

@@ -495,6 +495,14 @@ try {
   assert.equal((await fetch("/logo.svg")).status, 200);
   assert.match(offlineHealth.body, /"maintenance":true/, "Connection failure reaches maintenance");
   const assets = await Promise.all(Array.from({ length: 180 }, (_, i) => fetch(`/_nuxt/chunk-${i}.js`)));
+  const failures = await Promise.all([
+    fetch("/_nuxt/disconnected-private-path-canary.css?private-query-canary"),
+    fetch("/_nuxt/unavailable-private-path-canary.js"),
+  ]);
+  assert.deepEqual(
+    failures.map(({ status }) => status),
+    [502, 503],
+  );
   assert.ok(
     assets.every((response) => response.status === 200),
     "180 asset chunks must fit independent budget",
@@ -510,8 +518,10 @@ try {
     logs,
     /private-(?:path|query|referrer|auth|cookie|body)-canary|forged-json-canary|203\.0\.113\.55/,
   );
+  const assetLogs: Record<string, unknown>[] = [];
   for (const line of logs.split("\n").filter(Boolean)) {
     const value = JSON.parse(line) as Record<string, unknown>;
+    if (value.route === "assets") assetLogs.push(value);
     assert.equal(value.remote_ip, undefined);
     if (value.level === "error" && typeof value.status === "number")
       assert.ok(value.status >= 500, "Ordinary rejections must not emit errors");
@@ -522,6 +532,15 @@ try {
         assert.equal(requestFields[key], undefined, key);
     }
   }
+  assert.ok(
+    assetLogs.some((entry) => entry.status === 502 && entry.assetKind === "style" && entry.assetFailure === "gateway"),
+  );
+  assert.ok(
+    assetLogs.some(
+      (entry) => entry.status === 503 && entry.assetKind === "script" && entry.assetFailure === "upstream",
+    ),
+  );
+  assert.ok(assetLogs.some((entry) => entry.status === 200 && entry.assetKind === "script" && !entry.assetFailure));
   assert.match(logs, /"userAgent":"bot"/);
   await new Promise((resolve) => setTimeout(resolve, 1100));
   await fetch("/_test/cms-up");

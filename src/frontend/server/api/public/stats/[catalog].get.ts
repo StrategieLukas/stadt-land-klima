@@ -7,7 +7,7 @@ import { parseCms } from "~/server/utils/parseCms";
 import { defineEventHandler, getQuery, getRouterParam, createError, setResponseHeader } from "h3";
 import { createDirectusServerClient } from "../../../utils/directusServerClient";
 import { readPublicItems } from "../../../utils/publicItems";
-import { latestAssessment, readMunicipalityCatalogs, publicMeasureFields } from "../../../utils/municipalityPageData";
+import { latestAssessment, readPublicCatalogs, publicMeasureFields } from "../../../utils/municipalityPageData";
 
 import { projectMeasureSector } from "../../../utils/measureSectors";
 
@@ -57,14 +57,14 @@ export default defineEventHandler(async (event) => {
   if (includeParticipation && !(await rateLimit(event, "statistics-participation")))
     throw createError({ statusCode: 429, statusMessage: "Too many requests" });
   setResponseHeader(event, "Cache-Control", "public, max-age=60");
-  const client = createDirectusServerClient();
+  const client = createDirectusServerClient(event);
   const catalogName = getRouterParam(event, "catalog");
 
   if (!catalogName || !/^[a-z0-9][a-z0-9._-]{0,99}$/i.test(catalogName)) {
     throw createError({ statusCode: 400, statusMessage: "Invalid catalog" });
   }
 
-  const catalogs = await readMunicipalityCatalogs(client);
+  const catalogs = await readPublicCatalogs(event);
   const selectedCatalog = catalogs.find((c) => c.name === catalogName);
   if (!selectedCatalog) {
     throw createError({ statusCode: 404, statusMessage: "Catalog not found" });
@@ -78,39 +78,64 @@ export default defineEventHandler(async (event) => {
   const [municipalities, scores, measures, participants, progress, assessedAt] = await Promise.all([
     rankingOnly
       ? []
-      : readPublicItems("municipalities", {
-          filter: eligiblePublic,
-          fields: municipalityFields,
-        }),
-    readPublicItems("municipality_scores", {
-      filter: {
-        catalog_version: { _eq: selectedCatalog.id },
-        published: { _eq: true },
-        percentage_rated: { _gte: 100 },
-        municipality: eligiblePublic,
+      : readPublicItems(
+          "municipalities",
+          {
+            filter: eligiblePublic,
+            fields: municipalityFields,
+          },
+          undefined,
+          event,
+        ),
+    readPublicItems(
+      "municipality_scores",
+      {
+        filter: {
+          catalog_version: { _eq: selectedCatalog.id },
+          published: { _eq: true },
+          percentage_rated: { _gte: 100 },
+          municipality: eligiblePublic,
+        },
+        fields: [...scoreFields, ...municipalityFields.map((field) => `municipality.${field}`)],
       },
-      fields: [...scoreFields, ...municipalityFields.map((field) => `municipality.${field}`)],
-    }),
+      undefined,
+      event,
+    ),
     rankingOnly
       ? []
-      : readPublicItems("measures", {
-          filter: {
-            catalog_version: { _eq: selectedCatalog.id },
-            status: { _eq: "published" },
+      : readPublicItems(
+          "measures",
+          {
+            filter: {
+              catalog_version: { _eq: selectedCatalog.id },
+              status: { _eq: "published" },
+            },
+            fields: measureFields,
           },
-          fields: measureFields,
-        }),
+          undefined,
+          event,
+        ),
     includeParticipation
-      ? readPublicItems("municipalities", {
-          filter: eligible,
-          fields: ["id", "state", "population", "municipality_type"],
-        })
+      ? readPublicItems(
+          "municipalities",
+          {
+            filter: eligible,
+            fields: ["id", "state", "population", "municipality_type"],
+          },
+          undefined,
+          event,
+        )
       : [],
     includeParticipation
-      ? readPublicItems("municipality_scores", {
-          filter: { municipality: eligible, catalog_version: { _eq: selectedCatalog.id } },
-          fields: ["municipality", "percentage_rated"],
-        })
+      ? readPublicItems(
+          "municipality_scores",
+          {
+            filter: { municipality: eligible, catalog_version: { _eq: selectedCatalog.id } },
+            fields: ["municipality", "percentage_rated"],
+          },
+          undefined,
+          event,
+        )
       : [],
     rankingOnly ? latestAssessment(client, selectedCatalog.id) : undefined,
   ]);
@@ -119,15 +144,20 @@ export default defineEventHandler(async (event) => {
   ];
   const ratings =
     !rankingOnly && localteams.length
-      ? await readPublicItems("ratings_measures", {
-          filter: {
-            measure_id: { catalog_version: { _eq: selectedCatalog.id }, status: { _eq: "published" } },
-            status: { _eq: "published" },
-            approved: { _eq: true },
-            localteam_id: { _in: localteams },
+      ? await readPublicItems(
+          "ratings_measures",
+          {
+            filter: {
+              measure_id: { catalog_version: { _eq: selectedCatalog.id }, status: { _eq: "published" } },
+              status: { _eq: "published" },
+              approved: { _eq: true },
+              localteam_id: { _in: localteams },
+            },
+            fields: ratingFields,
           },
-          fields: ratingFields,
-        })
+          undefined,
+          event,
+        )
       : [];
 
   return parseCms(StatisticsSchema, {

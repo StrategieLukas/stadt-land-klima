@@ -423,7 +423,7 @@ test("statistics accept dotted catalog names and retain map coordinates through 
     "../../../utils/municipalityParticipation": frontend("./server/utils/municipalityParticipation.ts"),
     "../../../utils/municipalityPageData": {
       latestAssessment: async () => "2026-05-01T10:00:00Z",
-      readMunicipalityCatalogs: async () => catalogs,
+      readPublicCatalogs: async () => catalogs,
       publicMeasureFields: ["id", "name"],
     },
     "../../../utils/publicItems": {
@@ -542,9 +542,8 @@ test("public map includes progress metadata but redacts unpublished and incomple
   const route = load("server/api/public/map.get.ts", {
     ...transport.dependencies,
     "~/shared/contracts/map": { MapResponseSchema },
-    "~/server/utils/directusServerClient": { createDirectusServerClient: () => transport.client },
     "~/server/utils/municipalityPageData": {
-      readMunicipalityCatalogs: async () => catalogs,
+      readPublicCatalogs: async () => catalogs,
       catalogForRequest: () => catalogs[0],
     },
     "~/server/utils/publicItems": {
@@ -735,6 +734,48 @@ test("municipality public query accepts content locale without widening preview 
   assert.equal(transport.commands.length, 4, "Invalid and preview locale queries must fail before CMS access");
 });
 
+test("area and catalogue callers share one pending public read and recover after an outage", async () => {
+  let failing = true;
+  const transport = cms(({ collection }) => {
+    if (collection !== "measure_catalog") return [];
+    if (failing) throw new Error("unavailable");
+    return catalogs;
+  });
+  const first = { query: { ars: "110000000001" }, context: { publicCmsUnavailable: false } };
+  const second = { context: { publicCmsUnavailable: false } };
+  const data = load("server/utils/municipalityPageData.ts", {
+    ...transport.dependencies,
+    "./directusServerClient": {
+      createDirectusServerClient: (event: typeof first) => {
+        assert.equal(event, first);
+        event.context.publicCmsUnavailable = failing;
+        return transport.client;
+      },
+    },
+    "./municipalityPreview": { verifyMunicipalityPreview: async () => false },
+  });
+  const route = load("server/api/public/area-municipalities.get.ts", {
+    ...transport.dependencies,
+    "../../utils/directusServerClient": {
+      createDirectusServerClient: (event: typeof first) => {
+        assert.equal(event, first);
+        return transport.client;
+      },
+    },
+    "../../utils/municipalityPageData": data,
+  }).default;
+  const results = await Promise.allSettled([route(first), data.readPublicCatalogs(second)]);
+  assert.deepEqual(
+    results.map(({ status }) => status),
+    ["rejected", "rejected"],
+  );
+  assert.ok(first.context.publicCmsUnavailable && second.context.publicCmsUnavailable);
+  assert.equal(transport.commands.length, 1);
+  failing = false;
+  assert.deepEqual(plain(await route(first)), { municipalities: [] });
+  assert.equal(transport.commands.filter(({ collection }) => collection === "measure_catalog").length, 2);
+});
+
 test("area enrichment joins municipality scores, keeps catalog metadata and prefers the requested catalog", async () => {
   const transport = cms(({ collection }) =>
     collection === "municipalities"
@@ -747,7 +788,7 @@ test("area enrichment joins municipality scores, keeps catalog metadata and pref
   const route = load("server/api/public/area-municipalities.get.ts", {
     ...transport.dependencies,
     "../../utils/municipalityPageData": {
-      readMunicipalityCatalogs: async () => catalogs,
+      readPublicCatalogs: async () => catalogs,
       catalogForRequest: (_catalogs: Row[], name: string) => catalogs.find((c) => c.name === name) ?? catalogs[0],
     },
   });
@@ -771,6 +812,79 @@ test("area enrichment joins municipality scores, keeps catalog metadata and pref
 // Use real Vue reactivity; replace only the external SLZ and HTTP transports.
 const frontendRequire = createRequire(new URL("../../../src/frontend/package.json", import.meta.url));
 const vue = frontendRequire("vue");
+
+test("nearby cards batch by ARS, preserve order, cancel obsolete loads and distinguish missing data from outages", async () => {
+  const areas = ["110000000001", "110000000002", "110000000003"].map((ars) => ({ ars, name: ars, prefix: "Stadt" }));
+  const failures: string[] = [];
+  const batches: string[] = [];
+  const signals: AbortSignal[] = [];
+  let release!: () => void;
+  const paused = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const { useNearbyMunicipalities } = load(
+    "composables/useNearbyMunicipalities.ts",
+    {
+      "~/shared/contracts/geometry": frontendRequire("./shared/contracts/geometry.ts"),
+      "~/shared/securityLog": { clientFailure: (event: string) => failures.push(event) },
+    },
+    {
+      AbortController,
+      ref: vue.ref,
+      watch: vue.watch,
+      onMounted: (run: () => void) => run(),
+      useRuntimeConfig: () => ({ public: { stadtlandzahlBaseUrl: "/proxy" } }),
+      $fetch: async (path: string, options: Row) => {
+        assert.equal(options.retry, 0);
+        if (path.startsWith("/proxy/")) {
+          signals.push(options.signal);
+          if (path.includes("/pending/")) await paused;
+          return { bordering_municipalities: [...areas, areas[0]] };
+        }
+        assert.equal(path, "/api/public/area-municipalities");
+        assert.equal(options.query.ars, areas.map(({ ars }) => ars).join(","));
+        batches.push(options.query.v);
+        if (options.query.v === "unavailable") throw new Error("unavailable");
+        return {
+          municipalities: [
+            { ...areas[1], id: "team", localteam_id: "active" },
+            {
+              ...areas[0],
+              id: "complete",
+              slug: "city",
+              scores: [
+                { catalog_version: catalogs[1], published: true, percentage_rated: 100, score_total: 20 },
+                { catalog_version: catalogs[0], published: true, percentage_rated: 100, score_total: 75 },
+              ],
+            },
+          ],
+        };
+      },
+    },
+  );
+  const props = vue.reactive({ ars: "first", catalogVersionName: "v1.0", catalogVersionId: "current-id" });
+  const scope = vue.effectScope();
+  const state = scope.run(() => useNearbyMunicipalities(props));
+  const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
+  await settle();
+  assert.deepEqual(plain(state.nearbyAreas.value.map((row: Row) => row.ctaType)), ["complete", "in-progress", "none"]);
+  assert.equal(state.nearbyAreas.value[0].scoreTotal, 75);
+  props.ars = "pending";
+  await settle();
+  assert.equal(state.nearbyAreas.value.length, 3);
+  props.ars = "next";
+  props.catalogVersionName = "unavailable";
+  await settle();
+  assert.equal(signals[1]?.aborted, true);
+  release();
+  await settle();
+  assert.deepEqual(batches, ["v1.0", "unavailable"]);
+  assert.equal(state.nearbyAreas.value[0].ctaType, "unknown");
+  assert.equal(state.loading.value, false);
+  assert.deepEqual(failures, ["app.components.NearbyMunicipalitiesCarousel.failed"]);
+  scope.stop();
+  assert.equal(signals[2]?.aborted, true);
+});
 
 function chartHarness(stored: Row, scores: Row[] = []) {
   const transport = cms(() => [{ entity_type: "pages", entity_uuid: "page", field_name: "content" }]);

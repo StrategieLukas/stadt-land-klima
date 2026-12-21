@@ -33,7 +33,7 @@ export default defineEventHandler(async (event) => {
   const filter = MunicipalityArsSchema.safeParse(selector.data).success
     ? { ars: { _eq: selector.data } }
     : { area_slug: { _eq: selector.data } };
-  const client = createDirectusServerClient();
+  const client = createDirectusServerClient(event);
   try {
     const rows = cmsRows(
       await client.request(

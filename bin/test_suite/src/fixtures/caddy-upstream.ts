@@ -27,7 +27,7 @@ const frontend = createServer((request, response) => {
     maintenance.listen(9090, "0.0.0.0", () => response.end("started"));
     return;
   }
-  if (request.url === "/api/disconnected") {
+  if (request.url === "/api/disconnected" || request.url?.startsWith("/_nuxt/disconnected")) {
     request.socket.destroy();
     return;
   }

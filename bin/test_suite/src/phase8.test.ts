@@ -501,6 +501,42 @@ test("server tile reuse coalesces cold requests, isolates variants and bypasses 
   assert.equal(await read(), "1");
 });
 
+test("a shared tile waiter can time out before the owner finishes without starting another fetch", async () => {
+  const url = new URL("https://tiles.example.org/shared-deadline");
+  let finish!: (response: Response) => void;
+  const pending = new Promise<Response>((resolve) => {
+    finish = resolve;
+  });
+  let calls = 0;
+  const read = (signal?: AbortSignal) =>
+    mapTileCache.fetchMapTile(url, signal ? { signal } : {}, async () => {
+      calls++;
+      return pending;
+    });
+  const owner = read();
+  const controller = new AbortController();
+  const waiter = read(controller.signal);
+  const other = read();
+  const timeout = new DOMException("Deadline expired", "TimeoutError");
+  controller.abort(timeout);
+  try {
+    await assert.rejects(waiter, (reason: unknown) => reason === timeout);
+  } finally {
+    finish(
+      new Response("map", {
+        headers: {
+          "content-type": "application/x-protobuf",
+          "cache-control": "public, max-age=60",
+        },
+      }),
+    );
+  }
+  assert.equal(await (await owner).text(), "map");
+  assert.equal(await (await other).text(), "map");
+  await assert.rejects(read(AbortSignal.abort()), { name: "AbortError" });
+  assert.equal(calls, 1);
+});
+
 test("zero lifetime tiles require validation and are never served stale on upstream errors", async () => {
   const url = new URL("https://tiles.example.org/validate");
   let calls = 0;

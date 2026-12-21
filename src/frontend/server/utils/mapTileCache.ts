@@ -101,8 +101,27 @@ async function cacheable(response: Response): Promise<Tile | undefined> {
   return { bytes, headers, age, ttl, saved: Date.now() };
 }
 
+// A follower's deadline or disconnect must not wait for, or cancel, the original fetch.
+async function waitForTile(loading: Promise<Tile | undefined>, signal?: AbortSignal | null) {
+  if (!signal) return loading;
+  signal.throwIfAborted();
+  let onAbort: (() => void) | undefined;
+  const aborted = new Promise<never>((_, reject) => {
+    onAbort = () => {
+      reject(signal.reason instanceof Error ? signal.reason : new DOMException("Aborted", "AbortError"));
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+  try {
+    return await Promise.race([loading, aborted]);
+  } finally {
+    if (onAbort) signal.removeEventListener("abort", onAbort);
+  }
+}
+
 /** Only for server-selected public tile endpoints, after rate limiting. */
 export async function fetchMapTile(url: URL, init: RequestInit, transport = fetch): Promise<Response> {
+  init.signal?.throwIfAborted();
   const incoming = new Headers(init.headers);
   const headers = new Headers();
   for (const name of [
@@ -137,7 +156,7 @@ export async function fetchMapTile(url: URL, init: RequestInit, transport = fetc
   }
   const loading = pending.get(key);
   if (loading) {
-    const tile = await loading;
+    const tile = await waitForTile(loading, init.signal);
     init.signal?.throwIfAborted();
     return tile ? responseFor(tile) : transport(url, request);
   }
