@@ -98,7 +98,7 @@ const ratingFields = [
   "why_not_applicable",
   "current_progress",
   "source",
-  "date_updated",
+  "assessment_edited_at",
 ];
 
 // These routes share one fixed server identity. Preview and other client reads remain isolated.
@@ -346,10 +346,14 @@ export async function loadMunicipalityPageData(
     ratingsBySector.set(key, entries);
   }
   const ratedIds = new Set<string>();
-  for (const row of parseCms(z.array(RatingSchema), ratings)) {
+  // Directus also advances date_updated on private autosaves. Keep the public DTO stable.
+  const assessmentSchema = RatingSchema.omit({ date_updated: true }).extend({
+    assessment_edited_at: RatingSchema.shape.date_updated,
+  });
+  for (const { assessment_edited_at, ...row } of parseCms(z.array(assessmentSchema), ratings)) {
     const measure = measureById.get(row.measure_id);
     if (!measure) continue;
-    const rating = { ...row };
+    const rating = { ...row, date_updated: assessment_edited_at };
     if (rating.applicable === false) rating.rating = null;
     addRating(rating, measure);
     ratedIds.add(measure.id);

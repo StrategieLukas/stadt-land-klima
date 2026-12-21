@@ -235,7 +235,10 @@ export async function recordRatingHistory(
           approved: { _eq: true },
           status: { _eq: "published" },
           measure_published: { _eq: true },
-          measure_id: { status: { _eq: "published" }, catalog_version: { _eq: score.catalog_version.id } },
+          _and: [
+            { measure_id: { status: { _eq: "published" } } },
+            { measure_id: { catalog_version: { _eq: score.catalog_version.id } } },
+          ],
         },
         fields: [
           "id",

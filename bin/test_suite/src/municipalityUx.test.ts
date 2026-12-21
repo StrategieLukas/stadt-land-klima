@@ -732,7 +732,13 @@ function assessmentFixture() {
     constructor(readonly collection: string) {}
     async readByQuery(query: Record<string, any>) {
       if (this.collection === "municipality_scores") return [score];
-      if (this.collection === "ratings_measures") return [rating];
+      if (this.collection === "ratings_measures") {
+        assert.deepEqual(query.filter._and, [
+          { measure_id: { status: { _eq: "published" } } },
+          { measure_id: { catalog_version: { _eq: score.catalog_version.id } } },
+        ]);
+        return [rating];
+      }
       if (query.filter.event_key) return entries.filter((entry) => entry.event_key === query.filter.event_key._eq);
       return entries.slice(-1);
     }

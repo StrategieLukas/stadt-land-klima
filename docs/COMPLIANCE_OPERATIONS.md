@@ -262,7 +262,10 @@ The report omits recipient addresses and access links. Preview emails and runs
 with no new delivery attempts generate no report.
 
 Reservations and missing access tokens commit together. A failed token write
-rolls back before any transport attempt and allows a retry. The 150-recipient
+rolls back before any transport attempt and allows a retry. A batch interrupted
+before handoff leaves the unsent recipients marked `blocked`. After reviewing the
+current approval and eligibility, start the batch again. The ledger excludes
+accepted, uncertain and outstanding reservations. The 150-recipient
 daily limits remain in force. After publication even a thank-you batch sends
 no internal report.
 

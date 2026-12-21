@@ -673,6 +673,34 @@ test("current profiles prefer complete publications, then the newest older catal
       assert(query.fields.includes("catalog_version"));
       return rows.filter((entry) => query.filter.catalog_version._in.includes(entry.catalog_version));
     }
+    if (collection === "measures")
+      return [
+        {
+          id: "m",
+          measure_id: "M",
+          name: "Measure",
+          slug: "measure",
+          weight: 1,
+          image: null,
+          impact: null,
+          feasibility_economical: null,
+          feasibility_political: null,
+        },
+      ];
+    if (collection === "ratings_measures") {
+      assert.ok(query.fields.includes("assessment_edited_at"));
+      assert.ok(!query.fields.includes("date_updated"));
+      return [
+        {
+          id: "r",
+          measure_id: "m",
+          rating: 1,
+          applicable: true,
+          assessment_edited_at: "2026-01-01",
+          date_updated: "2026-02-01",
+        },
+      ];
+    }
     return [];
   });
   const { loadMunicipalityPageData } = load("server/utils/municipalityPageData.ts", {
@@ -684,6 +712,7 @@ test("current profiles prefer complete publications, then the newest older catal
   assert.equal(page.selectedCatalogVersion.name, "beta");
   assert.equal(page.directusData.municipalityScore.id, "old-score");
   assert.equal(page.hasCurrentAssessment, false);
+  assert.equal(page.directusData.ratingsBySector.unassigned[0].date_updated, "2026-01-01");
   for (const { collection, query } of transport.commands) {
     if (collection === "municipality_scores")
       assert.deepEqual(query.filter.catalog_version._in, ["current", "old", "first"]);

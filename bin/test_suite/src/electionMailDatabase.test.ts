@@ -18,6 +18,8 @@ import { fileURLToPath } from "node:url";
 import { parseEnvFile } from "./lib/config.js";
 import { installElectionMailGuard } from "../../../src/directus/cli/installElectionMailGuard.js";
 import {
+  blockRemainingDeliveries,
+  recordDispatchOutcome,
   reserveDispatch,
   sendBeforePublication,
 } from "../../../src/directus/extensions/election-check/src/mail-governance.js";
@@ -90,7 +92,7 @@ test(
       await client.query(`
         CREATE TABLE election_mail_approvals(id uuid, election uuid, approval_digest text, approved_at timestamp);
         CREATE TABLE election_mail_deliveries(id uuid, election uuid, actor uuid, approval uuid,
-          candidate text, recipient text, mail_kind text, delivery_state text, reserved_at timestamp);
+          candidate text, recipient text, mail_kind text, delivery_state text, completed_at timestamp, reserved_at timestamp);
         CREATE TABLE candidate(id int primary key, access_token uuid);
         INSERT INTO candidate VALUES (1,NULL),(2,NULL);
         CREATE TABLE directus_users(id uuid PRIMARY KEY,status text,email text);
@@ -134,7 +136,14 @@ test(
       );
       assert.equal((await database("election_mail_deliveries")).length, 0);
       assert.deepEqual(await database("candidate").pluck("access_token"), [null, null]);
-      assert.equal((await reserveDispatch(database, input)).size, 2);
+      const reserved = await reserveDispatch(database, input);
+      assert.equal(reserved.size, 2);
+      assert.equal((await reserveDispatch(database, input)).size, 0);
+      await recordDispatchOutcome(database, reserved.get("1")!, "accepted");
+      await blockRemainingDeliveries(database, [reserved.get("2")!]);
+      const retry = await reserveDispatch(database, input);
+      assert.deepEqual([...retry.keys()], ["2"]);
+      await recordDispatchOutcome(database, retry.get("2")!, "uncertain");
       assert.equal((await reserveDispatch(database, input)).size, 0);
 
       await database("directus_users").insert({ id: actor, status: "active", email: "account@example.org" });
@@ -275,6 +284,8 @@ test(
         script.indexOf(";", script.indexOf("DELETE FROM feedback")) + 1,
       );
       await client.query(`
+        CREATE TABLE ratings_measures (assessment_draft json);
+        INSERT INTO ratings_measures VALUES ('{"internal_note":"private"}');
         CREATE TABLE form_responses (sender_email text, response_data jsonb);
         INSERT INTO form_responses VALUES ('private@example.invalid', '{"text":"private"}');
         CREATE TABLE role_invitation_requests (subject text);
@@ -283,11 +294,12 @@ test(
         INSERT INTO articles VALUES ('Public title', 'private@example.invalid');
       `);
       await client.query(sanitize);
+      assert.deepEqual(await database("ratings_measures").pluck("assessment_draft"), [null]);
       assert.deepEqual(await database("form_responses"), []);
       assert.deepEqual(await database("role_invitation_requests"), []);
       assert.deepEqual(await database("articles"), [{ title: "Public title", submitter_email: null }]);
       await client.query(
-        "DROP TABLE form_responses, role_invitation_requests; ALTER TABLE articles DROP COLUMN submitter_email",
+        "DROP TABLE ratings_measures, form_responses, role_invitation_requests; ALTER TABLE articles DROP COLUMN submitter_email",
       );
       assert.deepEqual(await database("feedback").orderBy("id").pluck("type"), [
         "bug",
