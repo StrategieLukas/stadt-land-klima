@@ -83,6 +83,12 @@
 		~(?i)safari safari
 		default other
 	}
+	map {path} {slk_asset_kind} {
+		~[.]m?js$ script
+		~[.]css$ style
+		~[.]woff2?$ font
+		default other
+	}
 	map {path} {slk_route} {
 		~^/backend/ cms
 		~^/ai/ ai
@@ -253,6 +259,8 @@
 			}
 		}
 		handle /_nuxt/* {
+			# Identify failed bundle types without logging filenames, URLs or proxy errors.
+			log_append <assetKind {slk_asset_kind}
 			# Negotiate compression only for public build assets, outside personalized HTML and APIs.
 			@bundles path *.js *.mjs *.css
 			encode @bundles zstd gzip
@@ -262,6 +270,11 @@
 			reverse_proxy {$SLK_CADDY_FRONTEND_UPSTREAM:127.0.0.1:9000} {
 				import slk_proxy_headers
 				import slk_short_transport
+				@asset_failure status 5xx
+				handle_response @asset_failure {
+					log_append <assetFailure upstream
+					copy_response
+				}
 			}
 		}
 		handle {
@@ -299,6 +312,8 @@
 			import slk_maintenance
 		}
 		handle {
+			@asset_transport path /_nuxt/*
+			log_append @asset_transport <assetFailure gateway
 			respond "{err.status_text}" {err.status_code}
 		}
 	}

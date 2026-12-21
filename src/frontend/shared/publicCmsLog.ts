@@ -4,6 +4,7 @@ const publicCollections = new Set([
   "data_page_config",
   "event_reports",
   "events",
+  "local_group_areas",
   "measure_catalog",
   "measures",
   "municipalities",
@@ -13,7 +14,9 @@ const publicCollections = new Set([
   "news_items",
   "pages",
   "ratings_measures",
+  "sectors",
   "success_project_tour_stops",
+  "success_project_tour_stops_articles",
   "success_project_tours",
   "website_settings",
 ]);

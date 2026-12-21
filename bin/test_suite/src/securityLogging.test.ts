@@ -46,7 +46,20 @@ test("SLZ errors distinguish reviewed chart operations without logging arbitrary
     stadtlandzahlRouteFamily("/api/collections/traffic-calmed-downtown/summary/"),
     "traffic-calmed-downtown.summary",
   );
-  assert.equal(stadtlandzahlRouteFamily(`/api/collections/${secret}/summary/`), "collections");
+  assert.equal(stadtlandzahlRouteFamily(`/api/collections/${secret}/summary/`), "collections.summary");
+  assert.equal(
+    stadtlandzahlRouteFamily(`/api/collections/${secret}/overview/regions/?q=${secret}`),
+    "collections.overview.regions",
+  );
+  assert.equal(
+    stadtlandzahlRouteFamily(`/api/collections/${secret}/overview/tiles/6/3/8.pbf`),
+    "collections.overview.tile",
+  );
+  assert.equal(
+    stadtlandzahlRouteFamily(`/api/collections/${secret}/maps/${secret}/tiles/6/3/8.pbf`),
+    "collections.detail.tile",
+  );
+  assert.equal(stadtlandzahlRouteFamily(`/api/collections/product/${secret}`), "collections");
   assert.equal(stadtlandzahlRouteFamily(`/api/collections/town-greenness/summary/${secret}`), "collections");
 });
 
@@ -330,6 +343,9 @@ test("Public CMS diagnostics retain only the collection, status and server-gener
   assert.equal(event.context.publicCmsUnavailable, true);
   for (const resource of [
     "data_page_config",
+    "local_group_areas",
+    "sectors",
+    "success_project_tour_stops_articles",
     "success_project_tours",
     "municipalities",
     "municipality_rating_updates",

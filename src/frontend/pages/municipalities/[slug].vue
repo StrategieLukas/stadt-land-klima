@@ -378,7 +378,8 @@ onUnmounted(() => {
 if (pageDataError.value?.status === 404 && previewToken) {
   pageData.value = await loadPage(false);
 } else if (pageDataError.value) {
-  throw createError({ statusCode: 502, statusMessage: "Municipality data unavailable" });
+  const statusCode = pageDataError.value.status === 503 ? 503 : 502;
+  throw createError({ statusCode, statusMessage: "Municipality data unavailable" });
 }
 if (!pageData.value) throw createError({ statusCode: 502, statusMessage: "Municipality data unavailable" });
 const selectedCatalogVersion = pageData.value.selectedCatalogVersion;

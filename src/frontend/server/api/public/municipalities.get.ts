@@ -7,7 +7,7 @@ import { readItems } from "@directus/sdk";
 import { defineEventHandler, getQuery, setResponseHeader } from "h3";
 import { createDirectusServerClient } from "../../utils/directusServerClient";
 import { readPublicItems } from "../../utils/publicItems";
-import { readMunicipalityCatalogs, catalogForRequest } from "../../utils/municipalityPageData";
+import { readPublicCatalogs, catalogForRequest } from "../../utils/municipalityPageData";
 
 type Row = Record<string, unknown>;
 
@@ -33,10 +33,10 @@ const scoreFields = ["score_total", "score_max", "percentage_rated", "rank", "pu
 
 export default defineEventHandler(async (event) => {
   setResponseHeader(event, "Cache-Control", "public, max-age=60");
-  const client = createDirectusServerClient();
+  const client = createDirectusServerClient(event);
   const query = getQuery(event);
 
-  const catalogs = await readMunicipalityCatalogs(client);
+  const catalogs = await readPublicCatalogs(event);
   const selectedCatalog = catalogForRequest(catalogs, query.v, false);
 
   const filter: Record<string, unknown> = { status: { _eq: "published" } };
@@ -71,15 +71,20 @@ export default defineEventHandler(async (event) => {
 
   const scores =
     municipalityIds.length > 0
-      ? await readPublicItems("municipality_scores", {
-          filter: {
-            municipality: { _in: municipalityIds },
-            catalog_version: { _in: catalogs.map((catalog) => catalog.id) },
-            published: { _eq: true },
-            percentage_rated: { _gte: 100 },
+      ? await readPublicItems(
+          "municipality_scores",
+          {
+            filter: {
+              municipality: { _in: municipalityIds },
+              catalog_version: { _in: catalogs.map((catalog) => catalog.id) },
+              published: { _eq: true },
+              percentage_rated: { _gte: 100 },
+            },
+            fields: [...scoreFields, "municipality.id"],
           },
-          fields: [...scoreFields, "municipality.id"],
-        })
+          undefined,
+          event,
+        )
       : [];
 
   const result = municipalities.map((m) => {
