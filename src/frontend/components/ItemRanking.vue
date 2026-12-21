@@ -31,11 +31,7 @@
         <PdfExportForm
           class="shrink-0"
           :action="`/api/pdf/municipality/${municipality.slug}`"
-          :request="{
-            slug: municipality.slug,
-            catalogVersion: props.municipalityScore.catalog_version?.name,
-            includeSectors,
-          }"
+          :public-query="{ catalogVersion: municipalityScore.catalog_version.name, includeSectors }"
         >
           <button
             type="submit"

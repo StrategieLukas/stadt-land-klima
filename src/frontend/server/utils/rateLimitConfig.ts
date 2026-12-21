@@ -69,7 +69,7 @@ export const RATE_LIMIT_CONFIG: Record<string, RateLimitPreset> = {
 
   // ========================================================================
   // PDF ENDPOINTS (expensive server-side rendering)
-  // These trigger Typst PDF generation — high CPU/memory cost.
+  // GET and POST share each report limit because both trigger expensive Typst rendering.
   // ========================================================================
 
   /** Election PDF generation */

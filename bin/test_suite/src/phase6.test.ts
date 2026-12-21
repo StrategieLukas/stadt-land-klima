@@ -99,6 +99,7 @@ function load(path: string, dependencies: Row = {}, globals: Row = {}): Row {
     if (id.endsWith("/cmsValue")) return load("server/utils/cmsValue.ts");
     if (id.endsWith("/parseCms")) return load("server/utils/parseCms.ts");
     if (id.endsWith("/publicQuery")) return load("server/utils/publicQuery.ts");
+    if (id.endsWith("/measureCatalogPdf")) return load("server/utils/measureCatalogPdf.ts", dependencies, globals);
     if (id.endsWith("/pdfService")) return load("server/utils/pdfService.ts", dependencies, globals);
     if (id.endsWith("/pdfResponse")) return load("server/utils/pdfResponse.ts");
     throw new Error("Unexpected import in " + path + ": " + id);
@@ -937,6 +938,8 @@ test("newsletter responses and PDF requests validate nested records and bound in
     null,
     { catalogVersion: {} },
     { catalogVersion: "../secret" },
+    { catalogVersion: "." },
+    { catalogVersion: ".." },
     { catalogVersion: "v2026", includeSectors: "true" },
   ])
     assert.equal(MunicipalityPdfRequestSchema.safeParse(value).success, false);
@@ -1197,7 +1200,7 @@ test("catalogue PDF accepts only a catalogue ID and forwards no caller content o
   const handler = load(
     "server/api/pdf/measure-catalog.post.ts",
     {
-      "~/server/utils/municipalityPageData": {
+      "./municipalityPageData": {
         readPublicCatalogs: async () => {
           assert.equal(upstream, 404);
           if (!available) throw new Error("private-cms-detail");
@@ -1244,6 +1247,100 @@ test("catalogue PDF accepts only a catalogue ID and forwards no caller content o
   await assert.rejects(handler({ body: { catalogId } }), { statusCode: 404, message: "Catalogue not found" });
   available = false;
   await assert.rejects(handler({ body: { catalogId } }), { statusCode: 503 });
+});
+
+test("catalogue PDF links default to the current catalogue and keep explicit versions on reload", async () => {
+  const current = "11111111-1111-4111-8111-111111111111";
+  const older = "22222222-2222-4222-8222-222222222222";
+  let allowed = true;
+  let lookups = 0;
+  const handler = load("server/api/pdf/measure-catalog.get.ts", {
+    "../../utils/rateLimit": {
+      rateLimit: async (_event: unknown, key: string) => {
+        assert.equal(key, "measure-catalog-pdf");
+        return allowed;
+      },
+    },
+    "../../utils/municipalityPageData": {
+      readPublicCatalogs: async () => {
+        lookups++;
+        return [{ id: current }];
+      },
+      catalogForRequest: (catalogs: Row[], name: unknown, preview: boolean) => {
+        assert.equal(name, undefined);
+        assert.equal(preview, false);
+        return catalogs[0];
+      },
+    },
+    "../../utils/measureCatalogPdf": { measureCatalogPdf: (_event: unknown, id: string) => id },
+  }).default;
+  assert.equal(await handler({}), current);
+  assert.equal(await handler({ query: { catalogId: older } }), older);
+  for (const query of [
+    { catalogId: [current, older] },
+    { catalogId: "bad" },
+    { preview: "token" },
+    { catalogId: older, request: "{}" },
+  ]) {
+    await assert.rejects(handler({ query }), { statusCode: 400 });
+  }
+  allowed = false;
+  await assert.rejects(handler({}), { statusCode: 429 });
+  assert.equal(lookups, 1);
+});
+
+test("municipality PDF links match public profile defaults and preserve explicit sector and version choices", async () => {
+  let allowed = true;
+  let published = true;
+  let lookups = 0;
+  const reports: Row[] = [];
+  const handler = load("server/api/pdf/municipality/[slug].get.ts", {
+    "../../../utils/rateLimit": {
+      rateLimit: async (_event: unknown, key: string) => {
+        assert.equal(key, "municipality-pdf");
+        return allowed;
+      },
+    },
+    "../../../utils/directusServerClient": { createDirectusServerClient: () => ({}) },
+    "../../../utils/municipalityPageData": {
+      resolveMunicipalityAssessment: async (_client: unknown, slug: string, ...args: unknown[]) => {
+        lookups++;
+        assert.equal(slug, "city");
+        assert.equal(args.length, 0);
+        return published ? { score: {}, municipality: { slug }, selectedCatalogVersion: { name: "beta" } } : {};
+      },
+    },
+    "../../../utils/pdfService": {
+      proxyPdf: (_event: unknown, path: string, body: unknown) => reports.push(plain({ path, body })),
+    },
+  }).default;
+  const call = (query: Row = {}, slug = "city") => handler({ params: { slug }, query });
+  await call();
+  await call({ catalogVersion: "v1.0", includeSectors: "true" });
+  await call({ catalogVersion: "v1.0", includeSectors: "false" });
+  assert.deepEqual(reports, [
+    { path: "municipality/city/beta", body: { slug: "city", includeSectors: false } },
+    { path: "municipality/city/v1.0", body: { slug: "city", includeSectors: true } },
+    { path: "municipality/city/v1.0", body: { slug: "city", includeSectors: false } },
+  ]);
+  assert.equal(lookups, 1);
+  published = false;
+  await assert.rejects(call(), { statusCode: 404 });
+  await assert.rejects(call({}, "../other"), { statusCode: 400 });
+  for (const query of [
+    { catalogVersion: ".." },
+    { catalogVersion: ["v1.0", "beta"] },
+    { includeSectors: "1" },
+    { slug: "other" },
+    { previewToken: "secret" },
+    { request: "{}" },
+  ]) {
+    await assert.rejects(call(query), { statusCode: 400 });
+  }
+  allowed = false;
+  await assert.rejects(call(), { statusCode: 429 });
+  assert.equal(lookups, 2);
+  assert.equal(reports.length, 3);
 });
 
 test("PDF proxy accepts legacy redundant slug, rejects mismatches and never reflects upstream errors", async () => {

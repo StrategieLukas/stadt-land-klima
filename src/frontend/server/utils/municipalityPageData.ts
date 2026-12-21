@@ -172,7 +172,9 @@ async function recentRatingChanges(client: Client, catalog: string, score: strin
   return entries.flatMap((row) => row.measure_changes).sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
 }
 
-export async function loadMunicipalityPageData(
+// Resolve publication and version before fetching details. Bare PDF links use
+// the same selection as public pages without loading all measures or history.
+export async function resolveMunicipalityAssessment(
   client: Client,
   slug: string,
   catalogName?: string,
@@ -214,7 +216,7 @@ export async function loadMunicipalityPageData(
   };
   if (!municipality) {
     if (previewToken) throw createError({ statusCode: 404, statusMessage: "Preview not found" });
-    return empty;
+    return { result: empty };
   }
 
   let previewAuthorized = false;
@@ -225,7 +227,7 @@ export async function loadMunicipalityPageData(
   }
 
   const result = { ...empty, municipality, previewAuthorized };
-  if (!previewAuthorized && municipality.status !== "published") return result;
+  if (!previewAuthorized && municipality.status !== "published") return { result };
   // Only current public profiles may fall back. Catalogue creation dates
   // distinguish prior versions from newer, still upcoming catalogues.
   const current = catalogs.find((catalog) => catalog.isCurrentFrontend);
@@ -269,7 +271,26 @@ export async function loadMunicipalityPageData(
     throw createError({ statusCode: 404, statusMessage: "Preview not enabled" });
   }
   // Never redirect a preview or an explicit historical version to another assessment.
-  if (!score) return result;
+  if (!score) return { result };
+  return {
+    result,
+    municipality,
+    score,
+    selectedCatalogVersion,
+    hasCurrentAssessment: !previewAuthorized && !!current && byVersion.has(current.id),
+  };
+}
+
+export async function loadMunicipalityPageData(
+  client: Client,
+  slug: string,
+  catalogName?: string,
+  previewToken?: string,
+) {
+  const selection = await resolveMunicipalityAssessment(client, slug, catalogName, previewToken);
+  if (!selection.score) return selection.result;
+  const { result, municipality, score, selectedCatalogVersion, hasCurrentAssessment } = selection;
+  const { previewAuthorized } = result;
 
   const publicHistory = isMunicipalityScoreComplete(score) && municipality.status === "published";
   const [details, measures, ratings, assessedAt, changes] = await Promise.all([
@@ -366,7 +387,7 @@ export async function loadMunicipalityPageData(
   return parseCms(MunicipalityPageSchema, {
     ...result,
     selectedCatalogVersion,
-    hasCurrentAssessment: !previewAuthorized && !!current && byVersion.has(current.id),
+    hasCurrentAssessment,
     directusData: {
       municipalityScore: {
         ...score,

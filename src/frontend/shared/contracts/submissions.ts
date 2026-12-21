@@ -141,7 +141,7 @@ export const MunicipalityPdfRequestSchema = z.strictObject({
     .string()
     .regex(/^[a-z0-9-]{1,160}$/)
     .optional(),
-  catalogVersion: z.string().regex(/^[a-z0-9._-]{1,100}$/),
+  catalogVersion: z.string().regex(/^(?!\.{1,2}$)[a-z0-9._-]{1,100}$/),
 });
 export const ElectionPdfRequestSchema = MunicipalityPdfRequestSchema.omit({ slug: true, includeSectors: true }).extend({
   municipalitySlug: z.string().regex(/^[a-z0-9-]{1,160}$/),

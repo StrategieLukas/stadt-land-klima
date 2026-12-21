@@ -58,7 +58,7 @@ try {
     await page.screenshot({ path: `/tmp/slk-municipality-ux-${viewport.width}.png`, fullPage: false });
     const pdfResponse = context.waitForEvent("response", {
       predicate: (response) =>
-        response.request().method() === "POST" && response.url().includes("/api/pdf/municipality/"),
+        response.request().method() === "GET" && response.url().includes("/api/pdf/municipality/"),
       timeout: 90_000,
     });
     const viewerPromise = context.waitForEvent("page");
