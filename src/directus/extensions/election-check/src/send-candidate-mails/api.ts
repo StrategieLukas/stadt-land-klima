@@ -1,4 +1,4 @@
-import { ActionValidationError } from "../validationError.ts";
+import { ActionValidationError, DuplicateRecipientsError, type DuplicateRecipient } from "../validationError.ts";
 import { extensionLog } from "../../../shared/securityLogger.ts";
 import crypto from "node:crypto";
 import type { Accountability, ApiExtensionContext } from "@directus/types";
@@ -210,6 +210,23 @@ function uniqueValues(values: string[]): string[] {
 function normalizeEmail(value?: string | null): string | null {
   const email = value?.trim() ?? "";
   return email.length > 0 ? email : null;
+}
+
+// Check the full election before response, retry and ledger filters. A partial
+// send would leave the operator unable to correct and retry the whole batch.
+function checkRecipientAddresses(candidates: Candidate[]) {
+  const groups = new Map<string, DuplicateRecipient["candidates"]>();
+  for (const candidate of candidates) {
+    const email = normalizeEmail(candidate.email)?.toLowerCase();
+    if (!email) continue;
+    const group = groups.get(email) ?? [];
+    group.push({ id: candidate.id, name: candidateDisplayName(candidate) });
+    groups.set(email, group);
+  }
+  const duplicates = Array.from(groups, ([email, candidates]) => ({ email, candidates })).filter(
+    ({ candidates }) => candidates.length > 1,
+  );
+  if (duplicates.length) throw new DuplicateRecipientsError(duplicates);
 }
 
 function getMailConfiguration(election: Election, mailType: CandidateMailType): MailConfiguration {
@@ -567,6 +584,7 @@ export default {
     const { election, questions, candidates, snapshot } = await readDispatchInputs(database, election_id);
 
     checkMailPublication(election, mail_type, test_mode);
+    checkRecipientAddresses(candidates);
     if (!test_mode && election.is_approved !== true) {
       throw new ActionValidationError("Dieser Wahlcheck muss vor dem Versand freigegeben werden.");
     }
@@ -594,7 +612,7 @@ export default {
           .select("candidate", "recipient");
         acceptedInvitations = new Map(accepted.map(({ candidate, recipient }) => [String(candidate), recipient]));
       }
-      if (!acceptedInvitations?.size)
+      if (!acceptedInvitations)
         throw new ActionValidationError(
           "Die Einladungs-E-Mails müssen versendet worden sein, bevor diese E-Mails versendet werden können.",
         );
@@ -698,20 +716,44 @@ export default {
       );
     }
 
-    const eligibleCandidates = candidates.filter(
-      (candidate) =>
-        isEligibleCandidate(candidate, mail_type) &&
-        (!acceptedInvitations ||
-          acceptedInvitations.get(String(candidate.id)) === normalizeEmail(candidate.email)?.toLowerCase()),
-    );
-
-    if (eligibleCandidates.length === 0) {
-      throw new ActionValidationError(mailConfiguration.emptyRecipientsMessage);
-    }
+    const respondents = candidates.filter((candidate) => isEligibleCandidate(candidate, mail_type));
+    if (!respondents.length) throw new ActionValidationError(mailConfiguration.emptyRecipientsMessage);
 
     const sent: CandidateMailSummary[] = [];
     const failed: CandidateMailSummary[] = [];
     const skipped: CandidateMailSummary[] = [];
+    const eligibleCandidates = respondents.filter((candidate) => {
+      if (!acceptedInvitations) return true;
+      const accepted = acceptedInvitations.get(String(candidate.id));
+      if (accepted && accepted === normalizeEmail(candidate.email)?.toLowerCase()) return true;
+      skipped.push(
+        summarizeCandidate(
+          candidate,
+          accepted
+            ? "Die bestätigte Einladung ging an eine andere E-Mail-Adresse."
+            : "Für diesen Eintrag liegt keine bestätigte Einladung vor.",
+        ),
+      );
+      return false;
+    });
+    if (!eligibleCandidates.length) {
+      return {
+        success: false,
+        interrupted: false,
+        testMode: false,
+        sentCount: 0,
+        failedCount: 0,
+        skippedCount: skipped.length,
+        totalCandidates: candidates.length,
+        eligibleCandidates: 0,
+        mailType: mail_type,
+        errors: [],
+        sent,
+        failed,
+        skipped,
+        election_id,
+      };
+    }
     const sendableCandidates: SendableCandidate[] = [];
 
     if (!test_mode) {

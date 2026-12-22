@@ -1,0 +1,3 @@
+language: en-GB
+key: directus.interfaces.election_actions.confirm_partial_thanks
+value: Send a one-time thank-you only to respondents with a confirmed invitation to their current email address?

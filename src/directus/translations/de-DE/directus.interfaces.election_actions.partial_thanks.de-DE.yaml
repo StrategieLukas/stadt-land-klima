@@ -1,0 +1,3 @@
+language: de-DE
+key: directus.interfaces.election_actions.partial_thanks
+value: Nur an Teilnehmende mit eingereichten Antworten und bestätigter Einladung an die aktuelle E-Mail-Adresse.

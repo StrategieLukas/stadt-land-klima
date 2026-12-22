@@ -43,6 +43,7 @@ interface PublishBody {
   blocks?: unknown;
   editStateId?: unknown;
   draftRevision?: unknown;
+  saveId?: unknown;
   action?: unknown;
   ownerName?: unknown;
   entityBundle?: unknown;
@@ -325,7 +326,7 @@ export default {
           if (action === "claim") {
             if (!row) throw new HttpError(409, "The draft no longer exists.");
             // Transfer the latest persisted draft, including its original revision.
-            await drafts.updateOne(row.id, owner);
+            await drafts.updateOne(row.id, { ...owner, draft_save_id: null });
             return drafts.readOne(row.id);
           }
           if (
@@ -338,8 +339,13 @@ export default {
             typeof baseRevision !== "string"
           )
             throw new HttpError(400, "Invalid draft.");
+          const saveId = req.body.saveId;
+          if (saveId != null && (typeof saveId !== "string" || !UUID_PATTERN.test(saveId)))
+            throw new HttpError(400, "Invalid draft save ID.");
           const data = {
             ...owner,
+            // Correlation only. The server-generated revision remains the write precondition.
+            draft_save_id: saveId ?? null,
             current_index: currentIndex,
             mutations,
             draft_blocks: req.body.blocks,

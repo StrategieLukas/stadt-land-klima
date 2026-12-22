@@ -523,6 +523,13 @@ test("the actual MapLibre component validates its constructed style before creat
       const scoped =
         "https://site.example/api/stadtlandzahl/api/collections/cycleway-infrastructure/items/?edition=1&area=110000000000";
       assert.equal(exposed.resolvedFeatureApiUrl.value, scoped);
+      for (const suffix of ["&area=081110000000", "&area=", "&area=1&area=2", "#download"]) {
+        const input = scoped.split("&area=")[0]! + suffix;
+        const url = new URL(exposed.scopedDataUrl(input, "110000000000"));
+        assert.deepEqual(url.searchParams.getAll("area"), ["110000000000"]);
+        assert.equal(url.searchParams.get("edition"), "1");
+        assert.equal(url.hash, suffix.startsWith("#") ? suffix : "");
+      }
       await exposed.downloadData();
       assert.deepEqual(downloads, [scoped]);
       assert.equal(exposed.downloadFailed.value, true);

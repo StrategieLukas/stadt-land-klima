@@ -13,6 +13,7 @@ export interface EditState {
   draft_blocks: EditorBlock[] | null;
   base_revision: string;
   draft_revision: string | null;
+  draft_save_id: string | null;
   date_updated: string | null;
 }
 export interface ReusableBlock {

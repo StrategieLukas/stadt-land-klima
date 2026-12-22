@@ -261,6 +261,14 @@ with the parties or candidates attempted and their initial transport outcomes.
 The report omits recipient addresses and access links. Preview emails and runs
 with no new delivery attempts generate no report.
 
+Before reserving deliveries, the CMS checks all nonblank addresses in the election.
+It ignores surrounding whitespace and case. A duplicate stops the entire batch,
+including reminders and thank-yous, and blocks previews. Studio lists each shared
+address and the affected names and record IDs. Correct the addresses, save the
+records and obtain fresh approval before retrying. Distinct plus aliases remain
+distinct addresses. Never use aliases to work around a shared address in a real
+election.
+
 Reservations and missing access tokens commit together. A failed token write
 rolls back before any transport attempt and allows a retry. A batch interrupted
 before handoff leaves the unsent recipients marked `blocked`. After reviewing the
@@ -269,7 +277,10 @@ accepted, uncertain and outstanding reservations. The 150-recipient
 daily limits remain in force. If publication interrupts invitations, leave the
 batch incomplete. After first publication, approved thank-yous can still reach
 respondents whose invitation ledger entry records an accepted handoff for that
-candidate and current address. Do not mark the batch complete to enable them.
+candidate and current address. The summary distinguishes respondents without
+a confirmed invitation from those whose current address differs. A fully skipped
+run leaves the thank-you action available. Do not mark the invitation batch
+complete to enable it.
 After publication even a thank-you batch sends no internal report.
 
 Monitor the sending mailbox and the mail provider for later mailer-daemon

@@ -37,6 +37,7 @@ export const StoredDraftSchema = z
     currentIndex: z.number().int().min(-1).default(-1),
     baseRevision: z.string().default(""),
     draftRevision: z.uuid().nullish(),
+    saveId: z.uuid().optional(),
     writerId: z.uuid().optional(),
     updatedAt: z.string().default(""),
     ownerId: z.string().default(""),
@@ -52,6 +53,7 @@ export const EditStateSchema = z.object({
   draft_blocks: z.unknown().optional(),
   base_revision: z.string().nullish(),
   draft_revision: z.uuid().nullish(),
+  draft_save_id: z.uuid().nullish(),
   date_updated: z.string().nullish(),
 });
 export const LibraryItemSchema = z

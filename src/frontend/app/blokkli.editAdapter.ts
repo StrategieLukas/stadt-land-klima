@@ -170,13 +170,16 @@ export default defineBlokkliEditAdapter<AdapterState>((ctx) => {
   let editStateId: number | null = null;
   let draftRevision: string | null = null;
   const localWriterId = crypto.randomUUID();
+  let pendingSaveId: string | undefined;
+  let recoveredCopy: { key: string; raw: string } | undefined;
   let currentOwnerName = "";
   let isCurrentUserOwner = true;
   let editStateDateUpdated = 0;
   let draftSaveTimer: number | null = null;
   let draftWriteQueue: Promise<void> = Promise.resolve();
   let autosaveErrorShown = false;
-  let previewPollingStarted = false;
+  let previewVersion: string | undefined;
+  let previewChangedAt = 1;
 
   function cloneBlocks(blocks: FieldListItem[]): FieldListItem[] {
     return cloneEditorJson(blocks);
@@ -201,42 +204,75 @@ export default defineBlokkliEditAdapter<AdapterState>((ctx) => {
     return result.success ? result.data : null;
   }
 
-  function loadLocalDraft(): StoredDraft | null {
+  function writerKey() {
+    return `${getLocalDraftKey()}:${localWriterId}`;
+  }
+
+  // Read legacy single-key drafts as well as independent tab snapshots. Only
+  // compare timestamps after filtering out other owners and stale revisions.
+  function loadLocalDraft(matches: (draft: StoredDraft) => boolean, recover = false): StoredDraft | null {
     if (!import.meta.client) return null;
-    let raw: string | null;
+    const copies = new Map<string, string>();
+    const legacy = getLocalDraftKey();
     try {
-      raw = window.localStorage.getItem(getLocalDraftKey());
+      const storage = window.localStorage;
+      for (let i = 0; i < storage.length; i++) {
+        const key = storage.key(i);
+        if (!key || (key !== legacy && !key.startsWith(legacy + ":"))) continue;
+        const raw = storage.getItem(key);
+        if (raw) copies.set(key, raw);
+      }
     } catch {
       clientDiagnostic("app.app.blokkli.editAdapter.loadLocalDraft.degraded", "warn");
       return null;
     }
-    if (!raw) return null;
-    let value: unknown;
-    try {
-      value = JSON.parse(raw) as unknown;
-    } catch {
-      throw new Error("Invalid recoverable editor draft");
+    let newest: StoredDraft | null = null;
+    for (const [key, raw] of copies) {
+      let value: unknown;
+      try {
+        value = JSON.parse(raw) as unknown;
+      } catch {
+        throw new Error("Invalid recoverable editor draft");
+      }
+      if (!value || typeof value !== "object" || !("ownerId" in value) || value.ownerId !== getCurrentUserId())
+        continue;
+      const draft = parseStoredDraft(value);
+      if (!draft) throw new Error("Invalid recoverable editor draft");
+      if (!matches(draft) || (newest && Date.parse(draft.updatedAt) <= Date.parse(newest.updatedAt))) continue;
+      newest = draft;
+      if (recover) recoveredCopy = { key, raw };
     }
-    if (!value || typeof value !== "object" || !("ownerId" in value) || value.ownerId !== getCurrentUserId())
-      return null;
-    const draft = parseStoredDraft(value);
-    if (!draft) throw new Error("Invalid recoverable editor draft");
-    return draft;
+    return newest;
   }
 
   function saveLocalDraft(draft: StoredDraft) {
     if (!import.meta.client) return;
     try {
-      window.localStorage.setItem(getLocalDraftKey(), JSON.stringify({ ...draft, writerId: localWriterId }));
+      window.localStorage.setItem(writerKey(), JSON.stringify({ ...draft, writerId: localWriterId }));
     } catch {
       clientDiagnostic("app.app.blokkli.editAdapter.saveLocalDraft.degraded", "warn");
     }
   }
 
-  function clearLocalDraft() {
-    if (!import.meta.client) return;
+  function clearRecoveredCopy() {
+    // A reloaded tab may have inherited an unsaved draft. Never remove edits
+    // written since that exact copy was restored.
+    const copy = recoveredCopy;
+    recoveredCopy = undefined;
+    if (!copy || copy.key === writerKey()) return;
     try {
-      window.localStorage.removeItem(getLocalDraftKey());
+      if (window.localStorage.getItem(copy.key) === copy.raw) window.localStorage.removeItem(copy.key);
+    } catch {
+      clientDiagnostic("app.app.blokkli.editAdapter.clearLocalDraft.degraded", "warn");
+    }
+  }
+
+  function clearLocalDraft() {
+    pendingSaveId = undefined;
+    if (!import.meta.client) return;
+    clearRecoveredCopy();
+    try {
+      window.localStorage.removeItem(writerKey());
     } catch {
       clientDiagnostic("app.app.blokkli.editAdapter.clearLocalDraft.degraded", "warn");
     }
@@ -249,27 +285,43 @@ export default defineBlokkliEditAdapter<AdapterState>((ctx) => {
       currentIndex: mutationIndex,
       baseRevision,
       draftRevision,
+      saveId: pendingSaveId,
       updatedAt: new Date().toISOString(),
       ownerId: getCurrentUserId(),
     };
   }
 
+  async function reconcilePendingSave() {
+    // A timeout may have happened after commit. Only adopt a revision
+    // proven to be our own save. Transfers clear the correlation ID.
+    if (pendingSaveId) {
+      const previous = await readEditState();
+      if (previous?.draft_save_id === pendingSaveId && ownerOf(previous) === getCurrentUserId()) {
+        editStateId = previous.id;
+        draftRevision = z.uuid().parse(previous.draft_revision);
+        pendingSaveId = undefined;
+      }
+    }
+  }
+
   async function persistDraftNow(): Promise<void> {
     if (!isCurrentUserOwner) return;
     const snapshot = draftSnapshot();
-    saveLocalDraft(snapshot);
 
     draftWriteQueue = draftWriteQueue
       .catch(() => undefined)
       .then(async () => {
-        const saved = EditStateSchema.parse(await draftRequest("save", snapshot));
+        await reconcilePendingSave();
+        // Reuse the ID if the previous attempt may still be in flight.
+        pendingSaveId ??= crypto.randomUUID();
+        saveLocalDraft(draftSnapshot());
+        const saved = EditStateSchema.parse(await draftRequest("save", { ...snapshot, saveId: pendingSaveId }));
         editStateId = saved.id;
-        const previousRevision = draftRevision;
         draftRevision = z.uuid().parse(saved.draft_revision);
-        // Keep edits made during this request recoverable on reload.
-        const local = loadLocalDraft();
-        if (local?.writerId === localWriterId && (local.draftRevision ?? null) === previousRevision)
-          saveLocalDraft({ ...local, draftRevision });
+        pendingSaveId = undefined;
+        // The current state also includes edits queued while awaiting the server.
+        saveLocalDraft(draftSnapshot());
+        clearRecoveredCopy();
         editStateDateUpdated = Date.now();
         autosaveErrorShown = false;
       });
@@ -329,9 +381,39 @@ export default defineBlokkliEditAdapter<AdapterState>((ctx) => {
     if (draft.baseRevision) baseRevision = draft.baseRevision;
   }
 
+  function ownerOf(rec: z.output<typeof EditStateSchema>) {
+    return typeof rec.owner === "object" ? rec.owner?.id : rec.owner;
+  }
+
+  async function readEditState() {
+    const { entityType, entityUuid } = ctx.value;
+    const existing = await getClient().request(
+      readItems("edit_states", {
+        filter: {
+          entity_type: { _eq: entityType },
+          entity_uuid: { _eq: entityUuid },
+        },
+        fields: [
+          "id",
+          "owner",
+          "owner_name",
+          "current_index",
+          "mutations",
+          "draft_blocks",
+          "base_revision",
+          "draft_revision",
+          "draft_save_id",
+          "date_updated",
+        ],
+        limit: 1,
+      }),
+    );
+
+    return existing.length ? EditStateSchema.parse(existing[0]) : null;
+  }
+
   async function loadEditState(): Promise<StoredDraft | null> {
-    const entityType = ctx.value.entityType;
-    const entityUuid = ctx.value.entityUuid;
+    recoveredCopy = undefined;
     const myName = getCurrentUserName();
     const myId = getCurrentUserId();
 
@@ -340,33 +422,12 @@ export default defineBlokkliEditAdapter<AdapterState>((ctx) => {
     }
 
     try {
-      const existing = await getClient().request(
-        readItems("edit_states", {
-          filter: {
-            entity_type: { _eq: entityType },
-            entity_uuid: { _eq: entityUuid },
-          },
-          fields: [
-            "id",
-            "owner",
-            "owner_name",
-            "current_index",
-            "mutations",
-            "draft_blocks",
-            "base_revision",
-            "draft_revision",
-            "date_updated",
-          ],
-          limit: 1,
-        }),
-      );
-
-      if (Array.isArray(existing) && existing.length > 0) {
-        const rec = EditStateSchema.parse(existing[0]);
+      const rec = await readEditState();
+      if (rec) {
         editStateId = rec.id;
         draftRevision = rec.draft_revision ?? null;
         currentOwnerName = rec.owner_name || "";
-        const ownerId = typeof rec.owner === "object" ? rec.owner?.id : rec.owner;
+        const ownerId = ownerOf(rec);
         // Old adapters created empty locks even for previews. Only real drafts need a transfer.
         const empty =
           rec.draft_blocks == null &&
@@ -379,23 +440,26 @@ export default defineBlokkliEditAdapter<AdapterState>((ctx) => {
         if (!isCurrentUserOwner) return null;
 
         const serverDraft = serverSnapshot(rec);
-        const localDraft = loadLocalDraft();
-        if (
-          localDraft &&
-          (localDraft.draftRevision ?? null) === draftRevision &&
-          (!serverDraft || Date.parse(localDraft.updatedAt) > Date.parse(serverDraft.updatedAt))
-        ) {
-          return localDraft;
-        }
-        return serverDraft;
+        const localDraft = loadLocalDraft((draft) => {
+          if (draft.saveId && draft.saveId === rec.draft_save_id) return true;
+          if ((draft.draftRevision ?? null) !== draftRevision) return false;
+          // Writer-scoped copies of this revision can only be made after
+          // receiving it. Legacy copies still rely on server timestamps.
+          return (
+            (!!draft.writerId && !!draftRevision) || !serverDraft || Date.parse(draft.updatedAt) > editStateDateUpdated
+          );
+        }, true);
+        return localDraft ?? serverDraft;
       } else {
         editStateId = null;
         draftRevision = null;
         currentOwnerName = myName;
         isCurrentUserOwner = true;
         editStateDateUpdated = 0;
-        const local = loadLocalDraft();
-        return local?.draftRevision ? null : local;
+        return loadLocalDraft(
+          (draft) => !draft.draftRevision && (!draft.baseRevision || draft.baseRevision === baseRevision),
+          true,
+        );
       }
     } catch (err) {
       clientFailure("app.app.blokkli.editAdapter.loadEditState.failed", err);
@@ -1251,6 +1315,7 @@ export default defineBlokkliEditAdapter<AdapterState>((ctx) => {
       draftSaveTimer = null;
       await draftWriteQueue.catch(() => undefined);
       try {
+        await reconcilePendingSave();
         if (editStateId) await draftRequest("discard");
       } catch (err) {
         clientFailure("app.app.blokkli.editAdapter.failed", err);
@@ -1271,8 +1336,11 @@ export default defineBlokkliEditAdapter<AdapterState>((ctx) => {
     async publish(_options: Partial<BlokkliAdapterPublishOptions> = {}) {
       if (!isCurrentUserOwner) return { success: false as const, state };
       try {
-        // Ensure the recoverable copy contains the exact state being published.
-        await flushDraftSave();
+        // An earlier save may have committed even if the response failed.
+        await flushDraftSave().catch(async (err: unknown) => {
+          if (!pendingSaveId) throw err;
+          await reconcilePendingSave();
+        });
       } catch {
         clientDiagnostic("app.app.blokkli.editAdapter.degraded", "warn");
       }
@@ -1343,29 +1411,44 @@ export default defineBlokkliEditAdapter<AdapterState>((ctx) => {
     async getLastChanged() {
       // Blökkli uses its first poll only as a baseline. Start with the loaded
       // snapshot so an edit made just after preview opened is not missed.
-      if (!previewPollingStarted) {
-        previewPollingStarted = true;
-        return new Date(editStateDateUpdated || 1).toISOString();
+      if (previewVersion === undefined) {
+        previewVersion = JSON.stringify([draftRevision, editStateDateUpdated, 0]);
+        previewChangedAt = editStateDateUpdated || 1;
+        return new Date(previewChangedAt).toISOString();
       }
-      // Preview has its own adapter instance; its in-memory timestamp never
-      // changes when another tab saves. Read both recovery stores instead.
-      const localDate = Date.parse(loadLocalDraft()?.updatedAt || "") || 0;
+
+      // Directus can leave date_updated null on the first insert. Observe
+      // revision changes independently of clocks and local edit timestamps.
+      let revision = draftRevision;
+      let updated = editStateDateUpdated;
+      let saveId: string | null | undefined;
       try {
-        const records = await getClient().request(
+        const [record] = await getClient().request(
           readItems("edit_states", {
             filter: {
               entity_type: { _eq: ctx.value.entityType },
               entity_uuid: { _eq: ctx.value.entityUuid },
             },
-            fields: ["date_updated"],
+            fields: ["date_updated", "draft_revision", "draft_save_id"],
             limit: 1,
           }),
         );
-        return new Date(Math.max(localDate, Date.parse(records[0]?.date_updated || "") || 0, 1)).toISOString();
+        revision = record?.draft_revision ?? null;
+        saveId = record?.draft_save_id;
+        updated = Date.parse(record?.date_updated || "") || 0;
       } catch {
         clientDiagnostic("app.app.blokkli.editAdapter.degraded", "warn");
-        return new Date(Math.max(localDate, editStateDateUpdated, 1)).toISOString();
       }
+      const local = loadLocalDraft(
+        (draft) => (draft.draftRevision ?? null) === revision || (!!saveId && draft.saveId === saveId),
+      );
+      const localDate = Date.parse(local?.updatedAt || "") || 0;
+      const version = JSON.stringify([revision, updated, localDate]);
+      if (version !== previewVersion) {
+        previewVersion = version;
+        previewChangedAt = Math.max(previewChangedAt + 1, updated, localDate, Date.now());
+      }
+      return new Date(previewChangedAt).toISOString();
     },
 
     getEditableFieldConfig(): Promise<EditableFieldConfig[]> {

@@ -84,7 +84,13 @@ test(
       const heading = page.locator(".blokkli-block-heading");
       await expect(heading).toHaveText("Original regression heading", { timeout: 30_000 });
       const drafts = () =>
-        admin.readItems<{ id: number; owner: string; base_revision: string; draft_revision: string }>("edit_states", {
+        admin.readItems<{
+          id: number;
+          owner: string;
+          base_revision: string;
+          draft_revision: string;
+          draft_save_id: string | null;
+        }>("edit_states", {
           filter: { entity_uuid: { _eq: entity.id } },
         });
       assert.deepEqual(await drafts(), []);
@@ -147,6 +153,7 @@ test(
       const [saved] = await drafts();
       assert.ok(saved);
       assert.equal(saved.owner, first.id);
+      assert.ok(saved.draft_save_id);
       await context.clearCookies();
       await loginWebsite(context, frontend, second.email, second.password);
       await reloadPage(page);
@@ -189,6 +196,7 @@ test(
       });
       const [reclaimed] = await drafts();
       assert.equal(reclaimed?.owner, first.id);
+      assert.equal(reclaimed?.draft_save_id, null);
       assert.notEqual(reclaimed?.draft_revision, saved.draft_revision);
       await rejectOldTab();
       await reloadPage(page);

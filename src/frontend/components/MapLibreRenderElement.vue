@@ -706,7 +706,7 @@ const resolvedFeatureApiUrl = computed(() => {
   const url = spec.value?.sources?.features?.data ?? original?.sources?.features?.data;
   // Vector tiles use the original GeoJSON source for downloads and API links.
   if (typeof url !== "string") return "";
-  return resolveUrl(props.ars ? appendAreaParam(url, props.ars) : url);
+  return scopedDataUrl(url, props.ars);
 });
 const exportTitle = computed(() => props.exportTitle || localizedLabel(props.element.title, "Karte"));
 const exportSubtitle = computed(() => props.exportSubtitle || props.exportCollectionName || "");
@@ -1144,12 +1144,20 @@ function withAreaInSourceUrls(mapSpec: MapLibreRenderSpec, ars?: string | null):
 
   for (const source of Object.values(cloned.sources ?? {})) {
     if (!source || typeof source !== "object") continue;
-    if (typeof source.data === "string") source.data = appendAreaParam(source.data, ars);
+    if (typeof source.data === "string") source.data = scopedDataUrl(source.data, ars);
     if (typeof source.url_template === "string") source.url_template = appendAreaParam(source.url_template, ars);
     if (typeof source.urlTemplate === "string") source.urlTemplate = appendAreaParam(source.urlTemplate, ars);
   }
 
   return cloned;
+}
+
+function scopedDataUrl(url: string, ars?: string | null) {
+  const resolved = resolveUrl(url);
+  if (!ars || typeof window === "undefined") return resolved;
+  const scoped = new URL(resolved);
+  scoped.searchParams.set("area", ars);
+  return scoped.href;
 }
 
 function appendAreaParam(url: string, ars: string) {

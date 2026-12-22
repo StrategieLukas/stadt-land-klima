@@ -143,7 +143,10 @@
         <v-icon name="volunteer_activism" class="card-icon" />
         <div class="card-title-group">
           <h3 class="card-title">Für Antworten bedanken</h3>
-          <p class="card-subtitle">Einmalig an {{ participantPlural }} mit eingereichten Antworten senden</p>
+          <p v-if="!alreadySent && remote.published" class="card-subtitle">
+            {{ translate("directus.interfaces.election_actions.partial_thanks") }}
+          </p>
+          <p v-else class="card-subtitle">Einmalig an {{ participantPlural }} mit eingereichten Antworten senden</p>
         </div>
         <v-chip v-if="alreadySentThankYou" x-small class="status-chip status-chip--success">
           <v-icon name="check_circle" x-small left />
@@ -171,6 +174,22 @@
         </v-button>
       </div>
     </div>
+
+    <v-notice v-if="duplicates.length" type="danger" class="duplicate-recipients" role="alert">
+      <div>
+        <strong>{{ translate("directus.interfaces.election_actions.duplicates") }}</strong>
+        <ul>
+          <li v-for="group in duplicates" :key="group.email">
+            <b>{{ group.email }}</b>
+            <ul>
+              <li v-for="candidate in group.candidates" :key="candidate.id">
+                {{ candidate.name }} ({{ candidate.id }})
+              </li>
+            </ul>
+          </li>
+        </ul>
+      </div>
+    </v-notice>
 
     <!-- Feedback notices -->
     <transition name="fade">
@@ -273,6 +292,7 @@
 
 <script setup lang="ts">
 import { ref, computed, getCurrentInstance, onMounted, onBeforeUnmount, watch, type Ref } from "vue";
+import type { DuplicateRecipient } from "../validationError";
 import { useApi } from "@directus/extensions-sdk";
 
 // ---------------------------------------------------------------------------
@@ -396,6 +416,7 @@ interface MailSendResult extends Record<string, unknown> {
   selectedCandidate?: MailCandidateSummary;
 }
 
+const duplicates = ref<DuplicateRecipient[]>([]);
 const feedback = ref<Feedback>({ type: "success", message: null });
 const mailSummary = ref<MailSendResult | null>(null);
 let feedbackTimer: ReturnType<typeof setTimeout> | null = null;
@@ -480,6 +501,8 @@ onMounted(fetchStatus);
 watch(
   () => props.primaryKey,
   () => {
+    duplicates.value = [];
+    mailSummary.value = null;
     remote.value.published = null;
     void fetchStatus();
   },
@@ -490,6 +513,8 @@ watch(
 // ---------------------------------------------------------------------------
 
 async function callEndpoint<T extends Record<string, unknown> = Record<string, unknown>>(endpoint: string): Promise<T> {
+  const id = props.primaryKey;
+  duplicates.value = [];
   try {
     const { data } = await api.post(`/election-actions/${endpoint}`, {
       election_id: String(props.primaryKey),
@@ -498,6 +523,9 @@ async function callEndpoint<T extends Record<string, unknown> = Record<string, u
     if (data?.error) throw new Error(data.error);
     return data as T;
   } catch (error) {
+    const groups = (error as { response?: { data?: { duplicates?: DuplicateRecipient[] } } })?.response?.data
+      ?.duplicates;
+    if (id === props.primaryKey && Array.isArray(groups)) duplicates.value = groups;
     // Another editor may have published while this tab was open.
     void fetchStatus();
     throw error;
@@ -525,7 +553,7 @@ async function handleGenerate() {
     showFeedback("success", "Thesen wurden erfolgreich generiert.");
     fetchStatus(); // refresh in background to sync full server state
   } catch (err) {
-    showFeedback("danger", `Fehler: ${extractErrorMessage(err)}`);
+    if (!duplicates.value.length) showFeedback("danger", `Fehler: ${extractErrorMessage(err)}`);
   } finally {
     loadingGenerate.value = false;
   }
@@ -545,7 +573,7 @@ async function handleRequestReview() {
     showFeedback("success", "Review der Thesen wurde angefragt.");
     fetchStatus();
   } catch (err) {
-    showFeedback("danger", `Fehler: ${extractErrorMessage(err)}`);
+    if (!duplicates.value.length) showFeedback("danger", `Fehler: ${extractErrorMessage(err)}`);
   } finally {
     loadingReview.value = false;
   }
@@ -570,7 +598,9 @@ async function handleSendReminders() {
 async function handleSendThankYouMails() {
   await handleBulkMail({
     endpoint: "send-thank-you-mails",
-    confirmation: `Dankes-E-Mails wirklich einmalig an alle ${participantPlural.value} mit eingereichten Antworten versenden?`,
+    confirmation: !alreadySent.value
+      ? translate("directus.interfaces.election_actions.confirm_partial_thanks")
+      : `Dankes-E-Mails wirklich einmalig an alle ${participantPlural.value} mit eingereichten Antworten versenden?`,
     loading: loadingThankYou,
   });
 }
@@ -624,7 +654,7 @@ async function handleBulkMail({
 
     await fetchStatus();
   } catch (err) {
-    showFeedback("danger", `Fehler: ${extractErrorMessage(err)}`);
+    if (!duplicates.value.length) showFeedback("danger", `Fehler: ${extractErrorMessage(err)}`);
   } finally {
     loading.value = false;
   }
@@ -644,7 +674,7 @@ async function handleSendTestMail() {
       showFeedback("danger", `Test-E-Mail konnte nicht versendet werden.${failure ? ` ${failure}` : ""}`, 9000);
     }
   } catch (err) {
-    showFeedback("danger", `Fehler: ${extractErrorMessage(err)}`);
+    if (!duplicates.value.length) showFeedback("danger", `Fehler: ${extractErrorMessage(err)}`);
   } finally {
     loadingTestMail.value = false;
   }
@@ -716,6 +746,14 @@ async function handleSendTestMail() {
 
 .rerun-button {
   --v-button-color: var(--foreground-subdued);
+}
+
+.duplicate-recipients {
+  overflow-wrap: anywhere;
+}
+.duplicate-recipients ul {
+  padding-inline-start: 1rem;
+  margin-top: 0.25rem;
 }
 
 .result-notice {
