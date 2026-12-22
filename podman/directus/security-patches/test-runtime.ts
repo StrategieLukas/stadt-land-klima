@@ -1060,6 +1060,21 @@ await check("the fixed CSS selector parser works with legacy css-select and the 
   assert.match(optimize(input).data, /<svg/);
 });
 
+await check("Directus parses quoted CSV and Knex loads the patched MySQL driver offline", async () => {
+  const csv = api("papaparse");
+  const parsed = csv.parse('name,city\n"Lee, Jo","Köln"', { header: true });
+  assert.deepEqual(parsed.errors, []);
+  assert.deepEqual(parsed.data, [{ name: "Lee, Jo", city: "Köln" }]);
+  const knex = api("knex")({ client: "mysql2" });
+  try {
+    assert.equal(knex.client._driver(), api("mysql2"));
+    assert.equal(typeof api("mysql2").createConnection, "function");
+    assert.deepEqual(knex("probe").where("id", 1).toSQL().bindings, [1]);
+  } finally {
+    await knex.destroy();
+  }
+});
+
 await check("Knex constructs the patched SQL Server driver and compiles a query offline", async () => {
   // Exercise driver construction and SQL compilation only. Never open a connection.
   const knex = api("knex")({ client: "mssql" });

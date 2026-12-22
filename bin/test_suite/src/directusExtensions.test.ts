@@ -1,3 +1,4 @@
+import * as validation from "../../../src/directus/extensions/election-check/src/validationError.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync, existsSync } from "node:fs";
@@ -74,6 +75,10 @@ async function dispatchElectionMails(options: {
   kind?: "invitation" | "reminder" | "thank_you";
   testMode?: boolean;
   alreadyReserved?: boolean;
+  addresses?: string[];
+  answered?: number[];
+  effects?: string[];
+  interruptedInvitations?: { candidate: string; recipient: string }[];
   candidateSendsFail?: boolean;
   reportFails?: boolean;
 }) {
@@ -88,7 +93,8 @@ async function dispatchElectionMails(options: {
     is_approved: true,
     is_public: options.published ?? false,
     has_been_public: !!(options.published || options.hiddenAgain),
-    already_sent_mails: options.kind === "thank_you" || options.kind === "reminder",
+    already_sent_mails:
+      !options.interruptedInvitations && (options.kind === "thank_you" || options.kind === "reminder"),
     candidate_reminder_email_subject: "Erinnerung",
     candidate_reminder_email_template:
       '<!doctype html><html lang="de"><head><title>Erinnerung</title></head><body><p>{{personal_link}}</p></body></html>',
@@ -106,8 +112,8 @@ async function dispatchElectionMails(options: {
     return {
       id,
       party: id === 1 ? "Gruene" : `Partei <${id}>`,
-      email: id === 42 ? "invalid-address" : `partei-${id}@example.invalid`,
-      has_answered: id === 1,
+      email: options.addresses?.[index] ?? (id === 42 ? "invalid-address" : `partei-${id}@example.invalid`),
+      has_answered: options.answered?.includes(id) ?? id === 1,
       access_token: `private-token-${id}`,
     };
   });
@@ -118,10 +124,12 @@ async function dispatchElectionMails(options: {
       const query = {
         leftJoin: () => query,
         where: (filter: { id?: number }) => {
+          if (table === "election_mail_deliveries")
+            assert.deepEqual({ ...filter }, { election: 1, mail_kind: "invitation", delivery_state: "accepted" });
           id = filter.id ?? 0;
           return query;
         },
-        select: () => query,
+        select: () => (table === "election_mail_deliveries" ? options.interruptedInvitations : query),
         forShare: () => query,
         first: async () =>
           table === "candidate"
@@ -141,12 +149,22 @@ async function dispatchElectionMails(options: {
     { raw: () => "", transaction: async (run: (trx: unknown) => Promise<unknown>): Promise<unknown> => run(database) },
   );
   const operation = load<{
-    default: { handler(input: unknown, context: unknown): Promise<{ sentCount: number; failedCount: number }> };
+    default: {
+      handler(
+        input: unknown,
+        context: unknown,
+      ): Promise<{
+        sentCount: number;
+        failedCount: number;
+        skippedCount: number;
+        skipped: { id: number; message: string }[];
+      }>;
+    };
   }>(
     "election-check/src/send-candidate-mails/api.ts",
     {},
     {
-      "../validationError.ts": { ActionValidationError: Error },
+      "../validationError.ts": validation,
       "../mail-governance.ts": {
         ...governance,
         blockRemainingDeliveries: async (_database: unknown, ids: string[]) => blocked.push(...ids),
@@ -154,6 +172,7 @@ async function dispatchElectionMails(options: {
           _database: unknown,
           { recipients, test, digest }: { recipients: Array<{ candidate: number }>; test: boolean; digest: string },
         ) => {
+          options.effects?.push("reserve");
           approvedDigest = digest;
           return new Map(
             (options.alreadyReserved ? [] : recipients.filter(({ candidate }) => test || candidate !== 41)).map(
@@ -182,12 +201,14 @@ async function dispatchElectionMails(options: {
             return election;
           }
           async updateOne(_id: number, patch: Record<string, unknown>) {
+            options.effects?.push("complete");
             completed.push(...Object.keys(patch));
           }
         },
         AssetsService: class {},
         MailService: class {
           async send(message: (typeof messages)[number]) {
+            options.effects?.push("send");
             messages.push(message);
             if (messages.length === 1) {
               if (options.changeAfterFirst === "answer") candidates[2]!.has_answered = true;
@@ -208,6 +229,72 @@ async function dispatchElectionMails(options: {
   );
   return { messages, report: messages.find(({ to }) => to === reportAddress), diagnostics, result, blocked, completed };
 }
+
+test("Wahlcheck rejects every mail action for duplicate election addresses before any reservation or handoff", async () => {
+  const effects: string[] = [];
+  for (const kind of ["invitation", "reminder", "thank_you"] as const) {
+    for (const testMode of [false, true]) {
+      await assert.rejects(
+        dispatchElectionMails({
+          kind,
+          testMode,
+          effects,
+          addresses: [
+            " Shared@Example.invalid ",
+            "shared@example.invalid",
+            "unique@example.invalid",
+            "another@example.invalid",
+            "ANOTHER@EXAMPLE.INVALID",
+          ],
+        }),
+        (error: unknown) => {
+          assert.ok(error instanceof validation.DuplicateRecipientsError);
+          assert.equal(error.status, 422);
+          assert.match(error.message, /korrigiere/);
+          assert.doesNotMatch(error.message, /@|private-token/);
+          assert.deepEqual(JSON.parse(JSON.stringify(error.duplicates)), [
+            {
+              email: "shared@example.invalid",
+              candidates: [
+                { id: 1, name: "Grüne" },
+                { id: 2, name: "Partei <2>" },
+              ],
+            },
+            {
+              email: "another@example.invalid",
+              candidates: [
+                { id: 4, name: "Partei <4>" },
+                { id: 5, name: "Partei <5>" },
+              ],
+            },
+          ]);
+          return true;
+        },
+      );
+    }
+  }
+  await assert.rejects(
+    dispatchElectionMails({
+      kind: "thank_you",
+      published: true,
+      interruptedInvitations: [],
+      effects,
+      addresses: Array(42).fill("same@example.invalid"),
+    }),
+    (error: unknown) => {
+      assert.ok(error instanceof validation.DuplicateRecipientsError);
+      assert.equal(error.duplicates.length, 1);
+      assert.equal(error.duplicates[0]!.candidates.length, 42);
+      return true;
+    },
+  );
+  assert.deepEqual(effects, []);
+  const unique = await dispatchElectionMails({
+    addresses: ["info+one@example.invalid", "info+two@example.invalid", "", "  "],
+  });
+  assert.equal(unique.messages[0]?.to, "info+one@example.invalid");
+  assert.equal(unique.messages[1]?.to, "info+two@example.invalid");
+});
 
 test("Wahlcheck respects parsed and string stop settings, rechecks pending recipients and stops on revoked approval", async () => {
   for (const disabled of [true, "true", "invalid"])
@@ -250,7 +337,7 @@ test("Wahlcheck only sends real responder thank-yous after publication, includin
 });
 
 test("Wahlcheck stops an invitation batch between recipients and omits the internal report", async () => {
-  const { messages, result, blocked, diagnostics } = await dispatchElectionMails({ publishAfter: 1 });
+  const { messages, result, blocked, diagnostics, completed } = await dispatchElectionMails({ publishAfter: 1 });
   assert.deepEqual(
     messages.map(({ to }) => to),
     ["partei-1@example.invalid"],
@@ -262,6 +349,36 @@ test("Wahlcheck stops an invitation batch between recipients and omits the inter
     Array.from({ length: 39 }, (_, i) => String(i + 2)),
   );
   assert.ok(diagnostics.includes("directus.election.mail_batch_stopped"));
+  assert.deepEqual(completed, []);
+  const interruptedInvitations = [{ candidate: "1", recipient: messages[0]!.to }];
+  for (const state of [{ published: true }, { hiddenAgain: true }]) {
+    const input = { ...state, kind: "thank_you" as const, interruptedInvitations };
+    const thanks = await dispatchElectionMails(input);
+    assert.deepEqual(
+      thanks.messages.map(({ to }) => to),
+      [messages[0]!.to],
+    );
+    assert.deepEqual(thanks.completed, ["already_sent_thank_you_mails"]);
+    assert.equal((await dispatchElectionMails({ ...input, alreadyReserved: true })).messages.length, 0);
+    const partial = await dispatchElectionMails({
+      ...input,
+      answered: [1, 2, 3],
+      interruptedInvitations: [...interruptedInvitations, { candidate: "3", recipient: "old@example.invalid" }],
+    });
+    assert.equal(partial.result.sentCount, 1);
+    assert.equal(partial.result.skippedCount, 2);
+    assert.match(partial.result.skipped[0]!.message, /keine bestätigte Einladung/);
+    assert.match(partial.result.skipped[1]!.message, /andere E-Mail-Adresse/);
+    for (const entries of [[], [{ candidate: "1", recipient: "old@example.invalid" }]]) {
+      const effects: string[] = [];
+      const skipped = await dispatchElectionMails({ ...input, interruptedInvitations: entries, effects });
+      assert.equal(skipped.result.skippedCount, 1);
+      assert.deepEqual(effects, []);
+    }
+    await assert.rejects(dispatchElectionMails({ ...input, answered: [] }), /Antworten eingereicht/);
+  }
+  await assert.rejects(dispatchElectionMails({ kind: "reminder", interruptedInvitations }), /Einladungs/);
+  await assert.rejects(dispatchElectionMails({ kind: "thank_you", interruptedInvitations }), /Einladungs/);
 });
 
 test("Wahlcheck reports all 40 attempted deliveries once without sharing addresses or access links", async () => {

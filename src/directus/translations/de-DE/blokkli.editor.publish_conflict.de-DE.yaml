@@ -1,4 +1,3 @@
 language: de-DE
 key: blokkli.editor.publish_conflict
-value: Die Seite wurde zwischenzeitlich geändert. Dein Entwurf bleibt erhalten.
-  Lade die Seite neu und prüfe die Änderungen vor dem erneuten Veröffentlichen.
+value: Die Seite oder der Entwurf hat sich geändert. Sichere deine ungespeicherten Änderungen vor dem Neuladen. Prüfe danach die aktuelle Version.

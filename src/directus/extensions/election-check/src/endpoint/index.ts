@@ -1,5 +1,5 @@
 import { assertElectionMailEnabled, checkMailPublication } from "../mail-governance.ts";
-import { ActionValidationError } from "../validationError.ts";
+import { ActionValidationError, DuplicateRecipientsError } from "../validationError.ts";
 import { extensionLog, extensionError } from "../../../shared/securityLogger.ts";
 import generateQuestions from "../generate-questions/api.js";
 import sendCandidateMails from "../send-candidate-mails/api.js";
@@ -89,6 +89,10 @@ function makeActionHandler<TResult>(
       extensionError(ctx.logger, "app.election-check.endpoint.index.makeActionHandler.failed", err);
       const status =
         typeof (err as { status?: unknown })?.status === "number" ? (err as { status: number }).status : 500;
+      if (err instanceof DuplicateRecipientsError) {
+        res.setHeader("Cache-Control", "private, no-store");
+        return res.status(err.status).json({ error: err.message, duplicates: err.duplicates });
+      }
       return res.status(status).json({ error: message });
     }
   };

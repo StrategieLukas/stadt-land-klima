@@ -214,7 +214,7 @@ export const dependencyReplacements = [
     name: "mysql2",
     original: "3.15.3",
     replacement: "slk-mysql2-3",
-    version: "3.24.6",
+    version: "3.27.0",
   },
   {
     name: "nanoid",
@@ -234,6 +234,7 @@ export const dependencyReplacements = [
     replacement: "slk-nodemailer-8",
     version: "10.5.0",
   },
+  { name: "papaparse", original: "5.5.3", replacement: "slk-papaparse-5", version: "5.7.2" },
   {
     name: "postcss",
     original: "8.5.8",

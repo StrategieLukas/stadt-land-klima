@@ -321,7 +321,6 @@ test("the actual MapLibre component validates its constructed style before creat
   const geometry = await import("../../../src/frontend/shared/contracts/geometry.js");
   const helpers = await import("../../../src/frontend/shared/visualization.js");
   const safety = await import("../../../src/frontend/shared/visualizationSafety.js");
-  const collectionItems = await import("../../../src/frontend/utils/collectionItems.js");
   for (const [invalid, dark, tiled] of [
     [false, false, false],
     [false, true, false],
@@ -330,6 +329,7 @@ test("the actual MapLibre component validates its constructed style before creat
     [false, true, true],
   ]) {
     const created: State[] = [];
+    const downloads: string[] = [];
     let workerUrl = "";
     let failTile: ((event: State) => void) | undefined;
     const module = { exports: {} as State };
@@ -364,9 +364,10 @@ test("the actual MapLibre component validates its constructed style before creat
       "~/composables/useCartoBasemap": { cartoBasemapProxyUrl: (url: string) => url },
       "~/utils/collectionMapTiles": await import("../../../src/frontend/utils/collectionMapTiles.js"),
       "~/utils/collectionItems": {
-        isCollectionItemsUrl: collectionItems.isCollectionItemsUrl,
-        fetchCollectionItems: async () => {
-          throw new Error("The inline-style fixture must not fetch remote collections");
+        isCollectionItemsUrl: (url: string) => new URL(url).pathname.endsWith("/items/"),
+        fetchCollectionItems: async (url: string) => {
+          downloads.push(url);
+          throw new Error("Simulated collection failure");
         },
       },
       "~/utils/visualizationExport": {},
@@ -398,6 +399,7 @@ test("the actual MapLibre component validates its constructed style before creat
     const component = module.exports.default;
     const exposed = component.setup(
       {
+        ars: "110000000000",
         element: {
           plot_id: "map",
           type: "map",
@@ -427,7 +429,9 @@ test("the actual MapLibre component validates its constructed style before creat
                   sources: {
                     features: {
                       type: "geojson",
-                      data: "/api/stadtlandzahl/api/collections/cycleway-infrastructure/items/?area=110000000000",
+                      data:
+                        "/api/stadtlandzahl/api/collections/cycleway-infrastructure/items/?edition=1" +
+                        (dark ? "&area=110000000000" : ""),
                     },
                   },
                 }
@@ -515,7 +519,19 @@ test("the actual MapLibre component validates its constructed style before creat
       exposed.mapReady.value = true;
       exposed.loading.value = false;
       assert.equal(exposed.canExport.value, true);
+      assert.deepEqual(downloads, []);
+      const scoped =
+        "https://site.example/api/stadtlandzahl/api/collections/cycleway-infrastructure/items/?edition=1&area=110000000000";
+      assert.equal(exposed.resolvedFeatureApiUrl.value, scoped);
+      for (const suffix of ["&area=081110000000", "&area=", "&area=1&area=2", "#download"]) {
+        const input = scoped.split("&area=")[0]! + suffix;
+        const url = new URL(exposed.scopedDataUrl(input, "110000000000"));
+        assert.deepEqual(url.searchParams.getAll("area"), ["110000000000"]);
+        assert.equal(url.searchParams.get("edition"), "1");
+        assert.equal(url.hash, suffix.startsWith("#") ? suffix : "");
+      }
       await exposed.downloadData();
+      assert.deepEqual(downloads, [scoped]);
       assert.equal(exposed.downloadFailed.value, true);
       assert.ok(failTile);
       failTile({ error: new Error("Unavailable tile"), sourceId: "features" });

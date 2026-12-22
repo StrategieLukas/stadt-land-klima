@@ -67,7 +67,15 @@ const persistence = loadModule("../../../src/frontend/shared/blokkliPersistence.
 const plain = <T>(value: T): T => JSON.parse(JSON.stringify(value));
 
 function createHarness(
-  options: { blocks?: Block[]; authenticated?: boolean; permissions?: PermissionMap; draft?: Record<string, any> } = {},
+  options: {
+    storage?: Map<string, string>;
+    loseSaveResponse?: boolean;
+    rejectSave?: boolean;
+    blocks?: Block[];
+    authenticated?: boolean;
+    permissions?: PermissionMap;
+    draft?: Record<string, any>;
+  } = {},
 ) {
   const authenticated = options.authenticated !== false;
   let permissions =
@@ -81,7 +89,8 @@ function createHarness(
   const authState = { value: authenticated };
   const currentUser = { value: authenticated ? { id: "editor-id", first_name: "Test", last_name: "Editor" } : null };
   const requests: Command[] = [];
-  const storage = new Map<string, string>();
+  const storage = options.storage ?? new Map<string, string>();
+  let timer: (() => void) | undefined;
   const pageData = { data: { value: [] as Block[] } };
   let liveBlocks = plain(options.blocks ?? []);
   let draft = options.draft;
@@ -106,16 +115,29 @@ function createHarness(
           draft = undefined;
           return { id: null };
         }
-        if (input.action === "claim") return (draft = { ...draft, owner: "editor-id", owner_name: input.ownerName });
-        return (draft = {
-          id: 1,
+        if (input.action === "claim")
+          return (draft = {
+            ...draft,
+            draft_revision: randomUUID(),
+            draft_save_id: null,
+            owner: "editor-id",
+            owner_name: input.ownerName,
+          });
+        if (options.rejectSave || input.draftRevision !== (draft?.draft_revision ?? null)) throw { status: 409 };
+        draft = {
+          id: draft?.id ?? 1,
+          draft_save_id: input.saveId,
+          date_updated: new Date().toISOString(),
+          draft_revision: randomUUID(),
           owner: "editor-id",
           owner_name: input.ownerName,
           current_index: input.currentIndex,
           mutations: input.mutations,
           draft_blocks: input.blocks,
           base_revision: input.baseRevision,
-        });
+        };
+        if (options.loseSaveResponse) throw { status: 502 };
+        return draft;
       }
       if (command.collection === "library_items") {
         if (command.operation === "createItem") {
@@ -176,9 +198,18 @@ function createHarness(
       useRuntimeConfig: () => ({ public: { clientDirectusUrl: "http://directus.test" } }),
       useNuxtData: () => pageData,
       window: {
-        setTimeout: () => 1,
-        clearTimeout() {},
+        setTimeout: (callback: () => void) => {
+          timer = callback;
+          return 1;
+        },
+        clearTimeout() {
+          timer = undefined;
+        },
         localStorage: {
+          get length() {
+            return storage.size;
+          },
+          key: (i: number) => [...storage.keys()][i] ?? null,
           getItem: (key: string) => storage.get(key) ?? null,
           setItem: (key: string, value: string) => storage.set(key, value),
           removeItem: (key: string) => storage.delete(key),
@@ -192,6 +223,11 @@ function createHarness(
   return {
     adapter,
     requests,
+    async autosave() {
+      assert.ok(timer);
+      timer();
+      await new Promise<void>((resolve) => setImmediate(resolve));
+    },
     storage,
     pageData,
     setSession(id?: string, nextPermissions?: PermissionMap) {
@@ -576,7 +612,124 @@ test("explicit takeover restores the latest server draft, history and original r
   assert.equal(h.adapter.mapState(state).currentUserIsOwner, true);
   assert.equal(h.adapter.mapState(state).mutations.length, 1);
   assert.equal(state.blocks[0].props.text, "Latest");
+  const claimed = h.draft()?.draft_revision;
+  assert.ok(claimed);
   await h.adapter.publish();
   const request = h.requests.find((command) => command.path === "/blokkli-persistence/publish")!;
   assert.equal(JSON.parse(request.body!).baseRevision, "older-revision");
+  assert.equal(JSON.parse(request.body!).draftRevision, claimed);
+});
+
+test("a newer local timestamp cannot revive a previous ownership revision", async () => {
+  const draft = {
+    id: 7,
+    owner: "editor-id",
+    draft_revision: randomUUID(),
+    date_updated: "2026-01-01T00:00:00Z",
+    draft_blocks: [{ uuid: "heading", bundle: "heading", props: { text: "Transferred" } }],
+    mutations: [],
+    current_index: -1,
+  };
+  const h = createHarness({ draft });
+  h.storage.set(
+    "slk:blokkli-draft:pages:page-id",
+    JSON.stringify({
+      ownerId: "editor-id",
+      draftRevision: randomUUID(),
+      updatedAt: "2026-01-02T00:00:00Z",
+      blocks: [{ uuid: "heading", bundle: "heading", props: { text: "Stale" } }],
+    }),
+  );
+  const state = await h.adapter.loadState();
+  assert.equal(state.blocks[0].props.text, "Transferred");
+  await h.adapter.updateFieldValue({ uuid: "heading", fieldName: "text", fieldValue: "Edited" });
+  h.failPublish(409);
+  await h.adapter.publish();
+  const saved = h.draft()?.draft_revision;
+  assert.ok(saved && saved !== draft.draft_revision);
+  assert.equal(h.storage.size, 2);
+  assert.equal(JSON.parse([...h.storage.values()].at(-1)!).draftRevision, saved);
+  await h.adapter.revertAllChanges();
+  const writes = h.requests.filter((r) => r.path === "/blokkli-persistence/draft").map((r) => JSON.parse(r.body!));
+  assert.deepEqual(
+    writes.map(({ action, draftRevision }) => [action, draftRevision]),
+    [
+      ["save", draft.draft_revision],
+      ["discard", saved],
+    ],
+  );
+});
+
+test("a lost acknowledgement recovers later edits on reload and on retry, but never after takeover", async () => {
+  const options = { blocks: [{ uuid: "heading", bundle: "heading", props: { text: "Live" } }], loseSaveResponse: true };
+  const h = createHarness(options);
+  await h.adapter.loadState();
+  const edit = (fieldValue: string) => h.adapter.updateFieldValue({ uuid: "heading", fieldName: "text", fieldValue });
+  await edit("A");
+  await h.autosave();
+  const saved = h.draft()!;
+  assert.ok(saved.draft_save_id);
+  await edit("B");
+  const reload = createHarness({ draft: saved, storage: h.storage });
+  assert.equal((await reload.adapter.loadState()).blocks[0].props.text, "B");
+  const reclaimed = createHarness({
+    draft: { ...saved, draft_revision: randomUUID(), draft_save_id: null },
+    storage: h.storage,
+  });
+  assert.equal((await reclaimed.adapter.loadState()).blocks[0].props.text, "A");
+  options.loseSaveResponse = false;
+  await h.autosave();
+  assert.equal(h.draft()?.draft_blocks[0].props.text, "B");
+  assert.notEqual(h.draft()?.draft_revision, saved.draft_revision);
+});
+
+test("a rejected stale tab cannot replace another tab's pending edits or remove them on cleanup", async () => {
+  const storage = new Map<string, string>();
+  const draft = {
+    id: 1,
+    owner: "editor-id",
+    draft_revision: randomUUID(),
+    draft_blocks: [{ uuid: "heading", bundle: "heading", props: { text: "Server" } }],
+  };
+  const stale = createHarness({ draft: { ...draft, draft_revision: randomUUID() }, storage, rejectSave: true });
+  await stale.adapter.loadState();
+  const current = createHarness({ draft, storage });
+  await current.adapter.loadState();
+  const edit = (h: ReturnType<typeof createHarness>, fieldValue: string) =>
+    h.adapter.updateFieldValue({ uuid: "heading", fieldName: "text", fieldValue });
+  await edit(current, "Pending");
+  await edit(stale, "Stale");
+  await stale.autosave();
+  assert.equal(storage.size, 2);
+  const reload = createHarness({ draft, storage });
+  assert.equal((await reload.adapter.loadState()).blocks[0].props.text, "Pending");
+  await edit(current, "Changed since reload");
+  await reload.adapter.revertAllChanges();
+  assert.equal(storage.size, 2);
+  await current.adapter.revertAllChanges();
+  assert.equal(storage.size, 1);
+  assert.equal(JSON.parse([...storage.values()][0]!).blocks[0].props.text, "Stale");
+});
+
+test("discard reconciles an unacknowledged first save and preview observes revisions without timestamps", async () => {
+  const h = createHarness({
+    blocks: [{ uuid: "heading", bundle: "heading", props: { text: "Live" } }],
+    loseSaveResponse: true,
+  });
+  await h.adapter.loadState();
+  await h.adapter.updateFieldValue({ uuid: "heading", fieldName: "text", fieldValue: "Edit" });
+  await h.autosave();
+  const saved = h.draft()!;
+  const record = { ...saved, date_updated: null, draft_revision: saved.draft_revision };
+  const preview = createHarness({ draft: record });
+  await preview.adapter.loadState();
+  const baseline = await preview.adapter.getLastChanged();
+  record.draft_revision = randomUUID();
+  const changed = await preview.adapter.getLastChanged();
+  assert.notEqual(changed, baseline);
+  assert.equal(await preview.adapter.getLastChanged(), changed);
+  assert.equal((await h.adapter.revertAllChanges()).success, true);
+  assert.equal(h.draft(), null);
+  const discard = JSON.parse(h.requests.at(-1)!.body!);
+  assert.equal(discard.draftRevision, saved.draft_revision);
 });
