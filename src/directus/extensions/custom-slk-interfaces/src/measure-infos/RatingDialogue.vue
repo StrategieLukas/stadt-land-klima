@@ -10,7 +10,14 @@
       </span>
     </div>
     <p v-if="incompatible" role="alert">{{ $t("measure_rating.dialogue.incompatible") }}</p>
-    <p v-if="conflict" role="alert">{{ $t("measure_rating.dialogue.conflict") }}</p>
+    <template v-if="conflict">
+      <p role="alert">{{ $t("measure_rating.dialogue.conflict") }}</p>
+      <label>
+        {{ $t("measure_rating.dialogue.local_copy") }}
+        <textarea ref="recovery" readonly rows="6" :value="localCopy"></textarea>
+      </label>
+      <button type="button" @click="selectCopy">{{ $t("measure_rating.dialogue.select_copy") }}</button>
+    </template>
     <template v-if="editable">
       <label v-if="!automaticOnly" class="inline">
         <input type="checkbox" :checked="form.applicable" @change="setApplicable(!form.applicable)" />
@@ -255,6 +262,33 @@ const scale = computed(() => {
 });
 const maxPoints = questions.reduce((sum, q) => sum + (q.points ?? 0), 0);
 const conflict = ref(false);
+const recovery = ref<HTMLTextAreaElement>();
+function selectCopy() {
+  recovery.value?.focus();
+  recovery.value?.select();
+}
+// Keep the losing editor's input selectable without persisting private notes in browser storage.
+const localCopy = computed(() => {
+  const lines: string[] = [];
+  for (const step of result.value?.visiblePath ?? []) {
+    const value = numberInputs.value[step.id] ?? answers.value[step.id];
+    if (value === undefined) continue;
+    const choices = "options" in step ? step.options : yesNo;
+    const choice = choices.find((item) => item.value === value);
+    lines.push(t(step.label) + " · " + (choice ? t(choice.label) : String(value)));
+  }
+  const fields = form.value;
+  return [
+    ...lines,
+    label(fields.rating),
+    fields.current_progress,
+    fields.source,
+    fields.why_not_applicable,
+    fields.internal_note,
+  ]
+    .filter(Boolean)
+    .join("\n");
+});
 // Only rating editors and administrators can read the working copy. Reviewers see the saved rating.
 const incompatible = initial != null && !restored;
 const editable = computed(() => initial !== undefined && !conflict.value && !incompatible);
@@ -387,12 +421,22 @@ function snapshot(): Draft {
     answers: { ...answers.value },
   };
 }
+// Do not let a transient out-of-range value erase the last valid answer. An
+// intentionally empty field still clears it. Notes may change during correction.
+let lastValid = restored;
 watch([form, answers], ([fields, steps], [before, previous]) => {
   if (!editable.value) return;
   if (steps === previous && sameFields(fields, before)) return;
   const typing = steps !== previous && Object.keys(numberInputs.value).some((id) => steps[id] !== previous[id]);
+  const draft = snapshot();
+  if (!invalidNumber.value) lastValid = draft;
+  else if (lastValid && Object.hasOwn(lastValid.answers, invalidNumber.value)) {
+    draft.answers = lastValid.answers;
+    draft.path = lastValid.path;
+    draft.fields = { ...draft.fields, rating: lastValid.fields.rating, status: lastValid.fields.status };
+  }
   writer.queue(
-    snapshot(),
+    draft,
     !typing && (steps !== previous || fields.rating !== before.rating || fields.applicable !== before.applicable),
   );
 });

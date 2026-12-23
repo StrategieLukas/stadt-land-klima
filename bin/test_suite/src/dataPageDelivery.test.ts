@@ -69,6 +69,34 @@ test("overlapping or shifting collection pages cannot produce a complete-looking
   }
 });
 
+test("paginated exports pin filters, validate a late total and reject repeated anonymous rows", async () => {
+  function pages(change?: (next: URL) => void, total = 2, overlap = false) {
+    return load(async (url) => {
+      const first = !url.searchParams.has("offset");
+      const next = new URL(url);
+      next.searchParams.set("offset", "1");
+      change?.(next);
+      const properties = first ? { name: "same", value: 1 } : { value: overlap ? 1 : 2, name: "same" };
+      return Response.json({
+        type: "FeatureCollection",
+        features: [{ ...feature(0), id: undefined, properties }],
+        ...(first ? { next: next.href } : { numberMatched: total }),
+      });
+    }).fetchCollectionItems(input + "&edition=2026&geojson_type=classified_network");
+  }
+  assert.equal((await pages()).numberMatched, 2);
+  await assert.rejects(pages(undefined, 3), /Incomplete collection/);
+  await assert.rejects(pages(undefined, 2, true), /Duplicate collection feature/);
+  await assert.rejects(
+    pages((url) => url.searchParams.delete("edition")),
+    /Invalid collection pagination/,
+  );
+  await assert.rejects(
+    pages((url) => url.searchParams.set("geojson_type", "other")),
+    /Invalid collection pagination/,
+  );
+});
+
 test("collection pagination has a total bound even with distinct next links", async () => {
   let count = 0;
   const { fetchCollectionItems } = load(async (url) => {

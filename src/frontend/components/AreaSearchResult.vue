@@ -34,10 +34,10 @@
         >{{ result.scoreDisplay }}</span
       >
 
-      <!-- In-progress: two chips -->
+      <!-- A team has no published assessment. Private progress is unknown. -->
       <template v-else-if="result.ctaType === 'in-progress'">
         <span class="slk-badge slk-badge--warning rounded-full px-2 py-0.5 text-xs whitespace-nowrap">
-          {{ $t("rating.in_progress") }}
+          {{ $t("rating.no_published_score") }}
         </span>
         <button
           type="button"
@@ -59,20 +59,6 @@
           @click.stop="$emit('chip-action', { action: 'update', ars: result.ars, result })"
         >
           {{ $t("search.rating.update") }}
-        </button>
-      </template>
-
-      <!-- Localteam exists, but the current catalog has not been started -->
-      <template v-else-if="result.ctaType === 'not-started'">
-        <span class="slk-badge rounded-full px-2 py-0.5 text-xs whitespace-nowrap">
-          {{ $t("rating.not_started") }}
-        </span>
-        <button
-          type="button"
-          class="slk-badge slk-badge--success slk-badge-action relative z-10 rounded-full border px-2 py-0.5 text-xs whitespace-nowrap transition-colors"
-          @click.stop="$emit('chip-action', { action: 'mitmachen', ars: result.ars, result })"
-        >
-          {{ $t("localteam.contact_action") }}
         </button>
       </template>
 

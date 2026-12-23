@@ -93,24 +93,18 @@
                       {{ suggestion.scoreDisplay }}
                     </span>
                   </div>
-                  <!-- Localteam active, rating in progress -->
+                  <!-- Team without a public assessment -->
                   <div
                     v-else-if="suggestion.ctaType === 'in-progress'"
                     class="slk-badge slk-badge--warning inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap"
                   >
-                    {{ $t("rating.in_progress") }}
+                    {{ $t("rating.no_published_score") }}
                   </div>
                   <span
                     v-else-if="suggestion.ctaType === 'outdated'"
                     class="slk-badge slk-badge--warning rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap"
                   >
                     {{ olderAreaRatingLabel(suggestion.scoreDisplay, $t("search.rating.old")) }}
-                  </span>
-                  <span
-                    v-else-if="suggestion.ctaType === 'not-started'"
-                    class="slk-badge rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap"
-                  >
-                    {{ $t("rating.not_started") }}
                   </span>
                   <!-- No localteam yet -->
                   <div

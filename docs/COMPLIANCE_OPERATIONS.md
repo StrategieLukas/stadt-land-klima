@@ -279,6 +279,18 @@ skipped recipients before retrying. An earlier reservation counts toward
 completion only with an accepted handoff to the current address. Never
 clear a reservation to force another attempt.
 
+Before publication, an approved reminder run checks each nonrespondent’s
+current address against confirmed invitation handoffs. A partial batch can
+therefore reach the confirmed subset. The summary distinguishes an address
+change from a missing confirmation. Review both before retrying.
+
+If all invitations were accepted and the completion flag is missing, verify
+the delivery records and repeat the invitation action. When every current
+recipient has a matching confirmation, the service rechecks approval and the
+current recipient list under lock, repairs the status and logs
+`directus.election.invitations_reconciled` without another handoff.
+A retry with outstanding, never-attempted recipients can send them.
+
 If publication interrupts invitations, leave the
 batch incomplete. Every live thank-you requires a respondent with an
 accepted invitation to the current address, even for an election marked

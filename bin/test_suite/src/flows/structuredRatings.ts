@@ -37,6 +37,14 @@ export async function assertStructuredRatings(browser: Browser, fixture: TestFix
     );
     const open = () => gotoDirectusContent(page, config.backendUrl, "ratings_measures", row.id);
     const dialogue = page.getByTestId("rating-dialogue");
+    const readCopy = async () =>
+      (await member.client.readItem<{ assessment_draft: unknown }>("ratings_measures", row.id, ["assessment_draft"]))
+        .assessment_draft;
+    const clear = (expected: unknown) =>
+      member.client.request("PATCH", "/items/ratings_measures", {
+        body: [{ id: row.id, assessment_draft: { expected, next: null } }],
+        query: { fields: "id" },
+      });
     const saved = async () => {
       await dialogue.getByText("Entwurf gespeichert", { exact: true }).waitFor();
       const item = await member.client.readItem<{ assessment_draft: { answers: unknown } }>(
@@ -52,8 +60,14 @@ export async function assertStructuredRatings(browser: Browser, fixture: TestFix
     await input.fill("70,5");
     await dialogue.getByText(/75 %/).waitFor();
     assert.deepEqual(await saved(), { monitor: true, share: 70.5 });
+    await input.fill("100");
+    assert.deepEqual(await saved(), { monitor: true, share: 100 });
     await input.fill("101");
     assert.equal(await input.getAttribute("aria-invalid"), "true");
+    assert.deepEqual(await saved(), { monitor: true, share: 100 });
+    await open();
+    assert.equal(await input.inputValue(), "100");
+    await input.fill("");
     assert.deepEqual(await saved(), { monitor: true });
     await input.fill("100");
     assert.deepEqual(await saved(), { monitor: true, share: 100 });
@@ -73,7 +87,9 @@ export async function assertStructuredRatings(browser: Browser, fixture: TestFix
       .getByRole("alert")
       .filter({ hasText: /vorhandene Entwurf/ })
       .waitFor();
-    await member.client.updateItem("ratings_measures", row.id, { assessment_draft: null });
+    const incompatible = await readCopy();
+    await clear(incompatible);
+    await clear(incompatible);
     await open();
     const group = dialogue.locator('[data-question="membership"]');
     await group.getByText("In beiden Verbänden", { exact: true }).click();
@@ -110,7 +126,23 @@ export async function assertStructuredRatings(browser: Browser, fixture: TestFix
     await save(winner);
     await assert.rejects(save("none"), /409/);
     assert.equal((await read()).answers.membership, winner);
-    await member.client.updateItem("ratings_measures", row.id, { assessment_draft: null });
+    await assert.rejects(clear(expected), /409/);
+    await assert.rejects(member.client.updateItem("ratings_measures", row.id, { assessment_draft: null }), /409/);
+    const latest = await read();
+    assert.equal(latest.answers.membership, winner);
+    await dialogue.locator("details summary").click();
+    await dialogue.locator("details textarea").fill("Unsaved text for recovery");
+    await dialogue.getByRole("alert").waitFor();
+    const recovery = dialogue.locator("textarea[readonly]");
+    assert.ok((await recovery.inputValue()).includes("Unsaved text for recovery"));
+    await dialogue.getByRole("button", { name: "Text zum Kopieren auswählen" }).click();
+    assert.ok(
+      await recovery.evaluate(
+        (el: HTMLTextAreaElement) => el.selectionEnd === el.value.length && el.selectionStart === 0,
+      ),
+    );
+    assert.deepEqual(await read(), latest);
+    await clear(latest);
   } finally {
     await context.close();
   }

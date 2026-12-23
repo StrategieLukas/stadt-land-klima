@@ -110,9 +110,8 @@ export function useAreaSearch({
           scoreTotalColorClass = previous != null ? getScorePercentageColor(Number(previous)) : null;
         } else if (exactStatus) {
           _slug = exactStatus.slug ?? currentRating?.slug ?? null;
-          if (!exactStatus.hasLocalteam) ctaType = "none";
-          else if (Number(exactStatus.percentageRated ?? 0) > 0) ctaType = "in-progress";
-          else ctaType = "not-started";
+          // A missing public score says nothing about private progress.
+          ctaType = exactStatus.hasLocalteam || currentRating?.slug ? "in-progress" : "none";
         } else if (currentRating?.slug || area.hasLocalteam) {
           ctaType = "in-progress";
           _slug = currentRating?.slug ?? null;

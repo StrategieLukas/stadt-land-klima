@@ -29,10 +29,10 @@ const municipalityFields = [
   "municipality_type",
   "population",
   "geolocation",
-  "image",
-  "image_credits",
   "date_updated",
 ];
+// The separate municipality list includes locked profiles. Only a completed public score grants artwork.
+const scoredMunicipalityFields = [...municipalityFields, "image", "image_credits"];
 const scoreFields = [
   "id",
   "catalog_version",
@@ -97,7 +97,7 @@ export default defineEventHandler(async (event) => {
           percentage_rated: { _gte: 100 },
           municipality: eligiblePublic,
         },
-        fields: [...scoreFields, ...municipalityFields.map((field) => `municipality.${field}`)],
+        fields: [...scoreFields, ...scoredMunicipalityFields.map((field) => `municipality.${field}`)],
       },
       undefined,
       event,
@@ -161,7 +161,7 @@ export default defineEventHandler(async (event) => {
         )
       : [];
 
-  const publicTown = (row: Row) => ({ ...pick(row, municipalityFields), ars: directoryArs(row.ars) });
+  const publicTown = (row: Row, fields: string[]) => ({ ...pick(row, fields), ars: directoryArs(row.ars) });
   return parseCms(StatisticsSchema, {
     catalogVersion: selectedCatalog,
     assessedAt,
@@ -174,11 +174,11 @@ export default defineEventHandler(async (event) => {
           parseCms(z.array(z.object({ municipality: z.string(), percentage_rated: NumericSchema })), progress),
         )
       : undefined,
-    municipalities: municipalities.map(publicTown),
+    municipalities: municipalities.map((row) => publicTown(row, municipalityFields)),
     scores: scores.map((s) => ({
       ...pick(s, scoreFields),
       catalog_version: selectedCatalog,
-      municipality: s.municipality ? publicTown(cmsRecord(s.municipality)) : null,
+      municipality: s.municipality ? publicTown(cmsRecord(s.municipality), scoredMunicipalityFields) : null,
     })),
     measures: measures.map(projectMeasureSector),
     ratings: ratings.map((r) => pick(r, ratingFields)),

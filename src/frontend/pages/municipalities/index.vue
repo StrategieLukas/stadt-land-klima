@@ -452,7 +452,7 @@
 
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted, computed, watch } from "vue";
-import { isRaster } from "~/shared/utils";
+import { formatLastUpdated, isRaster } from "~/shared/utils";
 import { municipalityType } from "~/shared/municipalityClassification";
 import type { Statistics } from "~/shared/contracts/municipality";
 import type { MapResponse } from "~/shared/contracts/map";
@@ -578,13 +578,7 @@ const lastUpdatedAtStr = computed(() => {
   const latest = rankingData.value?.assessedAt;
   if (!latest) return "";
 
-  const lastUpdatedAt = new Date(latest);
-
-  return `${lastUpdatedAt.toLocaleDateString($locale, {
-    year: "numeric",
-    month: "2-digit",
-    day: "numeric",
-  })}, ${lastUpdatedAt.toLocaleTimeString($locale)}`;
+  return formatLastUpdated(latest, $locale);
 });
 
 // Toggle between cities, towns, or all — persisted in the URL so catalog changes retain it

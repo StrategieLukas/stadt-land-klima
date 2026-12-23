@@ -10,6 +10,7 @@ import {
   assertElectionMailEnabled,
   handoffCandidate,
   isLiveThankYou,
+  latestApproval,
   type ElectionPublication,
   publicationMessage,
   sendBeforePublication,
@@ -603,23 +604,25 @@ export default {
     }
 
     // A batch flag cannot prove the destination of an individual invitation.
-    const acceptedRecipients = async (kind: string) => {
-      const accepted = await database("election_mail_deliveries")
+    const acceptedRecipients = async (kind: string, db: Knex = database) => {
+      const accepted = await db("election_mail_deliveries")
         .where({ election: election_id, mail_kind: kind, delivery_state: "accepted" })
         .select("candidate", "recipient");
       return new Map<string, string>(accepted.map(({ candidate, recipient }) => [String(candidate), recipient]));
     };
     const liveThanks = isLiveThankYou(mail_type, test_mode);
+    const liveReminder = mail_type === "reminder" && !test_mode;
     if (
       mail_type !== "invitation" &&
       !election.already_sent_mails &&
+      !liveReminder &&
       !(liveThanks && (election.is_public || election.has_been_public))
     ) {
       throw new ActionValidationError(
         "Die Einladungs-E-Mails müssen versendet worden sein, bevor diese E-Mails versendet werden können.",
       );
     }
-    const acceptedInvitations = liveThanks ? await acceptedRecipients("invitation") : undefined;
+    const acceptedInvitations = liveThanks || liveReminder ? await acceptedRecipients("invitation") : undefined;
 
     if (!test_mode && mail_type !== "invitation" && election[mailConfiguration.sentFlag]) {
       throw new ActionValidationError(`${mailConfiguration.label} wurde bereits versendet.`);
@@ -957,13 +960,49 @@ export default {
       blockedFrom !== undefined ||
       recipientChanged ||
       (!test_mode && (unconfirmed || failed.length > 0 || candidatesToSend.length !== respondents.length));
-    const success = !interrupted && failed.length === 0 && sent.length > 0;
-    if (!test_mode && success) {
+    const delivered = !interrupted && failed.length === 0 && sent.length > 0;
+    // A crash can leave a complete invitation ledger but no batch flag. The
+    // operator's retry may repair only that flag, never release a reservation.
+    const reconcile =
+      !test_mode &&
+      mail_type === "invitation" &&
+      !election.already_sent_mails &&
+      !interrupted &&
+      pending.length === 0 &&
+      prior.length === candidates.length;
+    if (reconcile) {
+      await database.transaction(async (trx) => {
+        const current = await trx("elections")
+          .where({ id: election_id })
+          .forUpdate()
+          .first("is_public", "has_been_public", "is_approved");
+        checkMailPublication(current, mail_type, false);
+        const latest = await readDispatchInputs(trx, election_id);
+        const receipts = await acceptedRecipients("invitation", trx);
+        if (
+          !current?.is_approved ||
+          (await latestApproval(trx, election_id))?.approval_digest !== digest ||
+          dispatchDigest({ ...latest.snapshot, origin: frontendBaseUrl }) !== digest ||
+          !latest.candidates.every(({ id, email }) => receipts.get(String(id)) === normalizeEmail(email)?.toLowerCase())
+        )
+          throw new ActionValidationError("Bitte prüfe die aktuelle Freigabe und die bestätigten Einladungen.");
+        await new ItemsService("elections", { schema, accountability: sysAcc, knex: trx }).updateOne(election_id, {
+          already_sent_mails: true,
+        });
+      });
+      extensionLog(logger, "info", "directus.election.invitations_reconciled", {
+        resource: "elections",
+        resourceId: election_id,
+        count: prior.length,
+        outcome: "success",
+      });
+    } else if (!test_mode && delivered) {
       await electionSvc.updateOne(election_id, { [mailConfiguration.sentFlag]: true });
     } else if (!test_mode) {
       extensionLog(logger, "warn", "app.election-check.send-candidate-mails.api.degraded");
     }
 
+    const success = delivered || reconcile;
     if (attempts.length) {
       try {
         // The internal summary is a separate email, including after a thank-you batch.

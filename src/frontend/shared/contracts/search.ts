@@ -124,6 +124,6 @@ export interface CatalogStatus {
 }
 export type SearchArea = Area & { hasLocalteam?: boolean; directusCatalogStatus?: CatalogStatus | null };
 export type UnifiedArea = Area & { hasLocalteam?: boolean; directusCatalogStatus?: PublicMunicipality | null };
-export type AreaCta = "area" | "complete" | "outdated" | "none" | "in-progress" | "not-started";
+export type AreaCta = "area" | "complete" | "outdated" | "none" | "in-progress";
 export const scoreCatalogName = (score: PublicScore): string | undefined =>
   typeof score.catalog_version === "object" ? score.catalog_version?.name : undefined;

@@ -1,3 +1,4 @@
+import { assessmentTime } from "../../../../frontend/shared/assessmentTime.ts";
 import { municipalityAssessmentHref } from "../../../../frontend/shared/municipalityLinks.ts";
 import { categoryComparison, type ComparisonScore } from "./comparison.ts";
 import { reportSectors } from "./polarChart.ts";
@@ -40,7 +41,7 @@ interface MunicipalityScore {
   comparison?: ReturnType<typeof categoryComparison>;
   assessmentUrl?: string;
   id: string;
-  assessedAt?: string | null;
+  assessedAt?: ReturnType<typeof assessmentTime>;
   published: boolean;
   catalog_version: { hidden: boolean; name: string };
   date_updated: string;
@@ -321,7 +322,8 @@ async function fetchReportData(
     sort: ["-assessed_at"],
     limit: 1,
   });
-  municipalityScore.assessedAt = history[0]?.assessed_at ?? null;
+  const assessedAt = history[0]?.assessed_at;
+  municipalityScore.assessedAt = assessedAt ? assessmentTime(assessedAt, "de-DE") : null;
   municipalityScore.municipality.municipality_type = municipalityType(municipalityScore.municipality) ?? "";
   if (includeComparison) {
     municipalityScore.assessmentUrl =

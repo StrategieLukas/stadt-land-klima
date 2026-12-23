@@ -54,7 +54,7 @@ export async function recordDispatchApproval(database: Knex, election: string, r
 
 type Recipient = { candidate: string | number; recipient: string };
 
-function latestApproval(trx: Knex, election: string | number) {
+export function latestApproval(trx: Knex, election: string | number) {
   return trx(APPROVALS)
     .where({ election })
     .orderBy("approved_at", "desc")

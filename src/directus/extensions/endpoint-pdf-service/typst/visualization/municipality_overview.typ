@@ -85,7 +85,7 @@
     #v(unit)
 
     #let updated = if assessed != none {
-      text("Zuletzt bewertet am " + utils.format-datetime(assessed), size: 1.2*unit)
+      text("Zuletzt bewertet am " + assessed.date + " um " + assessed.time, size: 1.2*unit)
     }
     #if show_qr_code {
       let url = municipalityScore.at("assessmentUrl", default: "https://www.stadt-land-klima.de/municipalities/" + municipalityScore.municipality.slug)

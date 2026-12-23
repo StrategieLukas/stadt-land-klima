@@ -319,6 +319,23 @@ SET
 -- Omit private rating evidence, transient account quotas and screenshots, including on older installations.
 DO $$
 BEGIN
+  -- Answers can identify candidates, and routing addresses can point to personal mailboxes.
+  IF EXISTS (SELECT FROM pg_attribute WHERE attrelid = to_regclass('answers')
+             AND attname = 'explanation' AND NOT attisdropped) THEN
+    UPDATE answers SET explanation = NULL WHERE explanation IS NOT NULL;
+  END IF;
+  IF EXISTS (SELECT FROM pg_attribute WHERE attrelid = to_regclass('elections')
+             AND attname = 'candidate_email_reply_to' AND NOT attisdropped) THEN
+    UPDATE elections SET candidate_email_reply_to = NULL WHERE candidate_email_reply_to IS NOT NULL;
+  END IF;
+  IF EXISTS (SELECT FROM pg_attribute WHERE attrelid = to_regclass('elections')
+             AND attname = 'candidate_email_cc' AND NOT attisdropped) THEN
+    UPDATE elections SET candidate_email_cc = NULL WHERE candidate_email_cc IS NOT NULL;
+  END IF;
+  IF EXISTS (SELECT FROM pg_attribute WHERE attrelid = to_regclass('feedback')
+             AND attname = 'notification_email' AND NOT attisdropped) THEN
+    UPDATE feedback SET notification_email = NULL WHERE notification_email IS NOT NULL;
+  END IF;
   -- Drop answers and links in both structured and free-text fields.
   IF to_regclass('form_responses') IS NOT NULL THEN
     TRUNCATE form_responses;

@@ -102,13 +102,13 @@
       </div>
     </div>
 
-    <!-- Reminder card — invitations must have been sent first -->
+    <!-- The API checks the invitation receipt for each current destination. -->
     <div v-if="isApproved && canSendBeforePublication" class="action-card">
       <div class="card-header">
         <v-icon name="notifications_active" class="card-icon" />
         <div class="card-title-group">
           <h3 class="card-title">{{ participantPlural }} erinnern</h3>
-          <p class="card-subtitle">Einmalig an {{ participantPlural }} ohne eingereichte Antworten senden</p>
+          <p class="card-subtitle">{{ translate("directus.interfaces.election_actions.confirmed_reminders") }}</p>
         </div>
         <v-chip v-if="alreadySentReminder" x-small class="status-chip status-chip--success">
           <v-icon name="check_circle" x-small left />
@@ -124,7 +124,7 @@
         <v-button
           v-if="!alreadySentReminder"
           :loading="loadingReminders"
-          :disabled="isAnyLoading || !alreadySent"
+          :disabled="isAnyLoading"
           @click="handleSendReminders"
         >
           <v-icon name="send" left />
@@ -589,7 +589,7 @@ async function handleSendMails() {
 async function handleSendReminders() {
   await handleBulkMail({
     endpoint: "send-reminders",
-    confirmation: `Reminder-E-Mails wirklich einmalig an alle ${participantPlural.value} ohne eingereichte Antworten versenden?`,
+    confirmation: translate("directus.interfaces.election_actions.confirm_reminders"),
     loading: loadingReminders,
   });
 }
@@ -623,7 +623,9 @@ async function handleBulkMail({
 
     mailSummary.value = result;
 
-    if (result.interrupted) {
+    if (result.success && sentCount === 0 && result.mailType === "invitation") {
+      showFeedback("success", translate("directus.interfaces.election_actions.reconciled"));
+    } else if (result.interrupted) {
       showFeedback(
         "danger",
         "Versand unterbrochen. Prüfe die Freigabe und die übersprungenen Empfänger:innen vor einem erneuten Versand.",

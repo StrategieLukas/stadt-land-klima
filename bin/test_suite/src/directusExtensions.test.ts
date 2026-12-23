@@ -139,7 +139,10 @@ async function dispatchElectionMails(options: {
         },
         select: () => {
           if (table !== "election_mail_deliveries") return query;
-          if (mailKind === "invitation" && options.kind === "thank_you")
+          if (
+            mailKind === "invitation" &&
+            (options.kind === "thank_you" || options.kind === "reminder" || options.confirmed)
+          )
             return (
               options.interruptedInvitations ??
               options.confirmed ??
@@ -148,6 +151,7 @@ async function dispatchElectionMails(options: {
           return options.previousAccepted ? [{ candidate: "41", recipient: "partei-41@example.invalid" }] : [];
         },
         forShare: () => query,
+        forUpdate: () => query,
         first: async () =>
           table === "candidate"
             ? candidates[id - 1]
@@ -423,8 +427,43 @@ test("Wahlcheck stops an invitation batch between recipients and omits the inter
     }
     await assert.rejects(dispatchElectionMails({ ...input, answered: [] }), /Antworten eingereicht/);
   }
-  await assert.rejects(dispatchElectionMails({ kind: "reminder", interruptedInvitations }), /Einladungs/);
+  const noPending = await dispatchElectionMails({ kind: "reminder", interruptedInvitations });
+  assert.equal(noPending.messages.length, 0);
+  assert.deepEqual(noPending.completed, []);
   await assert.rejects(dispatchElectionMails({ kind: "thank_you", interruptedInvitations }), /Einladungs/);
+});
+
+test("reminders require per-address invitations even after a completed or interrupted batch", async () => {
+  const receipts = [
+    { candidate: "1", recipient: "partei-1@example.invalid" }, // answered
+    { candidate: "2", recipient: "partei-2@example.invalid" },
+    { candidate: "3", recipient: "old@example.invalid" },
+  ];
+  for (const proof of [{ confirmed: receipts }, { interruptedInvitations: receipts }]) {
+    const run = await dispatchElectionMails({ kind: "reminder", healthy: true, ...proof });
+    assert.equal(run.result.sentCount, 1);
+    assert.equal(run.messages[0]?.to, "partei-2@example.invalid");
+    assert.equal(run.result.skippedCount, 40);
+    assert.match(run.result.skipped[0]!.message, /andere E-Mail-Adresse/);
+    assert.match(run.result.skipped[1]!.message, /keine bestätigte Einladung/);
+    assert.deepEqual(run.completed, []);
+  }
+});
+
+test("an operator retry repairs a lost invitation flag only for a complete current ledger", async () => {
+  const confirmed = Array.from({ length: 42 }, (_, i) => ({
+    candidate: String(i + 1),
+    recipient: `partei-${i + 1}@example.invalid`,
+  }));
+  for (const receipts of [
+    confirmed,
+    confirmed.slice(1),
+    [...confirmed.slice(1), { candidate: "1", recipient: "other@example.invalid" }],
+  ]) {
+    const run = await dispatchElectionMails({ healthy: true, confirmed: receipts, alreadyReserved: true });
+    assert.deepEqual(run.messages, []);
+    assert.deepEqual(run.completed, receipts === confirmed ? ["already_sent_mails"] : []);
+  }
 });
 
 test("Wahlcheck reports all 40 attempted deliveries once without sharing addresses or access links", async () => {

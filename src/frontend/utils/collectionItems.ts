@@ -21,13 +21,34 @@ export function isCollectionItemsUrl(input: string): boolean {
   return /\/api\/collections\/[^/]+\/items\/?$/.test(new URL(input, window.location.origin).pathname);
 }
 
+// Only pagination controls may change. In particular preserve the area, edition and geometry filters.
+function collectionFilters(url: URL) {
+  const params = new URL(url).searchParams;
+  for (const key of ["offset", "limit", "cursor", "page"]) params.delete(key);
+  params.sort();
+  return params.toString();
+}
+
+// Anonymous GeoJSON rows have no stable identifier. Detect exact repeats across pages
+// without conflating different properties at the same coordinates.
+function anonymousKey(feature: CollectionItems["features"][number]) {
+  return JSON.stringify(feature, (_key, value: unknown) =>
+    value && typeof value === "object" && !Array.isArray(value)
+      ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+      : value,
+  );
+}
+
 /** Read bounded pages through the supplied collection URL; never request no_page. */
 export async function fetchCollectionItems(input: string, signal?: AbortSignal): Promise<CollectionItems> {
   const first = new URL(visualizationUrl(input, window.location.origin), window.location.origin);
   first.searchParams.delete("no_page");
   first.searchParams.set("limit", "1000");
   const visited = new Set<string>();
-  const ids = new Set<string | number>();
+  const filters = collectionFilters(first);
+  const ids = new Set<string>();
+  const anonymousPages = new Map<string, number>();
+  let expected: number | undefined;
   const features: CollectionItems["features"] = [];
   let firstPage: CollectionItems | undefined;
   let url: URL | undefined = first;
@@ -36,7 +57,7 @@ export async function fetchCollectionItems(input: string, signal?: AbortSignal):
     if (
       url.origin !== first.origin ||
       url.pathname !== first.pathname ||
-      url.searchParams.get("area") !== first.searchParams.get("area") ||
+      collectionFilters(url) !== filters ||
       url.searchParams.getAll("area").length > 1 ||
       visited.size >= maxPages ||
       visited.has(url.href)
@@ -56,24 +77,32 @@ export async function fetchCollectionItems(input: string, signal?: AbortSignal):
     if (!response.ok) throw new Error(`Collection page returned HTTP ${response.status}`);
     const page = ItemPageSchema.parse(await response.json());
     firstPage ??= page;
-    if (page.numberMatched != null && page.numberMatched !== firstPage.numberMatched)
-      throw new Error("Collection changed during pagination");
+    if (page.numberMatched != null) {
+      expected ??= page.numberMatched;
+      if (page.numberMatched !== expected) throw new Error("Collection changed during pagination");
+    }
+    const next = page.links.find((link) => link.rel === "next")?.href ?? page.next;
     for (const feature of page.features) {
       if (feature.id !== undefined) {
-        if (ids.has(feature.id)) throw new Error("Duplicate collection feature");
-        ids.add(feature.id);
+        const id = String(feature.id);
+        if (ids.has(id)) throw new Error("Duplicate collection feature");
+        ids.add(id);
+      } else if (next || visited.size > 1) {
+        const key = anonymousKey(feature);
+        const previous = anonymousPages.get(key);
+        if (previous !== undefined && previous !== visited.size) throw new Error("Duplicate collection feature");
+        anonymousPages.set(key, visited.size);
       }
       features.push(feature);
     }
-    const next = page.links.find((link) => link.rel === "next")?.href ?? page.next;
     url = next ? new URL(next, url) : undefined;
   }
   if (!firstPage) throw new Error("Collection returned no page");
-  const expected = firstPage.numberMatched;
   if (typeof expected === "number" && expected !== features.length) throw new Error("Incomplete collection");
   return {
     ...firstPage,
     features,
+    numberMatched: expected ?? firstPage.numberMatched,
     numberReturned: features.length,
     links: firstPage.links.filter((link) => link.rel !== "next"),
     next: null,

@@ -10,6 +10,7 @@ import {
   syncAccountNewsletter,
   syncWebsiteNewsletter,
 } from "../../../src/directus/extensions/consent-management/src/consent/endpoint/newsletter.js";
+import { migratePackagingTaxNote } from "../../../src/directus/cli/migratePackagingTaxNote.ts";
 import { migrateFeedbackCategories } from "../../../src/directus/cli/migrateFeedbackCategories.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -278,6 +279,25 @@ test(
         "found",
         "join",
       ]);
+      const oldNote =
+        "<p>Einleitung</p><p>In Bayern ist die Erhebung der Verpackungssteuer von der Landesregierung Mitte 2025 verboten worden, d.h. alle Kommunen in Bayern erhalten hier zwingend Rot.</p>";
+      await client.query(`
+        CREATE TABLE measure_catalog(id int PRIMARY KEY, name text);
+        INSERT INTO measure_catalog VALUES (1,'v1.0'),(2,'beta');
+        CREATE TABLE measures(catalog_version int,measure_id text,description_verification text,date_updated timestamp);
+      `);
+      await client.query(
+        "INSERT INTO measures VALUES (1,'IWK_11',$1,NULL),(2,'IWK_11',$1,NULL),(1,'IWK_10',$1,NULL),(1,'IWK_11','Custom note',NULL)",
+        [oldNote],
+      );
+      assert.equal(await migratePackagingTaxNote(client), 1);
+      assert.equal(await migratePackagingTaxNote(client), 0);
+      assert.match(
+        (await database("measures").whereNotNull("date_updated").first()).description_verification,
+        /^<p>Einleitung<\/p><p>.*Nicht anwendbar.*ausgeschlossen.*<\/p>$/,
+      );
+      assert.equal((await database("measures").where({ description_verification: oldNote })).length, 2);
+      assert.equal((await database("measures").where({ description_verification: "Custom note" })).length, 1);
       const script = readFileSync(new URL("../../db_exports/strip_personal_data.sql", import.meta.url), "utf8");
       const candidates = script.slice(
         script.indexOf("CREATE TEMP TABLE temp_candidate_replacements"),
@@ -303,6 +323,12 @@ test(
         script.indexOf(";", script.indexOf("DELETE FROM feedback")) + 1,
       );
       await client.query(`
+        CREATE TABLE answers (explanation text);
+        INSERT INTO answers VALUES ('Contact private@example.invalid');
+        ALTER TABLE elections ADD COLUMN candidate_email_reply_to text, ADD COLUMN candidate_email_cc text;
+        UPDATE elections SET candidate_email_reply_to='private@example.invalid', candidate_email_cc='private@example.invalid';
+        ALTER TABLE feedback ADD COLUMN notification_email text;
+        UPDATE feedback SET notification_email='private@example.invalid';
         CREATE TABLE ratings_measures (assessment_draft json, internal_note text);
         INSERT INTO ratings_measures VALUES ('{"internal_note":"private"}', 'private');
         CREATE TABLE form_responses (sender_email text, response_data jsonb);
@@ -313,12 +339,16 @@ test(
         INSERT INTO articles VALUES ('Public title', 'private@example.invalid');
       `);
       await client.query(sanitize);
+      assert.equal((await database("answers").whereNotNull("explanation")).length, 0);
+      assert.equal((await database("elections").whereNotNull("candidate_email_reply_to")).length, 0);
+      assert.equal((await database("elections").whereNotNull("candidate_email_cc")).length, 0);
+      assert.equal((await database("feedback").whereNotNull("notification_email")).length, 0);
       assert.deepEqual(await database("ratings_measures"), [{ assessment_draft: null, internal_note: null }]);
       assert.deepEqual(await database("form_responses"), []);
       assert.deepEqual(await database("role_invitation_requests"), []);
       assert.deepEqual(await database("articles"), [{ title: "Public title", submitter_email: null }]);
       await client.query(
-        "DROP TABLE ratings_measures, form_responses, role_invitation_requests; ALTER TABLE articles DROP COLUMN submitter_email",
+        "DROP TABLE answers, ratings_measures, form_responses, role_invitation_requests; ALTER TABLE feedback DROP COLUMN notification_email; ALTER TABLE elections DROP COLUMN candidate_email_cc, DROP COLUMN candidate_email_reply_to; ALTER TABLE articles DROP COLUMN submitter_email",
       );
       assert.deepEqual(await database("feedback").orderBy("id").pluck("type"), [
         "bug",

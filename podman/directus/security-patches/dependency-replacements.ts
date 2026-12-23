@@ -58,7 +58,7 @@ export const dependencyReplacements = [
     name: "axios",
     original: "1.15.0",
     replacement: "slk-axios-1",
-    version: "1.21.1",
+    version: "1.23.0",
   },
   {
     name: "baseline-browser-mapping",

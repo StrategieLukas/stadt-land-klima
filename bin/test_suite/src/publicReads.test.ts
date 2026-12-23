@@ -415,6 +415,8 @@ test("statistics accept dotted catalog names and retain map coordinates through 
     status: "published",
     localteam_id: "team",
     name: "Public city",
+    image: "public-image",
+    image_credits: "photo credit",
     geolocation: { type: "Point", coordinates: [13, 52] },
     privateNote: "secret",
   };
@@ -456,6 +458,17 @@ test("statistics accept dotted catalog names and retain map coordinates through 
     },
   });
   const result = await route.default({ params: { catalog: "v1.0" } });
+  function checkList(response: Row) {
+    assert.equal(response.municipalities.length, 1);
+    assert.equal(response.municipalities[0].image ?? null, null);
+    assert.equal(response.municipalities[0].image_credits ?? null, null);
+    assert.equal(response.scores[0].municipality.image, "public-image");
+    assert.equal(response.scores[0].municipality.image_credits, "photo credit");
+    for (const { query } of reads.filter(({ collection }) => collection === "municipalities")) {
+      assert.ok(!query.fields.includes("image") && !query.fields.includes("image_credits"));
+    }
+  }
+  checkList(result);
   assert.deepEqual(plain(result.scores[0].municipality.geolocation), municipality.geolocation);
   assert.ok(!JSON.stringify(result).includes("secret"));
   const scoreQuery = reads.find((read) => read.collection === "municipality_scores")!.query;
@@ -479,7 +492,7 @@ test("statistics accept dotted catalog names and retain map coordinates through 
   assert.deepEqual(plain(ranking.ratings), []);
   assert.equal(reads[0]!.query.filter.percentage_rated._gte, 100);
   reads.length = 0;
-  await route.default({ params: { catalog: "v1.0" }, query: { view: "statistics" } });
+  checkList(await route.default({ params: { catalog: "v1.0" }, query: { view: "statistics" } }));
   const scores = reads.filter((r) => r.collection === "municipality_scores");
   assert.equal(scores[0]!.query.filter.percentage_rated._gte, 100);
   assert.deepEqual(scores[1]!.query.fields, ["municipality", "percentage_rated"]);
@@ -1120,6 +1133,7 @@ test("area search passes the selected catalogue name and classifies current and 
 
 test("area search distinguishes outdated, in-progress and unavailable external data without misreporting completion", async () => {
   for (const [scores, expected] of [
+    [[], "in-progress"],
     [[{ catalog_version: { id: "old-id", name: "beta" }, published: true, percentage_rated: 100 }], "outdated"],
     [[{ catalog_version: { id: "current-id", name: "v1.0" }, published: true, percentage_rated: 50 }], "in-progress"],
     [[{ catalog_version: { id: "current-id", name: "v1.0" }, published: false, percentage_rated: 100 }], "in-progress"],

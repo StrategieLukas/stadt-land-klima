@@ -1,0 +1,3 @@
+language: it-IT
+key: directus.interfaces.election_actions.confirmed_reminders
+value: "Solo a chi non ha risposto e ha un invito confermato all’indirizzo attuale."

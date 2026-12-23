@@ -962,8 +962,10 @@ The image and extensions also need `css-select@7.0.0`. Its predecessors expect
 an `isTag` export that domutils 4 removed. The image test runs a real selection
 on nodes from the vendor HTML parser and optimises an SVG with embedded CSS.
 
-The extensions pin `axios@1.21.1` for fetch cancellation cleanup
-([GHSA-6746-99mh-37fc](https://github.com/advisories/GHSA-6746-99mh-37fc)).
+The extensions and runtime image pin `axios@1.23.0` for fetch cancellation cleanup
+([GHSA-6746-99mh-37fc](https://github.com/advisories/GHSA-6746-99mh-37fc))
+and URL handling with a slash-only base URL
+([GHSA-26pv-57r2-4g6r](https://github.com/advisories/GHSA-26pv-57r2-4g6r)).
 The runtime replacement uses `hono@4.13.28` for the Lambda adapter update
 ([GHSA-fchq-xxfc-3c5m](https://github.com/advisories/GHSA-fchq-xxfc-3c5m)).
 Directus stays at 11.17.4.

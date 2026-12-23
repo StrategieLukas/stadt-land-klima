@@ -1,3 +1,4 @@
+import * as assessmentTime from "../../../src/frontend/shared/assessmentTime.ts";
 import * as measureCatalog from "../../../src/directus/extensions/endpoint-pdf-service/src/measureCatalog.ts";
 import * as municipalityLinks from "../../../src/frontend/shared/municipalityLinks.ts";
 import * as pdfComparison from "../../../src/directus/extensions/endpoint-pdf-service/src/comparison.ts";
@@ -43,13 +44,15 @@ function load(path: string, deps: Row = {}, globals: Row = {}, extra = ""): Row 
       console,
       process: { env: {} },
       require: (id: string) =>
-        id.endsWith("/municipalityClassification.ts")
-          ? municipalityClassification
-          : id in deps
-            ? deps[id]
-            : id === "h3"
-              ? h3
-              : (loggingModule(id) ?? frontend(id)),
+        id.endsWith("/assessmentTime.ts")
+          ? assessmentTime
+          : id.endsWith("/municipalityClassification.ts")
+            ? municipalityClassification
+            : id in deps
+              ? deps[id]
+              : id === "h3"
+                ? h3
+                : (loggingModule(id) ?? frontend(id)),
       ...globals,
     },
   );
@@ -1317,7 +1320,9 @@ test("PDF report data refuses unpublished/incomplete assessments and reads only 
       includeComparison,
     );
   const [report, groups] = await read();
-  assert.equal(report.assessedAt, assessedAt);
+  assert.deepEqual(report.assessedAt, { date: "05.03.2026", time: "13:00" });
+  assessedAt = "2026-07-12T22:30:00Z";
+  assert.deepEqual((await read())[0].assessedAt, { date: "13.07.2026", time: "00:30" });
   assessedAt = null;
   assert.equal((await read())[0].assessedAt, null);
   assert.equal(report.comparison.rank, 1);

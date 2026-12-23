@@ -13,21 +13,20 @@ export async function protectAssessmentDraft(
   event: EventContext,
   { services }: Pick<ApiExtensionContext, "services">,
 ) {
+  if (!Object.hasOwn(payload, "assessment_draft")) return;
   const change = payload.assessment_draft;
-  // Explicit null remains available to clear reviewed drafts before migration.
-  if (change == null) return;
+  // A clear is a write too. Require the exact reviewed copy and the same transaction as autosave.
   const { database, accountability, schema } = event;
   if (
     !accountability?.user ||
     !schema ||
     !database.isTransaction ||
     keys.length !== 1 ||
+    change === null ||
     typeof change !== "object" ||
     !("expected" in change) ||
     !("next" in change) ||
-    !change.next ||
-    typeof change.next !== "object" ||
-    Array.isArray(change.next)
+    (change.next !== null && (typeof change.next !== "object" || Array.isArray(change.next)))
   )
     throw new Conflict();
 
