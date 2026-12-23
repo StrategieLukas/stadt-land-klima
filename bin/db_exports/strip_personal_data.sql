@@ -292,6 +292,14 @@ JOIN temp_anon_name_pool p
     + (SELECT count(*) FROM temp_users_to_replace)
     + (SELECT total FROM temp_editor_name_count);
 
+-- Never commit a partially anonymised export if users and editors exhausted the pool.
+DO $$
+BEGIN
+  IF (SELECT count(*) FROM temp_candidate_replacements) <> (SELECT count(*) FROM candidate) THEN
+    RAISE EXCEPTION 'Not enough anonymized names for all candidates';
+  END IF;
+END $$;
+
 UPDATE candidate c
 SET
   name = r.first_name || ' ' || r.last_name,
@@ -325,6 +333,10 @@ BEGIN
   IF EXISTS (SELECT FROM pg_attribute WHERE attrelid = to_regclass('ratings_measures')
              AND attname = 'assessment_draft' AND NOT attisdropped) THEN
     UPDATE ratings_measures SET assessment_draft = NULL WHERE assessment_draft IS NOT NULL;
+  END IF;
+  IF EXISTS (SELECT FROM pg_attribute WHERE attrelid = to_regclass('ratings_measures')
+             AND attname = 'internal_note' AND NOT attisdropped) THEN
+    UPDATE ratings_measures SET internal_note = NULL WHERE internal_note IS NOT NULL;
   END IF;
   IF to_regclass('rating_documents') IS NOT NULL THEN
     TRUNCATE rating_documents;

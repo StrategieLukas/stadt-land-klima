@@ -28,7 +28,10 @@
   "overrides": {
     "esbuild": "^0.28.2",
     "vite": "^8.3.8",
+    "axios": "1.21.1",
+    "css-select": "7.0.0",
     "css-what": "8.1.0",
+    "domutils": "4.1.2",
     "semver": "7.8.6",
     "svgo": "^4.1.0",
     "browserslist": "^4.29.5",

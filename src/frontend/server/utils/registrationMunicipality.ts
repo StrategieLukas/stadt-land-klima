@@ -1,4 +1,4 @@
-import { preciseMunicipalityArs } from "../../shared/municipalityArs";
+import { municipalityKeys, preciseMunicipalityArs } from "../../shared/municipalityArs";
 import { readItems } from "@directus/sdk";
 import { z } from "zod";
 import { createDirectusServerClient } from "./directusServerClient";
@@ -19,8 +19,9 @@ const Municipality = z.object({
 export async function registrationMunicipalities(ars: string, name?: string) {
   const client = createDirectusServerClient();
   // Check both keys so teams registered under the broader key remain joinable.
-  let precise = ars;
-  if (name && ars.endsWith("000")) {
+  const keys = municipalityKeys(ars);
+  let precise = keys[0]!;
+  if (keys.length === 1 && name && ars.endsWith("000")) {
     try {
       const parent = z
         .object({ ars: z.literal(ars), name: z.literal(name), level: z.number().int() })
@@ -38,7 +39,7 @@ export async function registrationMunicipalities(ars: string, name?: string) {
       readItems("municipalities", {
         filter: {
           _or: [
-            { ars: { _in: [...new Set([ars, precise])] } },
+            { ars: { _in: [...new Set([...keys, precise])] } },
             ...(name ? [{ ars: { _null: true }, name: { _eq: name } }] : []),
           ],
         },

@@ -1046,9 +1046,15 @@ await check("legacy glob retains the reviewed v7 ignore implementation", () => {
   }
 });
 
-await check("the fixed CSS selector parser works with legacy css-select and the patched SVG optimizer", async () => {
+await check("patched DOM traversal works with legacy HTML nodes, CSS selection and SVG optimization", async () => {
   const selector = createRequire("/directus/node_modules/.pnpm/css-select@5.2.2/node_modules/css-select/package.json");
   const { parse, stringify } = selector("css-what");
+  const dom = selector("domutils");
+  const legacy = createRequire("/directus/node_modules/.pnpm/htmlparser2@8.0.2/node_modules/htmlparser2/package.json");
+  const document = legacy("htmlparser2").parseDocument('<svg><g data-kind="label"></g></svg>');
+  const label = document.children[0].children[0];
+  assert.equal(dom.getElementsByTagName("g", document.children)[0], label);
+  assert.equal(selector("css-select").selectOne("g[data-kind=label]", document.children), label);
   const rule = "svg > g[data-kind='label']";
   assert.deepEqual(parse(stringify(parse(rule))), parse(rule));
   assert.equal(typeof selector("css-select").compile(rule), "function");

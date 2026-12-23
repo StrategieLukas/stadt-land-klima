@@ -9,6 +9,7 @@
         <button v-if="saveState === 'failed'" type="button" @click="writer.flush">{{ $t("generic.try_again") }}</button>
       </span>
     </div>
+    <p v-if="incompatible" role="alert">{{ $t("measure_rating.dialogue.incompatible") }}</p>
     <p v-if="conflict" role="alert">{{ $t("measure_rating.dialogue.conflict") }}</p>
     <template v-if="editable">
       <label v-if="!automaticOnly" class="inline">
@@ -255,19 +256,25 @@ const scale = computed(() => {
 const maxPoints = questions.reduce((sum, q) => sum + (q.points ?? 0), 0);
 const conflict = ref(false);
 // Only rating editors and administrators can read the working copy. Reviewers see the saved rating.
-const editable = computed(() => initial !== undefined && !conflict.value);
+const incompatible = initial != null && !restored;
+const editable = computed(() => initial !== undefined && !conflict.value && !incompatible);
 const saveState = ref<"ready" | "saved" | "saving" | "failed" | "resumed">(restored ? "resumed" : "ready");
-const url = "/items/ratings_measures/" + encodeURIComponent(props.id);
-let last = JSON.stringify(initial);
+let last: unknown = initial;
 const writer = draftWriter(
   async (draft) => {
-    const response = await api.get(url, { params: { fields: "assessment_draft" } });
-    if (JSON.stringify(response.data.data.assessment_draft) !== last) {
-      conflict.value = true;
-      throw new Error("Assessment draft changed");
+    try {
+      // Directus wraps array updates in one transaction, including the
+      // comparison performed by the rating hook before the write.
+      await api.patch(
+        "/items/ratings_measures",
+        [{ id: props.id, assessment_draft: { expected: last, next: draft } }],
+        { params: { fields: "id" } },
+      );
+      last = draft;
+    } catch (error) {
+      if ((error as { response?: { status?: number } })?.response?.status === 409) conflict.value = true;
+      throw error;
     }
-    await api.patch(url, { assessment_draft: draft }, { params: { fields: "id" } });
-    last = JSON.stringify(draft);
   },
   (state) => {
     saveState.value = state;

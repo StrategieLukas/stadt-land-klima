@@ -949,6 +949,25 @@ The rebuilt image audit reports none of these matches. The runtime gate exercise
 ordinary selector parsing and serialization, legacy CommonJS `css-select`
 compilation and SVG optimization with the pinned Node runtime.
 
+### DOM traversal and HTTP dependency updates (2026-12-23)
+
+The frontend, extension workspace and pinned Directus image use `domutils@4.1.2`
+for the nested document and feed fixes in [GHSA-42h4-gpjh-8xhf](https://github.com/advisories/GHSA-42h4-gpjh-8xhf),
+[GHSA-qx47-vpjg-465w](https://github.com/advisories/GHSA-qx47-vpjg-465w),
+[GHSA-f3vc-4w2g-4762](https://github.com/advisories/GHSA-f3vc-4w2g-4762),
+[GHSA-5pwf-qwq7-cwxj](https://github.com/advisories/GHSA-5pwf-qwq7-cwxj),
+[GHSA-pvqx-4ghw-x6gp](https://github.com/advisories/GHSA-pvqx-4ghw-x6gp) and
+[GHSA-67qx-9g9r-35qr](https://github.com/advisories/GHSA-67qx-9g9r-35qr).
+The image and extensions also need `css-select@7.0.0`. Its predecessors expect
+an `isTag` export that domutils 4 removed. The image test runs a real selection
+on nodes from the vendor HTML parser and optimises an SVG with embedded CSS.
+
+The extensions pin `axios@1.21.1` for fetch cancellation cleanup
+([GHSA-6746-99mh-37fc](https://github.com/advisories/GHSA-6746-99mh-37fc)).
+The runtime replacement uses `hono@4.13.28` for the Lambda adapter update
+([GHSA-fchq-xxfc-3c5m](https://github.com/advisories/GHSA-fchq-xxfc-3c5m)).
+Directus stays at 11.17.4.
+
 ### Linux-only advisory disposition
 
 The 2026-12-01 review scoped `cross-spawn@7.0.6` to Windows batch-file execution.

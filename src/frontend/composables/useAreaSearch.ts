@@ -103,9 +103,11 @@ export function useAreaSearch({
           ctaType = "outdated";
           _slug = oldRating.slug;
           _oldCatalogName = oldRating.measureCatalogName;
-          scoreDisplay = oldRating.scoreTotal != null ? `${Math.round(Number(oldRating.scoreTotal))}%` : null;
-          scoreTotalColorClass =
-            oldRating.scoreTotal != null ? getScorePercentageColor(Number(oldRating.scoreTotal)) : null;
+          const previous = storedStatus?.scores?.find(
+            (score) => isMunicipalityScoreComplete(score) && scoreCatalogName(score) === oldRating.measureCatalogName,
+          )?.score_total;
+          scoreDisplay = previous != null ? `${Math.round(Number(previous))}%` : null;
+          scoreTotalColorClass = previous != null ? getScorePercentageColor(Number(previous)) : null;
         } else if (exactStatus) {
           _slug = exactStatus.slug ?? currentRating?.slug ?? null;
           if (!exactStatus.hasLocalteam) ctaType = "none";

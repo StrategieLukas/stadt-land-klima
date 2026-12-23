@@ -143,10 +143,9 @@
         <v-icon name="volunteer_activism" class="card-icon" />
         <div class="card-title-group">
           <h3 class="card-title">Für Antworten bedanken</h3>
-          <p v-if="!alreadySent && remote.published" class="card-subtitle">
+          <p class="card-subtitle">
             {{ translate("directus.interfaces.election_actions.partial_thanks") }}
           </p>
-          <p v-else class="card-subtitle">Einmalig an {{ participantPlural }} mit eingereichten Antworten senden</p>
         </div>
         <v-chip v-if="alreadySentThankYou" x-small class="status-chip status-chip--success">
           <v-icon name="check_circle" x-small left />
@@ -598,9 +597,7 @@ async function handleSendReminders() {
 async function handleSendThankYouMails() {
   await handleBulkMail({
     endpoint: "send-thank-you-mails",
-    confirmation: !alreadySent.value
-      ? translate("directus.interfaces.election_actions.confirm_partial_thanks")
-      : `Dankes-E-Mails wirklich einmalig an alle ${participantPlural.value} mit eingereichten Antworten versenden?`,
+    confirmation: translate("directus.interfaces.election_actions.confirm_partial_thanks"),
     loading: loadingThankYou,
   });
 }

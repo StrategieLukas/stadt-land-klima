@@ -1,4 +1,4 @@
-import { preciseMunicipalityArs } from "../../../src/frontend/shared/municipalityArs.js";
+import { municipalityKeys, preciseMunicipalityArs } from "../../../src/frontend/shared/municipalityArs.js";
 import { isPageSlug, pageModes, pagePlacement } from "../../../src/frontend/shared/pageRouting.js";
 import { ORGANISATION_TEAM_KEY } from "../../../src/frontend/shared/organisationTeamKeys.js";
 import { newsletterErrorKey } from "../../../src/frontend/shared/requestError.js";
@@ -210,6 +210,34 @@ function registrationRoute(
   ).default;
 }
 
+test("Aachen registration finds the existing municipal team from either directory key without guessing nearby towns", async () => {
+  const municipal = "053340002002";
+  const directory = "053340002000";
+  assert.deepEqual(municipalityKeys("053340002003"), ["053340002003"]);
+  const { registrationMunicipalities } = load("server/utils/registrationMunicipality.ts", {
+    "../../shared/municipalityArs": { municipalityKeys, preciseMunicipalityArs },
+    "@directus/sdk": { readItems: (_collection: string, query: Row) => query },
+    "./directusServerClient": {
+      createDirectusServerClient: () => ({
+        request: async (query: Row) => {
+          assert.deepEqual(plain(query.filter._or[0].ars._in), [directory, municipal]);
+          return [{ ars: municipal, localteam_id: "existing" }];
+        },
+      }),
+    },
+    "./stadtlandzahl": {
+      fetchStadtlandzahl: async () => {
+        throw new Error("offline");
+      },
+    },
+  });
+  for (const ars of [directory, municipal]) {
+    const result = await registrationMunicipalities(ars, "Aachen");
+    assert.equal(result.registrationArs, municipal);
+    assert.equal(result.matches[0].localteam_id, "existing");
+  }
+});
+
 test("registration checks both ARS levels and preserves existing teams during upgrades", async () => {
   const parent = "081235001000",
     child = "081235001007",
@@ -217,7 +245,7 @@ test("registration checks both ARS levels and preserves existing teams during up
   for (const scenario of ["new", "old", "precise", "outage", "partial"]) {
     let filter: Row = {};
     const { registrationMunicipalities } = load("server/utils/registrationMunicipality.ts", {
-      "../../shared/municipalityArs": { preciseMunicipalityArs },
+      "../../shared/municipalityArs": { municipalityKeys, preciseMunicipalityArs },
       "@directus/sdk": { readItems: (_collection: string, query: Row) => query },
       "./directusServerClient": {
         createDirectusServerClient: () => ({

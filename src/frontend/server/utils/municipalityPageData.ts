@@ -1,3 +1,4 @@
+import { directoryArs, municipalityKeys } from "~/shared/municipalityArs";
 import { coalescePublicRead } from "./coalescePublicRead";
 import { cmsRows } from "~/server/utils/cmsValue";
 import { z } from "zod";
@@ -186,7 +187,7 @@ export async function resolveMunicipalityAssessment(
     .request(
       readItems("municipalities", {
         filter: {
-          _or: [{ slug: { _eq: slug } }, { ars: { _eq: slug } }],
+          _or: [{ slug: { _eq: slug } }, { ars: { _in: municipalityKeys(slug) } }],
           ...(!previewToken ? { status: { _in: ["draft", "published"] } } : {}),
         },
         fields: [
@@ -226,6 +227,7 @@ export async function resolveMunicipalityAssessment(
     if (!previewAuthorized) throw createError({ statusCode: 404, statusMessage: "Preview not found" });
   }
 
+  municipality.ars = directoryArs(municipality.ars);
   const result = { ...empty, municipality, previewAuthorized };
   if (!previewAuthorized && municipality.status !== "published") return { result };
   // Only current public profiles may fall back. Catalogue creation dates
@@ -400,7 +402,7 @@ export async function loadMunicipalityPageData(
           .filter((change) => ratedIds.has(change.measure) && change.before !== change.after)
           .slice(0, 10),
         catalog_version: selectedCatalogVersion,
-        municipality: { ...detail, size_class: municipalitySize(detail.population) },
+        municipality: { ...detail, ars: directoryArs(detail.ars), size_class: municipalitySize(detail.population) },
       },
       sectors: sectorsForMeasures(safeMeasures),
       ratingsBySector: Object.fromEntries(ratingsBySector),

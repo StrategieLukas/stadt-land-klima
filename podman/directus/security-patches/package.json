@@ -3,11 +3,15 @@
   "private": true,
   "type": "module",
   "overrides": {
-    "css-what": "8.1.0"
+    "css-select": "7.0.0",
+    "css-what": "8.1.0",
+    "domutils": "4.1.2"
   },
   "dependencies": {
     "@ai-sdk/openai-compatible": "2.0.96",
+    "css-select": "7.0.0",
     "css-what": "8.1.0",
+    "domutils": "4.1.2",
     "liquidjs": "10.30.1",
     "minimatch": "11.0.10",
     "proxy-addr": "2.0.8",
@@ -42,7 +46,7 @@
     "slk-follow-redirects-1": "npm:follow-redirects@1.16.3",
     "slk-form-data-2": "npm:form-data@2.5.6",
     "slk-form-data-4": "npm:form-data@4.0.6",
-    "slk-hono-4": "npm:hono@4.13.18",
+    "slk-hono-4": "npm:hono@4.13.28",
     "slk-http-cache-semantics-4": "npm:http-cache-semantics@4.3.0",
     "slk-ip-address-10": "npm:ip-address@10.7.6",
     "slk-joi-18": "npm:joi@18.3.2",

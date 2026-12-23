@@ -2,11 +2,15 @@ import { z } from "zod";
 import { GeoFeatureSchema } from "~/shared/contracts/geometry";
 import { visualizationUrl } from "~/shared/visualizationSafety";
 
+// Limit aggregate work even if an upstream keeps returning distinct next links.
+const maxPages = 250;
+
 const ItemPageSchema = z
   .object({
     type: z.literal("FeatureCollection"),
     features: z.array(GeoFeatureSchema),
     links: z.array(z.object({ rel: z.string(), href: z.string() })).default([]),
+    numberMatched: z.number().int().nonnegative().nullish(),
     next: z.string().nullish(),
   })
   .loose();
@@ -23,6 +27,7 @@ export async function fetchCollectionItems(input: string, signal?: AbortSignal):
   first.searchParams.delete("no_page");
   first.searchParams.set("limit", "1000");
   const visited = new Set<string>();
+  const ids = new Set<string | number>();
   const features: CollectionItems["features"] = [];
   let firstPage: CollectionItems | undefined;
   let url: URL | undefined = first;
@@ -32,6 +37,8 @@ export async function fetchCollectionItems(input: string, signal?: AbortSignal):
       url.origin !== first.origin ||
       url.pathname !== first.pathname ||
       url.searchParams.get("area") !== first.searchParams.get("area") ||
+      url.searchParams.getAll("area").length > 1 ||
+      visited.size >= maxPages ||
       visited.has(url.href)
     ) {
       throw new Error("Invalid collection pagination link");
@@ -49,7 +56,15 @@ export async function fetchCollectionItems(input: string, signal?: AbortSignal):
     if (!response.ok) throw new Error(`Collection page returned HTTP ${response.status}`);
     const page = ItemPageSchema.parse(await response.json());
     firstPage ??= page;
-    features.push(...page.features);
+    if (page.numberMatched != null && page.numberMatched !== firstPage.numberMatched)
+      throw new Error("Collection changed during pagination");
+    for (const feature of page.features) {
+      if (feature.id !== undefined) {
+        if (ids.has(feature.id)) throw new Error("Duplicate collection feature");
+        ids.add(feature.id);
+      }
+      features.push(feature);
+    }
     const next = page.links.find((link) => link.rel === "next")?.href ?? page.next;
     url = next ? new URL(next, url) : undefined;
   }

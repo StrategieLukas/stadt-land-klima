@@ -1,0 +1,3 @@
+language: de-DE
+key: measure_rating.dialogue.incompatible
+value: "Der vorhandene Entwurf passt nicht zur aktuellen Bewertung. Lass ihn vor der weiteren Bearbeitung prüfen und sichern."

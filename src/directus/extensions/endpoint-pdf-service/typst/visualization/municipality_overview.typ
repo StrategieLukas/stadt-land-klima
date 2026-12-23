@@ -15,7 +15,7 @@
   #let ranking = municipalityScore.rank
   #let color = utils.select_color_from_range(progress);
   #let Pin_colored = Pin.replace("currentColor", color.to-hex())
-  #let last_updated = utils.format-datetime(municipalityScore.date_updated)
+  #let assessed = municipalityScore.at("assessedAt", default: none)
 
   #show link: set text(fill: blue, size: 1.0*unit)
   #show link: underline
@@ -84,17 +84,19 @@
     #align(center, circular_barplot.draw(municipalityScore, unit: if show_qr_code { 0.1 * unit } else { 0.086 * unit }))
     #v(unit)
 
-    #let updated = text("Letzte Aktualisierung: " + last_updated, size: 1.2*unit)
+    #let updated = if assessed != none {
+      text("Zuletzt bewertet am " + utils.format-datetime(assessed), size: 1.2*unit)
+    }
     #if show_qr_code {
       let url = municipalityScore.at("assessmentUrl", default: "https://www.stadt-land-klima.de/municipalities/" + municipalityScore.municipality.slug)
       grid(
         columns: (1fr, 6*unit),
         column-gutter: 1.5*unit,
         align: center + horizon,
-        [#updated #parbreak() #link(url)],
+        [#if updated != none { updated; parbreak() }#link(url)],
         qr-code(url, width: 6*unit, height: auto, alt: url, quiet-zone: false),
       )
-    } else {
+    } else if updated != none {
       align(center, updated)
     }
   ]

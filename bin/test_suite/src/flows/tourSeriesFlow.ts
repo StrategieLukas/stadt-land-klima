@@ -5,7 +5,7 @@ import { assertCanonicalButtonStyles } from "../lib/canonicalButtons.js";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import type { Browser, Page, Route } from "playwright";
-import { assert, assertIncludes, assertNotIncludes } from "../lib/assert.js";
+import { assert, assertEqual, assertIncludes, assertNotIncludes } from "../lib/assert.js";
 import { newContext, waitForHydration } from "../lib/browser.js";
 import { openBlokkliField, saveBlokkliField } from "../lib/blokkli.js";
 import { DirectusClient } from "../lib/directus.js";
@@ -98,7 +98,7 @@ export async function assertPostcardLoading(
           hold &&
           [firstImageId, secondImageId].includes(id) &&
           url.searchParams.get("fit") === "contain" &&
-          url.searchParams.get("width") === "900"
+          url.searchParams.get("width") === "480"
         )
           held.set(id, route);
         else await route.continue();
@@ -111,6 +111,7 @@ export async function assertPostcardLoading(
       await stopLinks.nth(stopIndex).click();
       await expect.poll(() => held.size, { timeout: 15_000 }).toBe(2);
       const group = page.locator(".tour-explorer__prints").nth(stopIndex);
+      assertEqual(await group.locator("img").first().getAttribute("fetchpriority"), "high", "Active stop has priority");
       const isHiddenAndInert = () =>
         group.evaluate(
           (element) =>
@@ -1441,6 +1442,79 @@ export async function runTourSeriesFlow(runner: TestRunner, fixture: TestFixture
       const portraitId = String(ids.file.id);
       const landscapeId = String(ids.landscape.id);
       await assertPostcardLoading(browser, config.frontendUrl, slug, ids.events[0].slug!, portraitId, landscapeId);
+      // A single replacement postcard requests a larger source than a pair.
+      // Delay it to check the previous pair stays in place, including on failure.
+      const replacement = ids.events[2]!;
+      const photo = await admin.createItem<RecordId>("success_project_tour_media", {
+        stop: replacement.id,
+        file: landscapeId,
+        sort: 1,
+        alt: "Replacement scene",
+        credit: "Automated fixture",
+      });
+      try {
+        await admin.updateItem("success_project_tour_stops", replacement.id, { report_status: "published" });
+        for (const fail of [true, false]) {
+          const context = await newContext(browser, {
+            reducedMotion: "reduce",
+            viewport: { width: 1440, height: 900 },
+          });
+          try {
+            const page = await context.newPage();
+            const pending: Route[] = [];
+            await page.route("**/api/tour-media/*", async (route) => {
+              const url = new URL(route.request().url());
+              if (
+                url.pathname.endsWith("/" + landscapeId) &&
+                url.searchParams.get("fit") === "contain" &&
+                url.searchParams.get("width") === "768"
+              )
+                pending.push(route);
+              else await route.continue();
+            });
+            await visitPage(page, `${config.frontendUrl}/projects/tours/${slug}#stop-${ids.events[0].slug}`, {
+              waitUntil: "domcontentloaded",
+            });
+            await waitForHydration(page);
+            const links = page.locator(".tour-explorer__nav a");
+            const groups = page.locator(".tour-explorer__prints");
+            const previous = groups.first();
+            const next = groups.nth(2);
+            await links.first().click();
+            await expect(previous).toBeVisible();
+            await expect(previous).not.toHaveClass(/is-loading/);
+            const position = await previous.evaluate((el) => el.getBoundingClientRect().left);
+            await links.nth(2).click();
+            await expect.poll(() => pending.length).toBe(1);
+            const checkPrevious = async () => {
+              await expect(previous).toBeVisible();
+              await expect(previous).not.toHaveClass(/is-loading/);
+              await expect(next).toHaveAttribute("aria-hidden", "true");
+              assertEqual(
+                await previous.evaluate((el) => el.getBoundingClientRect().left),
+                position,
+                "Previous postcards keep their position",
+              );
+            };
+            await checkPrevious();
+            if (fail) {
+              await pending[0]!.abort("failed");
+              await expect(next.locator("figure")).toHaveClass(/is-failed/);
+              await checkPrevious();
+            } else {
+              await pending[0]!.continue();
+              await expect(next).not.toHaveClass(/is-loading/);
+              await expect(next).toBeVisible();
+              await expect(previous).toBeHidden();
+            }
+          } finally {
+            await context.close();
+          }
+        }
+      } finally {
+        await admin.updateItem("success_project_tour_stops", replacement.id, { report_status: "draft" });
+        await admin.deleteItem("success_project_tour_media", photo.id);
+      }
     });
     await runner.step("Tour series: report actions follow publication status", async () => {
       assert(ids.eventReport && ids.articles[0], "Report-action fixtures must exist");

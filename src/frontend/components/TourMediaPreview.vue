@@ -9,6 +9,8 @@
       :key="previewKey"
       asset-base-url="/api/tour-media"
       :editor-preview="editorPreview"
+      :priority="priority"
+      :sizes="sizes ?? '100vw'"
       :asset-id="relationId(previewFile)"
       :is-raster="isRaster(typeof previewFile === 'string' ? 'image/jpeg' : previewFile.type || 'image/jpeg')"
       :alt="item.alt"
@@ -31,6 +33,8 @@ import { isRaster } from "~/shared/utils";
 const props = defineProps<{
   item: TourMedia;
   editorPreview?: boolean | undefined;
+  priority?: boolean;
+  sizes?: string;
   preserveAspectRatio?: boolean | undefined;
 }>();
 const { $t } = useNuxtApp();

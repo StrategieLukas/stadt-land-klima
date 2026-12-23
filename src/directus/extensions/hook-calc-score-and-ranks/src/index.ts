@@ -1,3 +1,4 @@
+import { protectAssessmentDraft } from "./assessmentDraft.ts";
 import { municipalityRanks, type RankedMunicipalityScore } from "./ranks.ts";
 import { extensionLog, extensionError } from "../../shared/securityLogger.ts";
 import type { ApiExtensionContext, SchemaOverview } from "@directus/types";
@@ -675,8 +676,11 @@ export default (
   });
 
   filter("items.update", async (payload, meta, eventContext) => {
-    if (meta.collection === "ratings_measures")
-      await markAssessmentEdit(payload, getEventKeys(meta), eventContext, extensionContext);
+    if (meta.collection === "ratings_measures") {
+      const keys = getEventKeys(meta);
+      await protectAssessmentDraft(payload, keys, eventContext, extensionContext);
+      await markAssessmentEdit(payload, keys, eventContext, extensionContext);
+    }
     await captureMeasureSnapshots(meta, extensionContext);
     return enforcePublication(payload, meta, eventContext, extensionContext);
   });

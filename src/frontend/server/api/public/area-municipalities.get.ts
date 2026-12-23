@@ -1,3 +1,4 @@
+import { directoryArs, municipalityKeys } from "~/shared/municipalityArs";
 import { cmsRows } from "~/server/utils/cmsValue";
 import { z } from "zod";
 import { PublicMunicipalitySchema } from "~/shared/contracts/search";
@@ -38,7 +39,7 @@ export default defineEventHandler(async (event) => {
   const catalogs = await readPublicCatalogs(event);
   const selectedCatalog = catalogForRequest(catalogs, query.v, false);
   const identities = [
-    ...(ars.length ? [{ ars: { _in: ars } }] : []),
+    ...(ars.length ? [{ ars: { _in: ars.flatMap(municipalityKeys) } }] : []),
     ...(slugs.length ? [{ slug: { _in: slugs } }] : []),
   ];
   const municipalities = await client
@@ -81,6 +82,8 @@ export default defineEventHandler(async (event) => {
       z.array(PublicMunicipalitySchema),
       municipalities.map((row) => ({
         ...row,
+        ars: directoryArs(row.ars),
+        ...(!scoresByMunicipality.has(row.id) ? { image: null, image_credits: null } : {}),
         scores: (scoresByMunicipality.get(row.id) ?? [])
           .sort(
             (a, b) =>

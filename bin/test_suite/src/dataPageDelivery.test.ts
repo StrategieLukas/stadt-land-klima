@@ -49,6 +49,38 @@ test("an incomplete collection without a next link cannot be downloaded", async 
   await assert.rejects(fetchCollectionItems(input), /Incomplete collection/);
 });
 
+test("overlapping or shifting collection pages cannot produce a complete-looking download", async () => {
+  for (const changedTotal of [false, true]) {
+    const { fetchCollectionItems } = load(async (url) => {
+      const first = !url.searchParams.has("offset");
+      const next = new URL(url);
+      next.searchParams.set("offset", "1");
+      return Response.json({
+        type: "FeatureCollection",
+        numberMatched: !first && changedTotal ? 3 : 2,
+        features: [feature(!first && changedTotal ? 1 : 0)],
+        next: first ? next.href : null,
+      });
+    });
+    await assert.rejects(
+      fetchCollectionItems(input),
+      changedTotal ? /changed during pagination/ : /Duplicate collection feature/,
+    );
+  }
+});
+
+test("collection pagination has a total bound even with distinct next links", async () => {
+  let count = 0;
+  const { fetchCollectionItems } = load(async (url) => {
+    assert.ok(++count <= 250);
+    const next = new URL(url);
+    next.searchParams.set("offset", String(count));
+    return Response.json({ type: "FeatureCollection", features: [], next: next.href });
+  });
+  await assert.rejects(fetchCollectionItems(input), /Invalid collection pagination/);
+  assert.equal(count, 250);
+});
+
 test("point maps follow OGC next links beyond the unpaged energy limit", async () => {
   const calls: number[] = [];
   const { fetchCollectionItems } = load(async (url, options) => {

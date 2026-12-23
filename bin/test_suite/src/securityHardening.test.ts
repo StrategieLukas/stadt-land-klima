@@ -1265,11 +1265,19 @@ test("PDF report data refuses unpublished/incomplete assessments and reads only 
     score_total: 55,
     rank: 7,
   };
+  let assessedAt: string | null = "2026-03-05T12:00:00Z";
   const commands: Row[] = [];
   class ItemsService {
     constructor(readonly collection: string) {}
     async readByQuery(query: Row) {
       commands.push({ collection: this.collection, query: structuredClone(query) });
+      if (this.collection === "municipality_rating_updates") {
+        assert.equal(query.filter.score._eq, score.id);
+        assert.equal(query.filter.assessed_at._nnull, true);
+        assert.equal(query.sort[0], "-assessed_at");
+        assert.equal(query.limit, 1);
+        return assessedAt ? [{ assessed_at: assessedAt }] : [];
+      }
       if (this.collection === "municipality_scores") return [structuredClone(score)];
       if (this.collection === "measures")
         return [
@@ -1309,6 +1317,9 @@ test("PDF report data refuses unpublished/incomplete assessments and reads only 
       includeComparison,
     );
   const [report, groups] = await read();
+  assert.equal(report.assessedAt, assessedAt);
+  assessedAt = null;
+  assert.equal((await read())[0].assessedAt, null);
   assert.equal(report.comparison.rank, 1);
   assert.equal(report.assessmentUrl, "https://www.stadt-land-klima.de/municipalities/town?v=v2026");
   assert.equal(groups.unassigned[0].url, undefined);

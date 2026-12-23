@@ -1,5 +1,19 @@
 import { z } from "zod";
 
+// Aachen is recorded under its municipal ARS in the CMS. The area directory
+// serves the equivalent independent municipality under the level-5 code only.
+// Never infer equivalence by trimming other ARS values or matching town names.
+const aachenDirectory = "053340002000";
+const aachenMunicipality = "053340002002";
+
+export function directoryArs<T>(ars: T): T | string {
+  return ars === aachenMunicipality ? aachenDirectory : ars;
+}
+
+export function municipalityKeys(ars: string) {
+  return directoryArs(ars) === aachenDirectory ? [aachenDirectory, aachenMunicipality] : [ars];
+}
+
 const code = z.string().regex(/^(0[1-9]|1[0-6])\d{10}$/);
 const area = z.object({ ars: code, level: z.number().int(), name: z.string().trim().min(1) });
 export const areaChildren = z.object({

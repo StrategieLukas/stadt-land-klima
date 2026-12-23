@@ -1,3 +1,4 @@
+import { directoryArs } from "~/shared/municipalityArs";
 import { cmsRecord } from "~/server/utils/cmsValue";
 import { z } from "zod";
 import { rateLimit } from "../../../utils/rateLimit";
@@ -160,6 +161,7 @@ export default defineEventHandler(async (event) => {
         )
       : [];
 
+  const publicTown = (row: Row) => ({ ...pick(row, municipalityFields), ars: directoryArs(row.ars) });
   return parseCms(StatisticsSchema, {
     catalogVersion: selectedCatalog,
     assessedAt,
@@ -172,11 +174,11 @@ export default defineEventHandler(async (event) => {
           parseCms(z.array(z.object({ municipality: z.string(), percentage_rated: NumericSchema })), progress),
         )
       : undefined,
-    municipalities: municipalities.map((m) => pick(m, municipalityFields)),
+    municipalities: municipalities.map(publicTown),
     scores: scores.map((s) => ({
       ...pick(s, scoreFields),
       catalog_version: selectedCatalog,
-      municipality: s.municipality ? pick(cmsRecord(s.municipality), municipalityFields) : null,
+      municipality: s.municipality ? publicTown(cmsRecord(s.municipality)) : null,
     })),
     measures: measures.map(projectMeasureSector),
     ratings: ratings.map((r) => pick(r, ratingFields)),

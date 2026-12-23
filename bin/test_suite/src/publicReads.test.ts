@@ -51,6 +51,7 @@ function load(path: string, dependencies: Record<string, unknown>, globals: Row 
           if (id === "~/server/utils/cmsValue") return load("server/utils/cmsValue.ts", {});
           if (id === "~/shared/contracts/navigation") return frontend("./shared/contracts/navigation.ts");
           if (id === "zod") return frontend("zod");
+          if (id === "~/shared/municipalityArs") return frontend("./shared/municipalityArs.ts");
           if (id === "~/shared/municipalityClassification") return { municipalitySize, municipalityType };
           if (id === "~/shared/municipality-score-publishing")
             return frontend("./shared/municipality-score-publishing.ts");
@@ -803,6 +804,66 @@ test("area and catalogue callers share one pending public read and recover after
   failing = false;
   assert.deepEqual(plain(await route(first)), { municipalities: [] });
   assert.equal(transport.commands.filter(({ collection }) => collection === "measure_catalog").length, 2);
+});
+
+test("area directory results cannot expose unverified scores or completion percentages", async () => {
+  const route = load(
+    "server/api/area-search.get.ts",
+    {
+      "~/server/utils/publicQuery": load("server/utils/publicQuery.ts", { h3 }),
+    },
+    {
+      ...h3,
+      fetchStadtlandzahl: async () => ({
+        results: [
+          {
+            name: "Aachen",
+            ars: "053340002000",
+            prefix: "Stadt",
+            level: 5,
+            population: null,
+            is_reasonable_for_municipal_rating: true,
+            stadtlandklima_data_all: [
+              { slug: "aachen", score_total: 33, percentage_rated: 80, measure_catalog_name: "v1.0" },
+            ],
+          },
+        ],
+      }),
+    },
+  );
+  const result = await route.default({ query: { term: "Aachen" } });
+  assert.deepEqual(plain(result[0].stadtlandklimaDataAll), [
+    { slug: "aachen", scoreTotal: null, percentageRated: null, measureCatalogName: "v1.0" },
+  ]);
+});
+
+test("search, list and neighbouring area reads agree on Aachen and hide locked artwork", async () => {
+  const town = {
+    id: "city",
+    name: "Aachen",
+    ars: "053340002002",
+    slug: "aachen",
+    image: "photo",
+    image_credits: "credits",
+  };
+  const transport = cms(({ collection }) => (collection === "municipalities" ? [town] : []));
+  for (const route of ["area-municipalities", "municipalities"]) {
+    const read = load(`server/api/public/${route}.get.ts`, {
+      ...transport.dependencies,
+      "~/server/utils/publicQuery": load("server/utils/publicQuery.ts", { h3 }),
+      "../../utils/publicItems": { readPublicItems: async () => [] },
+      "../../utils/municipalityPageData": {
+        readPublicCatalogs: async () => catalogs,
+        catalogForRequest: () => catalogs[0],
+      },
+    }).default;
+    const result = await read({ query: { ars: "053340002000", search: "Aachen" } });
+    const municipality = result.municipalities[0];
+    assert.equal(municipality.ars, "053340002000");
+    assert.equal(municipality.image, null);
+    assert.equal(municipality.image_credits, null);
+  }
+  assert.deepEqual(transport.commands[0]!.query.filter._or[0].ars._in, ["053340002000", "053340002002"]);
 });
 
 test("area enrichment joins municipality scores, keeps catalog metadata and prefers the requested catalog", async () => {

@@ -14,7 +14,9 @@
           v-else
           :to="`/measures/${measure.slug}?v=${practiceTree.catalogue}`"
           class="underline underline-offset-4"
-          >{{ measure.measure_id }} · {{ measure.name }} ({{ practiceTree.catalogue }})</NuxtLink
+          >{{ measure.measure_id }} · {{ $locale === "de-DE" ? measure.name : $t("practice.energy_advice") }} ({{
+            practiceTree.catalogue
+          }})</NuxtLink
         >
       </h2>
       <template v-if="!complete">
@@ -118,7 +120,7 @@ type Catalogue = {
   measures: (Measure & { choices_rating?: string | null | undefined })[];
 };
 const props = defineProps<{ catalogue: Catalogue | null | undefined }>();
-const { $t, $translateDynamic } = useNuxtApp();
+const { $t, $translateDynamic, $locale } = useNuxtApp();
 const fetchContent = useContentFetch();
 const measure = shallowRef<Measure>();
 const pending = ref(true);

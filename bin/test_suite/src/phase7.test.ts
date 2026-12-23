@@ -605,7 +605,13 @@ test("detail tiles retry transient responses, preserve bytes and cancel when the
     "/api/stadtlandzahl/api/collections/public-transport-scores/maps/map-scores/tiles/10/550/336.pbf?area=110000000000&edition=2";
   const request = { url: detailTileRequest(path) };
   const calls: string[] = [];
-  const responses = [503, 200, 409, 502];
+  const deadlines: number[] = [];
+  const deadline = new AbortController();
+  context.mock.method(AbortSignal, "timeout", (milliseconds: number) => {
+    deadlines.push(milliseconds);
+    return deadline.signal;
+  });
+  const responses = [503, 200, 409, 502, 504];
   context.mock.method(globalThis, "fetch", async (url: string) => {
     calls.push(url);
     return new Response(new Uint8Array([0, 255, 1]), { status: responses.shift()! });
@@ -623,7 +629,12 @@ test("detail tiles retry transient responses, preserve bytes and cancel when the
   await new Promise<void>((resolve) => setImmediate(resolve));
   controller.abort();
   await assert.rejects(pending, { name: "AbortError" });
-  assert.deepEqual(calls, [path, path, path, path]);
+  const delayed = loadDetailTile(request, new AbortController());
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  deadline.abort(new DOMException("Tile deadline", "TimeoutError"));
+  await assert.rejects(delayed, { name: "TimeoutError" });
+  assert.deepEqual(calls, [path, path, path, path, path]);
+  assert.deepEqual(deadlines, [40_000, 40_000, 40_000, 40_000], "one total deadline per tile, shared across retries");
 });
 
 test("application sources keep mail transports and provider send APIs out of Nuxt and Directus extensions", () => {

@@ -274,10 +274,16 @@ rolls back before any transport attempt and allows a retry. A batch interrupted
 before handoff leaves the unsent recipients marked `blocked`. After reviewing the
 current approval and eligibility, start the batch again. The ledger excludes
 accepted, uncertain and outstanding reservations. The 150-recipient
-daily limits remain in force. If publication interrupts invitations, leave the
-batch incomplete. After first publication, approved thank-yous can still reach
-respondents whose invitation ledger entry records an accepted handoff for that
-candidate and current address. The summary distinguishes respondents without
+daily limits remain in force. A mixed result stays open. Check failed and
+skipped recipients before retrying. An earlier reservation counts toward
+completion only with an accepted handoff to the current address. Never
+clear a reservation to force another attempt.
+
+If publication interrupts invitations, leave the
+batch incomplete. Every live thank-you requires a respondent with an
+accepted invitation to the current address, even for an election marked
+as fully invited. Historical elections without individual delivery records
+cannot establish that eligibility. Do not invent delivery records. The summary distinguishes respondents without
 a confirmed invitation from those whose current address differs. A fully skipped
 run leaves the thank-you action available. Do not mark the invitation batch
 complete to enable it.

@@ -1,3 +1,4 @@
+import { directoryArs } from "~/shared/municipalityArs";
 import { cmsRecord, cmsRows } from "~/server/utils/cmsValue";
 import { z } from "zod";
 import { PublicMunicipalitySchema } from "~/shared/contracts/search";
@@ -99,6 +100,8 @@ export default defineEventHandler(async (event) => {
       }));
     return {
       ...pick(m, municipalityFields),
+      ars: directoryArs(m.ars),
+      ...(!matchingScores.length ? { image: null, image_credits: null } : {}),
       scores: matchingScores,
       score: matchingScores.find((score) => score.catalog_version.id === selectedCatalog.id) ?? null,
     };

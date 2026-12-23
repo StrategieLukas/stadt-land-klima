@@ -602,21 +602,24 @@ export default {
       );
     }
 
-    // Publication can permanently interrupt invitations before the batch flag
-    // is set. Only confirmed handoffs to the same candidate and address count.
-    let acceptedInvitations: Map<string, string> | undefined;
-    if (mail_type !== "invitation" && !election.already_sent_mails) {
-      if (isLiveThankYou(mail_type, test_mode) && (election.is_public || election.has_been_public)) {
-        const accepted = await database("election_mail_deliveries")
-          .where({ election: election_id, mail_kind: "invitation", delivery_state: "accepted" })
-          .select("candidate", "recipient");
-        acceptedInvitations = new Map(accepted.map(({ candidate, recipient }) => [String(candidate), recipient]));
-      }
-      if (!acceptedInvitations)
-        throw new ActionValidationError(
-          "Die Einladungs-E-Mails müssen versendet worden sein, bevor diese E-Mails versendet werden können.",
-        );
+    // A batch flag cannot prove the destination of an individual invitation.
+    const acceptedRecipients = async (kind: string) => {
+      const accepted = await database("election_mail_deliveries")
+        .where({ election: election_id, mail_kind: kind, delivery_state: "accepted" })
+        .select("candidate", "recipient");
+      return new Map<string, string>(accepted.map(({ candidate, recipient }) => [String(candidate), recipient]));
+    };
+    const liveThanks = isLiveThankYou(mail_type, test_mode);
+    if (
+      mail_type !== "invitation" &&
+      !election.already_sent_mails &&
+      !(liveThanks && (election.is_public || election.has_been_public))
+    ) {
+      throw new ActionValidationError(
+        "Die Einladungs-E-Mails müssen versendet worden sein, bevor diese E-Mails versendet werden können.",
+      );
     }
+    const acceptedInvitations = liveThanks ? await acceptedRecipients("invitation") : undefined;
 
     if (!test_mode && mail_type !== "invitation" && election[mailConfiguration.sentFlag]) {
       throw new ActionValidationError(`${mailConfiguration.label} wurde bereits versendet.`);
@@ -943,9 +946,19 @@ export default {
       });
     }
 
-    // Keep an interrupted run open. The ledger excludes every prior transport attempt on retry.
-    const interrupted = blockedFrom !== undefined || recipientChanged;
-    if (!test_mode && sent.length > 0 && !interrupted) {
+    // A retry can finish an interrupted batch, but a reservation alone is
+    // never evidence of delivery. Keep uncertain handoffs non-retryable.
+    const prior = candidatesToSend.filter((candidate) => !reservation.has(String(candidate.id)));
+    const confirmed = !test_mode && prior.length ? await acceptedRecipients(mail_type) : undefined;
+    const unconfirmed = prior.some(
+      (candidate) => confirmed?.get(String(candidate.id)) !== normalizeEmail(candidate.email)?.toLowerCase(),
+    );
+    const interrupted =
+      blockedFrom !== undefined ||
+      recipientChanged ||
+      (!test_mode && (unconfirmed || failed.length > 0 || candidatesToSend.length !== respondents.length));
+    const success = !interrupted && failed.length === 0 && sent.length > 0;
+    if (!test_mode && success) {
       await electionSvc.updateOne(election_id, { [mailConfiguration.sentFlag]: true });
     } else if (!test_mode) {
       extensionLog(logger, "warn", "app.election-check.send-candidate-mails.api.degraded");
@@ -981,11 +994,11 @@ export default {
       resource: "elections",
       resourceId: election_id,
       count: sent.length,
-      outcome: failed.length ? "failed" : "success",
+      outcome: success ? "success" : "failed",
     });
 
     return {
-      success: !interrupted && failed.length === 0 && sent.length > 0,
+      success,
       interrupted,
       testMode: test_mode,
       sentCount: sent.length,

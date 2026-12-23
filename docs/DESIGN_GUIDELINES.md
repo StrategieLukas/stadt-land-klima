@@ -394,6 +394,7 @@ separate loading-error state.
 - Reveal natural-size decorative images only after they have loaded and decoded. Keep their frames and captions hidden and unfocusable until the final layout is ready; reveal adjacent postcards together so one loading image cannot move another.
 - Keep already displayed content visible while replacement content loads. On tour station changes, retain the previous decoded postcard set and its position until the active station's replacement previews have settled and at least one is ready, then swap the set atomically. Never clear the old set temporarily, animate the swap, or let a late download from an earlier station replace the active station. If all replacements fail, retain the previous set; a station with no media intentionally clears it.
 - Do not animate loading content into position or visibly resize it when loading completes. Keep gallery frames stable when switching between image formats or videos, and preserve the page's scroll position when opening and closing overlays.
+- Give active tour postcards high fetch priority and size responsive requests to the postcard width. Keep hidden stations lazy.
 - Tour map postcards retain their natural, uncropped image proportions, readable
   themed frames/captions and individual rotations. Pairs stay separated inside
   the scene: the desktop pair container uses `min(40rem, 48vw)` with a 3rem

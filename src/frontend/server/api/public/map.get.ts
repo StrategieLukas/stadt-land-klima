@@ -1,3 +1,4 @@
+import { directoryArs } from "~/shared/municipalityArs";
 import { cmsRecord } from "~/server/utils/cmsValue";
 import { municipalityType } from "~/shared/municipalityClassification";
 import { MapResponseSchema } from "~/shared/contracts/map";
@@ -47,7 +48,7 @@ export default defineEventHandler(async (event) => {
         municipality: {
           name: municipality.name,
           slug: municipality.slug,
-          ars: municipality.ars,
+          ars: directoryArs(municipality.ars),
           geolocation: municipality.geolocation,
           municipality_type: municipalityType({
             population: typeof municipality.population === "number" ? municipality.population : null,

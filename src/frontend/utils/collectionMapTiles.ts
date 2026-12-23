@@ -42,7 +42,9 @@ export function detailTileRequest(url: string): string {
 export async function loadDetailTile({ url }: { url: string }, controller: AbortController) {
   const path = url.slice(protocol.length);
   if (!url.startsWith(protocol) || !detailTilePath.test(path)) throw new Error("Invalid detail tile URL");
-  const { signal } = controller;
+  // Allow the 30s cold-index request and a warm retry, but bound the
+  // whole sequence so repeated gateway timeouts surface the retry control.
+  const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(40_000)]);
   for (let attempt = 0; ; attempt++) {
     signal.throwIfAborted();
     const response = await fetch(path, { signal, credentials: "same-origin", redirect: "error" });
@@ -58,7 +60,12 @@ export async function loadDetailTile({ url }: { url: string }, controller: Abort
       }, 2000);
       function cancel() {
         clearTimeout(timer);
-        reject(new DOMException("Tile request cancelled", "AbortError"));
+        // Viewport cancellation is silent. The deadline must surface the retry UI.
+        reject(
+          signal.reason instanceof DOMException
+            ? signal.reason
+            : new DOMException("Tile request cancelled", "AbortError"),
+        );
       }
       signal.addEventListener("abort", cancel, { once: true });
     });

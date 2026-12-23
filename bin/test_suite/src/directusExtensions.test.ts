@@ -75,6 +75,9 @@ async function dispatchElectionMails(options: {
   kind?: "invitation" | "reminder" | "thank_you";
   testMode?: boolean;
   alreadyReserved?: boolean;
+  confirmed?: { candidate: string; recipient: string }[];
+  healthy?: boolean;
+  previousAccepted?: boolean;
   addresses?: string[];
   answered?: number[];
   effects?: string[];
@@ -112,7 +115,9 @@ async function dispatchElectionMails(options: {
     return {
       id,
       party: id === 1 ? "Gruene" : `Partei <${id}>`,
-      email: options.addresses?.[index] ?? (id === 42 ? "invalid-address" : `partei-${id}@example.invalid`),
+      email:
+        options.addresses?.[index] ??
+        (!options.healthy && id === 42 ? "invalid-address" : `partei-${id}@example.invalid`),
       has_answered: options.answered?.includes(id) ?? id === 1,
       access_token: `private-token-${id}`,
     };
@@ -121,15 +126,27 @@ async function dispatchElectionMails(options: {
   const database = Object.assign(
     (table: string) => {
       let id = 0;
+      let mailKind = "";
       const query = {
         leftJoin: () => query,
-        where: (filter: { id?: number }) => {
-          if (table === "election_mail_deliveries")
-            assert.deepEqual({ ...filter }, { election: 1, mail_kind: "invitation", delivery_state: "accepted" });
+        where: (filter: { id?: number; mail_kind?: string }) => {
+          if (table === "election_mail_deliveries") {
+            mailKind = filter.mail_kind!;
+            assert.deepEqual({ ...filter }, { election: 1, mail_kind: mailKind, delivery_state: "accepted" });
+          }
           id = filter.id ?? 0;
           return query;
         },
-        select: () => (table === "election_mail_deliveries" ? options.interruptedInvitations : query),
+        select: () => {
+          if (table !== "election_mail_deliveries") return query;
+          if (mailKind === "invitation" && options.kind === "thank_you")
+            return (
+              options.interruptedInvitations ??
+              options.confirmed ??
+              candidates.map(({ id, email }) => ({ candidate: String(id), recipient: email }))
+            );
+          return options.previousAccepted ? [{ candidate: "41", recipient: "partei-41@example.invalid" }] : [];
+        },
         forShare: () => query,
         first: async () =>
           table === "candidate"
@@ -218,7 +235,7 @@ async function dispatchElectionMails(options: {
             }
             if (messages.length === options.publishAfter) election.is_public = election.has_been_public = true;
             const fail = message.to === reportAddress ? options.reportFails : options.candidateSendsFail;
-            if (fail || message.to === "partei-40@example.invalid") {
+            if (fail || (!options.healthy && message.to === "partei-40@example.invalid")) {
               throw new Error("SMTP failure");
             }
             return { accepted: true };
@@ -313,7 +330,36 @@ test("Wahlcheck respects parsed and string stop settings, rechecks pending recip
   const stopped = await dispatchElectionMails({ changeAfterFirst: "approval" });
   assert.equal(stopped.result.sentCount, 1);
   assert.deepEqual(stopped.completed, []);
-  assert.deepEqual((await dispatchElectionMails({ kind: "reminder" })).completed, ["already_sent_reminder_mails"]);
+  assert.deepEqual((await dispatchElectionMails({ kind: "reminder" })).completed, []);
+  assert.deepEqual(
+    (await dispatchElectionMails({ kind: "reminder", healthy: true, previousAccepted: true })).completed,
+    ["already_sent_reminder_mails"],
+  );
+});
+
+test("mixed mail results stay open, including prior uncertain handoffs and completed invitation flags", async () => {
+  for (const kind of ["invitation", "reminder", "thank_you"] as const) {
+    const mixed = await dispatchElectionMails({ kind, answered: [1, 40] });
+    assert.ok(mixed.result.failedCount > 0 && mixed.result.sentCount > 0);
+    assert.deepEqual(mixed.completed, []);
+  }
+  assert.deepEqual((await dispatchElectionMails({ healthy: true })).completed, []);
+  assert.deepEqual((await dispatchElectionMails({ healthy: true, previousAccepted: true })).completed, [
+    "already_sent_mails",
+  ]);
+  const changed = await dispatchElectionMails({
+    kind: "thank_you",
+    published: true,
+    answered: [1, 2, 3],
+    confirmed: [
+      { candidate: "1", recipient: "partei-1@example.invalid" },
+      { candidate: "2", recipient: "old@example.invalid" },
+    ],
+  });
+  assert.equal(changed.result.sentCount, 1);
+  assert.equal(changed.result.skippedCount, 2);
+  assert.deepEqual(changed.completed, []);
+  assert.deepEqual((await dispatchElectionMails({ kind: "thank_you", published: true, confirmed: [] })).messages, []);
 });
 
 test("Wahlcheck only sends real responder thank-yous after publication, including after hiding again", async () => {

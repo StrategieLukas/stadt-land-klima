@@ -279,13 +279,32 @@ test(
         "join",
       ]);
       const script = readFileSync(new URL("../../db_exports/strip_personal_data.sql", import.meta.url), "utf8");
+      const candidates = script.slice(
+        script.indexOf("CREATE TEMP TABLE temp_candidate_replacements"),
+        script.indexOf("UPDATE feedback"),
+      );
+      await client.query(`
+        CREATE TEMP TABLE temp_users_to_replace (id int);
+        CREATE TEMP TABLE temp_editor_name_count (total int);
+        INSERT INTO temp_editor_name_count VALUES (1);
+        CREATE TEMP TABLE temp_anon_name_pool (name_index int, first_name text, last_name text, email text);
+        INSERT INTO temp_anon_name_pool VALUES (1,'A','B','a@example.invalid'), (2,'C','D','c@example.invalid');
+        ALTER TABLE candidate ADD COLUMN name text, ADD COLUMN email text;
+      `);
+      await assert.rejects(client.query(candidates), /Not enough anonymized names for all candidates/);
+      await client.query("INSERT INTO temp_anon_name_pool VALUES (3,'E','F','e@example.invalid')");
+      await client.query(candidates);
+      assert.deepEqual(await database("candidate").orderBy("id").pluck("email"), [
+        "c@example.invalid",
+        "e@example.invalid",
+      ]);
       const sanitize = script.slice(
         script.indexOf("UPDATE feedback"),
         script.indexOf(";", script.indexOf("DELETE FROM feedback")) + 1,
       );
       await client.query(`
-        CREATE TABLE ratings_measures (assessment_draft json);
-        INSERT INTO ratings_measures VALUES ('{"internal_note":"private"}');
+        CREATE TABLE ratings_measures (assessment_draft json, internal_note text);
+        INSERT INTO ratings_measures VALUES ('{"internal_note":"private"}', 'private');
         CREATE TABLE form_responses (sender_email text, response_data jsonb);
         INSERT INTO form_responses VALUES ('private@example.invalid', '{"text":"private"}');
         CREATE TABLE role_invitation_requests (subject text);
@@ -294,7 +313,7 @@ test(
         INSERT INTO articles VALUES ('Public title', 'private@example.invalid');
       `);
       await client.query(sanitize);
-      assert.deepEqual(await database("ratings_measures").pluck("assessment_draft"), [null]);
+      assert.deepEqual(await database("ratings_measures"), [{ assessment_draft: null, internal_note: null }]);
       assert.deepEqual(await database("form_responses"), []);
       assert.deepEqual(await database("role_invitation_requests"), []);
       assert.deepEqual(await database("articles"), [{ title: "Public title", submitter_email: null }]);

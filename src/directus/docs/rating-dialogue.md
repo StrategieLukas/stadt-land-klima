@@ -10,7 +10,7 @@ The JSON holds the record and measure identifiers, tree and version, state, popu
 
 Before migrating a catalogue, review working copies on both source and destination ratings. Apply any outstanding changes in Directus, retain any needed answer history, then have an authorized editor clear the reviewed `assessment_draft` through the item API. Migration stops on any remaining working copy, including one retained after Save.
 
-Reopening resumes a matching working copy. A changed record, state, configuration or independently edited assessment invalidates stale input. Writes are serialized within one editor. The pre-write check warns about a changed team draft, but simultaneous requests are not locked. Coordinate changes to the same rating between editors.
+Reopening resumes a matching working copy. An incompatible copy stays read-only until it has been reviewed and cleared. The Studio sends one draft in a Directus batch update. The rating hook checks access, locks the row in that transaction and compares the stored draft with the editor’s last copy. A competing edit returns a conflict. Preserve any unsaved input before reloading. Repeating an identical committed write is safe. The lock protects draft autosaves only. Coordinate ordinary saves of the published assessment separately.
 
 ## Catalogue coverage
 

@@ -68,6 +68,13 @@ export async function assertStructuredRatings(browser: Browser, fixture: TestFix
     measure = "EN_09";
     await page.setViewportSize({ width: 390, height: 844 });
     await open();
+    // Switching the synthetic tree must leave the incompatible working copy intact.
+    await dialogue
+      .getByRole("alert")
+      .filter({ hasText: /vorhandene Entwurf/ })
+      .waitFor();
+    await member.client.updateItem("ratings_measures", row.id, { assessment_draft: null });
+    await open();
     const group = dialogue.locator('[data-question="membership"]');
     await group.getByText("In beiden Verbänden", { exact: true }).click();
     await dialogue.getByText(/25 %/).waitFor();
@@ -77,6 +84,33 @@ export async function assertStructuredRatings(browser: Browser, fixture: TestFix
     await open();
     assert.ok(await group.locator('input[value="renewables"]').isChecked());
     assert.ok(await group.evaluate((node) => node.scrollWidth <= node.clientWidth));
+
+    // Two editors using the same baseline must not both commit their changes.
+    const read = async () =>
+      (
+        await member.client.readItem<{ assessment_draft: { answers: { membership: string } } }>(
+          "ratings_measures",
+          row.id,
+          ["assessment_draft"],
+        )
+      ).assessment_draft;
+    const expected = await read();
+    const save = (membership: string) =>
+      member.client.request("PATCH", "/items/ratings_measures", {
+        body: [{ id: row.id, assessment_draft: { expected, next: { ...expected, answers: { membership } } } }],
+        query: { fields: "id" },
+      });
+    const edits = ["both", "gas"];
+    const results = await Promise.allSettled(edits.map(save));
+    assert.equal(results.filter(({ status }) => status === "fulfilled").length, 1);
+    const rejected = results.find((result) => result.status === "rejected");
+    assert.match(String(rejected?.reason), /409/);
+    const winner = edits[results.findIndex(({ status }) => status === "fulfilled")]!;
+    assert.equal((await read()).answers.membership, winner);
+    await save(winner);
+    await assert.rejects(save("none"), /409/);
+    assert.equal((await read()).answers.membership, winner);
+    await member.client.updateItem("ratings_measures", row.id, { assessment_draft: null });
   } finally {
     await context.close();
   }

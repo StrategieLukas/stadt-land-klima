@@ -39,6 +39,8 @@ const PDF_COMPILE_TIMEOUT_MS = 30_000; // 30 seconds
 interface MunicipalityScore {
   comparison?: ReturnType<typeof categoryComparison>;
   assessmentUrl?: string;
+  id: string;
+  assessedAt?: string | null;
   published: boolean;
   catalog_version: { hidden: boolean; name: string };
   date_updated: string;
@@ -243,6 +245,7 @@ async function fetchReportData(
   const [scores, measures] = await Promise.all([
     makeService("municipality_scores").readByQuery({
       fields: [
+        "id",
         "published",
         "catalog_version.hidden",
         "catalog_version.name",
@@ -310,6 +313,15 @@ async function fetchReportData(
   }
 
   const municipalityScore = scores[0];
+  // Use the verified public edit history, as on the profile. Recalculating
+  // a score or saving a private draft must never advance the printed date.
+  const history = await makeService("municipality_rating_updates").readByQuery({
+    fields: ["assessed_at"],
+    filter: { score: { _eq: municipalityScore.id }, assessed_at: { _nnull: true } },
+    sort: ["-assessed_at"],
+    limit: 1,
+  });
+  municipalityScore.assessedAt = history[0]?.assessed_at ?? null;
   municipalityScore.municipality.municipality_type = municipalityType(municipalityScore.municipality) ?? "";
   if (includeComparison) {
     municipalityScore.assessmentUrl =

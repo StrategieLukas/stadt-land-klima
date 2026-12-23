@@ -42,8 +42,10 @@ function normalise(area: RestArea) {
     isReasonableForMunicipalRating: area.is_reasonable_for_municipal_rating,
     stadtlandklimaDataAll: (area.stadtlandklima_data_all ?? []).map((d) => ({
       slug: d.slug,
-      scoreTotal: d.score_total,
-      percentageRated: d.percentage_rated,
+      // This directory has no publication flag. Only the checked CMS join
+      // can supply scores for the current or a previous catalogue.
+      scoreTotal: null,
+      percentageRated: null,
       measureCatalogName: d.measure_catalog_name,
     })),
   };

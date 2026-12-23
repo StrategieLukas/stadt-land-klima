@@ -1,0 +1,3 @@
+language: en-GB
+key: measure_rating.dialogue.incompatible
+value: "The existing draft no longer matches this assessment. Have it reviewed and backed up before editing."
