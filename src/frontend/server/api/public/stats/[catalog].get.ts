@@ -152,6 +152,7 @@ export default defineEventHandler(async (event) => {
               measure_id: { catalog_version: { _eq: selectedCatalog.id }, status: { _eq: "published" } },
               status: { _eq: "published" },
               approved: { _eq: true },
+              measure_published: { _eq: true },
               localteam_id: { _in: localteams },
             },
             fields: ratingFields,

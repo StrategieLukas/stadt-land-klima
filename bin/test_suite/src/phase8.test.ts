@@ -1,3 +1,4 @@
+import { directoryArs } from "../../../src/frontend/shared/municipalityArs.js";
 import { EventEmitter } from "node:events";
 import * as stadtlandzahlAvailability from "../../../src/frontend/server/utils/stadtlandzahlAvailability.js";
 import * as mapTileCache from "../../../src/frontend/server/utils/mapTileCache.js";
@@ -218,6 +219,7 @@ test("StadtLandZahl proxy forwards Node request bytes while replacing credential
       if (id === "../../utils/stadtlandzahlAvailability") return stadtlandzahlAvailability;
       if (id === "../../utils/mapTileCache") return mapTileCache;
       if (id === "../../utils/stadtlandzahlResponseCache") return stadtlandzahlResponseCache;
+      if (id === "~/shared/municipalityArs") return { directoryArs };
       assert.equal(id, "../../utils/rateLimit");
       return {
         rateLimit: async (_event: unknown, key: string) => {
@@ -299,6 +301,12 @@ test("StadtLandZahl proxy forwards Node request bytes while replacing credential
   assert.equal(response.headers.get("set-cookie"), null);
   assert.equal(response.headers.get("location"), "/api/stadtlandzahl/next");
   assert.deepEqual(await response.json(), { results: [{ id: "ok" }] });
+  await module.exports.default({
+    method: "GET",
+    node: { req: { headers: {} } },
+    path: "/api/stadtlandzahl/api/areas/051660016016/?format=json",
+  });
+  assert.equal(requests.at(-1)?.url, "https://upstream.example.org/api/areas/051660016000/?format=json");
   for (const [path, key] of [
     ["overview", "municipality-overview"],
     ["overview/regions/", "municipality-overview-regions"],

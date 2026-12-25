@@ -1,3 +1,4 @@
+import { directoryArs } from "~/shared/municipalityArs";
 import { fetchMapTile, isMapTile } from "../../utils/mapTileCache";
 import type { H3Event } from "h3";
 import { readUpstreamReason, upstreamFailure } from "../../utils/upstreamFailure";
@@ -101,7 +102,9 @@ export default defineEventHandler(async (event) => {
   const requestPath = event.path ?? "/";
   const requestUrl = new URL(requestPath, "http://stadtlandzahl-proxy.local");
   const upstreamPath = requestUrl.pathname.startsWith(proxyPrefix)
-    ? requestUrl.pathname.slice(proxyPrefix.length) || "/"
+    ? requestUrl.pathname
+        .slice(proxyPrefix.length)
+        .replace(/^\/api\/areas\/(\d{12})(?=\/|$)/, (_, ars: string) => `/api/areas/${directoryArs(ars)}`) || "/"
     : "/";
 
   if (!isUpstreamAllowed(upstreamPath)) {

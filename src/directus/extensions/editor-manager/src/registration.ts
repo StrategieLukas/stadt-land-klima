@@ -1,3 +1,4 @@
+import { municipalityKeys } from "../../../../frontend/shared/municipalityArs.ts";
 import { randomBytes } from "node:crypto";
 import type { Accountability, AbstractServiceOptions, EndpointExtensionContext } from "@directus/types";
 import type { Request, Response, Router } from "express";
@@ -83,12 +84,14 @@ export default {
       try {
         const schema = await getSchema();
         const result = await database.transaction(async (knex) => {
-          await knex.raw("SELECT pg_advisory_xact_lock(hashtext(?), hashtext(?))", ["localteam-registration", ars]);
+          // Serialize both spellings even when no municipality row exists yet.
+          const keys = municipalityKeys(ars);
+          await knex.raw("SELECT pg_advisory_xact_lock(hashtext(?), hashtext(?))", ["localteam-registration", keys[0]]);
           const options = { schema, knex, accountability: actor } satisfies AbstractServiceOptions;
           // Prefer the ARS. Older municipality records can have the official name but no ARS.
           const candidates = knex<Municipality>("municipalities")
             .select("id", "name", "ars", "localteam_id")
-            .where({ ars });
+            .whereIn("ars", keys);
           if (legacyName) candidates.orWhere((query) => query.whereNull("ars").where({ name: legacyName }));
           const matches = await candidates.forUpdate();
           const linked = matches.filter((item) => item.localteam_id);

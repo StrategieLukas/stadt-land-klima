@@ -1,0 +1,3 @@
+language: de-DE
+key: practice.energy_criteria
+value: "<ul><li>Rot – keine Beratungsangebote</li><li>Orange – Die Kommune verlinkt auf ihrer Website auf Beratungsangebote zur Klimaneutralität.</li><li>Hellgrün – Die Kommune bewirbt und bezuschusst Beratungsangebote zur Klimaneutralität.</li><li>Dunkelgrün – Die Kommune organisiert eigene Beratungsangebote im Rathaus oder an anderen leicht zugänglichen Orten. Auch externe Anbieter oder die städtische Wirtschaftsförderung können die Beratung durchführen.</li></ul>"

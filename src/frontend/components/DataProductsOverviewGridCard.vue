@@ -7,16 +7,19 @@
     :aria-controls="compact ? 'data-explorer' : !showKpi && expanded ? 'data-collection-detail' : undefined"
     :class="[
       { 'ring-2 ring-stats-dark': expanded && !compact, 'data-product-picker-selected': expanded && compact },
-      compact ? 'h-[104px]' : 'h-[250px] xl:h-[260px]',
+      compact ? 'min-h-[104px]' : 'h-[250px] xl:h-[260px]',
     ]"
     @click="$emit('select')"
   >
-    <div class="relative min-h-0 flex-1 overflow-hidden bg-gray-100">
+    <div
+      class="relative flex w-full flex-auto flex-col justify-between overflow-hidden bg-gray-100"
+      :class="{ 'min-h-0': !compact }"
+    >
       <img
         v-if="coverImageUrl"
         :src="coverImageUrl"
         :alt="title"
-        class="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+        class="absolute inset-0 h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
         loading="lazy"
       />
       <div class="pointer-events-none absolute inset-0 bg-linear-to-t from-black/85 via-black/20 to-black/10" />
@@ -29,7 +32,7 @@
       </span>
       <div
         v-if="!coverImageUrl"
-        class="relative z-0 flex h-full w-full items-center justify-center"
+        class="absolute inset-0 z-0 flex h-full w-full items-center justify-center"
         :style="fallbackBackground"
       >
         <Icon
@@ -38,17 +41,20 @@
         />
       </div>
 
-      <div class="absolute inset-x-0 top-0 z-1 flex items-start justify-between gap-2 p-3">
+      <div class="relative z-1 flex items-start justify-between gap-2 p-3">
         <span
-          class="inline-flex max-w-[70%] items-center rounded-full px-2 py-0.5 text-[10px] font-bold tracking-wide text-white uppercase shadow-xs"
+          class="inline-flex max-w-full items-center rounded-xl px-2 py-0.5 text-[10px] font-bold tracking-wide wrap-anywhere text-white uppercase shadow-xs"
           :style="{ backgroundColor: color }"
         >
           {{ sector }}
         </span>
       </div>
 
-      <div class="absolute inset-x-0 bottom-0 z-1 px-3 pb-3">
-        <h3 class="line-clamp-2 text-sm leading-tight font-black text-white drop-shadow-sm sm:text-base">
+      <div class="relative z-1 px-3 pb-3">
+        <h3
+          class="text-sm leading-tight font-black wrap-anywhere text-white drop-shadow-sm sm:text-base"
+          :class="{ 'line-clamp-2': !compact }"
+        >
           {{ title }}
         </h3>
       </div>

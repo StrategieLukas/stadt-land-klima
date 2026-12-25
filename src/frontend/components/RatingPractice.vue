@@ -122,7 +122,18 @@ type Catalogue = {
 const props = defineProps<{ catalogue: Catalogue | null | undefined }>();
 const { $t, $translateDynamic, $locale } = useNuxtApp();
 const fetchContent = useContentFetch();
-const measure = shallowRef<Measure>();
+const source = shallowRef<Measure>();
+// Like the questions, these translations belong to the EN_03 v1.0 exercise.
+// Keep the original editorial wording in German and all live indicators.
+const measure = computed(() => {
+  const row = source.value;
+  if (!row || $locale === "de-DE") return row;
+  return {
+    ...row,
+    description_evaluation_criteria: $t("practice.energy_criteria"),
+    description_verification: $t("practice.energy_verification"),
+  };
+});
 const pending = ref(true);
 onMounted(async () => {
   // A different catalogue may reuse this code with different criteria.
@@ -132,7 +143,7 @@ onMounted(async () => {
         ? props.catalogue
         : await fetchContent("/api/public/measures", { query: { v: practiceTree.catalogue } });
     if (data.catalogVersion.name === practiceTree.catalogue) {
-      measure.value = data.measures.find(
+      source.value = data.measures.find(
         (row) =>
           row.measure_id === practiceTree.measure &&
           row.choices_rating === practicePalette &&
@@ -140,7 +151,7 @@ onMounted(async () => {
       );
     }
   } catch {
-    measure.value = undefined;
+    source.value = undefined;
   } finally {
     pending.value = false;
   }

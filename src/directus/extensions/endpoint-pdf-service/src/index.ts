@@ -356,6 +356,7 @@ async function fetchReportData(
       _and: [
         { localteam_id: { _eq: localteam_id } },
         { approved: { _eq: true } },
+        { measure_published: { _eq: true } },
         { status: { _eq: "published" } },
         { measure_id: { status: { _eq: "published" } } },
         ...visibleCatalog.map((condition) => ({ measure_id: condition })),
@@ -365,12 +366,13 @@ async function fetchReportData(
     limit: 501,
   })) as RatingMeasure[];
 
-  // An empty array is valid (municipality has no rated measures yet).
-  if (ratingMeasures == null) {
-    throw new HttpError(404, "Rating measures not found or access denied");
-  }
-
+  if (!ratingMeasures) throw new HttpError(404, "Rating measures not found or access denied");
   if (measures.length > 500 || ratingMeasures.length > 500) throw new HttpError(502, "Report data limit exceeded");
+  // A stale 100% flag must not turn a partial result into a complete report.
+  const complete = new Set(
+    ratingMeasures.filter((row) => row.applicable === false || row.rating != null).map((row) => row.measure_id),
+  );
+  if (measures.some((measure) => !complete.has(measure.id))) throw new HttpError(404, "Incomplete assessment");
   const sectors = new Map<string, Sector>();
   for (const { sector_id } of measures) {
     if (sector_id) sectors.set(sector_id.id, sector_id);

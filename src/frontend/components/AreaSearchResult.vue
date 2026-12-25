@@ -1,10 +1,10 @@
 <template>
-  <div class="flex w-full items-start gap-3">
+  <div class="flex w-full flex-wrap items-start gap-3">
     <!-- Left: label + name -->
     <component
       :is="href ? NuxtLink : 'div'"
       :to="href"
-      class="min-w-0 flex-1"
+      class="min-w-0 flex-[1_1_12rem] wrap-anywhere"
       :class="{ 'after:absolute after:inset-0': href }"
       @click="$emit('navigate', $event)"
     >
@@ -25,23 +25,23 @@
     </component>
 
     <!-- Right: chips + population -->
-    <div class="flex shrink-0 flex-col items-end gap-1">
+    <div class="ml-auto flex max-w-full flex-col items-end gap-1">
       <!-- Complete: integer score chip -->
       <span
         v-if="result.ctaType === 'complete'"
-        class="slk-rating-chip rounded-full px-2 py-0.5 text-xs whitespace-nowrap"
+        class="slk-rating-chip rounded-full px-2 py-0.5 text-xs wrap-anywhere"
         :class="`bg-${result.scoreTotalColorClass}`"
         >{{ result.scoreDisplay }}</span
       >
 
       <!-- A team has no published assessment. Private progress is unknown. -->
       <template v-else-if="result.ctaType === 'in-progress'">
-        <span class="slk-badge slk-badge--warning rounded-full px-2 py-0.5 text-xs whitespace-nowrap">
+        <span class="slk-badge slk-badge--warning rounded-full px-2 py-0.5 text-xs wrap-anywhere">
           {{ $t("rating.no_published_score") }}
         </span>
         <button
           type="button"
-          class="slk-badge slk-badge--success slk-badge-action relative z-10 rounded-full border px-2 py-0.5 text-xs whitespace-nowrap transition-colors"
+          class="slk-badge slk-badge--success slk-badge-action relative z-10 rounded-full border px-2 py-0.5 text-xs wrap-anywhere transition-colors"
           @click.stop="$emit('chip-action', { action: 'mitmachen', ars: result.ars, result })"
         >
           {{ $t("localteam.contact_action") }}
@@ -50,12 +50,12 @@
 
       <!-- Outdated: old catalog score chip + update CTA -->
       <template v-else-if="result.ctaType === 'outdated'">
-        <span class="slk-badge slk-badge--warning rounded-full px-2 py-0.5 text-xs whitespace-nowrap">{{
+        <span class="slk-badge slk-badge--warning rounded-full px-2 py-0.5 text-xs wrap-anywhere">{{
           olderAreaRatingLabel(result.scoreDisplay, $t("search.rating.old"))
         }}</span>
         <button
           type="button"
-          class="slk-badge slk-badge--success slk-badge-action relative z-10 rounded-full border px-2 py-0.5 text-xs whitespace-nowrap transition-colors"
+          class="slk-badge slk-badge--success slk-badge-action relative z-10 rounded-full border px-2 py-0.5 text-xs wrap-anywhere transition-colors"
           @click.stop="$emit('chip-action', { action: 'update', ars: result.ars, result })"
         >
           {{ $t("search.rating.update") }}
@@ -66,14 +66,14 @@
       <button
         v-else-if="result.ctaType === 'none'"
         type="button"
-        class="slk-badge slk-badge-action relative z-10 rounded-full border px-2 py-0.5 text-xs whitespace-nowrap transition-colors"
+        class="slk-badge slk-badge-action relative z-10 rounded-full border px-2 py-0.5 text-xs wrap-anywhere transition-colors"
         @click.stop="$emit('chip-action', { action: 'gruenden', ars: result.ars, result })"
       >
         {{ $t("search.rating.start") }}
       </button>
 
       <!-- Population (if requested) -->
-      <span v-if="showPopulation && result.population" class="text-xs whitespace-nowrap text-gray-400"
+      <span v-if="showPopulation && result.population" class="text-xs wrap-anywhere text-gray-400"
         >{{ result.population.toLocaleString("de-DE") }} {{ $t("stats.inhabitants_abbrev") }}</span
       >
     </div>

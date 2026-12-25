@@ -292,11 +292,34 @@ export async function runContactFeedbackFlow(runner: TestRunner, frontendUrl: st
           assert(
             (await body.inputValue()) === "confidential draft" &&
               !(await declaration.isChecked()) &&
-              !(await location.inputValue()),
-            "Reopening a notice requires a fresh declaration and location",
+              (await location.inputValue()) === "https://example.invalid/test",
+            "Reopening a notice restores its URL and requires a fresh declaration",
           );
           await category.selectOption("privacy_request");
           assert(!(await body.inputValue()), "Privacy requests use their own draft");
+          await visitPage(page, frontendUrl + "/contact", { waitUntil: "domcontentloaded" });
+          await waitForHydration(page);
+          assert(await page.locator("#feedback-title").isDisabled(), "Choose a category before typing a title");
+          await category.selectOption("privacy_request");
+          await page.locator("#feedback-title").fill("Private title");
+          await category.selectOption("bug");
+          assert(!(await page.locator("#feedback-title").inputValue()), "A private title stays out of the bug report");
+          await visitPage(page, frontendUrl + "/contact?type=localteam&municipality=Leipzig&intent=contact", {
+            waitUntil: "domcontentloaded",
+          });
+          await waitForHydration(page);
+          assert(
+            (await category.inputValue()) === "localteam" &&
+              (await body.inputValue()).includes("Leipzig") &&
+              !(await hint.isVisible()),
+            "Contacting an existing team keeps the municipality without founding guidance",
+          );
+          await category.selectOption("bug");
+          await category.selectOption("localteam");
+          assert(
+            (await body.inputValue()).includes("Leipzig") && !(await hint.isVisible()),
+            "Restored team inquiry keeps its original intent",
+          );
           await visitPage(page, frontendUrl + "/contact?type=localteam_join&municipality=Berlin", {
             waitUntil: "domcontentloaded",
           });

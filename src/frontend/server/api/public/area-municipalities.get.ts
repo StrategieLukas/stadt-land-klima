@@ -57,6 +57,32 @@ export default defineEventHandler(async (event) => {
     .then(cmsRows);
   if (municipalities.length > 10000)
     throw createError({ statusCode: 502, statusMessage: "Municipality limit exceeded" });
+  // An unpublished municipality can already have a team. For explicitly
+  // requested ARS only, return presence without exposing any draft records.
+  const requested = new Set(
+    ars.filter((code) => code.length === 12 && (!arsPrefix || code.startsWith(arsPrefix))).map(directoryArs),
+  );
+  const teamAreas = new Set<string>();
+  if (requested.size) {
+    const teams = parseCms(
+      z.array(z.object({ ars: z.string().regex(/^\d{12}$/) })).max(400),
+      await client.request(
+        readItems("municipalities", {
+          filter: {
+            ars: { _in: [...requested].flatMap(municipalityKeys) },
+            status: { _eq: "draft" },
+            localteam_id: { _nnull: true },
+          },
+          fields: ["ars"],
+          limit: 401,
+        }),
+      ),
+    );
+    for (const team of teams) {
+      const area = directoryArs(team.ars);
+      if (requested.has(area)) teamAreas.add(area);
+    }
+  }
   const scores = municipalities.length
     ? await client
         .request(
@@ -78,6 +104,7 @@ export default defineEventHandler(async (event) => {
   const catalogNames = new Map(catalogs.map(({ id, name }) => [id, name]));
   setResponseHeader(event, "Cache-Control", "public, max-age=60");
   return {
+    ...(teamAreas.size ? { teamAreas: [...teamAreas] } : {}),
     municipalities: parseCms(
       z.array(PublicMunicipalitySchema),
       municipalities.map((row) => ({

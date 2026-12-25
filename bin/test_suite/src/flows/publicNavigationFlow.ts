@@ -856,10 +856,53 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
         await page.evaluate(() => {
           (window as unknown as Record<string, unknown>).publicNavigationMarker = true;
         });
+        // Use the real catalogue with two isolated photo IDs. One succeeds
+        // after a burst limit, the other stays unavailable.
+        const recover = randomUUID();
+        const unavailable = randomUUID();
+        const attempts = new Map<string, number>();
+        await page.route(
+          (url) => url.pathname === "/api/public/measures" && url.searchParams.get("v") === slug,
+          async (route) => {
+            const response = await route.fetch();
+            const data = await response.json();
+            for (const row of data.measures) row.image = row.id === measure.id ? recover : unavailable;
+            await route.fulfill({ response, json: data });
+          },
+          { times: 1 },
+        );
+        for (const asset of [recover, unavailable]) {
+          await page.route(`**/assets/${asset}?*`, (route) => {
+            const count = (attempts.get(asset) ?? 0) + 1;
+            attempts.set(asset, count);
+            return route.fulfill(
+              count === 1 || asset === unavailable
+                ? { status: 429, body: "" }
+                : {
+                    contentType: "image/svg+xml",
+                    body: '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="160"/>',
+                  },
+            );
+          });
+        }
         await page.locator(`a[href="/measures?v=${slug}"]`).first().click();
         await page.waitForURL((url) => url.searchParams.get("v") === slug);
         await page.getByText(firstTitle, { exact: true }).first().waitFor();
         await page.getByText(secondTitle, { exact: true }).first().waitFor();
+        const firstCard = page.locator(`a.card[href^="/measures/${slug}?"]`).first();
+        const secondCard = page.locator(`a.card[href^="/measures/${slug}-buildings?"]`).first();
+        await firstCard.scrollIntoViewIfNeeded();
+        await waitFor("retrying a throttled catalogue photo", async () =>
+          firstCard
+            .locator('img[width="400"]')
+            .evaluateAll((images) => images.some((image) => (image as HTMLImageElement).naturalWidth === 400)),
+        );
+        await secondCard.scrollIntoViewIfNeeded();
+        await waitFor(
+          "sector fallback after a failed retry",
+          async () => attempts.get(unavailable) === 2 && !(await secondCard.locator('img[width="400"]').count()),
+        );
+        assert(attempts.get(recover) === 2, "A throttled photo recovers on one retry");
         // A clean development database need not contain the production v1.0
         // catalogue. Supply its two stable identifiers on the disposable CMS
         // entry, leaving the palette, metrics and criteria from the public API.

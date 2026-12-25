@@ -20,7 +20,6 @@ export const RATE_LIMIT_CONFIG: Record<string, RateLimitPreset> = {
   "rating-document-write": { max: 5, windowSeconds: 60 },
   "rating-document-read": { max: 10, windowSeconds: 60 },
   "landing-page": { max: 10, windowSeconds: 60 },
-  "area-municipality-ars": { max: 10, windowSeconds: 60 },
   "localteam-roster": { max: 10, windowSeconds: 60 },
   "localteam-locations": { max: 10, windowSeconds: 60 },
   "local-group-logo": { max: 10, windowSeconds: 60 },

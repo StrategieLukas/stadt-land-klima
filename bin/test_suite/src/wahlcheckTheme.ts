@@ -196,7 +196,16 @@ async function assertKeyboardAndRecovery(page: Page) {
   await first.waitFor();
   assertEqual(await page.locator("[data-wahlcheck-focus]:focus").count(), 0, "Opening a ballot preserves focus");
   await first.focus();
-  await page.keyboard.press("Space");
+  await page.keyboard.press("ArrowRight");
+  await page.waitForTimeout(450);
+  assert(
+    await page.locator(`input[name="question-${questionId}"]`).nth(1).isChecked(),
+    "Pausing on an answer keeps the current question",
+  );
+  await page.keyboard.press("ArrowLeft");
+  assert(await first.isChecked(), "Arrow selection remains editable");
+  await page.getByTestId("wahlcheck-questions-next").focus();
+  await page.keyboard.press("Enter");
   await page.locator(".question-content:focus").filter({ hasText: "Automated transport question" }).waitFor();
   await page.keyboard.press("Tab");
   await page.locator(`input[name="question-${secondQuestionId}"]:focus`).waitFor();

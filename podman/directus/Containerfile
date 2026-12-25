@@ -18,6 +18,7 @@ COPY --chown=1000:1000 \
     src/frontend/shared/domain.ts \
     src/frontend/shared/municipalityLinks.ts \
     src/frontend/shared/municipalityArs.ts \
+    src/frontend/shared/municipalityArsData.ts \
     src/frontend/shared/municipalityClassification.ts \
     src/frontend/shared/organisationTeamKeys.ts \
     src/frontend/shared/jobListings.ts \

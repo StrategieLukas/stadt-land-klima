@@ -169,21 +169,22 @@ export function useUnifiedSearch({ catalogVersionName = null }: { catalogVersion
       try {
         const nodes = await areaRequest;
         if (!current()) return;
-        rawAreaResults.value = nodes;
+        rawAreaResults.value = nodes.map((node) => ({ ...node, teamPending: true }));
         const directusMunis = await directusRequest;
         if (!current()) return;
         const municipalityByArs = new Map(directusMunis.filter((m) => m.ars).map((m) => [m.ars, m]));
-        const updateAreas = () => {
+        const updateAreas = (teams?: string[]) => {
           if (!current()) return;
           rawAreaResults.value = nodes.map((n) => ({
             ...n,
-            hasLocalteam: !!municipalityByArs.get(n.ars)?.localteam_id,
+            teamPending: !teams && !municipalityByArs.get(n.ars)?.localteam_id,
+            hasLocalteam: !!municipalityByArs.get(n.ars)?.localteam_id || !!teams?.includes(n.ars),
             directusCatalogStatus: municipalityByArs.get(n.ars) ?? null,
           }));
         };
         updateAreas();
         const uncoveredArs = nodes
-          .filter((n) => n.isReasonableForMunicipalRating && n.ars && !municipalityByArs.has(n.ars))
+          .filter((n) => n.isReasonableForMunicipalRating && n.ars && !municipalityByArs.get(n.ars)?.localteam_id)
           .map((n) => n.ars);
         if (uncoveredArs.length) {
           try {
@@ -191,10 +192,11 @@ export function useUnifiedSearch({ catalogVersionName = null }: { catalogVersion
               ...options,
               query: { ars: uncoveredArs.join(",") },
             });
-            MunicipalitiesResponseSchema.parse(result).municipalities.forEach((municipality) => {
+            const { municipalities, teamAreas } = MunicipalitiesResponseSchema.parse(result);
+            municipalities.forEach((municipality) => {
               if (municipality.ars) municipalityByArs.set(municipality.ars, municipality);
             });
-            updateAreas();
+            updateAreas(teamAreas);
           } catch {
             // Keep the initial results if optional local-team enrichment is unavailable.
           }

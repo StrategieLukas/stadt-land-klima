@@ -674,6 +674,7 @@ test("current profiles prefer complete publications, then the newest older catal
     score_management: 50,
     score_transport: 50,
   });
+  let missingRating = false;
   let rows = [score("first"), score("old"), score("current", true, 99)];
   const transport = cms(({ collection, query }) => {
     if (collection === "measure_catalog") {
@@ -702,6 +703,7 @@ test("current profiles prefer complete publications, then the newest older catal
         },
       ];
     if (collection === "ratings_measures") {
+      if (missingRating) return [];
       assert.ok(query.fields.includes("assessment_edited_at"));
       assert.ok(!query.fields.includes("date_updated"));
       return [
@@ -741,10 +743,18 @@ test("current profiles prefer complete publications, then the newest older catal
   assert.deepEqual(plain((await read()).directusData), {});
   rows = [score("first"), score("current")];
   assert.equal((await read()).selectedCatalogVersion.name, "v1.0");
-  assert.deepEqual(plain((await read("beta")).directusData), {});
+  const missing = await read("beta");
+  assert.deepEqual(plain(missing.directusData), {});
+  assert.equal(missing.selectedCatalogVersion.name, "beta");
+  assert.equal(missing.hasCurrentAssessment, true);
   const historical = await read("alpha");
   assert.equal(historical.hasCurrentAssessment, true);
   assert.equal(historical.selectedCatalogVersion.name, "alpha");
+  missingRating = true;
+  const stale = await read();
+  assert.deepEqual(plain(stale.directusData), {}, "An outdated completion flag cannot expose an incomplete profile");
+  assert.equal(stale.hasCurrentAssessment, false);
+  assert.equal((await read("alpha")).hasCurrentAssessment, true);
 });
 
 test("municipality public query accepts content locale without widening preview or unknown query access", async () => {
@@ -877,6 +887,28 @@ test("search, list and neighbouring area reads agree on Aachen and hide locked a
     assert.equal(municipality.image_credits, null);
   }
   assert.deepEqual(transport.commands[0]!.query.filter._or[0].ars._in, ["053340002000", "053340002002"]);
+});
+
+test("explicit area lookups expose only team presence for draft municipalities, including ARS aliases", async () => {
+  const transport = cms(({ query }) => {
+    if (query.filter.status._eq === "published") return [];
+    assert.deepEqual(plain(query.fields), ["ars"]);
+    assert.deepEqual(plain(query.filter.ars._in), ["120610112000", "120610112112"]);
+    assert.deepEqual(plain(query.filter.localteam_id), { _nnull: true });
+    return [{ ars: "120610112112", name: "private", localteam_id: "secret", slug: "hidden" }];
+  });
+  const route = load("server/api/public/area-municipalities.get.ts", {
+    ...transport.dependencies,
+    "../../utils/municipalityPageData": {
+      readPublicCatalogs: async () => catalogs,
+      catalogForRequest: () => catalogs[0],
+    },
+  }).default;
+  assert.deepEqual(plain(await route({ query: { ars: "120610112000" } })), {
+    municipalities: [],
+    teamAreas: ["120610112000"],
+  });
+  assert.deepEqual(plain(await route({ query: { arsPrefix: "12" } })), { municipalities: [] });
 });
 
 test("area enrichment joins municipality scores, keeps catalog metadata and prefers the requested catalog", async () => {

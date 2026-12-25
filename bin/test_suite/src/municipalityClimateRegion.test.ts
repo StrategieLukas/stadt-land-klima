@@ -406,30 +406,30 @@ test("degraded lookups retain safe status and failure category without exposing 
   }
 });
 
-test("prefer ADE6 only when a complete unfiltered subtree proves equal coverage", async (t) => {
-  const parent = "081235001000",
-    child = "081235001007";
-  let count = 1;
-  const f = fixture([city()]);
+test("climate products keep the SLZ key while missing municipality codes use matching land boundaries", async (t) => {
+  let name = "Nettetal",
+    area = "051660016000";
+  const requests: string[] = [];
   t.mock.method(globalThis, "fetch", async (input: string | URL | Request) => {
     const url = new URL(String(input));
+    requests.push(url.pathname);
     if (url.pathname === "/api/search/areas/")
-      return Response.json({
-        results: [{ name: "Münster", ars: parent, level: 5, is_reasonable_for_municipal_rating: true }],
-      });
-    if (url.pathname === "/api/areas/") {
-      assert.equal(url.searchParams.get("ars"), "081235001");
-      assert.equal(url.searchParams.get("level"), "6");
-      assert.equal(url.searchParams.has("is_reasonable_for_municipal_rating"), false);
-      assert.equal(url.searchParams.has("q"), false);
-      return Response.json({ count, results: [{ ars: child, level: 6, name: "Münster" }] });
-    }
-    return Response.json(climate("Test", url.searchParams.get("area")!));
+      return Response.json({ results: [{ name, ars: area, level: 5, is_reasonable_for_municipal_rating: true }] });
+    assert.equal(url.searchParams.get("area"), area);
+    return Response.json(climate("Test", area));
   });
+  const f = fixture([city({ name })]);
   await resolveMunicipalityById("city", f.context);
-  assert.equal(f.rows[0]!.ars, child);
-  count = 2;
-  const ambiguous = fixture([city()]);
-  await resolveMunicipalityById("city", ambiguous.context);
-  assert.equal(ambiguous.rows[0]!.ars, parent);
+  assert.equal(f.rows[0]!.ars, "051660016016");
+  assert.equal(f.rows[0]!.climate_region_type, "Test");
+  const existing = fixture([city({ name, ars: "051660016016" })]);
+  await resolveMunicipalityById("city", existing.context);
+  assert.equal(existing.rows[0]!.climate_region_type, "Test");
+  assert.equal(existing.rows[0]!.ars, "051660016016");
+  name = "Eberbach";
+  area = "082265001000";
+  const separate = fixture([city({ name })]);
+  await resolveMunicipalityById("city", separate.context);
+  assert.equal(separate.rows[0]!.ars, area);
+  assert.equal(requests.length, 5);
 });

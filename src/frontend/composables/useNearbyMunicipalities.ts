@@ -45,15 +45,17 @@ async function loadNearbyAreas(
 
   // The page already resolved this catalogue. Join the batch by ARS, preserving the border order.
   const neighbors = new Map(areas.map((area) => [area.ars, area]));
+  const teams = new Set<string>();
   let byArs: Map<string | null | undefined, PublicMunicipality> | undefined;
   try {
-    const { municipalities } = MunicipalitiesResponseSchema.parse(
+    const { municipalities, teamAreas } = MunicipalitiesResponseSchema.parse(
       await $fetch("/api/public/area-municipalities", {
         query: { ars: [...neighbors.keys()].join(","), v: catalog },
         signal,
         retry: 0,
       }),
     );
+    for (const code of teamAreas) teams.add(code);
     byArs = new Map(municipalities.map((row) => [row.ars, row]));
   } catch (error) {
     signal.throwIfAborted();
@@ -73,7 +75,13 @@ async function loadNearbyAreas(
       name: area.name,
       prefix: area.prefix,
       catalog,
-      ctaType: !byArs ? "unknown" : isComplete ? "complete" : municipality?.localteam_id ? "in-progress" : "none",
+      ctaType: !byArs
+        ? "unknown"
+        : isComplete
+          ? "complete"
+          : municipality?.localteam_id || teams.has(area.ars)
+            ? "in-progress"
+            : "none",
       isComplete,
       slug,
       scoreTotal: score?.score_total == null ? null : Number(score.score_total),

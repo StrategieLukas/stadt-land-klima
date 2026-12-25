@@ -20,28 +20,12 @@ export async function registrationMunicipalities(ars: string, name?: string) {
   const client = createDirectusServerClient();
   // Check both keys so teams registered under the broader key remain joinable.
   const keys = municipalityKeys(ars);
-  let precise = keys[0]!;
-  if (keys.length === 1 && name && ars.endsWith("000")) {
-    try {
-      const parent = z
-        .object({ ars: z.literal(ars), name: z.literal(name), level: z.number().int() })
-        .parse(await fetchStadtlandzahl(`/api/areas/${ars}/`, { params: { format: "json" }, timeout: 3000 }));
-      precise = await preciseMunicipalityArs(parent, (params) =>
-        fetchStadtlandzahl("/api/areas/", { params, timeout: 3000 }),
-      );
-    } catch {
-      // The directory may be unavailable. Keep the submitted key for existing teams.
-      precise = ars;
-    }
-  }
+  const precise = preciseMunicipalityArs(ars);
   const matches = Municipality.array().parse(
     await client.request(
       readItems("municipalities", {
         filter: {
-          _or: [
-            { ars: { _in: [...new Set([...keys, precise])] } },
-            ...(name ? [{ ars: { _null: true }, name: { _eq: name } }] : []),
-          ],
+          _or: [{ ars: { _in: keys } }, ...(name ? [{ ars: { _null: true }, name: { _eq: name } }] : [])],
         },
         fields: ["ars", "slug", "localteam_id", { scores: ["catalog_version", "published", "percentage_rated"] }],
         limit: -1,
@@ -54,8 +38,8 @@ export async function registrationMunicipalities(ars: string, name?: string) {
   if (name && matches.some((item) => item.ars === null)) {
     const official = z
       .object({ ars: z.string(), name: z.string() })
-      .parse(await fetchStadtlandzahl(`/api/areas/${ars}/`, { params: { format: "json" } }));
-    if (official.ars === ars && official.name === name) legacyName = name;
+      .parse(await fetchStadtlandzahl(`/api/areas/${keys[0]}/`, { params: { format: "json" } }));
+    if (official.ars === keys[0] && official.name === name) legacyName = name;
   }
   const eligible = matches.filter((item) => item.ars !== null || legacyName);
   const existing = eligible.find((item) => item.localteam_id);
