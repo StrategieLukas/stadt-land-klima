@@ -100,6 +100,10 @@ function load(path: string, dependencies: Row = {}, globals: Row = {}): Row {
     if (id === "h3") return h3;
     if (id.endsWith("/rateLimit")) return { rateLimit: async () => true };
     if (["zod", "sanitize-html", "node:crypto"].includes(id)) return frontend(id);
+    if (id.endsWith("/municipalityDirectory"))
+      return load("server/utils/municipalityDirectory.ts", {
+        "./stadtlandzahl": { fetchStadtlandzahl: async () => ({ results: [] }) },
+      });
     if (id.startsWith("~/shared/")) return frontend("./" + id.slice(2) + ".ts");
     if (id.endsWith("/organisationLogos")) return load("server/utils/organisationLogos.ts");
     if (id.endsWith("/cmsValue")) return load("server/utils/cmsValue.ts");
@@ -194,6 +198,7 @@ function registrationRoute(
         registrationMunicipalities: async (registrationArs: string) => ({
           legacyName: undefined,
           matches: [],
+          keys: [registrationArs],
           registrationArs,
         }),
       },
@@ -221,7 +226,6 @@ test("Aachen registration finds the existing municipal team from either director
   const directory = "053340002000";
   assert.deepEqual(municipalityKeys("053340002003"), ["053340002003"]);
   const { registrationMunicipalities } = load("server/utils/registrationMunicipality.ts", {
-    "../../shared/municipalityArs": { municipalityKeys, preciseMunicipalityArs },
     "@directus/sdk": { readItems: (_collection: string, query: Row) => query },
     "./directusServerClient": {
       createDirectusServerClient: () => ({
@@ -262,7 +266,6 @@ test("verified ARS pairs use one registration identity in either direction, with
     child = "051660016016";
   for (const existing of [null, parent, child]) {
     const { registrationMunicipalities } = load("server/utils/registrationMunicipality.ts", {
-      "../../shared/municipalityArs": { municipalityKeys, preciseMunicipalityArs },
       "@directus/sdk": { readItems: (_collection: string, query: Row) => query },
       "./directusServerClient": {
         createDirectusServerClient: () => ({
@@ -290,6 +293,7 @@ test("local-team registration reports founding mail acceptance only with a reset
         calls.push(path);
         if (path === "/localteam-registration") {
           assert.equal(options.headers.Authorization, "Bearer private-token");
+          assert.deepEqual(plain(options.body.keys), [registrationBody.ars]);
           assert.equal(options.body.altcha, undefined);
           assert.equal(options.body.mathChallenge, undefined);
           return { name: "Test town", notify: scenario !== "info-failed", membersNotified: false };
@@ -335,6 +339,7 @@ test("registration validates CAPTCHA, rate limit, member notification and stale 
     [{ captcha: false }, {}, 400],
     [{ rate: false }, {}, 429],
     [{}, { role: "admin" }, 400],
+    [{}, { keys: ["051660016000", "051660016016"] }, 400],
   ] as const) {
     let calls = 0;
     const handler = registrationRoute(async () => {
@@ -1641,7 +1646,12 @@ test("detail strips only replace confirmed absent products, preserving zeros and
 });
 
 test("simultaneous founding with the two Nettetal keys provisions just one team in the Directus transaction", async () => {
-  const keys = ["051660016000", "051660016016"];
+  await checkConcurrentRegistration(false);
+  await checkConcurrentRegistration(true);
+});
+
+async function checkConcurrentRegistration(provided: boolean) {
+  const keys = ["051660016000", provided ? "051660016099" : "051660016016"];
   const rows: { ars: string; localteam_id: string }[] = [];
   const locks = new Map<string, Promise<void>>();
   const teamLocks: string[] = [];
@@ -1726,6 +1736,7 @@ test("simultaneous founding with the two Nettetal keys provisions just one team 
           body: {
             mode: "create",
             ars,
+            ...(provided ? { keys } : {}),
             municipalityName: "Nettetal",
             firstName: "Test",
             lastName: "Team",
@@ -1740,4 +1751,104 @@ test("simultaneous founding with the two Nettetal keys provisions just one team 
   assert.deepEqual(statuses.sort(), [201, 409]);
   assert.equal(users, 1);
   assert.equal(rows.length, 1);
+}
+
+test("SLZ aliases override the edition snapshot for search, detail, reverse links and registration", async () => {
+  const stored = "051660016000",
+    precise = "051660016099";
+  const area = {
+    ars: stored,
+    municipality_ars: precise,
+    name: "Nettetal",
+    prefix: "Stadt",
+    level: 5,
+    population: 41000,
+    is_reasonable_for_municipal_rating: true,
+  };
+  const calls: string[] = [];
+  const directory = load("server/utils/municipalityDirectory.ts", {
+    "./stadtlandzahl": {
+      fetchStadtlandzahl: async (path: string, { params }: Row) => {
+        assert.equal(path, "/api/search/areas/");
+        calls.push(params.q);
+        return { results: [area] };
+      },
+    },
+  });
+  const deps = { "~/server/utils/municipalityDirectory": directory };
+  const search = load("server/api/area-search.get.ts", deps, {
+    fetchStadtlandzahl: async () => ({ results: [area] }),
+  }).default;
+  const [hit] = await search({ query: { term: "Nettetal" } });
+  assert.equal(hit.ars, stored);
+  assert.equal(hit.municipalityArs, precise);
+  assert.equal(hit.municipality_ars, undefined);
+  const lookup = load("server/api/area-by-slug.get.ts", deps, {
+    fetchStadtlandzahl: async (path: string) => {
+      assert.equal(path, "/api/areas/nettetal--" + stored + "/");
+      return area;
+    },
+  }).default;
+  assert.equal(
+    (await lookup({ query: { slug: "nettetal--" + precise, municipalityArs: "true" } })).municipalityArs,
+    precise,
+  );
+  const register = load("server/utils/registrationMunicipality.ts", {
+    "./municipalityDirectory": directory,
+    "@directus/sdk": { readItems: (_collection: string, query: Row) => query },
+    "./directusServerClient": {
+      createDirectusServerClient: () => ({
+        request: async (query: Row) => {
+          assert.deepEqual(plain(query.filter._or[0].ars._in), [stored, precise]);
+          return [];
+        },
+      }),
+    },
+    "./stadtlandzahl": {},
+  });
+  for (const key of [stored, precise]) {
+    const registered = await register.registrationMunicipalities(key);
+    assert.deepEqual(plain(registered.keys), [stored, precise]);
+    assert.equal(registered.registrationArs, precise);
+  }
+  assert.deepEqual(calls, [precise]);
+  assert.deepEqual(plain(directory.municipalityKeys("051660016016")), ["051660016016"]);
+  await directory.resolveMunicipality(stored, { ars: stored, municipality_ars: null });
+  assert.deepEqual(plain(directory.municipalityKeys(stored)), [stored]);
+  assert.deepEqual(plain(directory.municipalityKeys(precise)), [precise]);
+  assert.equal(directory.municipalityArs(stored), null);
+});
+
+test("stored keys win over aliases, ambiguous claims are refused and simultaneous lookups coalesce", async () => {
+  const ars = "051660016000",
+    municipality_ars = "051660016016";
+  let calls = 0;
+  const directory = load("server/utils/municipalityDirectory.ts", {
+    "./stadtlandzahl": {
+      fetchStadtlandzahl: async (_path: string, { params }: Row) => {
+        calls++;
+        return {
+          results: params.q === ars ? [{ ars, municipality_ars }] : [{ ars: municipality_ars, municipality_ars: null }],
+        };
+      },
+    },
+  });
+  await Promise.all([directory.resolveMunicipality(ars), directory.resolveMunicipality(ars)]);
+  assert.equal(calls, 2);
+  assert.deepEqual(plain(directory.municipalityKeys(ars)), [ars]);
+  assert.deepEqual(plain(directory.municipalityKeys(municipality_ars)), [municipality_ars]);
+  const duplicate = load("server/utils/municipalityDirectory.ts", {
+    "./stadtlandzahl": {
+      fetchStadtlandzahl: async () => ({
+        results: [
+          { ars, municipality_ars },
+          { ars: "051660017000", municipality_ars },
+        ],
+      }),
+    },
+  });
+  assert.deepEqual(plain(await duplicate.resolveMunicipality(municipality_ars)), {
+    area: municipality_ars,
+    municipality: null,
+  });
 });

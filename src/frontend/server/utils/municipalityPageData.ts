@@ -1,4 +1,4 @@
-import { directoryArs, municipalityKeys } from "~/shared/municipalityArs";
+import { resolveMunicipality, directoryArs, municipalityKeys } from "~/server/utils/municipalityDirectory";
 import { coalescePublicRead } from "./coalescePublicRead";
 import { cmsRows } from "~/server/utils/cmsValue";
 import { z } from "zod";
@@ -183,6 +183,7 @@ export async function resolveMunicipalityAssessment(
 ) {
   const catalogs = await readMunicipalityCatalogs(client);
   const requested = catalogForRequest(catalogs, catalogName, !!previewToken);
+  await resolveMunicipality(slug);
   const rows = await client
     .request(
       readItems("municipalities", {
@@ -229,6 +230,7 @@ export async function resolveMunicipalityAssessment(
     if (!previewAuthorized) throw createError({ statusCode: 404, statusMessage: "Preview not found" });
   }
 
+  if (municipality.ars) await resolveMunicipality(municipality.ars);
   municipality.ars = directoryArs(municipality.ars);
   const result = { ...empty, municipality, previewAuthorized };
   if (!previewAuthorized && municipality.status !== "published") return { result };
