@@ -1,3 +1,4 @@
+import { stateScope } from "~/utils/dataRegions";
 import { z } from "zod";
 import { AreaSchema } from "~/shared/contracts/search";
 /**
@@ -16,6 +17,11 @@ export function areaToSlug(prefix: string, name: string) {
     .replace(/ß/g, "ss")
     .replace(/[^a-z0-9_]+/g, "-")
     .replace(/^-|-$/g, "");
+}
+
+export function dataAreaHref(area: { level?: number | null | undefined; ars: string; prefix: string; name: string }) {
+  const scope = area.level === 2 ? stateScope(area.ars) : undefined;
+  return scope ? `/data?scope=${scope}` : `/data/${areaToSlug(area.prefix, area.name)}`;
 }
 
 /**

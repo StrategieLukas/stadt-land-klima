@@ -1,15 +1,15 @@
 <template>
   <div>
     <!-- ── Sticky breadcrumb nav ──────────────────────────────────────────── -->
-    <nav class="sticky z-30" :style="`top: ${pillTop}px`">
+    <nav ref="breadcrumbBar" class="sticky z-30" :style="`top: ${pillTop}px`">
       <!-- Full-viewport background: bleeds past the max-w container via negative offsets.
            No z-index needed — DOM order ensures content div (below) paints on top. -->
       <div
         class="absolute border-b border-gray-100 bg-white/90 backdrop-blur-xs"
         style="top: 0; bottom: 0; left: calc((100% - 100vw) / 2); right: calc((100% - 100vw) / 2)"
       />
-      <div class="relative flex min-w-0 flex-wrap items-center gap-3 py-2 sm:flex-nowrap">
-        <div class="flex-none">
+      <div class="relative flex min-w-0 items-center gap-1 py-2 sm:gap-3">
+        <div class="hidden flex-none xs:block">
           <GermanyMapIndicator
             v-if="displayLat !== null && displayLon !== null"
             :lat="displayLat"
@@ -18,7 +18,7 @@
           />
           <div v-else class="h-[30px] w-[30px] skeleton rounded-md" />
         </div>
-        <ol class="flex min-w-0 flex-1 flex-wrap items-center gap-1 text-xs">
+        <ol class="flex min-w-0 flex-1 flex-wrap items-center gap-0.5 text-xs sm:gap-1">
           <template v-if="!hasDisplayArea">
             <li class="h-3 w-20 skeleton" />
             <li class="text-gray-300 select-none">›</li>
@@ -26,17 +26,30 @@
           </template>
           <template v-else-if="!areaReady">
             <li>
-              <BreadcrumbItem label="Deutschland" href="/data" :sibling-level="null" />
+              <BreadcrumbItem
+                :label="$t('data.dashboard.germany')"
+                :compact-label="countryCode"
+                href="/data"
+                :sibling-level="null"
+              />
             </li>
             <li class="text-gray-300 select-none">›</li>
             <li class="h-3 w-32 skeleton" />
             <li class="text-gray-300 select-none">›</li>
-            <li class="font-semibold text-gray-800">{{ `${displayArea?.prefix} ${displayArea?.name}`.trim() }}</li>
+            <li class="min-w-0 font-semibold text-gray-800">
+              <span class="sm:hidden">{{ displayArea?.name }}</span>
+              <span class="hidden sm:inline">{{ exportAreaName }}</span>
+            </li>
           </template>
           <template v-else>
             <template v-if="(displayArea?.level ?? 0) > 1">
               <li>
-                <BreadcrumbItem label="Deutschland" href="/data" :sibling-level="null" />
+                <BreadcrumbItem
+                  :label="$t('data.dashboard.germany')"
+                  :compact-label="countryCode"
+                  href="/data"
+                  :sibling-level="null"
+                />
               </li>
               <li class="text-gray-300 select-none">›</li>
             </template>
@@ -44,17 +57,19 @@
               <li>
                 <BreadcrumbItem
                   :label="`${crumb.prefix} ${crumb.name}`.trim()"
-                  :href="`/data/${areaToSlug(crumb.prefix, crumb.name)}`"
+                  :compact-label="compactLabel(crumb)"
+                  :href="dataAreaHref(crumb)"
                   :sibling-level="crumb.level"
                   :ars-prefix="crumb.level === 4 ? crumb.ars.slice(0, 2) : ''"
-                  :current-ars="area?.ars"
+                  :current-ars="crumb.ars"
                 />
               </li>
               <li class="text-gray-300 select-none">›</li>
             </template>
             <li>
               <BreadcrumbItem
-                :label="`${displayArea?.prefix} ${displayArea?.name}`.trim()"
+                :label="exportAreaName"
+                :compact-label="displayArea ? compactLabel(displayArea) : exportAreaName"
                 is-current
                 :sibling-level="displayArea?.level === 1 ? null : displayArea?.level"
                 :ars-prefix="displayArea?.level === 4 ? displayArea?.ars?.slice(0, 2) : ''"
@@ -66,11 +81,13 @@
         <a
           v-if="areaReady && collections.length"
           href="#alle-datenprodukte"
-          class="inline-flex flex-none items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-xs font-semibold text-gray-700 shadow-xs transition-colors hover:border-[#006e94]/30 hover:text-[#006e94]"
+          class="inline-flex flex-none items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-1 py-0.5 text-xs font-semibold text-gray-700 shadow-xs transition-colors hover:border-[#006e94]/30 hover:text-[#006e94] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--slk-text-strong) motion-reduce:transition-none min-[22.5rem]:px-2 sm:px-3 sm:py-1.5"
           @click.prevent="scrollToAllProducts"
         >
-          <Icon icon="mdi:view-grid-outline" class="h-4 w-4" />
-          Alle Datenprodukte
+          <Icon icon="mdi:view-grid-outline" class="hidden h-4 w-4 min-[22.5rem]:block" />
+          <span class="text-center leading-tight whitespace-pre-line sm:leading-4 sm:whitespace-normal">{{
+            $t("data.breadcrumb.products")
+          }}</span>
         </a>
       </div>
     </nav>
@@ -300,7 +317,7 @@
                     v-html="sectorIconSvg(sector.key)"
                   />
                   <!-- eslint-enable vue/no-v-html -->
-                  {{ $translateDynamic(`measure_sectors.${sector.key}.title`) }}
+                  {{ sector.label }}
                 </button>
               </div>
             </div>
@@ -362,8 +379,8 @@ import { Icon } from "@iconify/vue";
 import { ref, computed, nextTick, onMounted, onUnmounted, watch } from "vue";
 import { useHeaderHeight } from "~/composables/useHeaderHeight";
 import { useMobileHeaderHidden } from "~/composables/useMobileHeaderHidden";
-import { fetchContainedBy, areaToSlug } from "~/composables/useAreaBySlug";
-import statesLookup from "~/assets/germany-states-lookup.json";
+import { dataAreaHref, fetchContainedBy, areaToSlug } from "~/composables/useAreaBySlug";
+import { dataState, stateScope } from "~/utils/dataRegions";
 import { normalizeCollection, sectorColor, sectorKey, sectorLabel } from "~/utils/dataProducts";
 import { DEFAULT_DATA_PAGE_CONFIG, isCollectionVisible } from "~/utils/dataPageVisibility";
 
@@ -396,9 +413,12 @@ definePageMeta({
       if (requestedSlug === "bundesrepublik-deutschland") {
         return navigateTo("/data", { redirectCode: 301 });
       }
-      const state = statesLookup.find((item) => item.slug === requestedSlug || item.ars === requestedSlug);
+      const state = dataState(requestedSlug);
       if (state && !["02", "11"].includes(state.ars)) {
-        return navigateTo({ path: "/data", query: { state: state.ars } }, { redirectCode: 301, replace: true });
+        return navigateTo(
+          { path: "/data", query: { scope: stateScope(state.ars) } },
+          { redirectCode: 301, replace: true },
+        );
       }
     },
   ],
@@ -419,6 +439,23 @@ const { label: dataRouteLabel, seedArea, stop: stopDataRouteFeedback, clearSeedA
 
 // ── Layout helpers ───────────────────────────────────────────────────────────
 
+const countryCode = "DE";
+function compactLabel(area: Pick<Area, "level" | "ars" | "name">) {
+  if (area.level === 1) return countryCode;
+  return area.level === 2 ? (dataState(area.ars)?.code ?? area.name) : area.name;
+}
+
+const breadcrumbBar = ref<HTMLElement | null>(null);
+const breadcrumbHeight = ref(52);
+let breadcrumbObserver: ResizeObserver | undefined;
+onMounted(() => {
+  if (!breadcrumbBar.value) return;
+  breadcrumbObserver = new ResizeObserver(([entry]) => {
+    if (entry) breadcrumbHeight.value = entry.target.getBoundingClientRect().height;
+  });
+  breadcrumbObserver.observe(breadcrumbBar.value);
+});
+
 const headerHeight = useHeaderHeight();
 const mobileHeaderHidden = useMobileHeaderHidden();
 const isDesktop = useState("layout-isDesktop");
@@ -426,6 +463,7 @@ const isDesktop = useState("layout-isDesktop");
 const pillTop = computed(() => (isDesktop.value ? headerHeight.value : mobileHeaderHidden.value ? 0 : 64));
 
 onUnmounted(() => {
+  breadcrumbObserver?.disconnect();
   removeProductSectionListeners?.();
 });
 
@@ -648,7 +686,7 @@ const activeSectorKey = ref("");
 let productSectionScrollFrame: number | null = null;
 let removeProductSectionListeners: (() => void) | null = null;
 
-const sectorBarTop = computed(() => pillTop.value + 52);
+const sectorBarTop = computed(() => pillTop.value + breadcrumbHeight.value);
 const productScrollMarginTop = computed(() => sectorBarTop.value + 58);
 
 const groupedCollections = computed(() => {
@@ -657,9 +695,11 @@ const groupedCollections = computed(() => {
   for (const collection of collections.value) {
     const key = sectorKey(collection);
     if (!byKey.has(key)) {
+      const translationKey = `measure_sectors.${key}.title`;
+      const translated = $translateDynamic(translationKey);
       const group = {
         key,
-        label: $translateDynamic(`measure_sectors.${key}.title`) || sectorLabel(collection),
+        label: translated && translated !== translationKey ? translated : sectorLabel(collection),
         color: sectorColor(collection),
         collections: [] as Collection[],
       };
@@ -788,7 +828,10 @@ function scrollToAllProducts() {
   if (!el) return;
   const top = el.getBoundingClientRect().top + window.scrollY - productScrollMarginTop.value;
   window.history.pushState(null, "", "#alle-datenprodukte");
-  window.scrollTo({ top, behavior: "smooth" });
+  window.scrollTo({
+    top,
+    behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
+  });
 }
 
 function scrollToCollection(collectionId: string) {

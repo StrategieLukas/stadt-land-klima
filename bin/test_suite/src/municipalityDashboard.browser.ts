@@ -311,9 +311,16 @@ const fixtureServer = createServer((request, response) => {
       description: {},
       render_elements: [context().histogram],
     });
+  if (url.pathname === "/api/areas/082120000000/ancestors/")
+    return json({ ancestors: [{ ars: "080000000000", level: 2, name: "Baden-Württemberg", prefix: "Land" }] });
+  if (url.pathname === "/api/areas/" && url.searchParams.get("level") === "2")
+    return json({ results: [{ ars: "080000000000", level: 2, name: "Baden-Württemberg", prefix: "Land" }] });
   if (url.pathname.startsWith("/api/areas/"))
     return json({
       ...municipalityFixture,
+      ...(url.pathname === "/api/areas/stadtkreis_karlsruhe/"
+        ? { ars: "082120000000", name: "Karlsruhe", slug: "stadtkreis_karlsruhe" }
+        : {}),
       level: 6,
       population: 600000,
       is_reasonable_for_municipal_rating: true,
@@ -705,6 +712,67 @@ try {
     }, theme);
     await page.keyboard.press("Escape");
     await palette.waitFor({ state: "hidden" });
+    if (width !== 768) {
+      await page.goto(`${origin}/data/stadtkreis_karlsruhe`, { waitUntil: "domcontentloaded" });
+      await waitForHydration(page);
+      const crumbs = page.locator("main nav").filter({ has: page.locator('a[href="#alle-datenprodukte"]') });
+      const germany = crumbs.getByRole("link", { name: "Deutschland" });
+      const state = crumbs.getByRole("link", { name: "Land Baden-Württemberg" });
+      const city = crumbs.getByRole("button", { name: "Stadtkreis Karlsruhe" });
+      const products = crumbs.getByRole("link", { name: "Alle Datenprodukte" });
+      await products.waitFor();
+      assert.equal(await germany.innerText(), width === 340 ? "DE" : "Deutschland");
+      assert.equal(await state.innerText(), width === 340 ? "BW" : "Land Baden-Württemberg");
+      assert.equal(await city.innerText(), width === 340 ? "Karlsruhe" : "Stadtkreis Karlsruhe");
+      assert.equal(await products.innerText(), width === 340 ? "Alle\nDatenprodukte" : "Alle Datenprodukte");
+      assert.equal(await state.getAttribute("href"), "/data?scope=080000000000");
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+      await state.focus();
+      await page.keyboard.press("Tab");
+      const picker = crumbs.getByRole("button", { name: /Gebiet wechseln/ });
+      assert(await picker.evaluate((el) => el.matches(":focus-visible")));
+      await page.keyboard.press("Enter");
+      await crumbs.getByRole("link", { name: "Land Baden-Württemberg" }).nth(1).waitFor();
+      await page.keyboard.press("Escape");
+      assert.equal(await picker.getAttribute("aria-expanded"), "false");
+      await page.keyboard.press("Shift+Tab");
+      assert(await state.evaluate((el) => el.matches(":focus-visible")));
+      if (width === 340) {
+        for (const narrow of [320, 360, 390, 420, 340]) {
+          await page.setViewportSize({ width: narrow, height: 1000 });
+          const row = await crumbs.locator("ol").boundingBox();
+          assert(row && row.height < 32, `Karlsruhe breadcrumbs must fit one row at ${narrow}px`);
+        }
+      }
+      for (const mode of ["staedteChallemgeTheme", "staedteChallengeDark"]) {
+        await page.evaluate((value) => {
+          document.documentElement.dataset.theme = value;
+        }, mode);
+        await crumbs.screenshot({
+          animations: "disabled",
+          path: fileURLToPath(new URL(`breadcrumbs-${width}-${mode}.png`, report)),
+        });
+      }
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await products.click();
+      await page.waitForURL(/#alle-datenprodukte$/);
+      assert.equal(await page.locator("#sector-general h2").innerText(), "Allgemein");
+      await page.getByRole("button", { name: "Allgemein", exact: true }).waitFor();
+      await state.click();
+      await page.waitForURL(/scope=080000000000/);
+      await states.locator('option[value="080000000000"]:checked').waitFor({ state: "attached" });
+      assert.equal(await states.inputValue(), "080000000000");
+      await page.locator(".municipality-overview-map").waitFor();
+      await states.selectOption("");
+      await page.waitForURL(/scope=DE/);
+      await page.goto(`${origin}/data?state=08&scope=DE&metric=second-metric`, { waitUntil: "domcontentloaded" });
+      await states.locator('option[value="080000000000"]:checked').waitFor({ state: "attached" });
+      await page.waitForURL(
+        (url) => url.searchParams.get("scope") === "080000000000" && !url.searchParams.has("state"),
+      );
+      assert.equal(new URL(page.url()).searchParams.get("metric"), "second-metric");
+      console.log(width, "state breadcrumbs, products shortcut and legacy state links passed");
+    }
     errors.push(...pageErrors);
     await session.close();
   }
