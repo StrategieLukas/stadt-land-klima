@@ -18,19 +18,31 @@
       </g>
     </svg>
     <div class="min-w-0">
-      <h2 class="mb-2 font-heading text-h2 font-bold text-(--slk-text-strong)">{{ $t("rating.in_progress") }}</h2>
-      <p class="leading-relaxed text-(--slk-text)">{{ $t("municipalities.preview_locked") }}</p>
-      <CanonicalButton
-        class="mt-4"
-        :href="`/measures?v=${encodeURIComponent(catalogVersion)}`"
-        :label="$t('measure_catalog.view', { ':version': catalogVersion })"
-        icon-slug="mdi:book-open-page-variant-outline"
-        color="gray"
-      />
+      <h2 class="mb-2 font-heading text-h2 font-bold text-(--slk-text-strong)">
+        {{ $t("rating.no_published_score") }}
+      </h2>
+      <p class="leading-relaxed text-(--slk-text)">
+        {{ $t("municipalities.preview_locked", { ":version": catalogVersion }) }}
+      </p>
+      <div class="mt-4 flex flex-wrap justify-center gap-3 sm:justify-start">
+        <CanonicalButton
+          v-if="currentHref"
+          :href="currentHref"
+          :label="$t('municipality.older.current')"
+          icon-slug="mdi:chart-box-outline"
+          color="dark-green"
+        />
+        <CanonicalButton
+          :href="`/measures?v=${encodeURIComponent(catalogVersion)}`"
+          :label="$t('measure_catalog.view', { ':version': catalogVersion })"
+          icon-slug="mdi:book-open-page-variant-outline"
+          color="gray"
+        />
+      </div>
     </div>
   </section>
 </template>
 
 <script setup lang="ts">
-defineProps<{ catalogVersion: string }>();
+defineProps<{ catalogVersion: string; currentHref?: string | undefined }>();
 </script>

@@ -204,11 +204,13 @@ export async function resolveMunicipalityAssessment(
           "localteam_id.id",
           "localteam_id.date_created",
         ],
-        limit: 1,
+        limit: 2,
       }),
     )
     .then(cmsRows);
-  const municipality = parseCms(z.array(MunicipalityIdentitySchema), rows)[0];
+  const identities = parseCms(z.array(MunicipalityIdentitySchema), rows);
+  if (identities.length > 1) throw createError({ statusCode: 409, statusMessage: "Ambiguous municipality" });
+  const municipality = identities[0];
   const empty: z.output<typeof MunicipalityPageSchema> = {
     selectedCatalogVersion: requested,
     municipality: null,
@@ -273,7 +275,7 @@ export async function resolveMunicipalityAssessment(
     throw createError({ statusCode: 404, statusMessage: "Preview not enabled" });
   }
   // Never redirect a preview or an explicit historical version to another assessment.
-  if (!score) return { result };
+  if (!score) return { result: { ...result, hasCurrentAssessment: !!current && byVersion.has(current.id) } };
   return {
     result,
     municipality,
@@ -321,7 +323,9 @@ export async function loadMunicipalityPageData(
               filter: {
                 localteam_id: { _eq: municipality.localteam_id.id },
                 measure_id: { catalog_version: { _eq: selectedCatalogVersion.id }, status: { _eq: "published" } },
-                ...(!previewAuthorized ? { status: { _eq: "published" }, approved: { _eq: true } } : {}),
+                ...(!previewAuthorized
+                  ? { status: { _eq: "published" }, approved: { _eq: true }, measure_published: { _eq: true } }
+                  : {}),
               },
               fields: ratingFields,
               limit: 501,
@@ -358,7 +362,11 @@ export async function loadMunicipalityPageData(
     const rating = { ...row, date_updated: assessment_edited_at };
     if (rating.applicable === false) rating.rating = null;
     addRating(rating, measure);
-    ratedIds.add(measure.id);
+    if (previewAuthorized || rating.applicable === false || rating.rating != null) ratedIds.add(measure.id);
+  }
+  // Score hooks may still be catching up with a publication change.
+  if (!previewAuthorized && ratedIds.size !== safeMeasures.length) {
+    return { ...result, hasCurrentAssessment: !selectedCatalogVersion.isCurrentFrontend && hasCurrentAssessment };
   }
   if (previewAuthorized) {
     for (const measure of safeMeasures) {

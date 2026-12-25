@@ -16,19 +16,6 @@
       </div>
 
       <form v-else @submit.prevent="submitFeedback">
-        <!-- Title -->
-        <div class="mb-4">
-          <label for="feedback-title" class="mb-1 block font-semibold">{{ $t("feedback.form.title") }}*</label>
-          <input
-            id="feedback-title"
-            v-model="form.title"
-            type="text"
-            maxlength="200"
-            class="w-full rounded-sm border p-2"
-            required
-          />
-        </div>
-
         <!-- Type -->
         <div class="mb-4">
           <label for="feedback-type" class="mb-1 block font-semibold">{{ $t("feedback.form.type") }}*</label>
@@ -37,7 +24,7 @@
             v-model="category"
             :disabled="loading"
             class="w-full rounded-sm border p-2"
-            :aria-describedby="category === 'localteam' ? 'feedback-onboarding-hint' : undefined"
+            :aria-describedby="category === 'localteam' && !teamInquiry ? 'feedback-onboarding-hint' : undefined"
             required
           >
             <option disabled value="">{{ $t("generic.form.please_select") }}</option>
@@ -54,7 +41,7 @@
             <option value="other">{{ $t("feedback.type.other") }}</option>
           </select>
           <div
-            v-if="category === 'localteam'"
+            v-if="category === 'localteam' && !teamInquiry"
             id="feedback-onboarding-hint"
             class="slk-badge slk-badge--warning mt-3 alert block"
             role="status"
@@ -80,83 +67,99 @@
           </div>
         </div>
 
-        <p v-if="isPrivacyRequest" class="mb-4">{{ $t("feedback.privacy.instructions") }}</p>
-
-        <div v-if="isNotice" class="mb-4 space-y-3">
-          <p>{{ $t("feedback.notice.instructions") }}</p>
-          <p>
-            {{ $t("feedback.notice.alternative") }}
-            <a href="mailto:legal@stadt-land-klima.de" class="break-all underline">legal@stadt-land-klima.de</a>
-          </p>
-          <label class="block font-semibold">
-            {{ $t("feedback.notice.location") }}*
+        <fieldset :disabled="!category || loading" class="min-w-0">
+          <!-- Title -->
+          <div class="mb-4">
+            <label for="feedback-title" class="mb-1 block font-semibold">{{ $t("feedback.form.title") }}*</label>
             <input
-              v-model="noticeLocation"
-              type="url"
-              maxlength="2000"
-              class="mt-1 w-full rounded-sm border p-2"
+              id="feedback-title"
+              v-model="form.title"
+              type="text"
+              maxlength="200"
+              class="w-full rounded-sm border p-2"
               required
             />
+          </div>
+
+          <p v-if="isPrivacyRequest" class="mb-4">{{ $t("feedback.privacy.instructions") }}</p>
+
+          <div v-if="isNotice" class="mb-4 space-y-3">
+            <p>{{ $t("feedback.notice.instructions") }}</p>
+            <p>
+              {{ $t("feedback.notice.alternative") }}
+              <a href="mailto:legal@stadt-land-klima.de" class="break-all underline">legal@stadt-land-klima.de</a>
+            </p>
+            <label class="block font-semibold">
+              {{ $t("feedback.notice.location") }}*
+              <input
+                v-model="noticeLocation"
+                type="url"
+                maxlength="2000"
+                class="mt-1 w-full rounded-sm border p-2"
+                required
+              />
+            </label>
+          </div>
+
+          <!-- Content -->
+          <div class="mb-4">
+            <label for="feedback-content" class="mb-1 block font-semibold"
+              >{{ $t(isNotice ? "feedback.notice.explanation" : "feedback.form.content") }}*</label
+            >
+            <textarea
+              id="feedback-content"
+              v-model="form.content"
+              class="w-full rounded-sm border p-2"
+              rows="4"
+              required
+            ></textarea>
+          </div>
+
+          <label v-if="isNotice" class="mb-4 flex items-start gap-3 text-sm">
+            <input v-model="contactException" type="checkbox" class="checkbox mt-0.5 checkbox-sm" />
+            <span>{{ $t("feedback.notice.contact_exception") }}</span>
           </label>
-        </div>
 
-        <!-- Content -->
-        <div class="mb-4">
-          <label for="feedback-content" class="mb-1 block font-semibold"
-            >{{ $t(isNotice ? "feedback.notice.explanation" : "feedback.form.content") }}*</label
-          >
-          <textarea
-            id="feedback-content"
-            v-model="form.content"
-            class="w-full rounded-sm border p-2"
-            rows="4"
-            required
-          ></textarea>
-        </div>
+          <FeedbackScreenshot v-if="supportsFeedbackScreenshot(category)" :key="category" v-model="screenshot" />
 
-        <label v-if="isNotice" class="mb-4 flex items-start gap-3 text-sm">
-          <input v-model="contactException" type="checkbox" class="checkbox mt-0.5 checkbox-sm" />
-          <span>{{ $t("feedback.notice.contact_exception") }}</span>
-        </label>
+          <!-- Name -->
+          <div v-if="!isNotice || !contactException" class="mb-4">
+            <label for="feedback-name" class="mb-1 block font-semibold">{{ $t("feedback.form.sender.name") }}*</label>
+            <input
+              id="feedback-name"
+              v-model="form.name"
+              type="text"
+              autocomplete="name"
+              class="w-full rounded-sm border p-2"
+              required
+            />
+          </div>
 
-        <FeedbackScreenshot v-if="supportsFeedbackScreenshot(category)" :key="category" v-model="screenshot" />
+          <!-- Contact -->
+          <div v-if="!isNotice || !contactException" class="mb-4">
+            <label for="feedback-email" class="mb-1 block font-semibold"
+              >{{ $t("feedback.form.sender.contact") }}*</label
+            >
+            <input
+              id="feedback-email"
+              v-model="form.contact"
+              type="email"
+              autocomplete="email"
+              class="w-full rounded-sm border p-2"
+              required
+            />
+          </div>
 
-        <!-- Name -->
-        <div v-if="!isNotice || !contactException" class="mb-4">
-          <label for="feedback-name" class="mb-1 block font-semibold">{{ $t("feedback.form.sender.name") }}*</label>
-          <input
-            id="feedback-name"
-            v-model="form.name"
-            type="text"
-            autocomplete="name"
-            class="w-full rounded-sm border p-2"
-            required
-          />
-        </div>
-
-        <!-- Contact -->
-        <div v-if="!isNotice || !contactException" class="mb-4">
-          <label for="feedback-email" class="mb-1 block font-semibold">{{ $t("feedback.form.sender.contact") }}*</label>
-          <input
-            id="feedback-email"
-            v-model="form.contact"
-            type="email"
-            autocomplete="email"
-            class="w-full rounded-sm border p-2"
-            required
-          />
-        </div>
-
-        <!-- Copy to sender -->
-        <label v-if="isNotice" class="mb-4 flex items-start gap-3 text-sm">
-          <input v-model="goodFaith" type="checkbox" class="checkbox mt-0.5 checkbox-sm" required />
-          <span>{{ $t("feedback.notice.good_faith") }}*</span>
-        </label>
-        <label v-else-if="!isPrivacyRequest" class="mb-4 flex items-start gap-3 text-sm">
-          <input v-model="form.sendCopy" type="checkbox" class="checkbox mt-0.5 border-gray-300 checkbox-sm" />
-          <span>{{ $t("feedback.form.send_copy") }}</span>
-        </label>
-
+          <!-- Copy to sender -->
+          <label v-if="isNotice" class="mb-4 flex items-start gap-3 text-sm">
+            <input v-model="goodFaith" type="checkbox" class="checkbox mt-0.5 checkbox-sm" required />
+            <span>{{ $t("feedback.notice.good_faith") }}*</span>
+          </label>
+          <label v-else-if="!isPrivacyRequest" class="mb-4 flex items-start gap-3 text-sm">
+            <input v-model="form.sendCopy" type="checkbox" class="checkbox mt-0.5 border-gray-300 checkbox-sm" />
+            <span>{{ $t("feedback.form.send_copy") }}</span>
+          </label>
+        </fieldset>
         <!-- Math challenge -->
         <div class="mb-4">
           <label class="mb-1 block font-semibold">
@@ -208,7 +211,7 @@
           :label="$t(loading ? 'feedback.form.submit.loading' : 'feedback.form.submit')"
           icon-slug="mdi:send"
           color="bright-green"
-          :disabled="loading"
+          :disabled="!category || loading"
           :busy="loading"
           class="w-full"
         />
@@ -252,6 +255,7 @@ const freshDrafts = () => ({
 });
 const drafts = ref(freshDrafts());
 const selected = ref("");
+const teamInquiry = ref(false);
 const isNotice = computed(() => selected.value === "illegal_content");
 const isPrivacyRequest = computed(() => selected.value === "privacy_request");
 const form = computed(() => {
@@ -280,7 +284,6 @@ function selectType(type: string) {
     screenshot.value = undefined;
     contactException.value = false;
     goodFaith.value = false;
-    noticeLocation.value = "";
   }
   selected.value = type;
   if (isNotice.value || isPrivacyRequest.value) {
@@ -293,21 +296,34 @@ function applyContactLink() {
   const parsed = FeedbackInputTypeSchema.safeParse(raw);
   selectType(parsed.success ? parsed.data : "");
   const municipality = routeText(route.query.municipality, 120);
-  const join = raw === "localteam_join" || (selected.value === "localteam" && municipality);
+  const intent = routeText(route.query.intent, 12);
+  const join = raw === "localteam_join" || (selected.value === "localteam" && municipality && !intent);
   const title = routeText(route.query.title, 200);
   const content = routeText(route.query.content, 5000);
-  if (title) form.value.title = title;
-  if (content) form.value.content = content;
-  if (join) {
-    form.value.title ||= (municipality ? `${$t("localteam.join")} – ${municipality}` : $t("localteam.join")).slice(
+  if (selected.value === "localteam" && municipality && (intent === "contact" || intent === "update")) {
+    teamInquiry.value = true;
+    const params = { ":name": municipality };
+    form.value.title = $t(
+      intent === "update" ? "search.rating.update_contact_title" : "localteam.contact_title",
+      params,
+    ).slice(0, 200);
+    form.value.content = $t(
+      intent === "update" ? "search.rating.update_contact_content" : "localteam.contact_content",
+      params,
+    );
+  } else if (join) {
+    teamInquiry.value = false;
+    form.value.title = (municipality ? `${$t("localteam.join")} – ${municipality}` : $t("localteam.join")).slice(
       0,
       200,
     );
-    form.value.content ||= municipality
+    form.value.content = municipality
       ? $t("localteam.join.contact_content", { ":name": municipality })
       : $t("localteam.join.request");
   }
-  if (isNotice.value) noticeLocation.value = routeText(route.query.location, 2000);
+  if (title) form.value.title = title;
+  if (content) form.value.content = content;
+  if (isNotice.value && route.query.location) noticeLocation.value = routeText(route.query.location, 2000);
 }
 
 applyContactLink();
@@ -428,6 +444,7 @@ function startAnother() {
 
 function resetForm() {
   drafts.value = freshDrafts();
+  teamInquiry.value = false;
   selected.value = "";
   screenshot.value = undefined;
   noticeLocation.value = "";

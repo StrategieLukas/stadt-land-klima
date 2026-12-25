@@ -1,5 +1,5 @@
 import { extensionLog, extensionError } from "../../shared/securityLogger.ts";
-import type { ApiExtensionContext, SchemaOverview } from "@directus/types";
+import type { ApiExtensionContext, SchemaOverview, Filter } from "@directus/types";
 
 type Logger = ApiExtensionContext["logger"];
 type Schema = SchemaOverview;
@@ -60,6 +60,17 @@ function parseOptionalNumber(value: number | string | null | undefined): number 
   if (value === null || value === undefined) return NaN;
   const number = typeof value === "number" ? value : Number.parseFloat(String(value));
   return Number.isFinite(number) ? number : NaN;
+}
+
+// Draft values must never determine a public total or unlock publication.
+export function publishedRatingFilter(team: string | number, catalog: string | number): Filter {
+  return {
+    localteam_id: { _eq: team },
+    status: { _eq: "published" },
+    approved: { _eq: true },
+    measure_published: { _eq: true },
+    _and: [{ measure_id: { catalog_version: { _eq: catalog } } }, { measure_id: { status: { _eq: "published" } } }],
+  };
 }
 
 export function ratingCompletesMeasure(rating: Pick<RatingMeasure, "rating" | "applicable">): boolean {
@@ -191,15 +202,7 @@ export async function calculateScores(
       // while percentage_rated counts both rated and explicitly not-applicable measures as complete.
       const allRatings = (await ratingsService.readByQuery({
         limit: -1,
-        filter: {
-          localteam_id: { _eq: localteamId },
-          approved: { _eq: true },
-          measure_published: { _eq: true },
-          measure_id: {
-            catalog_version: { _eq: catalogVersionId },
-            status: { _eq: "published" },
-          },
-        },
+        filter: publishedRatingFilter(localteamId, catalogVersionId),
         fields: ["applicable", "rating", "measure_id"],
       })) as RatingMeasure[];
 

@@ -94,7 +94,8 @@
                       :aria-label="option.label"
                       :checked="userAnswers[currentQuestion.id] === option.value"
                       class="absolute inset-0 z-10 h-8 w-8 cursor-pointer opacity-0 sm:h-10 sm:w-10"
-                      @click="selectOption(currentQuestion.id, option.value)"
+                      @click="selectOption(currentQuestion.id, option.value, $event.detail > 0)"
+                      @keydown.space.prevent="!$event.repeat && selectOption(currentQuestion.id, option.value, true)"
                     />
                     <div
                       class="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border-2 transition-all select-none sm:h-10 sm:w-10"
@@ -298,7 +299,7 @@ function getOptionCircleClass(questionId: string, value: AnswerValue) {
   return `bg-white ${borderClass} hover:bg-solid-gray-05`;
 }
 
-function selectOption(questionId: string, value: AnswerValue) {
+function selectOption(questionId: string, value: AnswerValue, confirm: boolean) {
   userAnswers.value[questionId] = value;
   delete skippedQuestions.value[questionId];
   completedQuestions.value.add(questionId);
@@ -309,6 +310,11 @@ function selectOption(questionId: string, value: AnswerValue) {
     advanceTimeout = null;
   }
 
+  // Arrow-key radio clicks have zero detail. Space and Next explicitly confirm.
+  if (!confirm) {
+    sparklingOption.value = null;
+    return;
+  }
   // 300ms sparkle animation, then begin smooth carousel swipe
   advanceTimeout = setTimeout(() => {
     sparklingOption.value = null;

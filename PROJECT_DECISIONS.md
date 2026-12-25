@@ -514,10 +514,15 @@ artifact/host review. No remote installation is implied by these checked files.
   available, with publication and completion handled separately from team existence.
   Older municipality records without an ARS require a Stadt.Land.Zahl name match.
   URL and external slugs never select a team.
+  [Verified equal-boundary ARS pairs](docs/MUNICIPALITY_ARS.md) share one
+  registration lock and lookup. Keep the SLZ directory key for data products.
 - Score/rank hooks recalculate affected municipality/catalogue pairs, regroup all
   bulk rating changes and rank across the catalogue. Measure updates/deletes
   capture old publication/catalogue state before mutation. Progress/source/note
-  edits do not affect scores. Keep the active trigger reference beside the hook.
+  edits do not affect scores. Only approved, published ratings with a published
+  measure flag and a published measure in that catalogue count for publication,
+  scores, reports and public history. An explicitly inapplicable measure counts
+  toward completion. Keep the active trigger reference beside the hook.
 - Track assessment edits per rating and visible municipality/catalogue pair.
   Technical writes, score recalculation and publication alone must never reset
   the assessment date. The private snapshot contains rating values, row IDs,

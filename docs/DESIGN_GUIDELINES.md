@@ -714,9 +714,22 @@ The label-only action audit covers maintained frontend pages and components, inc
 
 In dark mode, canonical fills mix 65% accent with the theme surface. Their 1px inset edge mixes 80% rendered fill with 20% accent; hover outlines match the rendered fill. Keyboard focus uses 60% rendered fill with 40% white for a distinct visible outline. Filled-button icon/text dividers use soft off-white `--slk-text-inverse` in light mode and soft gray-white `--slk-text-muted` (`#b8c4cc`) in dark mode. At rest, outline-button dividers match the outline border through `--btn-edge` in both themes. Hover fills outline buttons with `--btn-ink`, with contrasting theme-surface text/icons and divider; only keyboard focus adds a focus ring. Outline hover fill, text/icons and divider transition in and out over 150ms with easing, matching the focus-ring timing. Reduced-motion preferences disable button and divider transitions. Resting divider colors remain independent of explicit button text-color overrides. Disabled buttons receive no hover emphasis.
 
+## Search, catalogue and question controls
+
+Keep the full title readable in narrow search and nearby cards. Wrap status
+badges below long labels and allow compact data product covers to grow beyond
+their 104 px minimum. Reserve the photo frame on catalogue cards, show the
+sector icon while waiting or after a failed retry, and pace nearby photos.
+Localize the v1.0 exercise criteria, verification and count with the exercise.
+On Wahlcheck radios, arrow keys change selection within the question. Space
+and pointer selection confirm it. Next remains available for explicit navigation.
+
 ## Contact form onboarding guidance
 
-When the combined localteam category is selected on `/contact`, show a translated warning
+Require category selection before enabling the message fields. Existing-team
+contact and update links prefill a localized inquiry and omit onboarding guidance.
+Keep that intent with the team draft when switching categories.
+When the combined localteam category is selected for onboarding, show a translated warning
 immediately below the category selector. Offer the existing `/register_localteam`
 route and a dark-green CanonicalButton calendar action, then invite joining inquiries
 and technical registration questions. Other categories hide
@@ -778,7 +791,8 @@ threshold bar share this direction; missing values retain their neutral state.
   state out of shared links and never count restoration as a new completion.
 - Contact links update the category even on the contact page. Keep ordinary,
   localteam, privacy and notice drafts separate in memory. Clear declarations,
-  contact exceptions and notice locations when leaving the notice.
+  contact exceptions and screenshot selections on category changes. Keep the
+  notice location with its draft until reset or successful submission.
 - The contact form keeps its standard controls and anti-abuse flow. Structured
   notices add a labelled location and good-faith declaration, an email
   alternative, and an inline case reference.

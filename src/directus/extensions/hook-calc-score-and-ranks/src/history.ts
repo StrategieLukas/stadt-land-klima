@@ -1,3 +1,4 @@
+import { publishedRatingFilter } from "./calculateScores.ts";
 import type { PublicationEventContext } from "./publication.ts";
 import { createHash } from "node:crypto";
 import type { ApiExtensionContext, SchemaOverview, Filter } from "@directus/types";
@@ -230,16 +231,7 @@ export async function recordRatingHistory(
       // Only startup revisits existing baselines. Keep the five-minute seed pass cheap.
       if (mode === "initial" && previous?.assessment_snapshot) continue;
       const ratings: Rating[] = await ratingsService.readByQuery({
-        filter: {
-          localteam_id: { _eq: score.municipality.localteam_id },
-          approved: { _eq: true },
-          status: { _eq: "published" },
-          measure_published: { _eq: true },
-          _and: [
-            { measure_id: { status: { _eq: "published" } } },
-            { measure_id: { catalog_version: { _eq: score.catalog_version.id } } },
-          ],
-        },
+        filter: publishedRatingFilter(score.municipality.localteam_id, score.catalog_version.id),
         fields: [
           "id",
           "rating",

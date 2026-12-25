@@ -176,10 +176,23 @@
                   class="text-2xl font-black tabular-nums"
                   :class="areaReady && heroBackgroundImage ? 'text-white' : 'text-gray-900'"
                 >
-                  {{ productArs }}
+                  {{ resolvedArea?.municipalityArs ?? displayArea.ars }}
                 </dd>
               </div>
             </dl>
+            <p
+              v-if="resolvedArea?.municipalityArs && resolvedArea.municipalityArs !== resolvedArea.ars"
+              class="mt-2 text-xs"
+            >
+              {{ $t("data.ars_source") }}
+              © <a href="https://www.bkg.bund.de" class="underline">BKG</a> (2026)
+              <a href="https://www.govdata.de/dl-de/by-2-0" class="underline">dl-de/by-2-0</a>,
+              <a
+                href="https://sgx.geodatenzentrum.de/web_public/gdz/datenquellen/datenquellen_vg_nuts.pdf"
+                class="underline"
+                >{{ $t("data.ars_sources") }}</a
+              >
+            </p>
           </div>
         </div>
 
@@ -479,7 +492,11 @@ const resolvedArea = computed(() => {
   const areaValue = pageData.value?.area;
   if (!areaValue?.name) return null;
   const pageSlug = areaToSlug(areaValue?.prefix ?? "", areaValue.name);
-  return pageSlug === slug.value || `${pageSlug}--${areaValue.ars}` === slug.value ? areaValue : null;
+  return pageSlug === slug.value ||
+    `${pageSlug}--${areaValue.ars}` === slug.value ||
+    (areaValue.municipalityArs && `${pageSlug}--${areaValue.municipalityArs}` === slug.value)
+    ? areaValue
+    : null;
 });
 const area = computed(() => {
   const value = resolvedArea.value ?? matchingSeedArea.value;
@@ -491,7 +508,7 @@ const area = computed(() => {
   return parsed.success ? parsed.data : null;
 });
 const displayArea = computed(() => area.value);
-const productArs = computed(() => resolvedArea.value?.municipalityArs ?? displayArea.value?.ars ?? "");
+const productArs = computed(() => displayArea.value?.ars ?? "");
 const hasDisplayArea = computed(() => !!displayArea.value?.name);
 const exportAreaName = computed(
   () => [displayArea.value?.prefix, displayArea.value?.name].filter(Boolean).join(" ") || String(slug.value),

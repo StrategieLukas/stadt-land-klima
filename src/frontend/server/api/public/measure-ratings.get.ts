@@ -82,6 +82,7 @@ export default defineEventHandler(async (event) => {
               localteam_id: { _in: [...municipalities.keys()] },
               status: { _eq: "published" },
               approved: { _eq: true },
+              measure_published: { _eq: true },
             },
             fields: ["rating", "applicable", "localteam_id"],
             limit: 10001,

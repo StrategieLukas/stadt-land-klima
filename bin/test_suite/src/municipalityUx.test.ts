@@ -734,8 +734,8 @@ function assessmentFixture() {
       if (this.collection === "municipality_scores") return [score];
       if (this.collection === "ratings_measures") {
         assert.deepEqual(query.filter._and, [
-          { measure_id: { status: { _eq: "published" } } },
           { measure_id: { catalog_version: { _eq: score.catalog_version.id } } },
+          { measure_id: { status: { _eq: "published" } } },
         ]);
         return [rating];
       }

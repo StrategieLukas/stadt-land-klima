@@ -68,8 +68,8 @@
           <!-- Card body -->
           <div class="flex flex-1 flex-col justify-between p-3 sm:p-4">
             <!-- Name row with score badge -->
-            <div class="mb-3 flex items-start justify-between gap-2">
-              <div class="min-w-0 flex-1">
+            <div class="mb-3 flex flex-wrap items-start justify-between gap-2">
+              <div class="min-w-0 flex-[1_1_10rem] wrap-anywhere">
                 <p class="mb-1 text-xs font-semibold tracking-wide text-(--slk-text-muted) uppercase">
                   {{ area.prefix }}
                 </p>
@@ -77,7 +77,7 @@
                   {{ area.name }}
                 </h4>
               </div>
-              <div class="shrink-0">
+              <div class="max-w-full wrap-anywhere">
                 <!-- Complete or published: show numeric score -->
                 <span
                   v-if="area.isComplete && area.scoreTotal != null"
@@ -91,7 +91,7 @@
                   v-else-if="area.ctaType === 'in-progress'"
                   class="slk-badge slk-badge--warning inline-block rounded-full px-2 py-0.5 text-xs font-medium"
                 >
-                  {{ $t("rating.in_progress") }}
+                  {{ $t("rating.no_published_score") }}
                 </span>
                 <!-- No localteam -->
                 <span

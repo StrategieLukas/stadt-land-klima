@@ -363,6 +363,17 @@ export async function runMunicipalityPublishingFlow(runner: TestRunner, fixture:
         changed.some((entry) => entry.id === first[0]!.id),
         "Existing entries must remain immutable",
       );
+      await admin.updateItem("ratings_measures", ratings[0]!.id, { status: "draft" });
+      await waitFor(
+        "draft rating with a numeric value is excluded",
+        async () => Number((await score()).percentage_rated) === 50,
+      );
+      assertEqual(await detail(), undefined, "Draft ratings cannot sustain a public score");
+      await admin.updateItem("ratings_measures", ratings[0]!.id, { status: "published" });
+      await waitFor(
+        "published rating restores completion",
+        async () => Number((await score()).percentage_rated) === 100,
+      );
       await admin.updateItem("ratings_measures", ratings[0]!.id, { rating: null });
       await waitFor(
         "incomplete assessment after clearing",

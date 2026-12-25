@@ -1,5 +1,4 @@
-import { preciseMunicipalityArs } from "~/shared/municipalityArs";
-import { rateLimit } from "../utils/rateLimit";
+import { directoryAreaId, preciseMunicipalityArs } from "~/shared/municipalityArs";
 import { AreaSchema } from "~/shared/contracts/search";
 import { parseCms } from "~/server/utils/parseCms";
 import { queryText, queryChoice } from "~/server/utils/publicQuery";
@@ -32,25 +31,18 @@ export default defineEventHandler(async (event) => {
   try {
     const data = parseCms(
       AreaSchema,
-      await fetchStadtlandzahl(`/api/areas/${encodeURIComponent(slug)}/`, {
+      await fetchStadtlandzahl(`/api/areas/${encodeURIComponent(directoryAreaId(slug))}/`, {
         ...(geometryOnly ? { params: { geometry_only: "true" } } : {}),
       }),
     );
     if (requireGeo && !data?.geo_area && !data?.geoArea) {
       throw createError({ statusCode: 502, statusMessage: `Geometry missing for area ${slug}` });
     }
-    // Retain the requested area for routing, breadcrumbs and boundary lookups.
-    // Only the data page requests a more specific code for its products.
-    let municipalityArs = data.ars;
-    if (municipal && (data.level === 4 || data.level === 5) && (await rateLimit(event, "area-municipality-ars"))) {
-      municipalityArs = await preciseMunicipalityArs({ ars: data.ars, level: data.level, name: data.name }, (params) =>
-        fetchStadtlandzahl("/api/areas/", { params, timeout: 2000 }),
-      ).catch(() => data.ars);
-    }
+    // The municipal key is for display. Products and geometry always use the SLZ area.
     return {
       ...data,
       ...(!includeGeo ? { geo_area: undefined, geoArea: undefined } : {}),
-      ...(municipal ? { municipalityArs } : {}),
+      ...(municipal ? { municipalityArs: preciseMunicipalityArs(data.ars) } : {}),
     };
   } catch (error) {
     if (requireGeo) throw error;

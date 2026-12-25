@@ -1,7 +1,7 @@
 import { RegistrationArsSchema } from "../shared/contracts/submissions";
 
-export function localteamContactHref(municipality: string) {
-  return `/contact?${new URLSearchParams({ type: "localteam", municipality })}`;
+export function localteamContactHref(municipality: string, intent: "contact" | "update" = "contact") {
+  return `/contact?${new URLSearchParams({ type: "localteam", municipality, intent })}`;
 }
 
 export function localteamRegistrationHref(ars?: string | null, name?: string, mode?: "join") {

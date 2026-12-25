@@ -1,4 +1,10 @@
-import { municipalityKeys, preciseMunicipalityArs } from "../../../src/frontend/shared/municipalityArs.js";
+import registration from "../../../src/directus/extensions/editor-manager/src/registration.js";
+import { equivalentMunicipalities } from "../../../src/frontend/shared/municipalityArsData.js";
+import {
+  directoryArs,
+  municipalityKeys,
+  preciseMunicipalityArs,
+} from "../../../src/frontend/shared/municipalityArs.js";
 import { isPageSlug, pageModes, pagePlacement } from "../../../src/frontend/shared/pageRouting.js";
 import { ORGANISATION_TEAM_KEY } from "../../../src/frontend/shared/organisationTeamKeys.js";
 import { newsletterErrorKey } from "../../../src/frontend/shared/requestError.js";
@@ -238,37 +244,40 @@ test("Aachen registration finds the existing municipal team from either director
   }
 });
 
-test("registration checks both ARS levels and preserves existing teams during upgrades", async () => {
-  const parent = "081235001000",
-    child = "081235001007",
-    name = "Münster";
-  for (const scenario of ["new", "old", "precise", "outage", "partial"]) {
-    let filter: Row = {};
+test("verified ARS pairs use one registration identity in either direction, without secondary searches", async () => {
+  assert.equal(equivalentMunicipalities.length, 3278);
+  assert.equal(new Set(equivalentMunicipalities.map(directoryArs)).size, 3278);
+  for (const key of equivalentMunicipalities) {
+    const directory = directoryArs(key);
+    assert.match(key, /^(0[1-9]|1[0-6])\d{10}$/);
+    assert.notEqual(key, directory);
+    assert.equal(preciseMunicipalityArs(directory), key);
+    assert.deepEqual(municipalityKeys(key), municipalityKeys(directory));
+  }
+  // Eberbach's Verwaltungsgemeinschaft and city have different boundaries.
+  for (const key of ["082265001000", "082265001013", "081235001000", "110000000000"]) {
+    assert.deepEqual(municipalityKeys(key), [key]);
+  }
+  const parent = "051660016000",
+    child = "051660016016";
+  for (const existing of [null, parent, child]) {
     const { registrationMunicipalities } = load("server/utils/registrationMunicipality.ts", {
       "../../shared/municipalityArs": { municipalityKeys, preciseMunicipalityArs },
       "@directus/sdk": { readItems: (_collection: string, query: Row) => query },
       "./directusServerClient": {
         createDirectusServerClient: () => ({
           request: async (query: Row) => {
-            filter = query.filter;
-            return scenario === "old" || scenario === "precise"
-              ? [{ ars: scenario === "old" ? parent : child, localteam_id: "team" }]
-              : [];
+            assert.deepEqual(plain(query.filter._or[0].ars._in), [parent, child]);
+            return existing ? [{ ars: existing, localteam_id: "team" }] : [];
           },
         }),
       },
-      "./stadtlandzahl": {
-        fetchStadtlandzahl: async (path: string) => {
-          if (scenario === "outage") throw new Error("offline");
-          if (path === "/api/areas/" + parent + "/") return { ars: parent, name, level: 5 };
-          return { count: 1, next: scenario === "partial" ? "/more" : null, results: [{ name, ars: child, level: 6 }] };
-        },
-      },
+      "./stadtlandzahl": { fetchStadtlandzahl: async () => assert.fail("Unnecessary lookup") },
     });
-    const result = await registrationMunicipalities(parent, name);
-    const degraded = scenario === "outage" || scenario === "partial";
-    assert.deepEqual(plain(filter._or[0].ars._in), degraded ? [parent] : [parent, child]);
-    assert.equal(result.registrationArs, degraded || scenario === "old" ? parent : child);
+    for (const ars of [parent, child]) {
+      const result = await registrationMunicipalities(ars, "Nettetal");
+      assert.equal(result.registrationArs, existing ?? child);
+    }
   }
 });
 
@@ -982,32 +991,30 @@ test("newsletter responses and PDF requests validate nested records and bound in
     );
 });
 
-test("data products use the sole equivalent child without changing the map area", async () => {
-  const area = { prefix: "Gemeinde", name: "Münster", ars: "081235001000", level: 5 };
-  const child = { ...area, ars: "081235001007", level: 6 };
-  let count = 0;
+test("Nettetal has a single SLZ entry and separate display ARS, even for old and suffixed links", async () => {
+  const area = { prefix: "Gemeinschaftsfreie Gemeinde", name: "Nettetal", ars: "051660016000", level: 5 };
+  const requests: string[] = [];
   const lookup = load(
     "server/api/area-by-slug.get.ts",
-    {
-      "~/shared/municipalityArs": { preciseMunicipalityArs },
-    },
+    {},
     {
       fetchStadtlandzahl: async (path: string) => {
-        if (path !== "/api/areas/") return area;
-        count++;
-        if (count === 2) throw new Error("offline");
-        return { count: 1, results: [child] };
+        requests.push(path);
+        return area;
       },
     },
   ).default;
-  const query = { slug: "gemeinde-muenster" };
-  assert.equal((await lookup({ query })).municipalityArs, undefined);
-  assert.equal(count, 0);
-  const request = { query: { ...query, municipalityArs: "true" } };
-  const result = await lookup(request);
-  assert.equal(result.ars, area.ars);
-  assert.equal(result.municipalityArs, child.ars);
-  assert.equal((await lookup(request)).municipalityArs, area.ars);
+  const slug = "gemeinschaftsfreie-gemeinde_nettetal";
+  assert.equal((await lookup({ query: { slug } })).municipalityArs, undefined);
+  for (const key of [area.ars, "051660016016", slug + "--051660016016"]) {
+    const result = await lookup({ query: { slug: key, municipalityArs: "true" } });
+    assert.equal(result.ars, area.ars);
+    assert.equal(result.municipalityArs, "051660016016");
+  }
+  assert.deepEqual(
+    requests,
+    [slug, area.ars, area.ars, slug + "--" + area.ars].map((id) => `/api/areas/${id}/`),
+  );
 });
 
 test("administrative proxies reject repeated queries and malformed upstream areas without exposing arbitrary fields", async () => {
@@ -1631,4 +1638,106 @@ test("detail strips only replace confirmed absent products, preserving zeros and
   assert.equal(hasNoProductData(regional, { aggregate: { connection_count: 1, mean_travel_time_minutes: 0 } }), false);
   assert.equal(hasNoProductData("green", { aggregate: { count: 0 } }), false);
   assert.equal(hasNoProductData("green", null), false);
+});
+
+test("simultaneous founding with the two Nettetal keys provisions just one team in the Directus transaction", async () => {
+  const keys = ["051660016000", "051660016016"];
+  const rows: { ars: string; localteam_id: string }[] = [];
+  const locks = new Map<string, Promise<void>>();
+  const teamLocks: string[] = [];
+  let users = 0;
+  let register!: (req: unknown, res: unknown) => Promise<number>;
+  const router = {
+    post(_path: string, handler: typeof register) {
+      register = handler;
+    },
+  };
+  const context = {
+    getSchema: async () => ({}),
+    logger: { info() {}, error() {} },
+    emitter: { emitAction() {} },
+    database: {
+      async transaction(work: (db: unknown) => Promise<unknown>) {
+        const release: (() => void)[] = [];
+        const db = Object.assign(
+          () => ({
+            select() {
+              return this;
+            },
+            whereIn(column: string, selected: string[]) {
+              assert.equal(column, "ars");
+              assert.deepEqual(selected, keys);
+              return { forUpdate: async () => rows.filter((row) => selected.includes(row.ars)) };
+            },
+          }),
+          {
+            async raw(sql: string, [scope, key]: [string, string]) {
+              assert.match(sql, /pg_advisory_xact_lock/);
+              if (scope !== "localteam-registration") return;
+              teamLocks.push(key);
+              const prior = locks.get(key);
+              locks.set(key, new Promise<void>((unlock) => release.push(unlock)));
+              await prior;
+            },
+          },
+        );
+        try {
+          return await work(db);
+        } finally {
+          for (const unlock of release) unlock();
+        }
+      },
+    },
+    services: {
+      UsersService: class {
+        async getUserByEmail() {
+          return null;
+        }
+        async createOne() {
+          return String(++users);
+        }
+      },
+      RolesService: class {
+        async readByQuery() {
+          return [{ id: "role" }];
+        }
+      },
+      ItemsService: class {
+        constructor(readonly collection: string) {}
+        async createOne(row: (typeof rows)[number]) {
+          if (this.collection === "municipalities") rows.push(row);
+          return this.collection;
+        }
+      },
+      MailService: class {
+        async send() {
+          return true;
+        }
+      },
+    },
+  };
+  type Setup = Parameters<typeof registration.handler>;
+  registration.handler(router as unknown as Setup[0], context as unknown as Setup[1]);
+  const statuses = await Promise.all(
+    keys.map((ars, i) =>
+      register(
+        {
+          accountability: { user: "admin", admin: true },
+          body: {
+            mode: "create",
+            ars,
+            municipalityName: "Nettetal",
+            firstName: "Test",
+            lastName: "Team",
+            email: `test${i}@example.test`,
+          },
+        },
+        { setHeader() {}, status: (code: number) => ({ json: () => code }) },
+      ),
+    ),
+  );
+  assert.deepEqual(teamLocks, [keys[0], keys[0]]);
+  assert.deepEqual(statuses.sort(), [201, 409]);
+  assert.equal(users, 1);
+  assert.equal(rows.length, 1);
 });

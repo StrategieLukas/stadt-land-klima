@@ -137,6 +137,7 @@ export default defineEventHandler(async (event) => {
     ratings_measures: {
       status: { _eq: "published" },
       approved: { _eq: true },
+      measure_published: { _eq: true },
       measure_id: { status: { _eq: "published" }, catalog_version: catalog },
       localteam_id: {
         municipality_id: {

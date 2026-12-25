@@ -299,7 +299,7 @@
 
     <!-- Result count (list / cards only) -->
     <p v-if="viewMode === 'list' || viewMode === 'cards'" class="mb-4 text-sm text-gray-500">
-      {{ filteredMeasures.length }} Maßnahmen
+      {{ $t("measures.count", { ":count": filteredMeasures.length }) }}
     </p>
 
     <!-- Treemap view -->

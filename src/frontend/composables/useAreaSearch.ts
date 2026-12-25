@@ -115,7 +115,7 @@ export function useAreaSearch({
         } else if (currentRating?.slug || area.hasLocalteam) {
           ctaType = "in-progress";
           _slug = currentRating?.slug ?? null;
-        } else if (area.isReasonableForMunicipalRating) {
+        } else if (area.isReasonableForMunicipalRating && area.hasLocalteam === false) {
           ctaType = "none";
         }
       } else {
@@ -124,7 +124,7 @@ export function useAreaSearch({
         _slug = ratingData?.slug ?? null;
         if (ratingData?.slug || area.hasLocalteam) {
           ctaType = "in-progress";
-        } else if (area.isReasonableForMunicipalRating) {
+        } else if (area.isReasonableForMunicipalRating && area.hasLocalteam === false) {
           ctaType = "none";
         }
       }
@@ -167,6 +167,7 @@ export function useAreaSearch({
             ),
           ),
         ];
+        let teams: Set<string> | undefined;
         let municipalities: PublicMunicipality[] = [];
         if (arsCodes.length || candidateSlugs.length) {
           try {
@@ -175,7 +176,9 @@ export function useAreaSearch({
             if (candidateSlugs.length) query.slugs = candidateSlugs.join(",");
             if (catalogRef.value) query.v = catalogRef.value;
             const result = await $fetch("/api/public/area-municipalities", { query });
-            municipalities = MunicipalitiesResponseSchema.parse(result).municipalities;
+            const parsed = MunicipalitiesResponseSchema.parse(result);
+            municipalities = parsed.municipalities;
+            teams = new Set(parsed.teamAreas);
           } catch {
             municipalities = [];
           }
@@ -187,8 +190,9 @@ export function useAreaSearch({
             node.stadtlandklimaDataAll.map((item) => item.slug).filter((slug): slug is string => Boolean(slug)),
           );
           const municipality =
-            municipalities.find((item) => item.slug && nodeSlugs.has(item.slug)) ??
-            municipalities.find((item) => item.ars && item.ars === node.ars);
+            municipalities.find((item) => item.ars === node.ars) ??
+            municipalities.find((item) => !item.ars && item.slug && nodeSlugs.has(item.slug));
+          if (!teams) return node;
           const score = municipality?.scores.find((item) => {
             const catalogId =
               typeof item.catalog_version === "object" ? item.catalog_version?.id : item.catalog_version;
@@ -198,7 +202,7 @@ export function useAreaSearch({
           return {
             ...node,
             directusCatalogStatus: {
-              hasLocalteam: !!municipality?.localteam_id,
+              hasLocalteam: !!municipality?.localteam_id || teams.has(node.ars),
               slug: municipality?.slug ?? null,
               published: score?.published === true,
               percentageRated: score?.percentage_rated ?? null,
@@ -218,19 +222,21 @@ export function useAreaSearch({
       // municipalities with a registered localteam but no rating slug yet
       // are shown as 'in-progress' rather than 'none'.
       const muniArsCodes = nodes
-        .filter((n) => (n.level ?? 4) >= 4)
+        .filter((n) => (n.level ?? 4) >= 4 || n.isReasonableForMunicipalRating)
         .map((n) => n.ars)
         .filter(Boolean);
 
-      const localteamByArs: Record<string, string | null | undefined> = {};
+      let teamAreas: Set<string> | undefined;
       if (muniArsCodes.length > 0) {
         try {
           const result = await $fetch("/api/public/area-municipalities", {
             query: { ars: muniArsCodes.join(",") },
           });
-          MunicipalitiesResponseSchema.parse(result).municipalities.forEach((r) => {
-            if (r.ars) localteamByArs[r.ars] = r.localteam_id;
-          });
+          const parsed = MunicipalitiesResponseSchema.parse(result);
+          teamAreas = new Set(parsed.teamAreas);
+          for (const row of parsed.municipalities) {
+            if (row.ars && row.localteam_id) teamAreas.add(row.ars);
+          }
         } catch {
           // Silently ignore — falls back to slug-only detection
         }
@@ -239,7 +245,7 @@ export function useAreaSearch({
       if (generation !== searchGeneration) return;
       rawResults.value = nodes.map((n) => ({
         ...n,
-        hasLocalteam: !!(n.ars && localteamByArs[n.ars]),
+        ...(teamAreas ? { hasLocalteam: teamAreas.has(n.ars) } : {}),
       }));
     } catch {
       if (generation !== searchGeneration) return;

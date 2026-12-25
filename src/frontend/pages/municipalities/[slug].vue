@@ -7,7 +7,11 @@
         :introduction="$t('municipality.hero.locked_introduction')"
       />
       <div class="grid w-full gap-6 lg:grid-cols-3 lg:gap-8">
-        <MunicipalityLockedAssessment :catalog-version="selectedCatalogVersion.name" class="lg:col-span-2" />
+        <MunicipalityLockedAssessment
+          :current-href="hasCurrentAssessment ? `/municipalities/${slug}` : undefined"
+          :catalog-version="selectedCatalogVersion.name"
+          class="lg:col-span-2"
+        />
         <div class="min-w-0 lg:col-start-3 lg:row-span-3 lg:row-start-1">
           <div class="space-y-6 lg:sticky lg:top-24">
             <DetailMunicipalityQuickInfoDesktop
@@ -199,7 +203,7 @@
         tone="orange"
       >
         <CanonicalButton
-          :href="`/contact?title=${encodeURIComponent('Bewertung aktualisieren: ' + directusData.municipalityScore.municipality.name)}&type=localteam&content=${encodeURIComponent('Ich möchte das Lokalteam in ' + directusData.municipalityScore.municipality.name + ' dabei unterstützen, die Bewertung auf den aktuellen Maßnahmenkatalog zu aktualisieren.\n\nMeine Kontaktdaten:\n')}`"
+          :href="localteamContactHref(directusData.municipalityScore.municipality.name, 'update')"
           :label="$t('localteam.contact_action')"
           icon-slug="mdi:email-outline"
           color="orange"
@@ -541,7 +545,7 @@ usePageSeo({
   title,
   description: () =>
     lockedMunicipality.value
-      ? $t("municipalities.preview_locked")
+      ? $t("municipalities.preview_locked", { ":version": selectedCatalogVersion.name })
       : seoText("seo.municipality.description", { ":name": title.value }),
   imageAlt: () => {
     const score = directusData?.municipalityScore;

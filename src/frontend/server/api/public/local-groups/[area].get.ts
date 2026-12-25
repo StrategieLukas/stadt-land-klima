@@ -1,3 +1,4 @@
+import { directoryArs, municipalityKeys } from "~/shared/municipalityArs";
 import { readItems } from "@directus/sdk";
 import { z } from "zod";
 import {
@@ -31,7 +32,7 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 400, statusMessage: "Invalid area identifier" });
   }
   const filter = MunicipalityArsSchema.safeParse(selector.data).success
-    ? { ars: { _eq: selector.data } }
+    ? { ars: { _in: municipalityKeys(selector.data) } }
     : { area_slug: { _eq: selector.data } };
   const client = createDirectusServerClient(event);
   try {
@@ -56,7 +57,7 @@ export default defineEventHandler(async (event) => {
     );
     const assignments = parseCms(z.array(AssignmentSchema).max(100), rows, event, "local_group_areas");
     const place = assignments[0];
-    if (!place || assignments.some(({ ars }) => ars !== place.ars)) return empty;
+    if (!place || assignments.some(({ ars }) => directoryArs(ars) !== directoryArs(place.ars))) return empty;
     const groups = assignments.flatMap(({ group_id }) => {
       const row = GroupRowSchema.safeParse(group_id);
       if (!row.success) return [];
@@ -66,7 +67,10 @@ export default defineEventHandler(async (event) => {
     setResponseHeader(event, "Cache-Control", "public, max-age=60");
     return parseCms(
       LocalGroupsResponseSchema,
-      { area: { ars: place.ars, name: place.area_name }, groups },
+      {
+        area: { ars: directoryArs(place.ars), name: place.area_name },
+        groups: [...new Map(groups.map((group) => [group.id, group])).values()],
+      },
       event,
       "local_groups",
     );

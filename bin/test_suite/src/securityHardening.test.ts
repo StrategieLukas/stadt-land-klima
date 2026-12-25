@@ -1268,6 +1268,7 @@ test("PDF report data refuses unpublished/incomplete assessments and reads only 
     score_total: 55,
     rank: 7,
   };
+  let missingRating = false;
   let assessedAt: string | null = "2026-03-05T12:00:00Z";
   const commands: Row[] = [];
   class ItemsService {
@@ -1308,7 +1309,7 @@ test("PDF report data refuses unpublished/incomplete assessments and reads only 
       return [
         { measure_id: "measure", rating: 1, applicable: true, date_updated: "2026-01-01" },
         { measure_id: "another", rating: 0, applicable: true },
-        { measure_id: "missing-icon", rating: 1, applicable: false },
+        ...(missingRating ? [] : [{ measure_id: "missing-icon", rating: 1, applicable: false }]),
       ];
     }
   }
@@ -1319,6 +1320,10 @@ test("PDF report data refuses unpublished/incomplete assessments and reads only 
       ItemsService,
       includeComparison,
     );
+  missingRating = true;
+  await assert.rejects(read(true, true), { status: 404 });
+  missingRating = false;
+  commands.length = 0;
   const [report, groups] = await read();
   assert.deepEqual(report.assessedAt, { date: "05.03.2026", time: "13:00" });
   assessedAt = "2026-07-12T22:30:00Z";
@@ -1367,6 +1372,7 @@ test("PDF report data refuses unpublished/incomplete assessments and reads only 
     _and: [
       { localteam_id: { _eq: "team" } },
       { approved: { _eq: true } },
+      { measure_published: { _eq: true } },
       { status: { _eq: "published" } },
       { measure_id: { status: { _eq: "published" } } },
       { measure_id: { catalog_version: { name: { _eq: "v2026" } } } },
