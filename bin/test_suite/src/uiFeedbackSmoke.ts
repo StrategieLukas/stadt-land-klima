@@ -1,6 +1,7 @@
 import { visitPage } from "./lib/browserPacing.js";
 import assert from "node:assert/strict";
 import { launchBrowser, newContext, waitForHydration, collectPublicPageErrors } from "./lib/browser.js";
+import { pointLatLng } from "../../../src/frontend/shared/tour.js";
 import { MapResponseSchema } from "../../../src/frontend/shared/contracts/map.js";
 import { waitFor } from "./lib/wait.js";
 import { assertMunicipalityDetailLayout } from "./lib/municipalityDetail.js";
@@ -26,20 +27,32 @@ try {
       waitUntil: "domcontentloaded",
     });
     await waitForHydration(page);
-    const markers = page.locator(".leaflet-marker-icon:visible");
-    const located = map.scores.filter((score) => score.municipality.geolocation !== null);
+    const markers = page.locator(".municipality-marker:visible");
+    const located = map.scores.filter((score) => pointLatLng(score.municipality.geolocation));
+    const total = () =>
+      markers.evaluateAll((elements) =>
+        elements.reduce(
+          (sum, marker) => sum + Number(marker.querySelector(".municipality-count")?.textContent ?? 1),
+          0,
+        ),
+      );
     await waitFor(
       "published map markers",
-      async () => (await markers.count()) === located.filter((score) => score.published).length,
+      async () => (await total()) === located.filter((score) => score.published).length,
     );
     await page.locator("input.toggle.toggle-sm").check();
-    await waitFor("in-progress map markers", async () => (await markers.count()) === located.length);
-    // Markers may overlap, so open an unfinished marker directly.
-    await markers
-      .filter({ has: page.locator(".text-rating-na") })
-      .first()
-      .dispatchEvent("click");
-    const popup = page.locator(".leaflet-popup-content");
+    await waitFor("in-progress map markers", async () => (await total()) === located.length);
+    // Follow an in-progress group until it resolves into a pin or a shared-location list.
+    const unfinished = page.locator('.municipality-marker[aria-description*="Noch in Arbeit"]').first();
+    const popup = page
+      .locator(".municipality-popup .municipality-popup-item")
+      .filter({ has: page.locator("a.canonical-button") })
+      .first();
+    await waitFor("in-progress popup", async () => {
+      if (await popup.isVisible()) return true;
+      await unfinished.press("Enter");
+      return popup.isVisible();
+    });
     const name = await popup.locator(".font-semibold").innerText();
     const join = popup.locator("a.canonical-button");
     const target = new URL(await join.evaluate((link: HTMLAnchorElement) => link.href));

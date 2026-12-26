@@ -1,3 +1,4 @@
+import { assertMunicipalityMap } from "./municipalityMap.js";
 import { assertCampaign } from "./campaign.js";
 import { visitPage } from "../lib/browserPacing.js";
 import { assertPageComposition } from "./pageComposition.js";
@@ -1357,6 +1358,10 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
         await page.close();
       }
     });
+
+    await runner.step("Public UI: dense municipality maps, zoom and coincident locations", () =>
+      assertMunicipalityMap(context, config.frontendUrl, slug, clientNavigate),
+    );
 
     await runner.step("Public navigation: map, statistics, organisation, news and CMS blocks", async () => {
       const page = await context.newPage();

@@ -6,18 +6,39 @@
     </label>
   </div>
 
+  <div class="municipality-legend flex flex-wrap items-center gap-x-3 gap-y-1 px-2 py-2 text-xs">
+    <span class="flex items-center gap-1">
+      <span class="municipality-count" aria-hidden="true">#</span>
+      {{ $t("stats.municipalities") }}
+    </span>
+    <span class="font-semibold">{{ $t("stats.chart.rating") }}</span>
+    <span v-for="(label, index) in ratingBands" :key="label" class="flex items-center gap-1">
+      <span aria-hidden="true" class="legend-pin" :class="`text-rating-${4 - index}`" />
+      {{ label }}
+    </span>
+    <span v-if="showMunicipalitiesWithUnfinishedRating" class="flex items-center gap-1">
+      <span aria-hidden="true" class="legend-pin text-rating-na" />
+      {{ $t("map.icon.popup.ratingNotFinished.short") }}
+    </span>
+  </div>
+
   <ClientOnly>
-    <div class="relative z-0 h-[75svh] w-full">
+    <div class="municipality-map relative z-0 h-[75svh] w-full" @keydown.esc="closePopup">
       <LMap
-        v-if="clientReady"
-        ref="mapRef"
+        v-if="leaflet"
         :zoom="6"
-        :center="[51.1657, 10.4515]"
-        style="height: 100%; width: 100%"
+        :center="initialCenter"
+        :max-zoom="maxZoom"
         class="h-full w-full"
         @ready="onMapReady"
       >
-        <LTileLayer :key="tileUrl" :url="tileUrl" :attribution="attribution" :subdomains="subdomains" :max-zoom="20" />
+        <LTileLayer
+          :key="tileUrl"
+          :url="tileUrl"
+          :attribution="attribution"
+          :subdomains="subdomains"
+          :max-zoom="maxZoom"
+        />
 
         <!-- Germany border -->
         <LGeoJson :geojson="germanyPolygon ?? []" :options="germanyStyle" />
@@ -40,44 +61,64 @@
         <!-- Germany cover to reveal map underneath -->
         <LGeoJson :geojson="germanyPolygon ?? []" :options="germanyCoverStyle" />
 
-        <!-- Municipality markers -->
         <LMarker
-          v-for="s in filteredMunicipalityScores"
-          :key="s.municipality.slug"
-          :lat-lng="[s.municipality.lat!, s.municipality.lon!]"
-          v-bind="leafletMarkerProps(leafletMarkerIcon(getCustomIcon(s)))"
+          v-for="marker in markers"
+          :key="marker.key"
+          :lat-lng="marker.anchor"
+          :options="{ title: marker.title }"
+          v-bind="leafletMarkerProps(leafletMarkerIcon(marker.icon))"
+          v-on="{ ready: (layer: Marker) => prepareMarker(layer, marker) }"
         >
-          <LPopup>
-            <div class="space-y-1 text-sm">
-              <div class="font-semibold">{{ s.municipality.name }}</div>
-              <template v-if="isMunicipalityScoreComplete(s)">
-                <div>Score: {{ Number(s.score_total).toFixed(2) }}</div>
-                <NuxtLink
-                  :to="{ path: `/municipalities/${s.municipality.slug}`, query: { v: props.catalogVersion?.name } }"
-                  class="text-blue-600 underline hover:text-blue-800"
+          <template v-if="!marker.canZoom" #default>
+            <LPopup
+              :options="{
+                className: 'municipality-popup',
+                maxWidth: 250,
+                autoPanPaddingTopLeft: [12, 88],
+                autoPanPaddingBottomRight: [12, 24],
+              }"
+            >
+              <div class="municipality-popup-list">
+                <div
+                  v-for="s in marker.scores"
+                  :key="s.municipality.slug"
+                  class="municipality-popup-item space-y-1 text-sm"
                 >
-                  {{ $t("map.icon.popup.goToRanking") }}
-                </NuxtLink>
-              </template>
-              <template v-else>
-                <div>{{ $t("map.icon.popup.ratingNotFinished") }}</div>
-                <div v-if="s.percentage_rated !== null">
-                  {{
-                    $t("map.icon.popup.percentageRated", { ":percentage_rated": formatProgress(s.percentage_rated) })
-                  }}
+                  <div class="font-semibold">{{ s.municipality.name }}</div>
+                  <template v-if="isMunicipalityScoreComplete(s)">
+                    <div v-if="s.score_total !== null">
+                      {{ $t("stats.chart.rating") }} {{ formatScore.format(s.score_total) }}%
+                    </div>
+                    <NuxtLink
+                      :to="{ path: `/municipalities/${s.municipality.slug}`, query: { v: props.catalogVersion?.name } }"
+                      class="municipality-rating-link underline"
+                    >
+                      {{ $t("map.icon.popup.goToRanking") }}
+                    </NuxtLink>
+                  </template>
+                  <template v-else>
+                    <div>{{ $t("map.icon.popup.ratingNotFinished") }}</div>
+                    <div v-if="s.percentage_rated !== null">
+                      {{
+                        $t("map.icon.popup.percentageRated", {
+                          ":percentage_rated": formatProgress(s.percentage_rated),
+                        })
+                      }}
+                    </div>
+                    <div class="pt-2">
+                      <CanonicalButton
+                        :href="localteamRegistrationHref(s.municipality.ars, s.municipality.name, 'join')"
+                        :label="$t('localteam.join')"
+                        icon-slug="icon_team"
+                        color="dark-green"
+                        variant="outline"
+                      />
+                    </div>
+                  </template>
                 </div>
-                <div class="pt-2">
-                  <CanonicalButton
-                    :href="localteamRegistrationHref(s.municipality.ars, s.municipality.name, 'join')"
-                    :label="$t('localteam.join')"
-                    icon-slug="icon_team"
-                    color="dark-green"
-                    variant="outline"
-                  />
-                </div>
-              </template>
-            </div>
-          </LPopup>
+              </div>
+            </LPopup>
+          </template>
         </LMarker>
       </LMap>
     </div>
@@ -85,23 +126,31 @@
 </template>
 
 <script setup lang="ts">
+// vue-leaflet exposes marker ready listeners at runtime only. Owner: app maintainers.
 import { createMapProgressFormatter, leafletMarkerIcon, leafletMarkerProps } from "~/shared/leafletMarker";
-import type { Map as LeafletMap, Control, DivIcon as LeafletDivIcon } from "leaflet";
+import type { Map as LeafletMap, Marker } from "leaflet";
 import { parseGeoData } from "~/shared/contracts/geometry";
 import type { PropType } from "vue";
 import type { MapAssessment } from "~/shared/contracts/map";
 import type { Catalog } from "~/shared/contracts/search";
-
-import { ref, computed, watch, onMounted } from "vue";
+import { computed, onMounted, ref, shallowRef } from "vue";
 import { LMap, LTileLayer, LMarker, LPopup, LGeoJson, LRectangle } from "@vue-leaflet/vue-leaflet";
 import "leaflet/dist/leaflet.css";
 import germanyGeoJson from "~/assets/germany-polygon.json?raw";
 import germanyStatesGeoJson from "~/assets/germany-state-borders.json?raw";
+import pinSvg from "~/assets/images/Pin.svg?raw";
+import { getScorePercentageColor } from "~/shared/utils";
 import { isMunicipalityScoreComplete } from "~/shared/municipality-score-publishing";
+import { municipalityMarkers, type MunicipalityMarker } from "~/shared/municipalityMap";
 import { localteamRegistrationHref } from "~/utils/localteamContact";
 
 const { $t, $locale } = useNuxtApp();
 const formatProgress = createMapProgressFormatter($locale);
+const formatScore = new Intl.NumberFormat($locale, {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 4,
+  roundingMode: "trunc",
+});
 const { attribution, subdomains, tileUrl } = useCartoBasemap();
 
 const props = defineProps({
@@ -110,12 +159,14 @@ const props = defineProps({
 });
 
 const showMunicipalitiesWithUnfinishedRating = ref(false);
-const clientReady = ref(false);
+const initialCenter: [number, number] = [51.1657, 10.4515];
+const maxZoom = 20;
+const ratingBands = ["80–100%", "60–<80%", "40–<60%", "20–<40%", "0–<20%"];
 const leaflet = shallowRef<typeof import("leaflet") | null>(null);
-let DivIcon: typeof LeafletDivIcon | null = null;
-let mapInstance: LeafletMap | null = null;
-let legendControl: Control | null = null;
-const PinSvg = ref("");
+const mapInstance = shallowRef<LeafletMap | null>(null);
+const zoom = ref(6);
+let focusAfterZoom: string | undefined;
+let popupMarker: Marker | undefined;
 
 const germanyPolygon = parseGeoData(germanyGeoJson);
 const statePolygons = parseGeoData(germanyStatesGeoJson);
@@ -146,100 +197,209 @@ const germanyCoverStyle = {
   interactive: false,
 };
 
-const filteredMunicipalityScores = computed(() => {
-  if (!props.municipalityScores || !Array.isArray(props.municipalityScores)) {
-    return [];
-  }
-
-  return props.municipalityScores
-    .map((s) => {
-      const coords = s.municipality.geolocation?.coordinates;
-      // Inject lat/lon fields into municipality
-      const mun = {
-        ...s.municipality,
-        lat: typeof coords?.[1] === "number" ? coords[1] : null,
-        lon: typeof coords?.[0] === "number" ? coords[0] : null,
-      };
-      // Return new scores object with the municipality's scores added
-      return {
-        ...s,
-        municipality: mun,
-      };
-    })
-    .filter((s) => typeof s.municipality.lat === "number" && typeof s.municipality.lon === "number")
-    .filter((s) => shouldShow(s));
-});
-
 onMounted(async () => {
   leaflet.value = await import("leaflet");
-  DivIcon = leaflet.value.DivIcon;
-  PinSvg.value = (await import("~/assets/images/Pin.svg?raw")).default;
-  clientReady.value = true;
 });
-
-watch([showMunicipalitiesWithUnfinishedRating, filteredMunicipalityScores], () => {
-  if (mapInstance) {
-    if (legendControl) mapInstance.removeControl(legendControl);
-    addLegend(mapInstance);
-  }
-});
-
-function shouldShow(municipalityScore: MapAssessment) {
-  return showMunicipalitiesWithUnfinishedRating.value
-    ? Number(municipalityScore.percentage_rated) > 0
-    : isMunicipalityScoreComplete(municipalityScore);
-}
 
 function onMapReady(map: LeafletMap) {
-  mapInstance = map;
-  addLegend(map);
-}
-
-function addLegend(map: LeafletMap) {
-  if (!leaflet.value) return;
-  const L = leaflet.value;
-  legendControl = new L.Control({ position: "topright" });
-  legendControl.onAdd = () => {
-    const div = L.DomUtil.create("div", "bg-white rounded-lg shadow-lg p-3 m-2 space-y-1 text-sm");
-    const lines = [
-      ["text-rating-4", "Score 80-100%"],
-      ["text-rating-3", "Score 60-79%"],
-      ["text-rating-2", "Score 40-59%"],
-      ["text-rating-1", "Score 20-39%"],
-      ["text-rating-0", "Score 0-19%"],
-      ["text-rating-na", $t("map.icon.popup.ratingNotFinished.short"), !showMunicipalitiesWithUnfinishedRating.value],
-    ];
-    div.innerHTML = lines
-      .map(([cls, text, hidden]) => {
-        const style = hidden ? "height:0; overflow:hidden; margin:0; padding:0;" : "";
-        return `<div class="flex items-center gap-2 ${cls}" style="${style}">
-        <div class="w-4 h-4">${PinSvg.value}</div>
-        <span>${text}</span>
-      </div>`;
-      })
-      .join("");
-    return div;
-  };
-  legendControl.addTo(map);
-}
-
-function getCustomIcon(municipalityScore: MapAssessment) {
-  if (!DivIcon || !PinSvg.value) return undefined;
-  const score_total = Number(municipalityScore.score_total);
-  let cssClass = "rating-na";
-  if (isMunicipalityScoreComplete(municipalityScore)) {
-    if (score_total < 20) cssClass = "rating-0";
-    else if (score_total < 40) cssClass = "rating-1";
-    else if (score_total < 60) cssClass = "rating-2";
-    else if (score_total < 80) cssClass = "rating-3";
-    else cssClass = "rating-4";
-  }
-  return new DivIcon({
-    className: "",
-    html: `<div class="text-${cssClass} w-8 h-8">${PinSvg.value}</div>`,
-    iconSize: [32, 32],
-    iconAnchor: [16, 32],
-    popupAnchor: [0, -32],
+  mapInstance.value = map;
+  map.on("zoomend", () => {
+    zoom.value = map.getZoom();
   });
 }
+
+const markers = computed(() => {
+  const map = mapInstance.value;
+  const L = leaflet.value;
+  if (!map || !L) return [];
+  const groups = municipalityMarkers(props.municipalityScores, showMunicipalitiesWithUnfinishedRating.value, (point) =>
+    map.project(point, zoom.value),
+  );
+  return groups.map((group) => {
+    const { anchor, scores, points } = group;
+    const count = scores.length;
+    const canZoom = zoom.value < maxZoom && points.some(([lat, lng]) => lat !== anchor[0] || lng !== anchor[1]);
+    const title =
+      count === 1
+        ? scores[0]!.municipality.name
+        : `${count} ${$t("stats.municipalities")} · ${$t(canZoom ? "data.dashboard.zoom_in" : "generic.view.list")}`;
+    const pending = scores.filter((score) => !isMunicipalityScoreComplete(score)).length;
+    const names =
+      count > 1
+        ? scores
+            .slice(0, 3)
+            .map((s) => s.municipality.name)
+            .join(", ") + (count > 3 ? "…" : "")
+        : "";
+    const description = [names, pending ? `${$t("map.icon.popup.ratingNotFinished.short")}: ${pending}` : ""]
+      .filter(Boolean)
+      .join(" · ");
+    // Rebind Leaflet listeners whenever their locations, labels or navigation target change.
+    const key = JSON.stringify([
+      props.catalogVersion?.name,
+      title,
+      description,
+      points,
+      scores.map((s) => s.municipality.slug),
+    ]);
+    // Only the local SVG, known rating classes and numeric counts enter icon HTML.
+    const icon = L.divIcon({
+      className: "municipality-marker",
+      html:
+        count > 1
+          ? `<span class="municipality-count">${count}</span>`
+          : `<span class="municipality-pin text-${ratingClass(scores[0]!)}">${pinSvg}</span>`,
+      iconSize: [44, 44],
+      iconAnchor: [22, 38],
+      popupAnchor: [0, -38],
+    });
+    return { ...group, key, title, description, icon, canZoom };
+  });
+});
+
+function prepareMarker(layer: Marker, group: (typeof markers.value)[number]) {
+  const element = layer.getElement();
+  if (!element?.isConnected) return;
+  element.setAttribute("aria-label", group.title);
+  if (group.description) element.setAttribute("aria-description", group.description);
+  if (focusAfterZoom && group.scores.some((score) => score.municipality.slug === focusAfterZoom)) {
+    focusAfterZoom = undefined;
+    element.focus({ preventScroll: true });
+  }
+  // Leaflet also synthesizes a map double-click for two rapid taps on
+  // different markers. Keep that second zoom from moving the open popup.
+  layer.on("dblclick", ({ originalEvent }) => {
+    leaflet.value?.DomEvent.stopPropagation(originalEvent);
+  });
+  if (group.canZoom) {
+    layer.on("click", () => {
+      zoomToGroup(group);
+    });
+  } else {
+    layer.on("popupopen", ({ popup }) => {
+      popupMarker = layer;
+      popup.getElement()?.querySelector(".leaflet-popup-close-button")?.setAttribute("aria-label", $t("generic.close"));
+    });
+    layer.on("popupclose", () => {
+      popupMarker = undefined;
+    });
+  }
+  layer.on("keydown", ({ originalEvent }) => {
+    if (originalEvent.key !== "Enter" && originalEvent.key !== " ") return;
+    originalEvent.preventDefault();
+    if (group.canZoom) {
+      focusAfterZoom = group.scores[0]?.municipality.slug;
+      zoomToGroup(group);
+    } else {
+      layer.openPopup();
+      layer
+        .getPopup()
+        ?.getElement()
+        ?.querySelector<HTMLElement>(".leaflet-popup-content a")
+        ?.focus({ preventScroll: true });
+    }
+  });
+}
+
+function zoomToGroup(group: MunicipalityMarker) {
+  const map = mapInstance.value;
+  const L = leaflet.value;
+  if (!map || !L) return;
+  const bounds = L.latLngBounds(group.points);
+  const target = map.getBoundsZoom(bounds, false, L.point(104, 120));
+  map.setView(bounds.getCenter(), Math.max(map.getZoom() + 1, target), { animate: false });
+}
+
+function closePopup() {
+  const marker = popupMarker;
+  marker?.closePopup();
+  marker?.getElement()?.focus({ preventScroll: true });
+}
+
+function ratingClass(score: MapAssessment) {
+  return isMunicipalityScoreComplete(score) ? getScorePercentageColor(score.score_total) : "rating-na";
+}
 </script>
+
+<style scoped>
+.municipality-legend {
+  color: var(--slk-text-strong);
+}
+.legend-pin {
+  width: 14px;
+  height: 18px;
+  background: currentColor;
+  mask: url("~/assets/images/Pin.svg") center / contain no-repeat;
+}
+.municipality-count,
+.municipality-map :deep(.municipality-count) {
+  display: grid;
+  place-items: center;
+  font-weight: 700;
+  border-radius: 50%;
+  color: var(--slk-surface);
+  background: var(--slk-blue);
+}
+.municipality-count {
+  width: 20px;
+  height: 20px;
+}
+.municipality-map :deep(.municipality-marker) {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+}
+.municipality-map :deep(.municipality-count) {
+  width: 38px;
+  height: 38px;
+  font-size: 15px;
+  border: 2px solid var(--slk-surface);
+  box-shadow:
+    0 1px 5px #0005,
+    0 0 0 3px color-mix(in srgb, var(--slk-blue) 30%, transparent);
+}
+.municipality-map :deep(.municipality-pin svg) {
+  display: block;
+  width: 32px;
+  height: 40px;
+  filter: drop-shadow(0 1px 1px #0004);
+}
+.municipality-map :deep(.municipality-marker:focus-visible) {
+  outline: 3px solid var(--slk-text-strong);
+  box-shadow: 0 0 0 6px var(--slk-surface);
+}
+.municipality-map :deep(.municipality-marker:hover .municipality-count) {
+  background: var(--slk-text-strong);
+}
+.municipality-map :deep(.municipality-popup .leaflet-popup-content-wrapper),
+.municipality-map :deep(.municipality-popup .leaflet-popup-tip) {
+  background: var(--slk-surface);
+  color: var(--slk-text-strong);
+}
+.municipality-map :deep(.municipality-popup .leaflet-popup-close-button) {
+  color: var(--slk-text-strong);
+}
+.municipality-popup-list {
+  /* Leave room for the page gutters, Leaflet popup frame and pan padding. */
+  max-width: calc(100vw - 128px);
+  /* A short landscape map also needs space for controls and the selected pin. */
+  max-height: min(36svh, 260px, max(64px, 75svh - 175px));
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+.municipality-popup-item {
+  padding: 4px;
+}
+.municipality-popup-item + .municipality-popup-item {
+  margin-top: 6px;
+  padding-top: 10px;
+  border-top: 1px solid var(--slk-border);
+}
+.municipality-map .municipality-rating-link {
+  color: var(--slk-blue);
+}
+.municipality-rating-link:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+</style>
