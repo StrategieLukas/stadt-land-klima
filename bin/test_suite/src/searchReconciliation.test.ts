@@ -294,6 +294,190 @@ test("page and measure extractors refuse draft, archived and missing publication
   assert.ok(extract.buildMeasureDoc({ slug: "live", name: "Public", status: "published" }));
 });
 
+test("job search snapshots index published descriptions without contact or application fields", async () => {
+  const role = {
+    slug: "climate-planner",
+    role_title: "Climate planner",
+    status: "published",
+    tasks: "**Plan** [mobility](https://example.invalid/tasks)",
+    qualifications: "Experience with data",
+    benefits: "Remote work",
+    organisation: { name: "Climate Office" },
+    contact_notes: "Contact details",
+    application_url: "https://example.invalid/apply",
+  };
+  const { docs, counts } = await snapshot.collectSearchSnapshot({
+    request: async ({ collection, query }: Row) => {
+      if (collection !== "job_offers") return [];
+      assert.equal(query.filter.status._eq, "published");
+      assert.deepEqual(
+        new Set(query.fields),
+        new Set(["slug", "role_title", "status", "tasks", "qualifications", "benefits", "organisation.name"]),
+      );
+      return [
+        role,
+        { ...role, slug: "draft", status: "draft" },
+        { ...role, slug: "withdrawn", status: "archived" },
+        { ...role, slug: "unknown", status: undefined },
+        { ...role, slug: "invalid/slug" },
+        { ...role, slug: "no-title", role_title: "" },
+      ];
+    },
+  });
+  assert.equal(counts.job_offers, 1);
+  assert.deepEqual(structuredClone(docs.filter((doc: Row) => doc.type === "job")), [
+    {
+      id: "job_climate-planner",
+      type: "job",
+      title: "Climate planner",
+      text: "Climate Office Plan mobility Experience with data Remote work",
+      url: "/jobs/climate-planner",
+      meta: "Climate Office",
+    },
+  ]);
+});
+
+test("cached job results require the same published slug and detail route on each search", async () => {
+  let published = true;
+  const job = { id: "job_planner", type: "job", url: "/jobs/planner" };
+  const hits = [
+    { ...job, url: "/jobs/former-slug" },
+    { ...job, url: "/news/planner" },
+    { ...job, id: "job_removed", url: "/jobs/removed" },
+    job,
+  ];
+  const client = {
+    request: async ({ collection, query }: Row) => {
+      assert.equal(collection, "job_offers");
+      assert.equal(query.filter.status._eq, "published");
+      assert.deepEqual(new Set(query.filter.slug._in), new Set(["planner", "removed"]));
+      assert.deepEqual(new Set(query.fields), new Set(["slug", "status"]));
+      return [{ slug: "planner", status: published ? "published" : "draft" }];
+    },
+  };
+  assert.deepEqual(await visibility.publicSearchHits(client, hits), [job]);
+  published = false;
+  assert.deepEqual(await visibility.publicSearchHits(client, hits), []);
+});
+
+test("static search includes all job listings and localized copy for each canonical route", async () => {
+  const pages = extract.buildStaticPageDocs();
+  assert.deepEqual(
+    new Set(pages.filter((doc: Row) => doc.id.startsWith("static_jobs")).map((doc: Row) => doc.url)),
+    new Set(["/jobs", "/job-market", "/werkstudis", "/praktikum", "/ehrenamt"]),
+  );
+  for (const { id, url, titleKey, textKeys } of PUBLIC_NUXT_ROUTES) {
+    const page = pages.find((doc: Row) => doc.id === id);
+    assert.ok(page, `Missing search document for ${url}`);
+    assert.equal(page.url, url);
+    for (const [locale, messages] of Object.entries(staticSearchMessages)) {
+      for (const key of [titleKey, ...textKeys]) {
+        assert.ok(messages[key] && page.text.includes(messages[key]), `${url} omits ${locale} text for ${key}`);
+      }
+    }
+  }
+  const visible = await visibility.publicSearchHits({ request: async () => [] }, [
+    ...pages,
+    { id: "static_jobs", type: "static_page", url: "/praktikum" },
+    { id: "static_jobs_internship", type: "static_page", url: "/obsolete-listing" },
+  ]);
+  assert.deepEqual(visible, [...pages]);
+});
+
+test("tour search drops withdrawn reports, renamed stops and stops with unpublished parents", async () => {
+  const stop = {
+    id: "station",
+    slug: "west",
+    status: "published",
+    title: "West station",
+    tour: { slug: "summer", title: "Summer tour", status: "published" },
+    report_status: "published",
+    report_title: "Community visit",
+    teaser: "Report excerpt",
+  };
+  const client = {
+    request: async ({ collection, query }: Row) => {
+      assert.equal(collection, "success_project_tour_stops");
+      assert.equal(query.filter.status._eq, "published");
+      assert.equal(query.filter.tour.status._eq, "published");
+      assert.deepEqual([...query.filter.id._in], [stop.id]);
+      return stop.tour.status === "published" ? [stop] : [];
+    },
+  };
+  const report = sources.buildSourceDoc("tour_stop", stop);
+  assert.equal(report.url, "/projects/tours/summer/west");
+  assert.equal(report.title, stop.report_title);
+  assert.ok(report.text.includes(stop.teaser));
+  assert.equal(report.requiresPublishedReport, true);
+  assert.deepEqual(await visibility.publicSearchHits(client, [report]), [report]);
+
+  stop.report_status = "draft";
+  assert.deepEqual(await visibility.publicSearchHits(client, [report]), []);
+  const visit = sources.buildSourceDoc("tour_stop", stop);
+  assert.equal(visit.title, stop.title);
+  assert.doesNotMatch(JSON.stringify(visit), /Community visit|Report excerpt/);
+  assert.equal(visit.requiresPublishedReport, false);
+  assert.deepEqual(await visibility.publicSearchHits(client, [visit]), [visit]);
+  const legacy = { ...visit, requiresPublishedReport: undefined };
+  assert.deepEqual(await visibility.publicSearchHits(client, [legacy]), []);
+  stop.slug = "east";
+  assert.deepEqual(await visibility.publicSearchHits(client, [visit]), []);
+  stop.tour.status = "draft";
+  assert.deepEqual(await visibility.publicSearchHits(client, [{ ...visit, url: "/projects/tours/summer/east" }]), []);
+});
+
+test("Wahlcheck search deduplicates municipalities and requires answers on the latest public election", async () => {
+  const municipality = { name: "Teststadt", slug: "stadt", localteam_id: { id: "team", name: "Team" } };
+  const election = { id: "first", is_public: true, is_party_election: false, descriptor: "Wahl" };
+  let answered = true;
+  let candidateReads = 0;
+  const client = {
+    request: async ({ collection, query }: Row) => {
+      if (collection === "municipalities") {
+        assert.equal(query.filter.slug._eq, municipality.slug);
+        return [municipality];
+      }
+      if (collection === "elections") {
+        assert.equal(query.filter.is_public._eq, true);
+        if (!query.filter.localteam) {
+          const area = { slug: municipality.slug };
+          return [{ localteam: { municipality_id: [area] } }, { localteam: { municipality_id: area } }];
+        }
+        assert.equal(query.filter.localteam._eq, municipality.localteam_id.id);
+        assert.deepEqual([...query.sort], ["-date_created", "-id"]);
+        assert.equal(query.limit, 1);
+        return election.is_public ? [election] : [];
+      }
+      assert.equal(collection, "candidate");
+      assert.equal(query.filter.election._eq, election.id);
+      assert.equal(query.filter.has_answered._eq, true);
+      assert.deepEqual([...query.fields], ["id"]);
+      assert.equal(query.limit, 1);
+      candidateReads++;
+      return answered ? [{ id: "candidate-marker" }] : [];
+    },
+  };
+  const selections = await wahlcheck.collectSearchElections(client);
+  assert.equal(selections.length, 1);
+  assert.equal(candidateReads, 1);
+  const cached = sources.buildElectionDoc(selections[0]);
+  assert.equal(cached.url, "/elections/wahlcheck/stadt");
+  assert.doesNotMatch(JSON.stringify(cached), /candidate-marker/);
+  assert.deepEqual(await visibility.publicSearchHits(client, [cached]), [cached]);
+
+  // A new public election owns the same URL immediately, even before anyone has answered.
+  election.id = "second";
+  answered = false;
+  assert.equal((await wahlcheck.collectSearchElections(client)).length, 0);
+  assert.deepEqual(await visibility.publicSearchHits(client, [cached]), []);
+  answered = true;
+  const replacement = sources.buildElectionDoc((await wahlcheck.collectSearchElections(client))[0]);
+  assert.equal(replacement.id, "election_second");
+  assert.deepEqual(await visibility.publicSearchHits(client, [cached, replacement]), [replacement]);
+  election.is_public = false;
+  assert.deepEqual(await visibility.publicSearchHits(client, [replacement]), []);
+});
+
 test("measure search checks live publication even when an old document still exists", async () => {
   const hits = ["live", "draft"].map((slug) => ({ id: `measure_${slug}`, type: "measure", url: `/measures/${slug}` }));
   const visible = await visibility.publicSearchHits(

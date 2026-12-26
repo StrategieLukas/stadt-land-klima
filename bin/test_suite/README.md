@@ -295,6 +295,16 @@ and the preview-token backfill after schema creation. Existing-token preservatio
 and verified-municipality exclusion are checked. Full application startup and
 native/deployed verification remain separate acceptance gates.
 
+## Public search and rating actions
+
+Both development profiles run the search palette against controlled provider
+responses. The rating cases start at the search input, use the keyboard to
+reach secondary actions, and verify contact drafts and registration prefills.
+To repeat only the rating actions against a running local site, use
+`npm run test:search-ratings:browser` in `bin/test_suite` through the development
+VM build guard. The [search regression guide](../../docs/SEARCH_COVERAGE.md#regression-coverage)
+includes the commands for the browser step and the isolated publication checks.
+
 ## Header and timeline acceptance
 
 `npm run test:header-navigation:browser` uses the running website at `http://localhost:8080` (override with `TEST_FRONTEND_URL`). This read-only Chromium flow checks full-viewport news/events strip backgrounds, page-aligned compact month pills that fill available rows, scrollbar gutters, slow-trackpad navigation reveal, reversal-noise resistance, intermediate animation frames, downward month-strip shadows, stable search-input geometry while scrolling, search/navigation overlay handoff with a persistent translucent backdrop and no lost query, Escape priority, pointer restoration and reduced motion at 340/768/1280/1920 px. It requires published navigation with at least one dropdown. Screenshots are saved under `.reports/checks/header-navigation/`; native/deployed acceptance is separate.

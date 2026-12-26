@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { expect } from "@playwright/test";
 import type { Browser, Page } from "playwright";
 import { newContext, waitForHydration } from "../lib/browser.js";
+import { assertSearchRatingActions } from "../lib/searchRatings.js";
 import type { TestRunner } from "../lib/runner.js";
 import type { TestFixture } from "../lib/fixture.js";
 
@@ -412,6 +413,9 @@ export async function runSearchInteractionFlow(
         if (filterPageId) await fixture.admin.deleteItem("pages", filterPageId);
       }
     },
+  );
+  await runner.step("Search ratings: localized scores, team contact, updates and registration", () =>
+    assertSearchRatingActions(browser, origin),
   );
 }
 

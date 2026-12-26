@@ -122,7 +122,7 @@ test("PDF forms preserve the native response and only accept checked JSON or a s
   );
 });
 
-test("unified search shows content before slow areas, aborts replaced queries and refuses stale responses", async () => {
+function unifiedSearchHarness() {
   const requests: Array<{
     url: string;
     signal: AbortSignal;
@@ -146,7 +146,11 @@ test("unified search shows content before slow areas, aborts replaced queries an
     },
     { useContentFetch: () => fetch, useNuxtApp: () => ({ $t: (key: string) => key }), $fetch: fetch },
   );
-  const search = useUnifiedSearch();
+  return { search: useUnifiedSearch(), requests };
+}
+
+test("unified search shows content before slow areas, aborts replaced queries and refuses stale responses", async () => {
+  const { search, requests } = unifiedSearchHarness();
   search.search("first");
   const hit = { id: "page_first", type: "page", title: "First", url: "/first" };
   requests[0]!.resolve({ hits: [hit] });
@@ -167,6 +171,53 @@ test("unified search shows content before slow areas, aborts replaced queries an
   assert.equal(search.isLoading.value, false);
   search.clear();
   assert.equal(search.flatResults.value.length, 0);
+});
+
+test("unified search keeps unknown teams neutral, recovers and ignores late team replies", async () => {
+  const { search, requests } = unifiedSearchHarness();
+  const ars = "110000000000";
+  async function beginLookup(name: string) {
+    search.search(name);
+    requests.find(({ url }) => url.startsWith("/api/content-search?"))!.resolve({ hits: [] });
+    requests.find(({ url }) => url === "/api/public/municipalities")!.resolve({ municipalities: [] });
+    requests
+      .find(({ url }) => url === "/api/area-search")!
+      .resolve([{ ars, name, prefix: "Stadt", isReasonableForMunicipalRating: true }]);
+    await tick();
+    const lookup = requests.splice(0).find(({ url }) => url === "/api/public/area-municipalities");
+    assert.ok(lookup);
+    assert.equal(search.flatResults.value[0]?.name, name);
+    assert.equal(search.flatResults.value[0]?.ctaType, "area", "The pending lookup cannot invite registration");
+    return lookup;
+  }
+
+  const offline = await beginLookup("offline");
+  offline.reject(Error("Team service unavailable"));
+  await tick();
+  assert.equal(search.isLoading.value, false);
+  assert.equal(search.flatResults.value[0]?.ctaType, "area");
+
+  const malformed = await beginLookup("malformed");
+  malformed.resolve({ municipalities: [], teamAreas: ["not-an-ars"] });
+  await tick();
+  assert.equal(search.flatResults.value[0]?.ctaType, "area");
+
+  const late = await beginLookup("late");
+  const recovered = await beginLookup("recovered");
+  assert.ok(late.signal.aborted);
+  recovered.resolve({ municipalities: [], teamAreas: [ars] });
+  await tick();
+  assert.equal(search.flatResults.value[0]?.ctaType, "in-progress");
+  assert.equal(search.flatResults.value[0]?.scoreDisplay, null);
+  late.resolve({ municipalities: [], teamAreas: [] });
+  await tick();
+  assert.equal(search.flatResults.value[0]?.name, "recovered");
+  assert.equal(search.flatResults.value[0]?.ctaType, "in-progress");
+
+  const absent = await beginLookup("confirmed absent");
+  absent.resolve({ municipalities: [], teamAreas: [] });
+  await tick();
+  assert.equal(search.flatResults.value[0]?.ctaType, "none", "Offer registration only after a successful lookup");
 });
 
 test("search area eligibility separates regions, rateable city-states and unsuitable administrative areas", () => {
@@ -322,17 +373,24 @@ test("search selection follows identity across provider insertion and resets on 
   const scope = vue.effectScope();
   const selection = scope.run(() => useSearchSelection(results, (result: { id: string }) => result.id));
   assert.equal(selection.selected.value, undefined);
+  assert.equal(selection.keyboardSelected.value, false);
   selection.move(1);
   assert.equal(selection.selected.value.id, "content:1");
   results.value = [{ id: "area:1" }, ...results.value];
   assert.equal(selection.index.value, 1);
+  assert.equal(selection.keyboardSelected.value, true);
   assert.equal(selection.selected.value.id, "content:1");
   results.value = [{ id: "area:1" }, { id: "content:2" }];
   assert.equal(selection.selected.value, undefined);
   results.value = [{ id: "content:1" }];
   assert.equal(selection.selected.value, undefined, "A removed selection must not silently return");
+  assert.equal(selection.keyboardSelected.value, false);
+  selection.move(1);
+  selection.select(results.value[0]);
+  assert.equal(selection.keyboardSelected.value, false, "Pointer hover must preserve the normal Tab order");
   selection.move(1);
   selection.clear();
+  assert.equal(selection.keyboardSelected.value, false);
   assert.equal(selection.selected.value, undefined);
   scope.stop();
 });
