@@ -1,3 +1,5 @@
+import { historyVersions, measureHistoryRows } from "../../../src/frontend/shared/measureHistory.js";
+import { MeasureComparisonSchema } from "../../../src/frontend/shared/contracts/municipality.js";
 import { PUBLIC_NUXT_ROUTES } from "../../../src/frontend/shared/publicRoutes.js";
 import { olderAreaRatingLabel } from "../../../src/frontend/shared/areaSearchPresentation.js";
 import { isRaster } from "../../../src/frontend/shared/utils.js";
@@ -12,6 +14,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { createRequire } from "node:module";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
+import { betterMeasureExamples } from "../../../src/frontend/shared/measureExamples.js";
 import { parseGeoData, parseGeoCenter } from "../../../src/frontend/shared/contracts/geometry.js";
 import { ContentResponseSchema } from "../../../src/frontend/shared/contracts/search.js";
 import { treemapDatum } from "../../../src/frontend/shared/treemap.js";
@@ -171,6 +174,102 @@ test("measure rating bars count numeric and string ratings, not-applicable and u
     assert.equal((html.match(/<button\b/g) ?? []).length, 7);
     assert.doesNotMatch(html, /<button[^>]*\bdisabled/);
     assert.match(html, /7 Kommunen haben/);
+  }
+});
+
+test("measure history distinguishes zero, N/A, unrated and absent catalogue entries", () => {
+  const rating = (team: string, value: string | null, applicable = true) => ({
+    rating: value,
+    applicable,
+    localteam_id: {
+      id: team,
+      municipality_id: [{ id: team, name: team, slug: team, status: "published", scores: [] }],
+    },
+  });
+  const left = MeasureComparisonSchema.parse({
+    ratings: [rating("b", "0"), rating("b", "0.5"), rating("c", null, false), rating("d", null)],
+    unratedMunicipalities: [{ localteam_id: "a", name: "a", slug: "a" }],
+  });
+  const right = MeasureComparisonSchema.parse({ ratings: [rating("b", "0.75"), rating("e", "1")] });
+  const rows = measureHistoryRows(left, right);
+  assert.deepEqual(
+    rows.map(({ key, leftRating, rightRating }) => [key, leftRating, rightRating]),
+    [
+      ["a", "unrated", null],
+      ["b", "0", "0.75"],
+      ["c", "na", null],
+      ["d", "unrated", null],
+      ["e", null, "1"],
+    ],
+  );
+});
+
+test("measure history keeps the selected version and its nearest neighbour in catalogue order", () => {
+  const versions = ["v10.0", "beta", "v2.0", "v1.0"].map((id) => ({
+    id,
+    measure_id: id,
+    catalog_version: { id, name: id },
+  }));
+  const pair = (selected: string) => historyVersions(versions, selected).map(({ id }) => id);
+  assert.deepEqual(pair("v10.0"), ["v2.0", "v10.0"]);
+  assert.deepEqual(pair("v2.0"), ["v1.0", "v2.0"]);
+  assert.deepEqual(pair("v1.0"), ["beta", "v1.0"]);
+  assert.deepEqual(pair("beta"), ["beta", "v1.0"]);
+  assert.deepEqual(pair("missing"), []);
+});
+
+test("measure history reuses the active comparison and ignores a late previous response", async () => {
+  const version = (id: string, name: string) => ({ id, measure_id: id, catalog_version: { id: name, name } });
+  const props = vue.reactive({
+    measureVersions: [version("old-current", "v1.0"), version("old-beta", "beta")],
+    current: { measureId: "old-current", ratings: [] },
+  });
+  const requests: { path: string; query: { measureId: string; view: string }; signal: AbortSignal }[] = [];
+  let finishPrevious!: () => void;
+  const previous = new Promise<void>((resolve) => {
+    finishPrevious = resolve;
+  });
+  const rendered: string[] = [];
+  const component = load(
+    "MeasureRatingSankey.vue",
+    {
+      AbortController,
+      AbortSignal,
+      useRouter: () => ({}),
+      useContentFetch:
+        () => (path: string, options: { query: { measureId: string; view: string }; signal: AbortSignal }) => {
+          requests.push({ path, ...options });
+          return previous.then(() => ({ measureId: "old-beta", ratings: [] }));
+        },
+    },
+    {
+      "~/shared/measureHistory": {
+        historyVersions,
+        measureHistoryRows: (left?: { measureId: string }) => {
+          if (left) rendered.push(left.measureId);
+          return [];
+        },
+      },
+    },
+  ) as { setup: (props: unknown, context: { expose: () => void }) => unknown };
+  const scope = vue.effectScope();
+  try {
+    scope.run(() => component.setup(props, { expose() {} }));
+    assert.equal(requests.length, 1);
+    assert.equal(requests[0]?.path, "/api/public/measure-ratings");
+    assert.equal(requests[0]?.query.measureId, "old-beta");
+    assert.equal(requests[0]?.query.view, "history");
+    props.measureVersions = [version("new-current", "v1.0")];
+    props.current = { measureId: "new-current", ratings: [] };
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.equal(requests.length, 1, "A single version needs no extra requests");
+    assert.equal(requests[0]?.signal.aborted, true);
+    assert.deepEqual(rendered, ["new-current"]);
+    finishPrevious();
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.deepEqual(rendered, ["new-current"]);
+  } finally {
+    scope.stop();
   }
 });
 
@@ -1004,4 +1103,70 @@ test("regional KPI shows coverage, distinguishes a zero from no valid mean and u
   assert.match(berlin, /30 of 58 connections.*missing for 28/);
   assert.match(await card(0, 1), />0<\/div>/);
   assert.match(await card(null, 0), /—/);
+});
+
+test("higher-rated examples rank by grade and normalized distance before limiting to five", () => {
+  const town = (name: string, latitude: number | null) => ({
+    id: name,
+    name,
+    slug: name,
+    status: "published",
+    state: "Test",
+    population: 50_000,
+    geolocation: latitude === null ? null : { type: "Point" as const, coordinates: [9, latitude] },
+  });
+  const assessment = { municipality: town("reference", 50), catalog_version: { id: "current", name: "current" } };
+  const rating = (name: string, latitude: number | null, grade: number | string = 1) => ({
+    rating: grade,
+    applicable: true,
+    localteam_id: {
+      id: name,
+      municipality_id: [
+        { ...town(name, latitude), scores: [{ catalog_version: "current", published: true, percentage_rated: 100 }] },
+      ],
+    },
+  });
+  const candidates = [
+    rating("far", 52),
+    rating("unknown", null),
+    rating("last", 54, 0.75),
+    rating("middle", 51, "0.75"),
+    rating("close", 50.05, 0.75),
+    rating("near", 50.1),
+  ];
+  const examples = betterMeasureExamples(candidates, "0.5", assessment);
+  assert.deepEqual(
+    examples.map(({ municipality }) => municipality.name),
+    ["near", "far", "unknown", "close", "middle"],
+  );
+  assert.deepEqual(
+    examples.slice(0, 3).map(({ similarityScore }) => Number(similarityScore.toFixed(5))),
+    [3.25, 2.70638, 2.45],
+  );
+  assert.deepEqual(betterMeasureExamples(candidates, 1, assessment), []);
+
+  const hidden = rating("hidden", 50);
+  hidden.localteam_id.municipality_id[0]!.scores[0]!.published = false;
+  const incomplete = rating("partial", 50);
+  incomplete.localteam_id.municipality_id[0]!.scores[0]!.percentage_rated = 99;
+  const other = rating("other", 50);
+  other.localteam_id.municipality_id[0]!.scores[0]!.catalog_version = "other";
+  const draft = rating("draft", 50);
+  draft.localteam_id.municipality_id[0]!.status = "draft";
+  assert.deepEqual(
+    betterMeasureExamples(
+      [
+        hidden,
+        incomplete,
+        other,
+        draft,
+        { ...rating("inapplicable", 50), applicable: false },
+        rating("same", 50, 0.5),
+        rating("worse", 50, 0.25),
+      ],
+      0.5,
+      assessment,
+    ),
+    [],
+  );
 });

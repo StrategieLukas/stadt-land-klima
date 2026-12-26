@@ -45,6 +45,12 @@ function load(path: string, dependencies: Record<string, unknown>, globals: Row 
       ...globals,
       require: (id: string) => {
         if (!(id in dependencies)) {
+          if (id.endsWith("/publicReadCommand"))
+            return load(
+              "server/utils/publicReadCommand.ts",
+              { "@directus/sdk": dependencies["@directus/sdk"] },
+              { Buffer },
+            );
           if (id.endsWith("/coalescePublicRead")) return { coalescePublicRead };
           const logging = loggingModule(id);
           if (logging) return logging;
@@ -531,6 +537,52 @@ test("measure comparisons retain the published status and normalize ratings for 
   assert.equal(result.ratings[0].rating, 0.75);
   assert.equal(result.ratings[0].localteam_id.municipality_id[0].status, "published");
   assert.ok(!JSON.stringify(result).includes("secret"));
+});
+
+test("measure history adds only missing complete public coverage from the same catalogue", async () => {
+  const measureId = "11111111-1111-4111-8111-111111111111";
+  const score = (team: string, status = "published") => ({
+    catalog_version: "current",
+    published: true,
+    percentage_rated: "100",
+    municipality: { id: team, name: team, slug: team, status, localteam_id: team, privateNote: "PRIVATE" },
+  });
+  const transport = cms(({ collection, query }) => {
+    if (collection === "measures") {
+      assert.equal(query.filter.status._eq, "published");
+      assert.equal(query.filter.catalog_version.hidden._eq, false);
+      return [{ id: measureId, catalog_version: "current" }];
+    }
+    if (collection === "municipality_scores")
+      return [
+        score("rated"),
+        score("without-row"),
+        score("without-row"),
+        score("PRIVATE-draft", "draft"),
+        { ...score("PRIVATE-incomplete"), percentage_rated: "99.99" },
+        { ...score("PRIVATE-preview"), published: false, preview_enabled: true },
+        { ...score("PRIVATE-other-catalogue"), catalog_version: "older" },
+        { ...score("PRIVATE-no-team"), municipality: null },
+      ];
+    assert.equal(collection, "ratings_measures");
+    assert.equal(query.filter.measure_id._eq, measureId);
+    assert.deepEqual(plain(query.filter.localteam_id._in), ["rated", "without-row"]);
+    assert.equal(query.filter.approved._eq, true);
+    assert.equal(query.filter.measure_published._eq, true);
+    assert.equal(query.filter.status._eq, "published");
+    return [{ localteam_id: "rated", rating: "0", applicable: true, source: "PRIVATE" }];
+  });
+  const route = load("server/api/public/measure-ratings.get.ts", transport.dependencies).default;
+  const history = await route({ query: { measureId, view: "history" } });
+  assert.equal(transport.commands.length, 3, "Coverage must not query an additional collection");
+  assert.equal(history.ratings.length, 1);
+  assert.equal(history.ratings[0].rating, 0);
+  assert.deepEqual(plain(history.unratedMunicipalities), [
+    { localteam_id: "without-row", name: "without-row", slug: "without-row" },
+  ]);
+  assert.ok(!JSON.stringify(history).includes("PRIVATE"));
+  const ordinary = await route({ query: { measureId } });
+  assert.deepEqual(plain(ordinary), { ratings: plain(history.ratings) });
 });
 
 test("public map includes progress metadata but redacts unpublished and incomplete assessment results", async () => {
@@ -1570,4 +1622,194 @@ test("social content uses public area labels, visible products and published tou
   assert.equal(city.title, "Berlin");
   assert.equal(city.photo, "data:image/png;base64," + Buffer.from("berlin").toString("base64"));
   assert.deepEqual(assets, ["public", "teaser", "berlin"]);
+});
+
+function largeFilterClient(lookup: (collection: string, query: Row, method: string) => Row[]) {
+  // Exercise the locked SDK's actual serialization, replacing only the network.
+  const sdk = frontend(
+    "@directus/sdk",
+  ) as typeof import("../../../src/frontend/node_modules/@directus/sdk/dist/index.js");
+  const client = sdk
+    .createDirectus("http://cms.test", {
+      globals: {
+        fetch: async (input, init) => {
+          const url = new URL(String(input));
+          const method = init?.method ?? "GET";
+          const query =
+            method === "SEARCH" ? JSON.parse(String(init?.body)).query : Object.fromEntries(url.searchParams);
+          assert.equal(url.origin, "http://cms.test");
+          assert.ok(Buffer.byteLength(url.pathname + url.search) < 16384, "CMS request target exceeds the HTTP budget");
+          if (method === "SEARCH") assert.equal(url.search, "");
+          return Response.json({ data: lookup(url.pathname, query, method) });
+        },
+      },
+    })
+    .with(sdk.rest());
+  return {
+    h3,
+    "@directus/sdk": sdk,
+    "./directusServerClient": { createDirectusServerClient: () => client },
+    "../../../utils/directusServerClient": { createDirectusServerClient: () => client },
+    "../../utils/directusServerClient": { createDirectusServerClient: () => client },
+  };
+}
+
+const teamKeys = Array.from({ length: 400 }, (_, i) => "10000000-0000-4000-8000-" + String(i).padStart(12, "0"));
+
+test("large comparison filters travel in a private SEARCH body with the exact eligible teams", async () => {
+  const measureId = "11111111-1111-4111-8111-111111111111";
+  const methods: string[] = [];
+  const deps = largeFilterClient((path, query, method) => {
+    methods.push(method);
+    if (path === "/items/measures") return [{ id: measureId, catalog_version: "current-id" }];
+    if (path === "/items/municipality_scores") {
+      const filter = JSON.parse(query.filter);
+      assert.equal(filter.catalog_version._eq, "current-id");
+      assert.equal(filter.municipality.status._eq, "published");
+      assert.equal(filter.published._eq, true);
+      assert.equal(filter.percentage_rated._gte, 100);
+      return [...teamKeys, "incomplete"]
+        .map((team, i) => ({
+          catalog_version: "current-id",
+          percentage_rated: team === "incomplete" ? 99 : 100,
+          published: true,
+          municipality: {
+            id: String(i),
+            name: "City " + i,
+            status: "published",
+            slug: "city-" + i,
+            localteam_id: team,
+          },
+        }))
+        .filter((row) => row.percentage_rated >= filter.percentage_rated._gte);
+    }
+    assert.equal(path, "/items/ratings_measures");
+    assert.deepEqual(query, {
+      fields: ["rating", "applicable", "localteam_id"],
+      filter: {
+        measure_id: { _eq: measureId },
+        localteam_id: { _in: teamKeys },
+        status: { _eq: "published" },
+        approved: { _eq: true },
+        measure_published: { _eq: true },
+      },
+      limit: 10001,
+    });
+    return [{ localteam_id: teamKeys.at(-1), rating: 0.75, applicable: true }];
+  });
+  const route = load("server/api/public/measure-ratings.get.ts", deps).default;
+  const result = await route({ query: { measureId } });
+  assert.equal(result.ratings[0].localteam_id.municipality_id[0].slug, "city-399");
+  assert.deepEqual(methods, ["GET", "GET", "SEARCH"]);
+});
+
+test("large paged filters preserve the same projection, publication checks, offsets and overflow detection", async () => {
+  const offsets: number[] = [];
+  const filter = { published: { _eq: true }, municipality: { _in: teamKeys } };
+  const rows = Array.from({ length: 1001 }, (_, id) => ({ id }));
+  const deps = largeFilterClient((path, query, method) => {
+    assert.equal(path, "/items/municipality_scores");
+    assert.equal(method, "SEARCH");
+    assert.deepEqual(query.fields, ["id"]);
+    assert.deepEqual(query.filter, filter);
+    assert.deepEqual(query.sort, ["id"]);
+    offsets.push(query.offset);
+    return rows.slice(query.offset, query.offset + query.limit);
+  });
+  const { readPublicItems } = load("server/utils/publicItems.ts", deps);
+  const fields = ["id"];
+  assert.deepEqual(plain(await readPublicItems("municipality_scores", { fields, filter })), rows);
+  await assert.rejects(() => readPublicItems("municipality_scores", { fields, filter }, 1000), { statusCode: 502 });
+  assert.deepEqual(offsets, [0, 1000, 0, 1000]);
+});
+
+test("an area prefix producing hundreds of municipalities keeps the full public score filter", async () => {
+  const catalog = { id: "current", name: "v1", isCurrentFrontend: true };
+  const deps = largeFilterClient((path, query, method) => {
+    if (path === "/items/municipalities") {
+      assert.equal(method, "GET");
+      assert.deepEqual(JSON.parse(query.filter), { status: { _eq: "published" }, ars: { _starts_with: "05" } });
+      return teamKeys.map((id, i) => ({ id, name: "Town " + i, slug: "town-" + i, status: "published" }));
+    }
+    assert.equal(method, "SEARCH");
+    assert.equal(path, "/items/municipality_scores");
+    assert.deepEqual(query.filter, {
+      municipality: { _in: teamKeys },
+      catalog_version: { _in: [catalog.id] },
+      published: { _eq: true },
+      percentage_rated: { _gte: 100 },
+    });
+    assert.equal(query.limit, 10001);
+    return [
+      {
+        municipality: teamKeys.at(-1),
+        catalog_version: catalog.id,
+        published: true,
+        percentage_rated: 100,
+        score_total: 75,
+      },
+    ];
+  });
+  const route = load("server/api/public/area-municipalities.get.ts", {
+    ...deps,
+    "../../utils/municipalityPageData": { readPublicCatalogs: async () => [catalog], catalogForRequest: () => catalog },
+  }).default;
+  const { municipalities } = await route({ query: { arsPrefix: "05" } });
+  assert.equal(municipalities.length, 400);
+  assert.equal(municipalities.at(-1).scores[0].score_total, 75);
+});
+
+test("limited public charts keep the stored projection, limit and eligible team pairs in the CMS body", async () => {
+  const stored = { collection: "ratings_measures", query: { fields: ["rating"], limit: 5 } };
+  const deps = largeFilterClient((path, query, method) => {
+    assert.equal(path, "/items/ratings_measures");
+    assert.equal(method, "SEARCH");
+    assert.equal(query.limit, 5);
+    assert.deepEqual(query.fields, ["rating"]);
+    const filter = query.filter._and[1];
+    assert.equal(filter.approved._eq, true);
+    assert.equal(filter.status._eq, "published");
+    assert.equal(filter.measure_published._eq, true);
+    assert.deepEqual(
+      filter._or,
+      ["old", "current"].map((id, i) => ({
+        measure_id: { catalog_version: { _eq: id } },
+        localteam_id: { _in: teamKeys.slice(200 * i, 200 * (i + 1)) },
+      })),
+    );
+    return [{ rating: 0.5 }];
+  });
+  const route = load("server/api/public/chart-data/[uuid].get.ts", {
+    ...deps,
+    zod: frontendRequire("zod"),
+    "../../../../shared/vegaQuery": { defaultVegaQuery: JSON.stringify(stored) },
+    "../../../utils/municipalityPageData": { publicMeasureFields: ["id", "name"] },
+    "../../../utils/publicBlocks": {
+      readPublicBlocks: async () => [{ uuid: "chart", bundle: "vega_chart", props: { query: JSON.stringify(stored) } }],
+    },
+    "../../../utils/publicItems": {
+      readPublicItems: async () =>
+        teamKeys.map((id, i) => ({ catalog_version: i < 200 ? "old" : "current", municipality: { localteam_id: id } })),
+    },
+  }).default;
+  assert.deepEqual(
+    plain(await route({ params: { uuid: "chart" }, query: { entityType: "pages", entityUuid: "page" } })),
+    [{ rating: 0.5 }],
+  );
+});
+
+test("a failed second SEARCH page cannot return a partial public dataset", async () => {
+  const offsets: number[] = [];
+  const deps = largeFilterClient((_path, query, method) => {
+    assert.equal(method, "SEARCH");
+    offsets.push(query.offset);
+    if (query.offset) throw new Error("CMS page unavailable");
+    return Array.from({ length: 1000 }, (_, id) => ({ id }));
+  });
+  const { readPublicItems } = load("server/utils/publicItems.ts", deps);
+  await assert.rejects(
+    () => readPublicItems("municipality_scores", { filter: { municipality: { _in: teamKeys } } }),
+    /CMS page unavailable/,
+  );
+  assert.deepEqual(offsets, [0, 1000]);
 });

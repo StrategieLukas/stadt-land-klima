@@ -1,6 +1,6 @@
 <template>
   <!-- Invisible div just to carry the ref needed for the observer -->
-  <div ref="measureDetailsSection"></div>
+  <div v-if="showExamples" ref="measureDetailsSection"></div>
 
   <p v-if="isUnrated(measure_rating)" class="slk-badge slk-badge--info my-3">
     {{ $t("administrative_areas.not_rated_yet") }}
@@ -79,10 +79,14 @@
   </div>
 
   <!-- Examples of other Municipalities, that have implemented this measure better (if not best rating) -->
-  <div v-if="Number(measure_rating.rating) < 1" class="mt-4 border-t-4 border-gray-300 p-4">
+  <div v-if="showExamples" class="mt-4 border-t-4 border-gray-300 p-4">
     <h3 class="mb-3 text-h3 font-bold text-black">{{ $t("measure_rating.better_examples.title") }}:</h3>
 
-    <p v-if="loadingExamples">{{ $t("generic.loading") }}</p>
+    <p v-if="examplesStatus === 'loading'" role="status">{{ $t("generic.loading") }}</p>
+    <p v-else-if="examplesStatus === 'error'" role="alert">
+      {{ $t("generic.error_try_again") }}
+      <button type="button" class="underline" @click="retry++">{{ $t("data.dashboard.retry") }}</button>
+    </p>
 
     <ul v-else-if="similarExamples.length > 0" class="mt-4 space-y-2">
       <li v-for="example in similarExamples" :key="example.municipality.id" class="flex items-center space-x-2">
@@ -101,23 +105,12 @@
   </div>
 </template>
 <script setup lang="ts">
-import type { Municipality, MeasureRating, MunicipalityScore } from "~/types/components/municipality";
-import { parseGeoCenter } from "~/shared/contracts/geometry";
-import type { NumericValue } from "~/shared/domain";
-
-import type { PropType } from "vue";
-
-import { defineProps, onMounted, onBeforeUnmount, ref } from "vue";
+import type { MeasureRating, MunicipalityScore } from "~/types/components/municipality";
+import { computed, ref, shallowRef, watch, type PropType } from "vue";
 import { formatLastUpdated, saneLinkifyStr } from "~/shared/utils";
 import { sanitizeHtml } from "~/utils/sanitizeHtml";
-import { calculateAndAddSimilarityScores } from "~/shared/compareMunicipalities";
-import { isMunicipalityScoreComplete } from "~/shared/municipality-score-publishing";
+import { betterMeasureExamples } from "~/shared/measureExamples";
 import ratingIcons, { ratingIndex, isUnrated } from "~/shared/ratingIcons";
-type SimilarExample = {
-  rating: string | number | null;
-  municipality: Omit<Municipality, "geolocation"> & { lat: number | null; lon: number | null };
-  similarityScore: number;
-};
 
 const { $t, $locale } = useNuxtApp();
 const props = defineProps({
@@ -131,118 +124,66 @@ const props = defineProps({
   },
 });
 
-const municipality = props.municipalityScore.municipality;
+const municipality = computed(() => props.municipalityScore.municipality);
+const showExamples = computed(() => Number(props.measure_rating.rating) < 1);
 const measureDetailsSection = ref<HTMLElement | null>(null);
-const hasFetched = ref(false);
-let observer: IntersectionObserver | null = null;
+const seen = ref(false);
+const retry = ref(0);
+const examplesStatus = ref<"loading" | "error" | "ready">("loading");
+const similarExamples = shallowRef<ReturnType<typeof betterMeasureExamples>>([]);
+const visibleMeasure = computed(() => (seen.value && showExamples.value ? props.measure_rating.measure.id : null));
 
-// Register an observer that triggers the fetch for the similar municipalities when this MeasureDetails-object is expanded/uncollapsed
-// However, if this MeasureDetails has a perfect rating, skip all this (no need to provide better examples when already at max rating)
-onMounted(async () => {
-  await nextTick();
-
-  if (!measureDetailsSection.value || Number(props.measure_rating.rating) >= 1) return;
-
-  observer = new IntersectionObserver(
+// Desktop and mobile both mount a card on a deep link. Fetch only for the
+// visible one, then let KeepAlive preserve the result across accordion toggles.
+watch(measureDetailsSection, (section, _previous, onCleanup) => {
+  if (!section || seen.value) return;
+  if (typeof IntersectionObserver === "undefined") {
+    seen.value = true;
+    return;
+  }
+  const observer = new IntersectionObserver(
     (entries) => {
-      const entry = entries[0];
-      if (entry?.isIntersecting && !hasFetched.value) {
-        hasFetched.value = true;
-        void fetchSimilarExamples(props.measure_rating.measure.id, props.measure_rating.rating);
-        observer?.disconnect();
+      if (entries.some((entry) => entry.isIntersecting)) {
+        observer.disconnect();
+        seen.value = true;
       }
     },
-    {
-      threshold: 0.01,
-    },
+    { threshold: 0.01 },
   );
-
-  observer.observe(measureDetailsSection.value);
-});
-
-onBeforeUnmount(() => {
-  if (observer) observer?.disconnect();
-});
-
-// Load the similar municipalities when the element comes into view
-// But only once and cache the result in case user collapses/uncollapses the content again
-const similarExamples = ref<SimilarExample[]>([]);
-const loadingExamples = ref(false);
-
-async function fetchSimilarExamples(measureId: string, currentRating: NumericValue) {
-  loadingExamples.value = true;
-
-  // Step 1: Check if we are the highest rating and then return immediately
-  const higherRatings = getHigherRatings(currentRating);
-  if (higherRatings.length === 0) {
-    loadingExamples.value = false;
-    return [];
-  }
-
-  // Step 2: Fetch better ratings
-  const { ratings: rawRatingResultsBeforeFilter } = await $fetch("/api/public/measure-ratings", {
-    query: { measureId },
+  observer.observe(section);
+  onCleanup(() => {
+    observer.disconnect();
   });
+});
 
-  // Client-side filter: published score for this catalog version.
-  // this is a workaround because adding the filters with _some does not work for some reason...
-  const rawRatingResults = (rawRatingResultsBeforeFilter ?? [])
-    .filter((row) => higherRatings.includes(String(row.rating)))
-    .filter((row) => {
-      const scores = row?.localteam_id?.municipality_id?.[0]?.scores ?? [];
-      return scores.some((s) => {
-        const cv = s.catalog_version;
-        return cv === props.municipalityScore.catalog_version.id && isMunicipalityScoreComplete(s);
-      });
+watch(
+  [
+    visibleMeasure,
+    () => props.measure_rating.rating,
+    () => props.municipalityScore.catalog_version.id,
+    () => props.municipalityScore.municipality.id,
+    retry,
+  ],
+  async ([measureId, rating], _previous, onCleanup) => {
+    if (!measureId) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    onCleanup(() => {
+      controller.abort();
     });
-
-  // Step 3: Transform better ratings to have the hierarchy we expect
-  const betterMunicipalities = rawRatingResults.flatMap((r) => {
-    const m = r.localteam_id?.municipality_id?.[0];
-    if (!m) return [];
-
-    const { geolocation, ...rest } = m; // drop geolocation
-    return [
-      {
-        rating: r.rating,
-        municipality: {
-          ...rest,
-          lat: geolocation?.coordinates[1] ?? null,
-          lon: geolocation?.coordinates[0] ?? null,
-        },
-      },
-    ];
-  });
-
-  // Step 4: Calculate similarity to current municipality
-  const betterMunicipalitiesWithSimiliarityScore = calculateAndAddSimilarityScores(
-    {
-      ...props.municipalityScore.municipality,
-      geolocation: parseGeoCenter(props.municipalityScore.municipality.geolocation),
-    },
-    betterMunicipalities,
-  );
-
-  // Step 5: Sort by "best rating for this measure", and then for highest similarity among those.
-  const finalSorted = betterMunicipalitiesWithSimiliarityScore
-    .sort((a, b) => {
-      const r1 = parseFloat(String(a.rating ?? 0));
-      const r2 = parseFloat(String(b.rating ?? 0));
-      if (r2 !== r1) return r2 - r1;
-      return (b.similarityScore ?? 0) - (a.similarityScore ?? 0);
-    })
-    .slice(0, 5);
-
-  loadingExamples.value = false;
-  similarExamples.value = finalSorted;
-  return finalSorted;
-}
-
-// Tragically, rating is a string and not a number, so can't filter with a "gt_"-clause :(
-function getHigherRatings(currentRating: NumericValue) {
-  const knownRatings = [0, 0.25, 0.5, 0.75, 1]; // ordered list
-  const current = Number(currentRating);
-
-  return knownRatings.filter((r) => r > current).map(String); // convert back to string
-}
+    examplesStatus.value = "loading";
+    try {
+      const { ratings } = await $fetch("/api/public/measure-ratings", {
+        query: { measureId },
+        signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
+        retry: 0,
+      });
+      if (signal.aborted) return;
+      similarExamples.value = betterMeasureExamples(ratings, rating, props.municipalityScore);
+      examplesStatus.value = "ready";
+    } catch {
+      if (!signal.aborted) examplesStatus.value = "error";
+    }
+  },
+);
 </script>
