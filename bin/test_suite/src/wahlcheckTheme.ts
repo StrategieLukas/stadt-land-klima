@@ -195,6 +195,8 @@ async function assertKeyboardAndRecovery(page: Page) {
   const first = page.locator(`input[name="question-${questionId}"]`).first();
   await first.waitFor();
   assertEqual(await page.locator("[data-wahlcheck-focus]:focus").count(), 0, "Opening a ballot preserves focus");
+  const count = page.locator(".elections-flow [role=status]");
+  await count.filter({ hasText: "These 1 von 2 · Beantwortet: 0" }).waitFor();
   await first.focus();
   await page.keyboard.press("ArrowRight");
   await page.waitForTimeout(450);
@@ -207,6 +209,7 @@ async function assertKeyboardAndRecovery(page: Page) {
   await page.getByTestId("wahlcheck-questions-next").focus();
   await page.keyboard.press("Enter");
   await page.locator(".question-content:focus").filter({ hasText: "Automated transport question" }).waitFor();
+  await count.filter({ hasText: "These 2 von 2 · Beantwortet: 1" }).waitFor();
   await page.keyboard.press("Tab");
   await page.locator(`input[name="question-${secondQuestionId}"]:focus`).waitFor();
   await page.keyboard.press("Space");
@@ -222,6 +225,7 @@ async function assertKeyboardAndRecovery(page: Page) {
   );
   await page.keyboard.press("Space");
   assert(await weight.isChecked(), "Space enables double weight");
+  await count.filter({ hasText: "2 / 2 Fragen beantwortet, 1 doppelt gewichtet" }).waitFor();
   await page.keyboard.press("Enter");
   assert(!(await weight.isChecked()), "Enter reverses double weight");
   await page.getByText("Automated question", { exact: true }).click();

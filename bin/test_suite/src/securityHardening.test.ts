@@ -1290,6 +1290,7 @@ test("PDF report data refuses unpublished/incomplete assessments and reads only 
             id: "another",
             measure_id: "M1",
             weight: 3,
+            social_impact: 0,
             sector_id: {
               id: "other-sector",
               slug: "b",
@@ -1364,6 +1365,7 @@ test("PDF report data refuses unpublished/incomplete assessments and reads only 
   assert.deepEqual(measures.filter, { _and: [...visibleCatalog, { status: { _eq: "published" } }] });
   const sectorFields = measures.fields;
   assert.ok(sectorFields.includes("sector_id.icon_dark.filename_disk"));
+  assert.ok(sectorFields.includes("social_impact"));
   assert.equal(report.sectors[0].score, 0);
   assert.equal(report.sectors[0].icon, null);
   assert.equal(groups.unassigned[0].measure_id, "measure");
@@ -1390,10 +1392,15 @@ test("PDF report data refuses unpublished/incomplete assessments and reads only 
   assert.equal(detail.sectors[1].share, 75, "Weight includes zero-rated measures and excludes inapplicable ones");
   assert.equal(detail.sectors[0].share, 0);
   assert.equal(detail.sectors[1].description, "Klima vor Ort");
+  assert.equal(details["other-sector"][0].measure.social_impact, 0);
   assert.equal(details["other-sector"][0].url, report.assessmentUrl + "#measure-M1");
   commands.length = 0;
   const [election] = await read(false, true);
   assert.equal(election.assessmentUrl, undefined);
+  assert.equal(
+    commands.find((command) => command.collection === "measures")!.query.fields.includes("social_impact"),
+    false,
+  );
   assert.equal(
     commands.find((command) => command.collection === "measures")!.query.fields.includes("sector_id.description"),
     false,

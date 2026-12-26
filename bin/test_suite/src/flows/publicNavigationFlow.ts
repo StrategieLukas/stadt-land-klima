@@ -941,6 +941,9 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
           "Wer organisiert",
           "Premature credit gets a hint",
         );
+        await practice.getByRole("button", { name: "Noch einmal üben" }).click();
+        assert(!(await answer("own", true).isChecked()), "Replay is available after a hint");
+        assert(await check.isDisabled(), "Replay requires a fresh answer");
         await answer("own", false).check();
         await answer("promote", false).check();
         await answer("link", true).check();

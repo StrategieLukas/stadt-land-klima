@@ -290,6 +290,7 @@ async function fetchReportData(
         "sector_id.icon_dark.filename_disk",
         "weight",
         "impact",
+        ...(includeComparison ? ["social_impact"] : []),
         "feasibility_political",
         "feasibility_economical",
       ],

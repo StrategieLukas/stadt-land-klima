@@ -22,6 +22,7 @@
       v-model="email"
       type="email"
       required
+      :readonly="submitting"
       autocomplete="email"
       maxlength="255"
       :aria-label="$t('newsletter.email.placeholder')"
@@ -114,6 +115,15 @@ const widget = ref<HTMLElement>();
 const proof = ref("");
 const { mathChallenge, mathChallengeAnswer, mathChallengeError, loadMathChallenge, validateMathChallenge } =
   useMathChallenge("newsletter");
+
+watch(email, (address) => {
+  error.value = "";
+  if (!address) {
+    mathChallengeAnswer.value = "";
+    // Keep the retry for a failed challenge request available.
+    if (mathChallenge.value.token) mathChallengeError.value = "";
+  }
+});
 
 // The footer is on every page. Only fetch challenges when someone interacts.
 async function start() {

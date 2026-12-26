@@ -91,7 +91,10 @@ References: [theme tokens and rules](../src/frontend/assets/css/main.css),
 - Main navigation and submenu labels can have a decorative icon and a custom
   text color. A dark-theme color takes precedence in dark mode. With no color
   selected, inherit the existing theme, hover and active colors. Keep translated
-  labels, focus outlines and active backgrounds. On mobile a selected icon
+  labels, focus outlines and active backgrounds. Prefer explicit translation
+  keys. Use the dictionary for exact default menu text, including footer
+  headings, when no prepared translation is available. Preserve custom labels.
+  On mobile a selected icon
   replaces the small top-level image. Keep submenu thumbnails, and show a
   card's icon only once when it already fills the image area.
 - While search is open, a navigation dropdown temporarily hides and inerts the
@@ -284,6 +287,9 @@ in the POST body. Each populated sector starts on a new page in report
 order, with a score bar, a count, its share of the applicable measure
 weight and any available introduction. Pair tinted rows with icons and
 labels. Underline measure names that link to the original assessment.
+Include social impact in the summary table. Repeat all four catalogue indicators
+under the linked name on sector pages. Keep the implementation rating separate,
+show zero as 0 and use a dash for an absent value.
 
 Sector cards retain the original SVG artwork where configured and use the
 transparent themed mask for dark variants. The ring and cards share a
@@ -300,6 +306,10 @@ block and post-registration offer use the same local verification form.
 Show the contact form’s addition question and ALTCHA after interaction.
 Keep the address and list selection on retry, refresh consumed verification
 and keep the verification controls keyboard accessible in both themes.
+Clearing the address removes previous answer errors and resets the arithmetic
+answer. A challenge retrieval failure still offers a retry. The internal login
+clears account-specific prompts when the address changes and clears the password
+when the address is removed.
 
 ## Measure catalogue and details
 
@@ -312,7 +322,12 @@ the content column.
 Use a gray CanonicalButton in the measures hero for the selected version’s
 PDF. It opens a native document and covers the entire catalogue even when
 the list is filtered. A copied PDF URL keeps the selected catalogue ID.
-The bare PDF URL opens the current public version. Keep the existing spreadsheet links. The German report
+The bare PDF URL opens the current public version. Label the separate spreadsheet
+download with the catalogue name and XLSX. Offer the high social impact filter
+and descending sort only for catalogues with at least one social score. Never
+keep a hidden filter active. High impact includes scores 4 and 5. Low costs
+and low resistance include the two easiest grades. Sort missing values last.
+The German report
 uses the SLK logo, a lime rule, linked contents and sector headings in the
 catalogue order. Keep short entries together and allow long criteria to flow
 across pages. Distinguish missing indicators from zero. See the
@@ -343,6 +358,7 @@ filters. Show the real EN_03 v1.0 criteria and indicators alongside a clearly
 labelled fictional source. Follow the structured questions and pair rating
 icons with colour names and percentages. Keep the exercise separate from real assessments. Use native radio
 controls, visible focus, announced hints and a focusable completion heading.
+Offer replay from the first answer onward, including after hints and success.
 On project details, keep the existing return navigation and place the canonical
 similar and contrasting project links after the article. Omit a link when its
 recommendation is unavailable.
@@ -410,7 +426,7 @@ separate loading-error state.
 - The overview uses the shared site header and its SLK logo. Do not add a second page-level SLK masthead; keep the distinct Wahlcheck campaign artwork in the introduction.
 - Separate supporting information with spacing, labelled sections and dividers instead of nested tinted boxes. Keep best/lowest sector summaries in flat green/blue tinted boxes with shared padding and readable theme text. Retain semantic answer, weighting, warning and result colours, plus recognisable radio controls, progress markers and tabs. Answer outlines appear for keyboard focus, while clicks retain the answer sparkle without a focus ring.
 - Wahlcheck statement text uses its natural height, capped at 20rem on mobile and 14rem from 640px, with a compact 0.75rem gap above the agreement controls. Short statements must not reserve an empty fixed-height area; long statements remain keyboard-scrollable. This replaces the fixed-height rule introduced on November 19 after the excess space was reported. Advance question cards out to the left and in from the right using viewport-width travel; reverse when going back. Clip only at the viewport, not the question panel or page gutters. Outgoing cards are inert; reduced-motion preferences disable the slide and answer sparkle.
-- The question navigation has no answered-count text or separator above the controls. From 640px, compact official LocalZero and SLK logos occupy the left side of that row; below 640px they remain in the project footer. Later steps retain the project footer. Show the cooperation credit and both project logos only for elections whose `date_created` is on or after 23 November 2026 at 00:00 Europe/Berlin. Never use `date_updated`; hide this branding when the creation date is missing or invalid. Keep unbranded desktop question actions right aligned. The shared branding has no background or separator and places a subdued, translated cooperation credit above the logos, left aligned beside desktop question navigation and centered in the footer. Keep SLK on the left and LocalZero on the right in both placements. Keep the official LocalZero logo yellow on every surface. Use standard SLK artwork on light surfaces (including LocalZero’s palette), and light SLK artwork on the normal dark surface. Links open the project websites in new tabs and retain visible theme-aware keyboard focus. Back actions use CanonicalButton’s filled variant. Embeds never restore the global site footer. Embedded Wahlchecks use German translations, independent of the browser language and website locale cookie; regular pages retain their existing locale selection.
+- Above the active statement, show its position, total and answered count in one wrapping status line. Exclude skipped statements. Put the answer and weighting totals above the summary list. Keep the question navigation row itself free of counters and separators. From 640px, compact official LocalZero and SLK logos occupy the left side of that row; below 640px they remain in the project footer. Later steps retain the project footer. Show the cooperation credit and both project logos only for elections whose `date_created` is on or after 23 November 2026 at 00:00 Europe/Berlin. Never use `date_updated`; hide this branding when the creation date is missing or invalid. Keep unbranded desktop question actions right aligned. The shared branding has no background or separator and places a subdued, translated cooperation credit above the logos, left aligned beside desktop question navigation and centered in the footer. Keep SLK on the left and LocalZero on the right in both placements. Keep the official LocalZero logo yellow on every surface. Use standard SLK artwork on light surfaces (including LocalZero’s palette), and light SLK artwork on the normal dark surface. Links open the project websites in new tabs and retain visible theme-aware keyboard focus. Back actions use CanonicalButton’s filled variant. Embeds never restore the global site footer. Embedded Wahlchecks use German translations, independent of the browser language and website locale cookie; regular pages retain their existing locale selection.
 - Personal results story graphics retain their earlier gradient backgrounds, soft glows, rounded ranking cards and callout. This artwork is an exception to the flat page-panel styling; retain the reserved story safe area and all five results at narrow preview widths. Preserve supplied official artwork and LocalZero's palette, Fabrikat fonts and logos. The fallback wizard wordmark uses white lettering in normal dark mode, retaining the green mark; LocalZero keeps dark lettering.
 - Retain answer sparkles, completion confetti and functional question/step transitions. Render completion confetti through a body-level portal so transformed wizard steps and panel spacing cannot constrain the fixed viewport overlay; embedded Wahlchecks use their own document body. Remove the overlay when leaving results. With reduced motion enabled, skip the confetti and step transition as well as the question slide and sparkle. Do not add decorative entrance sequences, glowing page backgrounds or pulsing share badges.
 - The checked weighting control in the normal theme shows only white “2×” on its orange circle, without DaisyUI’s black tick. The LocalZero theme alone retains the tick and navy “2×” on yellow. Use a single labelled checkbox per answered row. Space and Enter toggle it, and keyboard focus outlines the whole row.

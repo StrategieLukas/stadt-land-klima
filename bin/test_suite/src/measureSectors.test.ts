@@ -1,3 +1,8 @@
+import {
+  catalogueRows,
+  catalogueSpreadsheets,
+  type MeasureSort,
+} from "../../../src/frontend/shared/measureCatalogue.ts";
 import { practiceLevels, practicePath } from "../../../src/frontend/shared/ratingPractice.ts";
 import { readMeasureCatalog } from "../../../src/directus/extensions/endpoint-pdf-service/src/measureCatalog.ts";
 import {
@@ -337,4 +342,31 @@ test("catalogue PDF uses published measures only, groups by catalogue order and 
   const disposition = inlinePdfDisposition(catalogFilename("v1.0\r\n/"));
   assert.match(disposition, /^inline; filename="StadtLandKlima-Massnahmenkatalog_v1.0.pdf"/);
   assert.match(disposition, /Ma%C3%9Fnahmenkatalog_v1.0.pdf/);
+});
+
+test("catalogue filters combine social impact, climate, low difficulty and sector without treating missing scores as zero", () => {
+  const fields = { sector: "energy", impact: 4, feasibility_economical: 2, feasibility_political: 1 };
+  const rows = [
+    { ...fields, name: "unscored", social_impact: null, feasibility_economical: null, feasibility_political: null },
+    { ...fields, name: "zero", social_impact: 0 },
+    { ...fields, name: "medium", social_impact: 3, feasibility_political: 3 },
+    { ...fields, name: "four", social_impact: 4 },
+    { ...fields, name: "five", social_impact: 5, feasibility_economical: 4 },
+    { ...fields, name: "other", social_impact: 5, sector: "transport" },
+  ];
+  const all = { sector: "energy", highImpact: false, highSocialImpact: false, lowCost: false, lowControversy: false };
+  const names = (filters: Partial<typeof all>, sort: MeasureSort) =>
+    catalogueRows(rows, { ...all, ...filters }, sort, "de-DE").map(({ name }) => name);
+  assert.deepEqual(names({}, "social"), ["five", "four", "medium", "zero", "unscored"]);
+  assert.deepEqual(names({ highSocialImpact: true }, "id"), ["four", "five"]);
+  assert.deepEqual(names({ highSocialImpact: true, highImpact: true, lowCost: true }, "id"), ["four"]);
+  assert.deepEqual(names({ lowControversy: true }, "economical"), ["zero", "four", "five"]);
+  assert.deepEqual(names({ lowCost: true }, "political"), ["zero", "four", "medium"]);
+  assert.deepEqual(names({}, "id"), ["unscored", "zero", "medium", "four", "five"]);
+});
+
+test("both published catalogue spreadsheets use complete asset IDs and Excel extensions", () => {
+  assert.deepEqual([...catalogueSpreadsheets.keys()], ["v1.0", "beta"]);
+  for (const file of catalogueSpreadsheets.values())
+    assert.match(file, /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\.xlsx$/);
 });

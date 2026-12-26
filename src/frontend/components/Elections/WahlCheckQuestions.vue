@@ -33,6 +33,15 @@
 
     <!-- Single Question Display with Carousel-like Swipe Animation -->
     <div v-if="currentQuestion" class="space-y-6">
+      <p role="status" class="text-center text-sm font-medium text-(--slk-text-muted)">
+        {{
+          $t("elections.wahlcheck.questions.progress", {
+            ":current": currentQuestionIndex + 1,
+            ":total": questions.length,
+            ":answered": completedQuestions.size,
+          })
+        }}
+      </p>
       <div class="question-carousel relative grid grid-cols-1 grid-rows-1 *:col-start-1 *:row-start-1">
         <Transition
           :name="transitionDirection"

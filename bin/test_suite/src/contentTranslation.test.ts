@@ -1,3 +1,4 @@
+import { translatedNavigationLabel } from "../../../src/frontend/shared/translatedNavigationLabel.js";
 import { CONTENT_TRANSLATION_SOURCE_FIELDS } from "../../../src/directus/cli/shared/contentTranslationSources.js";
 import { requestErrorStatus } from "../../../src/frontend/shared/requestError.js";
 import assert from "node:assert/strict";
@@ -258,6 +259,46 @@ test("nested block props and display options translate while source specificatio
   assert.equal(untranslated.pending, true);
   const segments = calls.at(-1)!;
   assert.equal(segments.find((segment) => segment.context === "block.richtext.content")?.format, "markdown");
+});
+
+test("navigation translates known source labels, including footer titles, without replacing custom wording", () => {
+  const messages = new Map([
+    ["navigation.default.about", "About us"],
+    ["navigation.default.municipalities", "Municipalities and assessments"],
+    ["navigation.default.press_description", "Press area"],
+    ["navigation.default.feedback", "Contact and feedback"],
+    ["feedback.nav_label", "Contact"],
+    ["custom.link", "My link"],
+    ["navigation.map", "Map"],
+  ]);
+  const translate = (key: string) => messages.get(key) ?? key;
+  const label = { label: "Über uns", page_slug: "ueber-uns" };
+  assert.equal(translatedNavigationLabel({ label: "Karte", page_slug: "map" }, translate), "Map");
+  assert.equal(translatedNavigationLabel({ label: "City explorer", page_slug: "map" }, translate), "City explorer");
+  assert.equal(translatedNavigationLabel(label, translate), "About us");
+  assert.equal(translatedNavigationLabel({ ...label, label: "Our story" }, translate), "Our story");
+  assert.equal(translatedNavigationLabel({ ...label, translation_key: "custom.link" }, translate), "My link");
+  assert.equal(
+    translatedNavigationLabel({ title: "Kommunen & Bewertung" }, translate, "title"),
+    "Municipalities and assessments",
+  );
+  assert.equal(translatedNavigationLabel({ label: "Kontakt", page_slug: "contact" }, translate), "Contact");
+  assert.equal(
+    translatedNavigationLabel({ label: "Kontakt und Feedback", page_slug: "contact" }, translate),
+    "Contact and feedback",
+  );
+  assert.equal(
+    translatedNavigationLabel(
+      { description: "Pressebereich", translation_key: "custom.link" },
+      translate,
+      "description",
+    ),
+    "Press area",
+  );
+  assert.equal(
+    translatedNavigationLabel(label, (key) => key),
+    label.label,
+  );
 });
 
 test("navigation respects translation keys and recursively translates fallback labels without changing destinations", async () => {
