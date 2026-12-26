@@ -993,7 +993,7 @@ test("sector social preview is a real 1200×630 PNG with bounded scores and esca
       title: "Town <script>alert(1)</script>",
       section: "municipalities",
       caption: "Assessment",
-      assessment: { percent: previewPercent(150, "en-GB"), catalog: "v2026 & next", sectors },
+      assessment: { percent: previewPercent(150, "en-GB"), sectors },
     },
     art,
   );
@@ -1027,12 +1027,12 @@ test("sector social preview is a real 1200×630 PNG with bounded scores and esca
       section: "municipalities",
       title: "Berlin",
       photo: logo,
-      assessment: { percent: "50 %", catalog: "Maßnahmenkatalog v1.0", sectors },
+      assessment: { percent: "50 %", sectors },
     },
     art,
   );
   assert.match(background, /linearGradient id="wash"/);
-  assert.match(background, /Maßnahmenkatalog v1.0/);
+  assert.doesNotMatch(background, /Maßnahmenkatalog|undefined/);
   const quarter = sectorPreviewSvg([{ label: "Energy", score: 25 }], () => 30);
   assert.match(quarter, /r="46.4" fill="#F27C00"/);
   const { Resvg } = frontend("@resvg/resvg-js");

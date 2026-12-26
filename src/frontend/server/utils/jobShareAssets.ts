@@ -3,6 +3,13 @@ import { mkdtemp, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
+// Nitro production assets are Uint8Arrays, while development storage returns Buffers.
+export async function shareBrand(name: "Stadt-Land-Klima-Logo" | "Stadt-Land-Klima-Blume" | "Klima-Wahlcheck-Logo") {
+  const bytes = await useStorage("assets:share-brand").getItemRaw<Uint8Array>(name + ".svg");
+  if (!bytes) throw new Error("Missing social artwork");
+  return Buffer.from(bytes);
+}
+
 const files = new Map<string, Promise<string>>();
 export function shareFont(name: "RobotoCondensed-Regular" | "RobotoCondensed-Bold" | "Inter-Regular") {
   const existing = files.get(name);

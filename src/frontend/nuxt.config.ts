@@ -276,11 +276,11 @@ export default defineNuxtConfig({
     rollupConfig: {
       plugins: [
         {
-          // Handles `import foo from '~/...svg?raw'` in the Nitro/SSR bundle.
-          // Regular .svg imports (used as <img src>) now use /public/icons/ paths instead.
+          // Nitro embeds server assets as raw bytes. Wrapping those SVGs in
+          // an ES module would feed JavaScript to the social image renderer.
           name: "svg-raw-loader",
           transform(code: string, id: string) {
-            if (id.includes(".svg")) {
+            if (id.endsWith(".svg?raw")) {
               return { code: `export default ${JSON.stringify(code)}`, map: null };
             }
             return undefined;

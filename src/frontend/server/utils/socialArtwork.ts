@@ -7,7 +7,7 @@ export type Card = {
   section: string;
   caption?: string | undefined;
   photo?: string | undefined;
-  assessment?: { percent: string; catalog: string; sectors: PreviewSector[] };
+  assessment?: { percent: string; sectors: PreviewSector[] };
 };
 export type Artwork = { logo: string; flower: string; wahlcheck: string; font: ResvgRenderOptions };
 
@@ -162,7 +162,6 @@ export function socialSvg(card: Card, art: Artwork) {
     nodes.push(
       `<rect x="56" y="412" width="${box}" height="105" fill="${accent}"/><text x="78" y="492" font-size="82" font-family="Roboto Condensed" font-weight="700" fill="#181818">${xml(percent)}</text>`,
     );
-    label(assessment.catalog, 573, 30);
   } else {
     nodes.push(`<rect x="56" y="540" width="87" height="10" fill="${accent}"/>`);
     label("stadt-land-klima.de", 584, 25);

@@ -36,10 +36,7 @@ const sets = languages.map((language) => {
       throw new Error(`Invalid or duplicate translation: ${language}/${filename}`);
     }
     keys.add(entry.key);
-    if (
-      entry.key.startsWith("seo.") ||
-      ["municipality.hero.catalog", "content_type.measure", "municipalities.view.ranking"].includes(entry.key)
-    )
+    if (entry.key.startsWith("seo.") || ["content_type.measure", "municipalities.view.ranking"].includes(entry.key))
       seo[entry.key] = entry.value;
     if (entry.key.startsWith("jobs.")) jobs[entry.key] = entry.value;
     if (

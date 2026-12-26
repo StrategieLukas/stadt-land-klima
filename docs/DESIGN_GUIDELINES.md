@@ -233,9 +233,10 @@ section icon, flower or Wahlcheck logo. Keep the title separate and measure
 long compounds before wrapping or truncating them.
 
 Municipality shares use the same polar score colors, area scaling and ring
-layout as the page, with the localized total in a lime box. Label the catalogue
-version with the translated “Maßnahmenkatalog” prefix. Use the public municipal
-teaser as a background, fading to white behind text and keeping an opaque
+layout as the page, with the localized total in a lime box. Keep the catalogue
+version in the image URL to select the assessment and omit it from the artwork.
+Use bundled dark-ink sector outlines when CMS icons are missing or unavailable.
+Use the public municipal teaser as a background, fading to white behind text and keeping an opaque
 chart backing. Preserve the white fallback when there is no photo. Use only a
 published complete assessment. Never infer a score for unrated areas.
 The [route inventory](../FEATURES.md#social-preview-types-by-route) records

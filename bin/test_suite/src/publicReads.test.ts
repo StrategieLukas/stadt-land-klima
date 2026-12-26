@@ -1286,6 +1286,78 @@ test("site layout projects website settings and rejects private logos and unsafe
   assert.equal((await route({})).websiteSettings.header_color, "neutral");
 });
 
+test("social previews render Nitro byte arrays as a visible logo and six sector outlines", async () => {
+  const globals = {
+    Buffer,
+    useStorage: (mount: string) => ({
+      getItemRaw: (key: string) => {
+        const dir = mount === "assets:share-brand" ? "assets/images" : "public/icons";
+        return new Uint8Array(readFileSync(new URL(`../../../src/frontend/${dir}/${key}`, import.meta.url)));
+      },
+    }),
+  };
+  const assets = load(
+    "server/utils/jobShareAssets.ts",
+    {
+      sharp: frontend("sharp"),
+      "node:fs/promises": frontend("node:fs/promises"),
+      "node:path": frontend("node:path"),
+      "node:os": frontend("node:os"),
+    },
+    globals,
+  );
+  const { sectorArtwork, sendSocialImage } = load(
+    "server/utils/socialRenderer.ts",
+    {
+      "node:crypto": frontend("node:crypto"),
+      "@resvg/resvg-js": frontend("@resvg/resvg-js"),
+      h3: { ...h3, getHeader: () => undefined },
+      "./jobShareImageCache": frontend("./server/utils/jobShareImageCache.ts"),
+      "./jobShareAssets": {
+        ...assets,
+        shareRaster: async () => undefined,
+        shareFont: (name: string) => frontend.resolve(`./server/assets/fonts/${name}.ttf`),
+      },
+      "./socialArtwork": frontend("./server/utils/socialArtwork.ts"),
+    },
+    globals,
+  );
+  const slugs = ["energy", "transport", "agriculture", "industry", "buildings", "management"];
+  const sectors = await Promise.all(
+    slugs.map(async (slug, index) => ({
+      label: slug,
+      score: 50,
+      icon: await sectorArtwork({ slug, icon_dark: index ? "unavailable" : null }),
+    })),
+  );
+  const png = await sendSocialImage(
+    {},
+    {
+      section: "municipalities",
+      title: "Karlsruhe",
+      assessment: { percent: "50 %", sectors },
+    },
+  );
+  const image = frontend("sharp")(png);
+  async function hasInk(left: number, top: number, width: number, height: number) {
+    const pixels: Buffer = await image.clone().extract({ left, top, width, height }).greyscale().raw().toBuffer();
+    return pixels.filter((value) => value < 100).length > 100;
+  }
+  assert.ok(await hasInk(56, 48, 266, 94), "SLK logo");
+  const { polarRingLayout } = frontend("./utils/polarRing.ts");
+  const slots = polarRingLayout(
+    slugs.map((label) => ({ label, mask: true })),
+    () => 30,
+  );
+  for (const [index, { icon }] of slots.entries()) {
+    const size = Math.floor(icon.size * 1.66875);
+    assert.ok(
+      await hasInk(618 + Math.round(icon.x * 1.66875), 48 + Math.round(icon.y * 1.66875), size, size),
+      slugs[index],
+    );
+  }
+});
+
 test("municipality social image returns 429 before reading or rendering", async () => {
   const { default: handler } = load("server/api/public/municipalities/[slug]/social-image.get.ts", {
     h3,

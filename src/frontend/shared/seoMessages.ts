@@ -4,7 +4,6 @@ export const seoMessages = {
   "de-DE": {
     "content_type.measure": "Maßnahme",
     "municipalities.view.ranking": "Ranking",
-    "municipality.hero.catalog": "Maßnahmenkatalog :version",
     "seo.climate_check.profile_link": "Kommunaler Klimaschutzcheck: Bewertungsmethode und Quellen",
     "seo.data.area_description": "Klimadaten und Maßnahmen-Bewertungen für :name – entdecke Fortschritte und Handlungsmöglichkeiten für den kommunalen Klimaschutz.",
     "seo.data.description": "Entdecke Klimadaten und Maßnahmen-Bewertungen für Kommunen und Regionen in Deutschland.",
@@ -38,7 +37,6 @@ export const seoMessages = {
   "en-GB": {
     "content_type.measure": "Measure",
     "municipalities.view.ranking": "Ranking",
-    "municipality.hero.catalog": "Measures catalogue :version",
     "seo.climate_check.profile_link": "Municipal climate assessment: methodology and sources",
     "seo.data.area_description": "Climate data and assessments of climate measures for :name: explore progress and opportunities for municipal climate action.",
     "seo.data.description": "Explore climate data and assessments of climate measures for municipalities and regions in Germany.",
@@ -72,7 +70,6 @@ export const seoMessages = {
   "it-IT": {
     "content_type.measure": "Misura",
     "municipalities.view.ranking": "Classifica",
-    "municipality.hero.catalog": "Catalogo delle misure :version",
     "seo.climate_check.profile_link": "Valutazione climatica dei comuni: metodo e fonti",
     "seo.data.area_description": "Dati climatici e valutazioni delle misure per :name: scopri progressi e opportunità per la protezione del clima nel comune.",
     "seo.data.description": "Esplora dati climatici e valutazioni delle misure per i comuni e le regioni della Germania.",

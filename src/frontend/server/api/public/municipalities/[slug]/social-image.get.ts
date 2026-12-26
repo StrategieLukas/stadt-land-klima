@@ -41,7 +41,6 @@ export default defineEventHandler(async (event) => {
     caption: labels["seo.preview.assessment"],
     assessment: {
       percent: previewPercent(score.score_total ?? 0, locale),
-      catalog: labels["municipality.hero.catalog"].replace(":version", page.selectedCatalogVersion.name),
       sectors: items,
     },
   });
