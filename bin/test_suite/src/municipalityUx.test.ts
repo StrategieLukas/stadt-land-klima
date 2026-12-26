@@ -41,6 +41,8 @@ import { fileURLToPath } from "node:url";
 import { socialSvg } from "../../../src/frontend/server/utils/socialArtwork.ts";
 import { previewPercent } from "../../../src/frontend/shared/socialPreview.ts";
 import { sectorPreviewSvg } from "../../../src/frontend/server/utils/sectorPreview.ts";
+import type { MapAssessment } from "../../../src/frontend/shared/contracts/map.js";
+import { municipalityMarkers } from "../../../src/frontend/shared/municipalityMap.js";
 import { createMapProgressFormatter } from "../../../src/frontend/shared/leafletMarker.js";
 
 const frontend = createRequire(new URL("../../../src/frontend/package.json", import.meta.url));
@@ -483,6 +485,57 @@ test("rating draft autosave serializes queued changes, keeps the newest text and
   await writer.flush();
   assert.deepEqual(calls, ["", "last", "last"]);
   assert.equal(states.at(-1), "saved");
+});
+
+function locatedScore(slug: string, longitude: number, latitude = 51): MapAssessment {
+  return {
+    published: true,
+    percentage_rated: 100,
+    score_total: 75,
+    municipality: {
+      name: slug,
+      slug,
+      ars: null,
+      municipality_type: "big_city",
+      geolocation: { type: "Point", coordinates: [longitude, latitude] },
+    },
+  };
+}
+
+test("municipality markers span pixel cell boundaries and split at higher zoom without chaining distant points", () => {
+  const scores = [locatedScore("a", 4.7), locatedScore("b", 4.9), locatedScore("c", 9.6), locatedScore("d", 9.6)];
+  function groups(items: MapAssessment[], scale: number) {
+    return municipalityMarkers(items, false, ([lat, lng]) => ({ x: lng * scale, y: lat * scale })).map((group) => ({
+      anchor: group.anchor,
+      towns: group.scores.map((s) => s.municipality.slug),
+    }));
+  }
+  assert.deepEqual(groups(scores, 10), [
+    { anchor: [51, 4.7], towns: ["a", "b"] },
+    { anchor: [51, 9.6], towns: ["c", "d"] },
+  ]);
+  assert.deepEqual(groups([...scores].reverse(), 10), groups(scores, 10));
+  assert.deepEqual(
+    groups(scores, 300).map((group) => group.towns),
+    [["a"], ["b"], ["c", "d"]],
+  );
+});
+
+test("municipality marker counts respect publication, progress and coordinate validity before grouping", () => {
+  const scores = [
+    locatedScore("complete", 10),
+    { ...locatedScore("draft", 10), published: false, score_total: null },
+    { ...locatedScore("partial", 10), percentage_rated: 12.5, score_total: null },
+    { ...locatedScore("empty", 10), percentage_rated: 0 },
+    locatedScore("invalid", 181),
+    locatedScore("missing", Number.NaN),
+  ];
+  const slugs = (includeUnfinished: boolean) =>
+    municipalityMarkers(scores, includeUnfinished, () => ({ x: 0, y: 0 })).flatMap((marker) =>
+      marker.scores.map((s) => s.municipality.slug),
+    );
+  assert.deepEqual(slugs(false), ["complete"]);
+  assert.deepEqual(slugs(true), ["complete", "draft", "partial"]);
 });
 
 test("map progress rounds to one localized decimal without implying completion", () => {

@@ -242,6 +242,21 @@ published complete assessment. Never infer a score for unrated areas.
 The [route inventory](../FEATURES.md#social-preview-types-by-route) records
 the fallbacks and checks. Job download formats retain their own safe areas.
 
+## Municipality map markers
+
+On both the standalone map and the municipality directory, reserve the rating
+colours for individual pins. A round blue count represents the municipalities
+in that group after filtering. Keep the compact legend outside the map so it
+cannot cover markers on phones. Give each marker a 44px target and visible
+keyboard focus in both themes.
+
+Click, Enter and Space zoom to a group without animation. Move keyboard focus
+to a resulting marker. For coincident locations or remaining overlaps at maximum
+zoom, list each municipality and its own action in a scrollable popup. Escape
+returns focus to the marker. Incomplete assessments show only progress and the
+team action. See [the map](../src/frontend/components/TheMap.vue) and
+[the browser regression](../bin/test_suite/src/flows/municipalityMap.ts).
+
 ## Catalogue sectors
 
 Municipality polar charts and their rings display the sectors assigned to published
