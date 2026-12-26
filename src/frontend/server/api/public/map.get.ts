@@ -1,4 +1,4 @@
-import { directoryArs } from "~/shared/municipalityArs";
+import { directoryArs } from "~/server/utils/municipalityDirectory";
 import { cmsRecord } from "~/server/utils/cmsValue";
 import { municipalityType } from "~/shared/municipalityClassification";
 import { MapResponseSchema } from "~/shared/contracts/map";

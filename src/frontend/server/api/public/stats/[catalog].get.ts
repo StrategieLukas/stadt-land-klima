@@ -1,4 +1,4 @@
-import { directoryArs } from "~/shared/municipalityArs";
+import { directoryArs } from "~/server/utils/municipalityDirectory";
 import { cmsRecord } from "~/server/utils/cmsValue";
 import { z } from "zod";
 import { rateLimit } from "../../../utils/rateLimit";

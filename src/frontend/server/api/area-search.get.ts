@@ -1,3 +1,4 @@
+import { resolveMunicipality } from "~/server/utils/municipalityDirectory";
 import { requestFailure } from "../utils/securityLogging";
 import { queryChoice, queryText } from "~/server/utils/publicQuery";
 import { z } from "zod";
@@ -25,6 +26,7 @@ type RestArea = {
   prefix: string;
   name: string;
   ars: string;
+  municipality_ars?: string | null | undefined;
   level: number;
   population: number | null;
   is_reasonable_for_municipal_rating: boolean;
@@ -32,11 +34,13 @@ type RestArea = {
 };
 
 /** Normalise a REST area record to the camelCase shape expected by the composables. */
-function normalise(area: RestArea) {
+async function normalise(area: RestArea) {
+  const identity = await resolveMunicipality(area.ars, area);
   return {
     prefix: area.prefix,
     name: area.name,
     ars: area.ars,
+    municipalityArs: identity.municipality,
     level: area.level,
     population: area.population,
     isReasonableForMunicipalRating: area.is_reasonable_for_municipal_rating,
@@ -60,6 +64,10 @@ async function fetchFromRest(params: Record<string, string>) {
             prefix: z.string(),
             name: z.string(),
             ars: z.string(),
+            municipality_ars: z
+              .string()
+              .regex(/^\d{12}$/)
+              .nullish(),
             level: z.number(),
             population: z.number().nullable(),
             is_reasonable_for_municipal_rating: z.boolean(),
@@ -75,11 +83,12 @@ async function fetchFromRest(params: Record<string, string>) {
               .default([]),
           }),
         )
+        .max(8)
         .default([]),
     }),
     await fetchStadtlandzahl("/api/search/areas/", { params }),
   );
-  return (json.results ?? []).map(normalise);
+  return Promise.all(json.results.map(normalise));
 }
 
 export default defineEventHandler(async (event) => {

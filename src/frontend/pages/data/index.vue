@@ -387,6 +387,7 @@ import {
   municipalityProductRoute,
   overviewEndpoint,
 } from "~/utils/municipalityOverview";
+import { overviewScope } from "~/utils/dataRegions";
 import { singleRouteValue } from "~/shared/routeValues";
 import { requestErrorData, requestErrorStatus } from "~/shared/requestError";
 import { areaToSlug } from "~/composables/useAreaBySlug";
@@ -467,7 +468,7 @@ const announcement = ref<"data.dashboard.snapshot_updated" | "">("");
 const request = computed(() => {
   const collection = selectedCollection.value;
   const requestedMetric = singleRouteValue(route.query.metric);
-  const scope = OverviewScopeSchema.safeParse(singleRouteValue(route.query.scope) ?? "DE");
+  const scope = OverviewScopeSchema.safeParse(overviewScope(route.query.scope, route.query.state));
   return {
     collection: underConstruction.value ? undefined : collection?.municipality_overview ? collection.id : undefined,
     metric:
@@ -705,6 +706,7 @@ function normalizeQuery() {
     product: active.collection,
     metric: active.metric_id,
     scope: active.scope.ars,
+    state: undefined,
     color: colorMode.value,
   };
   if (Object.entries(values).some(([key, value]) => route.query[key] !== value)) {

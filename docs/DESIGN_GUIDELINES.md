@@ -617,6 +617,15 @@ References: [diagram](../src/frontend/components/Organisation/FlowerDiagram.vue)
 
 ## Data explorer and visualization details
 
+- On data area pages below 640px, use short breadcrumbs such as
+  **DE › BW › Karlsruhe**. Omit administrative prefixes and keep full accessible
+  names. Hide the small Germany indicator below 420px and the shortcut icon
+  below 360px. Put the product shortcut
+  on two lines, breaking after “Alle” in German. Keep full labels and a single
+  line for the shortcut on larger screens. Measure the sticky bar when text wraps.
+- Keep the state link and sibling selector independently focusable. The state
+  link opens the map with the full state ARS in `scope`. Preserve old two-digit
+  `state` links and allow users to return to the nationwide map.
 - Show map export controls on touch screens and on keyboard focus. A failed
   feature tile must leave a visible warning with a retry action and disable
   image export. Keep the map usable when a separate data download fails and

@@ -1,4 +1,4 @@
-import { directoryArs, preciseMunicipalityArs } from "../../../../frontend/shared/municipalityArs.ts";
+import { resolveAreaIdentity, type MunicipalityIdentity } from "../../../../frontend/shared/municipalityArs.ts";
 import { extensionLog, errorStatus, failureKind } from "../../shared/securityLogger.ts";
 import type { ApiExtensionContext } from "@directus/types";
 import { z } from "zod";
@@ -21,6 +21,7 @@ const areaSearchSchema = z.object({
       z.object({
         name: z.string().max(255).optional(),
         ars: z.string().max(32).optional(),
+        municipality_ars: z.string().regex(ARS_PATTERN).nullish(),
         level: z.number().int().optional(),
         is_reasonable_for_municipal_rating: z.boolean().optional(),
       }),
@@ -187,15 +188,25 @@ async function requestJson<T extends z.ZodType>(
 }
 
 function uniqueArs(values: unknown[]): string | null {
-  const ars = [...new Set(values.filter(validArs).map(preciseMunicipalityArs))];
+  const ars = [...new Set(values.filter(validArs))];
   return ars.length === 1 ? ars[0]! : null;
+}
+
+function exactLookup(config: ResolverConfig) {
+  return async (ars: string) => {
+    if (!config.apiBaseUrl) return [];
+    const result = await requestJson(`${config.apiBaseUrl}/api/search/areas/?q=${ars}`, config, areaSearchSchema);
+    return result.results.flatMap((row) =>
+      validArs(row.ars) ? [{ ars: row.ars, municipality_ars: row.municipality_ars }] : [],
+    );
+  };
 }
 
 async function resolveArs(
   municipality: Municipality,
   config: ResolverConfig,
   logger: ResolverLogger,
-): Promise<string | null> {
+): Promise<MunicipalityIdentity | null> {
   if (!municipality.name?.trim()) return null;
   const name = normalizeName(municipality.name);
   if (config.apiBaseUrl) {
@@ -210,7 +221,12 @@ async function resolveArs(
           validArs(area.ars),
       );
       const ars = uniqueArs(matches.map((row) => row.ars));
-      if (ars) return ars;
+      if (ars && new Set(matches.map((row) => row.municipality_ars)).size === 1) {
+        return await resolveAreaIdentity(ars, exactLookup(config), {
+          ars,
+          municipality_ars: matches[0]?.municipality_ars,
+        });
+      }
     } catch (error) {
       extensionLog(logger, "warn", "app.municipality-climate-region.resolver.resolveArs.degraded", {
         status: errorStatus(error),
@@ -246,13 +262,14 @@ async function resolveArs(
       headers: { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" },
       body: new URLSearchParams({ data: `[out:json][timeout:6];(${queries});out tags;` }),
     });
-    return uniqueArs(
+    const ars = uniqueArs(
       overpass.elements
         .filter((element) =>
           candidates.some((candidate) => candidate.osm_type === element.type && candidate.osm_id === element.id),
         )
         .map((element) => element.tags?.["de:regionalschluessel"]),
     );
+    return ars ? await resolveAreaIdentity(ars, exactLookup(config)) : null;
   } catch (error) {
     extensionLog(logger, "warn", "app.municipality-climate-region.resolver.resolveArs.degraded", {
       status: errorStatus(error),
@@ -285,13 +302,16 @@ async function resolveMunicipality(
 ): Promise<Outcome> {
   const update: Partial<Pick<Municipality, "ars" | "climate_region_type">> = {};
   let ars = validArs(municipality.ars) ? municipality.ars : null;
+  let identity: MunicipalityIdentity | null = null;
   if (!ars) {
-    ars = await resolveArs(municipality, config, context.logger);
+    identity = await resolveArs(municipality, config, context.logger);
+    ars = identity?.municipality ?? identity?.area ?? null;
     if (ars) update.ars = ars;
   }
   if (ars && !municipality.climate_region_type?.trim()) {
     try {
-      const climateRegion = await resolveClimateRegionType(directoryArs(ars), config);
+      identity ??= await resolveAreaIdentity(ars, exactLookup(config));
+      const climateRegion = await resolveClimateRegionType(identity.area, config);
       if (climateRegion) update.climate_region_type = climateRegion;
     } catch (error) {
       extensionLog(context.logger, "warn", "app.municipality-climate-region.resolver.resolveMunicipality.degraded", {

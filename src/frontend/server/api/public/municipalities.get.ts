@@ -1,4 +1,9 @@
-import { directoryArs } from "~/shared/municipalityArs";
+import {
+  resolveMunicipality,
+  municipalityArs,
+  municipalityKeys,
+  directoryArs,
+} from "~/server/utils/municipalityDirectory";
 import { cmsRecord, cmsRows } from "~/server/utils/cmsValue";
 import { z } from "zod";
 import { PublicMunicipalitySchema } from "~/shared/contracts/search";
@@ -42,7 +47,10 @@ export default defineEventHandler(async (event) => {
 
   const filter: Record<string, unknown> = { status: { _eq: "published" } };
   const search = queryText(query.search, 200);
-  if (search) {
+  if (search && /^\d{12}$/.test(search)) {
+    await resolveMunicipality(search);
+    filter.ars = { _in: municipalityKeys(search) };
+  } else if (search) {
     filter._or = [
       { name: { _icontains: search } },
       { slug: { _icontains: search } },
@@ -101,6 +109,7 @@ export default defineEventHandler(async (event) => {
     return {
       ...pick(m, municipalityFields),
       ars: directoryArs(m.ars),
+      municipalityArs: municipalityArs(m.ars),
       ...(!matchingScores.length ? { image: null, image_credits: null } : {}),
       scores: matchingScores,
       score: matchingScores.find((score) => score.catalog_version.id === selectedCatalog.id) ?? null,

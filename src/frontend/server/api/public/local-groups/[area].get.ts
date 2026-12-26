@@ -1,4 +1,4 @@
-import { directoryArs, municipalityKeys } from "~/shared/municipalityArs";
+import { resolveMunicipality, directoryArs, municipalityKeys } from "~/server/utils/municipalityDirectory";
 import { readItems } from "@directus/sdk";
 import { z } from "zod";
 import {
@@ -31,6 +31,7 @@ export default defineEventHandler(async (event) => {
   if (!selector.success || Object.keys(getQuery(event)).length) {
     throw createError({ statusCode: 400, statusMessage: "Invalid area identifier" });
   }
+  await resolveMunicipality(selector.data);
   const filter = MunicipalityArsSchema.safeParse(selector.data).success
     ? { ars: { _in: municipalityKeys(selector.data) } }
     : { area_slug: { _eq: selector.data } };
