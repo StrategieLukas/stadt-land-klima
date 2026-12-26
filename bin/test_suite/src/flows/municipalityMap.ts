@@ -61,6 +61,27 @@ export async function assertMunicipalityMap(
     await expect(rating).toHaveAttribute("href", `/municipalities/east?v=${version}`);
     const entries = popup.locator(".municipality-popup-item");
     await expect(entries).toHaveCount(3);
+    // Two quick taps on successive groups can also produce a double-click.
+    await samePoint.dispatchEvent("dblclick", { detail: 2 });
+    await expect
+      .poll(
+        async () => {
+          const frame = await map.boundingBox();
+          const controls = await map.locator(".leaflet-control-zoom").boundingBox();
+          const panel = await popup.boundingBox();
+          return (
+            !!frame &&
+            !!controls &&
+            !!panel &&
+            panel.x >= frame.x &&
+            panel.x + panel.width <= frame.x + frame.width &&
+            panel.y >= controls.y + controls.height &&
+            panel.y + panel.height <= frame.y + frame.height
+          );
+        },
+        { message: "Municipality popup must fit the map below the zoom controls" },
+      )
+      .toBe(true);
     await expect(entries.nth(1)).toContainText("13,5%");
     await expect(entries.nth(1).locator("a")).toHaveAttribute("href", "/register_localteam?mode=join&name=other");
     await expect(entries.nth(2).locator("a")).toHaveAttribute(

@@ -266,6 +266,11 @@ function prepareMarker(layer: Marker, group: (typeof markers.value)[number]) {
     focusAfterZoom = undefined;
     element.focus({ preventScroll: true });
   }
+  // Leaflet also synthesizes a map double-click for two rapid taps on
+  // different markers. Keep that second zoom from moving the open popup.
+  layer.on("dblclick", ({ originalEvent }) => {
+    leaflet.value?.DomEvent.stopPropagation(originalEvent);
+  });
   if (group.canZoom) {
     layer.on("click", () => {
       zoomToGroup(group);
@@ -377,7 +382,8 @@ function ratingClass(score: MapAssessment) {
 .municipality-popup-list {
   /* Leave room for the page gutters, Leaflet popup frame and pan padding. */
   max-width: calc(100vw - 128px);
-  max-height: min(36svh, 260px);
+  /* A short landscape map also needs space for controls and the selected pin. */
+  max-height: min(36svh, 260px, max(64px, 75svh - 175px));
   overflow-y: auto;
   overflow-wrap: anywhere;
 }

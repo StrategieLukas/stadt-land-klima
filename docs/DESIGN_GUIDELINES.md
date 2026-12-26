@@ -252,9 +252,11 @@ keyboard focus in both themes.
 
 Click, Enter and Space zoom to a group without animation. Move keyboard focus
 to a resulting marker. For coincident locations or remaining overlaps at maximum
-zoom, list each municipality and its own action in a scrollable popup. Escape
-returns focus to the marker. Incomplete assessments show only progress and the
-team action. See [the map](../src/frontend/components/TheMap.vue) and
+zoom, list each municipality and its own action in a scrollable popup. Keep the
+popup inside the map and below the zoom controls. Two quick taps must not
+trigger an extra map zoom. Escape returns focus to the marker. Incomplete
+assessments show only progress and the team action. See
+[the map](../src/frontend/components/TheMap.vue) and
 [the browser regression](../bin/test_suite/src/flows/municipalityMap.ts).
 
 ## Catalogue sectors
