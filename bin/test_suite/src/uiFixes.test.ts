@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { areaSearchPresentation } from "../../../src/frontend/shared/areaSearchPresentation.js";
 import { municipalityAssessmentHref } from "../../../src/frontend/shared/municipalityLinks.js";
-import { municipalityType } from "../../../src/frontend/shared/municipalityClassification.js";
+import { municipalitySize, municipalityType } from "../../../src/frontend/shared/municipalityClassification.js";
 import { createHeaderScrollTracker } from "../../../src/frontend/utils/headerScroll.js";
 
 test("header reveal accumulates tiny trackpad movement and ignores brief direction reversals", () => {
@@ -40,6 +40,24 @@ test("municipality links preserve catalogues and prefer measure anchors over sec
     "/municipalities/koeln?v=beta#measure-EN_01",
   );
   assert.equal(municipalityAssessmentHref("koeln", "v1.0"), "/municipalities/koeln?v=v1.0");
+});
+
+test("four municipality sizes retain the two ranking groups at every population boundary", () => {
+  for (const [population, size, group] of [
+    [1, "rural_town", "small_city"],
+    [4_999, "rural_town", "small_city"],
+    [5_000, "small_town", "small_city"],
+    [19_999, "small_town", "small_city"],
+    [20_000, "medium_city", "small_city"],
+    [99_999, "medium_city", "small_city"],
+    [100_000, "major_city", "big_city"],
+    [100_001, "major_city", "big_city"],
+  ] as const) {
+    assert.equal(municipalitySize(population), size);
+    assert.equal(municipalityType({ population }), group);
+  }
+  for (const population of [undefined, null, 0, -1, 0.5, NaN, Infinity])
+    assert.equal(municipalitySize(population), null);
 });
 
 test("population determines PDF and website municipality categories, including Cologne and the 100000 boundary", () => {
@@ -120,7 +138,7 @@ test("unified search shows content before slow areas, aborts replaced queries an
   const { useUnifiedSearch } = load(
     "composables/useUnifiedSearch.ts",
     {
-      lodash: { debounce: immediate },
+      "lodash/debounce.js": immediate,
       "~/shared/contracts/search": contracts,
       "~/shared/areaSearchPresentation": { areaSearchPresentation },
       "~/shared/utils": { getStateFromArs: () => null, getScorePercentageColor: () => "" },
@@ -332,7 +350,7 @@ test("area search immediately retires old suggestions and invalidates responses 
   const { useAreaSearch } = load(
     "composables/useAreaSearch.ts",
     {
-      lodash: { debounce: immediate },
+      "lodash/debounce.js": immediate,
       "~/shared/contracts/search": {},
       "~/shared/utils": { getStateFromArs: () => null },
       "~/shared/municipality-score-publishing": {},

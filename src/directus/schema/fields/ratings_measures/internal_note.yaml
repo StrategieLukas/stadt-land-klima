@@ -9,7 +9,7 @@ meta:
       options:
         clear: false
         font: sans-serif
-        trim: false
+        trim: true
       rule:
         _and:
           - applicable:
@@ -18,7 +18,7 @@ meta:
   display_options: null
   field: internal_note
   group: null
-  hidden: false
+  hidden: true
   interface: input-multiline
   note: null
   options:
@@ -28,7 +28,7 @@ meta:
   readonly: false
   required: false
   searchable: true
-  sort: 18
+  sort: 19
   special: null
   translations:
     - language: de-DE

@@ -37,6 +37,15 @@
       </div>
     </div>
 
+    <DataProductUnavailable
+      v-else-if="hasNoProductData(collectionSlug, collectionSummary)"
+      class="mt-4"
+      :collection="collection"
+      :collection-id="collectionSlug"
+      :ars="area?.ars ?? ''"
+      :area-name="exportAreaName"
+    />
+
     <!-- ── Error ─────────────────────────────────────────────────────────── -->
     <div v-else-if="renderError" class="py-16 text-center text-sm text-gray-400">
       Dieser Datensatz konnte nicht geladen werden.
@@ -94,6 +103,7 @@
 </template>
 
 <script setup lang="ts">
+import { hasNoProductData } from "~/utils/dataProducts";
 import { singleRouteValue } from "~/shared/routeValues";
 import { formatDataAttribution, resolveDataAttribution } from "~/utils/dataAttribution";
 import { ref, computed, onMounted, onBeforeUnmount } from "vue";
@@ -169,9 +179,11 @@ const pageLoading = computed(() => productData.status.value === "pending");
 let stepObserver: IntersectionObserver | null = null;
 
 const initialData = productData.data.value;
-if (initialData?.render) seedRender(initialData.render);
-else if (collection.value) await load(collectionSlug.value, collection.value);
-else renderError.value = true;
+if (!hasNoProductData(collectionSlug.value, initialData?.summary)) {
+  if (initialData?.render) seedRender(initialData.render);
+  else if (collection.value) await load(collectionSlug.value, collection.value);
+  else renderError.value = true;
+}
 stopDataRouteFeedback();
 onMounted(initStepObserver);
 

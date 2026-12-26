@@ -1,3 +1,4 @@
+import { directoryArs, preciseMunicipalityArs } from "../../../../frontend/shared/municipalityArs.ts";
 import { extensionLog, errorStatus, failureKind } from "../../shared/securityLogger.ts";
 import type { ApiExtensionContext } from "@directus/types";
 import { z } from "zod";
@@ -20,6 +21,7 @@ const areaSearchSchema = z.object({
       z.object({
         name: z.string().max(255).optional(),
         ars: z.string().max(32).optional(),
+        level: z.number().int().optional(),
         is_reasonable_for_municipal_rating: z.boolean().optional(),
       }),
     )
@@ -185,7 +187,7 @@ async function requestJson<T extends z.ZodType>(
 }
 
 function uniqueArs(values: unknown[]): string | null {
-  const ars = [...new Set(values.filter(validArs))];
+  const ars = [...new Set(values.filter(validArs).map(preciseMunicipalityArs))];
   return ars.length === 1 ? ars[0]! : null;
 }
 
@@ -200,14 +202,14 @@ async function resolveArs(
     try {
       const params = new URLSearchParams({ q: municipality.name, is_reasonable_for_municipal_rating: "true" });
       const response = await requestJson(`${config.apiBaseUrl}/api/search/areas/?${params}`, config, areaSearchSchema);
-      const ars = uniqueArs(
-        response.results
-          .filter(
-            (area) =>
-              area.is_reasonable_for_municipal_rating === true && area.name && normalizeName(area.name) === name,
-          )
-          .map((area) => area.ars),
+      const matches = response.results.filter(
+        (area) =>
+          area.is_reasonable_for_municipal_rating === true &&
+          area.name &&
+          normalizeName(area.name) === name &&
+          validArs(area.ars),
       );
+      const ars = uniqueArs(matches.map((row) => row.ars));
       if (ars) return ars;
     } catch (error) {
       extensionLog(logger, "warn", "app.municipality-climate-region.resolver.resolveArs.degraded", {
@@ -289,7 +291,7 @@ async function resolveMunicipality(
   }
   if (ars && !municipality.climate_region_type?.trim()) {
     try {
-      const climateRegion = await resolveClimateRegionType(ars, config);
+      const climateRegion = await resolveClimateRegionType(directoryArs(ars), config);
       if (climateRegion) update.climate_region_type = climateRegion;
     } catch (error) {
       extensionLog(context.logger, "warn", "app.municipality-climate-region.resolver.resolveMunicipality.degraded", {

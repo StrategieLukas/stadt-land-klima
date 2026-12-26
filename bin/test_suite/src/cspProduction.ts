@@ -1,4 +1,5 @@
 /** Explicit production-only nonce and browser compatibility gate. */
+import { visitPage } from "./lib/browserPacing.js";
 import assert from "node:assert/strict";
 import { launchBrowser, newContext, waitForHydration } from "./lib/browser.js";
 const origin = process.argv[2];
@@ -29,7 +30,7 @@ try {
       );
     });
     page.on("pageerror", (error) => failures.push(error.message));
-    const response = await page.goto(origin + path, { waitUntil: "domcontentloaded" });
+    const response = await visitPage(page, origin + path, { waitUntil: "domcontentloaded" });
     assert.equal(response?.status(), 200, path);
     const policy = response?.headers()["content-security-policy"] || "";
     const nonce = /'nonce-([^']+)'/.exec(policy)?.[1];
@@ -65,7 +66,7 @@ try {
           body: (await response.text()).replace("</body>", "<script>window.__unnoncedExecuted = true</script></body>"),
         });
       });
-      await page.goto(origin + "/?slk_csp_probe=1", { waitUntil: "domcontentloaded" });
+      await visitPage(page, origin + "/?slk_csp_probe=1", { waitUntil: "domcontentloaded" });
       await waitForHydration(page);
       assert.equal(
         await page.evaluate(() => (window as Window & { __unnoncedExecuted?: boolean }).__unnoncedExecuted),

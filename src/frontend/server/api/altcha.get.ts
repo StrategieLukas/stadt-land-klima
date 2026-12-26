@@ -14,7 +14,7 @@ export default defineEventHandler(async (event) => {
   const { hmacKey } = abuseProtection();
 
   const query = getQuery(event);
-  const purpose = queryChoice(query.purpose, ["contact", "register", "form", "article"]);
+  const purpose = queryChoice(query.purpose, ["contact", "register", "form", "article", "newsletter"]);
 
   const expiresAt = Date.now() + CHALLENGE_TTL_MS;
   // ALTCHA's salt is hashed into the challenge and therefore covered by its HMAC.

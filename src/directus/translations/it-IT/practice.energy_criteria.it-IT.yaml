@@ -1,0 +1,3 @@
+language: it-IT
+key: practice.energy_criteria
+value: "<ul><li>Rosso – Non sono disponibili servizi di consulenza.</li><li>Arancione – Il comune pubblica sul suo sito link a servizi di consulenza sulla neutralità climatica.</li><li>Verde chiaro – Il comune promuove e sovvenziona servizi di consulenza sulla neutralità climatica.</li><li>Verde scuro – Il comune organizza consulenze in municipio o in altre sedi facilmente accessibili. Possono offrirle anche soggetti esterni, come le camere di commercio o dell’artigianato, l’agenzia per le reti o l’ufficio comunale per lo sviluppo economico.</li></ul>"

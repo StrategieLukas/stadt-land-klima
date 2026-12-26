@@ -5,12 +5,12 @@ import { parseCms } from "~/server/utils/parseCms";
 import { queryText } from "~/server/utils/publicQuery";
 import { readItems } from "@directus/sdk";
 import { defineEventHandler, getQuery, setResponseHeader } from "h3";
-import { readMunicipalityCatalogs } from "../../utils/municipalityPageData";
+import { readPublicCatalogs } from "../../utils/municipalityPageData";
 import { createDirectusServerClient } from "../../utils/directusServerClient";
 
 export default defineEventHandler(async (event) => {
   setResponseHeader(event, "Cache-Control", "public, max-age=60");
-  const client = createDirectusServerClient();
+  const client = createDirectusServerClient(event);
   const query = getQuery(event);
   const name = queryText(query.name, 200);
 
@@ -33,7 +33,7 @@ export default defineEventHandler(async (event) => {
     results,
   )[0];
   if (!municipality) return { municipality: null };
-  const catalogs = await readMunicipalityCatalogs(client);
+  const catalogs = await readPublicCatalogs(event);
   const visibleCatalogs = new Set(catalogs.map((catalog) => catalog.id));
   return {
     municipality: {

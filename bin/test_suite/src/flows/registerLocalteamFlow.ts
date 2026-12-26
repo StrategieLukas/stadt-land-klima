@@ -1,3 +1,5 @@
+import { checkAgreementOnboarding } from "./agreementFlow.js";
+import { visitPage } from "../lib/browserPacing.js";
 import { rejects } from "node:assert/strict";
 import { solveMathChallenge } from "../lib/captcha.js";
 import type { Browser, Page } from "playwright";
@@ -155,7 +157,7 @@ async function openRegisterPage(
   if (name) url.searchParams.set("name", name);
   if (slug) url.searchParams.set("slug", slug);
 
-  await page.goto(url.toString(), { waitUntil: "domcontentloaded" });
+  await visitPage(page, url.toString(), { waitUntil: "domcontentloaded" });
   await page.waitForLoadState("networkidle").catch(() => undefined);
   if (ars) {
     await page.getByRole("button", { name: /^(Lokalteam gründen|Lokalteam beitreten)$/ }).waitFor();
@@ -332,6 +334,61 @@ async function createExistingLocalteamFixture(
   return { localteam, municipality };
 }
 
+async function withCurrentRatings(
+  fixture: TestFixture,
+  teamId: string,
+  score: MunicipalityScore,
+  check: (ratings: { id: string }[]) => Promise<void>,
+) {
+  const catalogueId = relationId(score.catalog_version);
+  assert(catalogueId, "A current backend catalogue is required for the partial rating fixture");
+  const publishedMeasures = await fixture.admin.readItems<{ id: string }>("measures", {
+    filter: { catalog_version: { _eq: catalogueId }, status: { _eq: "published" } },
+    fields: ["id"],
+    limit: 2,
+  });
+  const testMeasures: string[] = [];
+  try {
+    // Fresh development databases can ship with fewer than two published measures.
+    // Use disposable measures so losing one rating produces real partial completion.
+    for (let index = publishedMeasures.length; index < 2; index++) {
+      const measure = await fixture.admin.createItem<{ id: string }>("measures", {
+        name: `Registration measure ${index} ${fixture.config.runId}`,
+        measure_id: `REG-${fixture.config.runId}-${index}`,
+        slug: `registration-${fixture.config.runId}-${index}`,
+        catalog_version: catalogueId,
+        status: "published",
+        sector: "energy",
+        weight: 1,
+        choices_rating: "0",
+        must_be_rated_again: false,
+        description_about: "Registration progress fixture",
+        description_evaluation_criteria: "Registration progress criteria",
+        description_verification: "Registration progress verification",
+      });
+      testMeasures.push(measure.id);
+    }
+    const ratings = await waitFor(
+      "ratings initialized for the current catalogue",
+      async () => {
+        const rows = await fixture.admin.readItems<{ id: string }>("ratings_measures", {
+          filter: {
+            localteam_id: { _eq: teamId },
+            measure_id: { catalog_version: { _eq: catalogueId }, status: { _eq: "published" } },
+          },
+          fields: ["id"],
+          limit: -1,
+        });
+        return rows.length > 1 ? rows : false;
+      },
+      { timeoutMs: 45_000 },
+    );
+    await check(ratings);
+  } finally {
+    for (const id of testMeasures) await fixture.admin.deleteItem("measures", id);
+  }
+}
+
 export async function runRegisterLocalteamFlow(
   runner: TestRunner,
   fixture: TestFixture,
@@ -349,6 +406,7 @@ export async function runRegisterLocalteamFlow(
   const staleSlugMunicipalityName = `Automated Register No Team ${fixture.config.runId}`;
   const newUserEmail = `automated-register-new-${fixture.config.runId}@stadt-land-klima.de`;
   const newLocalteamName = `Stadt.Land.Klima! ${newMunicipalityName}`;
+  let founderActivation: string | undefined;
   let newUserId: string | null = null;
   let newLocalteamId: string | null = null;
 
@@ -450,14 +508,19 @@ export async function runRegisterLocalteamFlow(
         );
         assert(result.steps?.welcome === true, "Registration must complete the authenticated welcome email");
         const welcome = await capturedMail(
+          fixture.config.env,
           `Willkommen bei Stadt.Land.Klima! – Dein Lokalteam für ${newMunicipalityName} ist eingerichtet`,
-          newUserEmail,
         );
         assertIncludes(welcome.HTML, "token=", "Welcome email must retain the password activation link");
+        founderActivation = welcome.HTML.match(/href=["']([^"']+\/admin\/reset-password\?[^"']+)["']/)?.[1]?.replaceAll(
+          "&amp;",
+          "&",
+        );
+        assert(founderActivation, "Password setup link required");
         assertIncludes(welcome.HTML, "Automated", "Welcome email must retain the recipient name");
         const notification = await capturedMail(
+          fixture.config.env,
           `Neues Lokalteam registriert: ${newMunicipalityName}`,
-          "info@stadt-land-klima.de",
         );
         assertIncludes(notification.HTML, newUserEmail, "Administrator email must identify the registering user");
       }
@@ -484,12 +547,12 @@ export async function runRegisterLocalteamFlow(
     newUserId = user.id;
     assertEqual(user.status, "active", "Register localteam must create an active Directus user");
     assertEqual(user.verified, false, "Register localteam user must start unverified");
-    assertEqual(roleName(user), "LokalteamAdmin", "Register localteam user must be a LokalteamAdmin");
+    assertEqual(roleName(user), "LokalteamMitglied", "Register localteam user must be a LokalteamMitglied");
     assert(user.role, "Register localteam user must have a role assigned");
     assertEqual(
       roleId(user),
-      fixture.roles.get("LokalteamAdmin")?.id ?? null,
-      "Register localteam user must receive the current LokalteamAdmin role id",
+      fixture.roles.get("LokalteamMitglied")?.id ?? null,
+      "Register localteam user must receive the current LokalteamMitglied role id",
     );
     assertEqual(user.first_name, "Automated", "Register localteam user must keep the first name");
     assertEqual(user.last_name, "Register", "Register localteam user must keep the last name");
@@ -533,6 +596,11 @@ export async function runRegisterLocalteamFlow(
       async () => (await readCurrentBackendScore(fixture.admin, municipality.id)) ?? false,
       { timeoutMs: 30_000 },
     );
+  });
+
+  await runner.step("Register localteam: first login requires terms and privacy before Studio", async () => {
+    assert(newUserId, "Founder ID required");
+    await checkAgreementOnboarding(browser, fixture, newUserId, newUserEmail, founderActivation);
   });
 
   await runner.step("Register localteam: Directus preview uses the configured frontend URL", async () => {
@@ -622,10 +690,7 @@ export async function runRegisterLocalteamFlow(
         existingArs,
         "not-started",
       );
-      await fixture.admin.createItem("junction_directus_users_localteams", {
-        directus_users_id: fixture.localteamMember.id,
-        localteam_id: localteam.id,
-      });
+      const notificationMember = await fixture.createMemberForTeam(localteam.id, "notification");
 
       for (const notifyMembers of [true, false]) {
         const joiningEmail = `automated-register-join-${notifyMembers}-${fixture.config.runId}@stadt-land-klima.de`;
@@ -709,18 +774,23 @@ export async function runRegisterLocalteamFlow(
         assertEqual(records[0]?.localteam_id, localteam.id, "The editor belongs to the existing team");
         assert(!("email" in records[0]!), "Editor must not store duplicate email data");
         if (process.env.TEST_MAILPIT_URL) {
-          const invitation = await capturedMail("Willkommen bei Stadt.Land.Klima!", joiningEmail);
+          const invitation = await capturedMail(fixture.config.env, "Willkommen bei Stadt.Land.Klima!");
           assertIncludes(invitation.HTML, "/admin/accept-invite", "Join uses the Directus acceptance link");
+          const link = invitation.HTML.match(/href=["']([^"']+\/admin\/accept-invite\?[^"']+)["']/)?.[1];
+          assert(link, "Invitation link required");
+          if (notifyMembers)
+            await checkAgreementOnboarding(browser, fixture, user.id, joiningEmail, link.replaceAll("&amp;", "&"));
           const notification = await capturedMail(
+            fixture.config.env,
             `Neuer Lokalteam-Beitritt: ${existingMunicipalityName}`,
-            "info@stadt-land-klima.de",
             joiningEmail,
           );
           assertIncludes(notification.HTML, joiningEmail, "The central inbox gets a notice for each signup");
           if (notifyMembers) {
             const memberMail = await capturedMail(
+              fixture.config.env,
               `Verstärkung für dein Lokalteam ${existingMunicipalityName}`,
-              fixture.localteamMember.email,
+              joiningEmail,
             );
             assertIncludes(memberMail.HTML, firstName, "Notification tells the team the new member’s first name");
             assertIncludes(memberMail.HTML, joiningEmail, "Notification gives the team the new member’s email");
@@ -798,7 +868,7 @@ export async function runRegisterLocalteamFlow(
   });
 
   await runner.step("Register localteam: started current rating is shown as in progress", async () => {
-    const { municipality } = await createExistingLocalteamFixture(
+    const { localteam, municipality } = await createExistingLocalteamFixture(
       fixture,
       inProgressMunicipalityName,
       inProgressArs,
@@ -809,25 +879,44 @@ export async function runRegisterLocalteamFlow(
       async () => readCurrentBackendScore(fixture.admin, municipality.id) ?? false,
       { timeoutMs: 30_000 },
     );
-    await fixture.admin.updateItem<MunicipalityScore>("municipality_scores", score.id, {
-      percentage_rated: 25,
-    });
+    // The initializer can overwrite a synthetic percentage after the score is created.
+    // Assess one measure and wait for the real unpublished progress instead.
+    await withCurrentRatings(fixture, localteam.id, score, async (ratings) => {
+      await fixture.admin.updateItem("ratings_measures", ratings[0]!.id, {
+        applicable: true,
+        rating: "1",
+        status: "published",
+      });
+      await waitFor("unpublished score reflects the first assessment", async () => {
+        const row = await fixture.admin.readItem<MunicipalityScore>("municipality_scores", score.id);
+        return !row.published && Number(row.percentage_rated) > 0 && Number(row.percentage_rated) < 100;
+      });
 
-    const context = await newContext(browser);
-    const page = await context.newPage();
-    try {
-      await mockStadtlandzahlArea(page, inProgressArs, inProgressMunicipalityName);
-      const text = await openRegisterPage(page, fixture.config.frontendUrl, inProgressArs, inProgressMunicipalityName);
-      assertIncludes(
-        text,
-        "Lokalteam aktiv - Bewertung läuft",
-        "A started unpublished current rating must be in progress",
-      );
-      assertNotIncludes(text, "Bewertung abgeschlossen", "An unpublished current rating must not be complete");
-      assertNotIncludes(text, "Bewertung noch nicht begonnen", "A started rating must not show the not-started state");
-    } finally {
-      await context.close();
-    }
+      const context = await newContext(browser);
+      const page = await context.newPage();
+      try {
+        await mockStadtlandzahlArea(page, inProgressArs, inProgressMunicipalityName);
+        const text = await openRegisterPage(
+          page,
+          fixture.config.frontendUrl,
+          inProgressArs,
+          inProgressMunicipalityName,
+        );
+        assertIncludes(
+          text,
+          "Lokalteam aktiv - Bewertung läuft",
+          "A started unpublished current rating must be in progress",
+        );
+        assertNotIncludes(text, "Bewertung abgeschlossen", "An unpublished current rating must not be complete");
+        assertNotIncludes(
+          text,
+          "Bewertung noch nicht begonnen",
+          "A started rating must not show the not-started state",
+        );
+      } finally {
+        await context.close();
+      }
+    });
   });
 
   await runner.step(
@@ -844,73 +933,24 @@ export async function runRegisterLocalteamFlow(
         async () => readCurrentBackendScore(fixture.admin, municipality.id) ?? false,
         { timeoutMs: 30_000 },
       );
-      const catalogueId = relationId(score.catalog_version);
-      assert(catalogueId, "A current backend catalogue is required for the partial rating fixture");
-      const publishedMeasures = await fixture.admin.readItems<{ id: string }>("measures", {
-        filter: { catalog_version: { _eq: catalogueId }, status: { _eq: "published" } },
-        fields: ["id"],
-        limit: 2,
-      });
-      const testMeasures: string[] = [];
-      try {
-        // Fresh development databases can ship with fewer than two published measures.
-        // Use disposable measures so losing one rating produces real partial completion.
-        for (let index = publishedMeasures.length; index < 2; index++) {
-          const measure = await fixture.admin.createItem<{ id: string }>("measures", {
-            name: `Registration measure ${index} ${fixture.config.runId}`,
-            measure_id: `REG-${fixture.config.runId}-${index}`,
-            slug: `registration-${fixture.config.runId}-${index}`,
-            catalog_version: catalogueId,
-            status: "published",
-            sector: "energy",
-            weight: 1,
-            choices_rating: "0",
-            must_be_rated_again: false,
-            description_about: "Registration progress fixture",
-            description_evaluation_criteria: "Registration progress criteria",
-            description_verification: "Registration progress verification",
-          });
-          testMeasures.push(measure.id);
-        }
-        await fixture.admin.createItem("junction_directus_users_localteams", {
-          directus_users_id: fixture.localteamMember.id,
-          localteam_id: localteam.id,
+      await withCurrentRatings(fixture, localteam.id, score, async (ratings) => {
+        const progressMember = await fixture.createMemberForTeam(localteam.id, "progress");
+        const actor = await fixture.admin.request<{ verified: boolean }>("GET", `/users/${progressMember.id}`, {
+          query: { fields: "verified" },
         });
-        const ratings = await waitFor(
-          "ratings initialized for the incomplete published fixture",
-          async () => {
-            const rows = await fixture.admin.readItems<{ id: string }>("ratings_measures", {
-              filter: {
-                localteam_id: { _eq: localteam.id },
-                measure_id: { catalog_version: { _eq: catalogueId }, status: { _eq: "published" } },
-              },
-              fields: ["id"],
-              limit: -1,
-            });
-            return rows.length > 1 ? rows : false;
-          },
-          { timeoutMs: 45_000 },
-        );
-        const actor = await fixture.admin.request<{ verified: boolean }>(
-          "GET",
-          `/users/${fixture.localteamMember.id}`,
-          {
-            query: { fields: "verified" },
-          },
-        );
-        await fixture.admin.updateUser(fixture.localteamMember.id, { verified: true });
+        await fixture.admin.updateUser(progressMember.id, { verified: true });
         try {
           await fixture.admin.request("PATCH", "/items/ratings_measures", {
             body: { keys: ratings.map((row) => row.id), data: { applicable: true, rating: "1", status: "published" } },
           });
           // Publish through the real verified-actor/full-assessment gate, then
           // model subsequent assessment loss without bypassing that boundary.
-          await fixture.localteamMember.client.updateItem<MunicipalityScore>("municipality_scores", score.id, {
+          await progressMember.client.updateItem<MunicipalityScore>("municipality_scores", score.id, {
             published: true,
           });
           await fixture.admin.updateItem("ratings_measures", ratings[0]!.id, { rating: null });
         } finally {
-          await fixture.admin.updateUser(fixture.localteamMember.id, { verified: actor.verified });
+          await fixture.admin.updateUser(progressMember.id, { verified: actor.verified });
         }
         await waitFor("published score retains partial progress after an assessment is cleared", async () => {
           const row = await fixture.admin.readItem<MunicipalityScore>("municipality_scores", score.id);
@@ -945,9 +985,7 @@ export async function runRegisterLocalteamFlow(
         } finally {
           await context.close();
         }
-      } finally {
-        for (const id of testMeasures) await fixture.admin.deleteItem("measures", id);
-      }
+      });
     },
   );
 
@@ -968,7 +1006,7 @@ export async function runRegisterLocalteamFlow(
       url.searchParams.set("ars", existingArs);
       url.searchParams.set("name", existingMunicipalityName);
       url.searchParams.set("mode", "join");
-      await page.goto(url.href, { waitUntil: "domcontentloaded" });
+      await visitPage(page, url.href, { waitUntil: "domcontentloaded" });
       await page.getByRole("alert").filter({ hasText: "Der Lokalteam-Status konnte nicht geprüft werden" }).waitFor();
       assertEqual(
         await page.getByRole("button", { name: "Lokalteam gründen" }).count(),

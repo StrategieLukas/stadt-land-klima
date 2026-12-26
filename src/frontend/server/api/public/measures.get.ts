@@ -12,7 +12,10 @@ import { createError, defineEventHandler, getQuery, setResponseHeader, type H3Ev
 import { createDirectusServerClient } from "../../utils/directusServerClient";
 import { readPublicCatalogs, catalogForRequest, publicMeasureFields } from "../../utils/municipalityPageData";
 
-const measureFields = publicMeasureFields;
+const measureFields = [...publicMeasureFields, "choices_rating"];
+const CatalogueEntry = MeasureSchema.extend({
+  choices_rating: z.enum(["0", "1", "2", "3", "4", "5", "6", "7"]).nullish(),
+});
 
 async function readMeasures(event: H3Event, query: Record<string, unknown>) {
   const client = createDirectusServerClient(event);
@@ -48,7 +51,7 @@ async function readMeasures(event: H3Event, query: Record<string, unknown>) {
 
   if (measures.length > 500) throw createError({ statusCode: 502, statusMessage: "Measure limit exceeded" });
   return {
-    measures: parseCms(z.array(MeasureSchema), measures.map(projectMeasureSector), event, "measures"),
+    measures: parseCms(z.array(CatalogueEntry), measures.map(projectMeasureSector), event, "measures"),
     catalogVersion: selectedCatalog,
   };
 }

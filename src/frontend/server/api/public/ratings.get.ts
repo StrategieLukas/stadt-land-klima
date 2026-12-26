@@ -6,7 +6,7 @@ import { queryText } from "~/server/utils/publicQuery";
 import { readItems } from "@directus/sdk";
 import { defineEventHandler, getQuery, setResponseHeader } from "h3";
 import { createDirectusServerClient } from "../../utils/directusServerClient";
-import { readMunicipalityCatalogs, catalogForRequest } from "../../utils/municipalityPageData";
+import { readPublicCatalogs, catalogForRequest } from "../../utils/municipalityPageData";
 const MeasureReferenceSchema = z.object({ id: z.string(), name: z.string().nullable(), sector: z.string().nullable() });
 const PublicRatingSchema = z.object({
   measure_id: MeasureReferenceSchema.nullable(),
@@ -18,13 +18,13 @@ const ratingFields = ["measure_id", "rating", "applicable"];
 
 export default defineEventHandler(async (event) => {
   setResponseHeader(event, "Cache-Control", "public, max-age=60");
-  const client = createDirectusServerClient();
+  const client = createDirectusServerClient(event);
   const query = getQuery(event);
 
   const municipalitySlug = queryText(query.municipalitySlug);
   const requestedTeam = queryText(query.localteamId, 100);
   const measureId = queryText(query.measureId, 100);
-  const catalogs = await readMunicipalityCatalogs(client);
+  const catalogs = await readPublicCatalogs(event);
   const selectedCatalog = catalogForRequest(catalogs, query.v, false);
 
   // Require a published municipality/localteam to look up ratings
@@ -61,6 +61,7 @@ export default defineEventHandler(async (event) => {
           municipality: { localteam_id: { _eq: localteamId }, status: { _eq: "published" } },
           catalog_version: { _eq: selectedCatalog.id },
           published: { _eq: true },
+          percentage_rated: { _gte: 100 },
         },
         fields: ["id"],
         limit: 1,
@@ -74,6 +75,7 @@ export default defineEventHandler(async (event) => {
     measure_id: { catalog_version: { _eq: selectedCatalog.id }, status: { _eq: "published" } },
     status: { _eq: "published" },
     approved: { _eq: true },
+    measure_published: { _eq: true },
   };
 
   if (measureId) {

@@ -1,3 +1,4 @@
+import { fetchMapTile } from "../utils/mapTileCache";
 import { rateLimit } from "../utils/rateLimit";
 const RASTER_TILE = /^\/(light_all|dark_all)\/(\d{1,2})\/(\d{1,10})\/(\d{1,10})(@2x)?\.png$/;
 const SPRITE = /^\/gl\/(?:positron-gl-style|dark-matter-gl-style|voyager-gl-style)\/sprite(?:@2x)?\.(?:png|json)$/;
@@ -51,9 +52,9 @@ export default defineEventHandler(async (event) => {
 
   let upstream: Response;
   try {
-    upstream = await fetch(`https://${asset.host}${path}?key=${encodeURIComponent(apiKey)}`, {
-      redirect: "manual",
-    });
+    const target = new URL(`https://${asset.host}${path}?key=${encodeURIComponent(apiKey)}`);
+    const init = { redirect: "manual", signal: AbortSignal.timeout(10_000) } satisfies RequestInit;
+    upstream = RASTER_TILE.test(path) ? await fetchMapTile(target, init) : await fetch(target, init);
   } catch {
     throw createError({ statusCode: 502, statusMessage: "Basemap upstream unavailable" });
   }
@@ -64,7 +65,8 @@ export default defineEventHandler(async (event) => {
     status: 200,
     headers: {
       "Content-Type": asset.contentType,
-      "Cache-Control": "public, max-age=86400, s-maxage=86400",
+      "Cache-Control": upstream.headers.get("cache-control") ?? "no-store",
+      Age: upstream.headers.get("age") ?? "0",
     },
   });
 });

@@ -15,7 +15,7 @@ import {
   renderJobShareImage,
   wrapJobShareText,
 } from "../../../src/frontend/server/utils/jobShareImage.js";
-import { createJobImageCache } from "../../../src/frontend/server/utils/jobShareImageCache.js";
+import { createShareImageCache } from "../../../src/frontend/server/utils/jobShareImageCache.js";
 import { JobTypeSchema, type PublicJobDetail } from "../../../src/frontend/shared/contracts/jobs.js";
 
 const font = fileURLToPath(
@@ -156,7 +156,7 @@ test("job images export exact PNG dimensions and escape authored SVG-like text",
 });
 
 test("job image cache coalesces identical work, rejects excess concurrent work and does not cache failures", async () => {
-  const cached = createJobImageCache();
+  const cached = createShareImageCache();
   let calls = 0;
   let finish!: (png: Buffer) => void;
   const render = () => {

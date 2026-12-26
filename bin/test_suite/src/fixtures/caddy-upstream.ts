@@ -1,6 +1,14 @@
 /** Disposable Caddy integration upstream. Never included in application images. */
 import { createServer } from "node:http";
 const frontend = createServer((request, response) => {
+  if (request.url?.startsWith("/_nuxt/fixture.") || request.url === "/api/fixture.js") {
+    response.setHeader("Content-Type", request.url.endsWith(".css") ? "text/css" : "text/javascript");
+    response.setHeader(
+      "Cache-Control",
+      request.url.startsWith("/_nuxt/") ? "public, max-age=31536000, immutable" : "no-store",
+    );
+    return response.end("/* public bundle */".repeat(256));
+  }
   if (request.url === "/_test/cms-up") {
     cms.listen(9001, "0.0.0.0", () => response.end("started"));
     return;
@@ -19,7 +27,7 @@ const frontend = createServer((request, response) => {
     maintenance.listen(9090, "0.0.0.0", () => response.end("started"));
     return;
   }
-  if (request.url === "/api/disconnected") {
+  if (request.url === "/api/disconnected" || request.url?.startsWith("/_nuxt/disconnected")) {
     request.socket.destroy();
     return;
   }
@@ -35,7 +43,8 @@ const frontend = createServer((request, response) => {
   }
   response.setHeader("X-Powered-By", "synthetic-upstream");
   response.setHeader("Content-Security-Policy", "script-src 'nonce-syntheticNonce'; object-src 'none'");
-  if (request.url?.includes("unavailable")) response.statusCode = 503;
+  if (request.url?.includes("unavailable") || request.url === "/logo.svg" || request.url === "/sitemap.xml")
+    response.statusCode = 503;
   response.end("frontend");
 });
 const cms = createServer((request, response) => {
@@ -62,7 +71,7 @@ const cms = createServer((request, response) => {
   });
 });
 const maintenance = createServer((request, response) => {
-  response.setHeader("Content-Type", "application/json");
+  response.setHeader("Content-Type", request.url === "/logo.svg" ? "image/svg+xml" : "text/html; charset=utf-8");
   response.end(
     JSON.stringify({
       maintenance: true,

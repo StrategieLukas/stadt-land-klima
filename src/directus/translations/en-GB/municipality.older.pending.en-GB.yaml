@@ -1,0 +1,3 @@
+language: en-GB
+key: municipality.older.pending
+value: "This municipality’s assessment has not yet been updated for the current ranking. Its score and rank refer to the older catalogue of measures."

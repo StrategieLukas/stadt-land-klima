@@ -1,0 +1,3 @@
+language: en-GB
+key: measure_rating.dialogue.invalid_number
+value: "Invalid input. The draft keeps the last valid value."

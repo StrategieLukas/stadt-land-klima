@@ -110,7 +110,13 @@ export const ContentHitSchema = z.object({
   meta: z.string().nullable().optional(),
 });
 export type ContentHit = z.infer<typeof ContentHitSchema>;
-export const MunicipalitiesResponseSchema = z.object({ municipalities: z.array(PublicMunicipalitySchema) });
+export const MunicipalitiesResponseSchema = z.object({
+  municipalities: z.array(PublicMunicipalitySchema),
+  teamAreas: z
+    .array(z.string().regex(/^\d{12}$/))
+    .max(200)
+    .default([]),
+});
 export const ContentResponseSchema = z.object({ hits: z.array(ContentHitSchema) });
 export const AreaListSchema = z.array(AreaSchema);
 export interface CatalogStatus {
@@ -123,7 +129,11 @@ export interface CatalogStatus {
   scores?: PublicScore[];
 }
 export type SearchArea = Area & { hasLocalteam?: boolean; directusCatalogStatus?: CatalogStatus | null };
-export type UnifiedArea = Area & { hasLocalteam?: boolean; directusCatalogStatus?: PublicMunicipality | null };
-export type AreaCta = "area" | "complete" | "outdated" | "none" | "in-progress" | "not-started";
+export type UnifiedArea = Area & {
+  teamPending?: boolean;
+  hasLocalteam?: boolean;
+  directusCatalogStatus?: PublicMunicipality | null;
+};
+export type AreaCta = "area" | "complete" | "outdated" | "none" | "in-progress";
 export const scoreCatalogName = (score: PublicScore): string | undefined =>
   typeof score.catalog_version === "object" ? score.catalog_version?.name : undefined;

@@ -18,21 +18,27 @@ export async function editorIdentity(accessToken: string) {
   });
   return AuthUserSchema.parse(result.data);
 }
-export async function loginEditor(email: string, password: string) {
+export async function loginEditor(email: string, password: string, otp?: string) {
   const tokens = Tokens.parse(
     await $fetch(base() + "/auth/login", {
       method: "POST",
-      body: { email, password, mode: "json" },
+      body: { email, password, mode: "json", ...(otp ? { otp } : {}) },
       timeout: 10_000,
       retry: 0,
     }),
   ).data;
-  return {
-    accessToken: tokens.access_token,
-    refreshToken: tokens.refresh_token,
-    expiresAt: Date.now() + tokens.expires,
-    user: await editorIdentity(tokens.access_token),
-  };
+  try {
+    return {
+      accessToken: tokens.access_token,
+      refreshToken: tokens.refresh_token,
+      expiresAt: Date.now() + tokens.expires,
+      user: await editorIdentity(tokens.access_token),
+    };
+  } catch (error) {
+    // No website session owns the newly issued refresh token.
+    await logoutEditor(tokens.refresh_token).catch(() => undefined);
+    throw error;
+  }
 }
 export async function editorAccess(event: H3Event, mutation: boolean) {
   let state = await readEditorSession(event, mutation);

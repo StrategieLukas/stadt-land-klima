@@ -10,9 +10,12 @@
   "dependencies": {
     "@directus/sdk": "^27.1.0",
     "dotenv": "^18.0.10",
+    "ipaddr.js": "2.5.0",
+    "linkifyjs": "4.4.0",
     "lodash": "^4.18.1",
-    "parse5": "8.0.1",
+    "parse5": "8.1.1",
     "pg": "^8.23.1",
+    "sharp": "0.35.6",
     "slugify": "^1.6.9",
     "tsx": "^4.23.15",
     "yaml": "^2.9.1",

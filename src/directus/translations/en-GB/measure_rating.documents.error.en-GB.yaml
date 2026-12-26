@@ -1,0 +1,3 @@
+language: en-GB
+key: measure_rating.documents.error
+value: "That did not work. Check your permissions and the document, then try again."

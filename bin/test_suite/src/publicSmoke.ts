@@ -1,3 +1,4 @@
+import { guardPublicReads, isDeployedTarget, visitPage, waitForPageStart } from "./lib/browserPacing.js";
 import { launchBrowser, waitForHydration } from "./lib/browser.js";
 import { assert } from "./lib/assert.js";
 
@@ -13,11 +14,8 @@ const browser = await launchBrowser(true);
 const context = await browser.newContext({ locale: "de-DE", serviceWorkers: "block" });
 const failures: string[] = [];
 let blockedWrites = 0;
-await context.route("**/*", async (route) => {
-  if (!["GET", "HEAD"].includes(route.request().method())) {
-    blockedWrites++;
-    await route.abort();
-  } else await route.continue();
+await guardPublicReads(context, base, () => {
+  blockedWrites++;
 });
 
 try {
@@ -28,11 +26,25 @@ try {
     Array.isArray(search.hits) && search.hits.some((hit: { url: string }) => hit.url === "/contact"),
     "Public search must return the known contact page, not an empty fallback",
   );
-  // Bounded concurrency keeps a staging sanity check inexpensive.
+  if (isDeployedTarget(base)) {
+    for (const route of ["/elections/wahlcheck", "/embed/wahlcheck"]) {
+      await waitForPageStart(base);
+      const probe = await fetch(base + route + "/release-check?share=synthetic", {
+        redirect: "manual",
+        signal: AbortSignal.timeout(10000),
+      });
+      await probe.body?.cancel();
+      assert(
+        probe.status === 200 && probe.headers.get("referrer-policy") === "no-referrer",
+        route + " legacy result links require no-referrer",
+      );
+    }
+  }
+  const workers = isDeployedTarget(base) ? 1 : 2;
   const paths = ["/", "/measures", "/map", "/stats", "/jobs", "/tools", "/organisation", "/news"];
   let index = 0;
   await Promise.all(
-    Array.from({ length: 2 }, async () => {
+    Array.from({ length: workers }, async () => {
       const page = await context.newPage();
       let errors: string[] = [];
       page.on("pageerror", (error) => errors.push(error.message.slice(0, 180)));
@@ -56,7 +68,7 @@ try {
         const path = paths[index++]!;
         errors = [];
         try {
-          const response = await page.goto(`${base}${path}`, { waitUntil: "domcontentloaded", timeout: 30_000 });
+          const response = await visitPage(page, `${base}${path}`, { waitUntil: "domcontentloaded", timeout: 30_000 });
           assert(response?.ok(), `${path}: HTTP ${response?.status()}`);
           const ready = path === "/map" ? page.locator(".leaflet-container") : page.locator("h1,h2").first();
           await ready.waitFor({ timeout: 15_000 });

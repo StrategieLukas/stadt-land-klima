@@ -1,7 +1,10 @@
+import { directoryArs, municipalityKeys } from "~/shared/municipalityArs";
 import { coalescePublicRead } from "./coalescePublicRead";
 import { cmsRows } from "~/server/utils/cmsValue";
 import { z } from "zod";
 import { CatalogSchema, type Catalog } from "~/shared/contracts/search";
+import { isMunicipalityScoreComplete } from "~/shared/municipality-score-publishing";
+import { municipalitySize } from "~/shared/municipalityClassification";
 import { CONTENT_LOCALE_QUERY } from "~/shared/contentTranslation";
 import {
   MunicipalityIdentitySchema,
@@ -9,6 +12,7 @@ import {
   MunicipalityPageSchema,
   MeasureSchema,
   RatingSchema,
+  RatingChangeSchema,
   ScoreSchema,
 } from "~/shared/contracts/municipality";
 import { sectorsForMeasures, UNASSIGNED_SECTOR } from "~/shared/contracts/sectors";
@@ -95,7 +99,7 @@ const ratingFields = [
   "why_not_applicable",
   "current_progress",
   "source",
-  "date_updated",
+  "assessment_edited_at",
 ];
 
 // These routes share one fixed server identity. Preview and other client reads remain isolated.
@@ -123,33 +127,99 @@ export function catalogForRequest(catalogs: Catalog[], name: unknown, preview: b
   return selected;
 }
 
-export async function loadMunicipalityPageData(
+function publishedHistoryScope(catalog: string, score?: string) {
+  return {
+    ...(score ? { id: { _eq: score } } : {}),
+    published: { _eq: true },
+    percentage_rated: { _gte: 100 },
+    municipality: { status: { _eq: "published" } },
+    catalog_version: { id: { _eq: catalog }, hidden: { _eq: false } },
+  };
+}
+
+export async function latestAssessment(client: Client, catalog: string, score?: string) {
+  const rows = await client.request(
+    readItems("municipality_rating_updates", {
+      filter: { score: publishedHistoryScope(catalog, score), assessed_at: { _nnull: true } },
+      fields: ["assessed_at"],
+      sort: ["-assessed_at"],
+      limit: 1,
+    }),
+  );
+  return parseCms(z.array(z.object({ assessed_at: z.iso.datetime({ offset: true }) })), rows)[0]?.assessed_at ?? null;
+}
+
+async function recentRatingChanges(client: Client, catalog: string, score: string) {
+  const rows = await client.request(
+    readItems("municipality_rating_updates", {
+      filter: {
+        score: publishedHistoryScope(catalog, score),
+        measure_changes: { _nnull: true },
+        assessed_at: { _nnull: true },
+      },
+      fields: ["measure_changes"],
+      sort: ["-assessed_at", "-id"],
+      limit: 10,
+    }),
+  );
+  const entries = parseCms(
+    z.array(
+      z.object({
+        measure_changes: z.array(RatingChangeSchema).max(500),
+      }),
+    ),
+    rows,
+  );
+  return entries.flatMap((row) => row.measure_changes).sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+}
+
+// Resolve publication and version before fetching details. Bare PDF links use
+// the same selection as public pages without loading all measures or history.
+export async function resolveMunicipalityAssessment(
   client: Client,
   slug: string,
   catalogName?: string,
   previewToken?: string,
 ) {
   const catalogs = await readMunicipalityCatalogs(client);
-  const selectedCatalogVersion = catalogForRequest(catalogs, catalogName, !!previewToken);
+  const requested = catalogForRequest(catalogs, catalogName, !!previewToken);
   const rows = await client
     .request(
       readItems("municipalities", {
-        filter: { _or: [{ slug: { _eq: slug } }, { ars: { _eq: slug } }] },
-        fields: ["id", "name", "slug", "ars", "status", "localteam_id.id", "localteam_id.date_created"],
-        limit: 1,
+        filter: {
+          _or: [{ slug: { _eq: slug } }, { ars: { _in: municipalityKeys(slug) } }],
+          ...(!previewToken ? { status: { _in: ["draft", "published"] } } : {}),
+        },
+        fields: [
+          "id",
+          "name",
+          "slug",
+          "ars",
+          "status",
+          "state",
+          "population",
+          "municipality_type",
+          "climate_region_type",
+          "geolocation",
+          "localteam_id.id",
+          "localteam_id.date_created",
+        ],
+        limit: 2,
       }),
     )
     .then(cmsRows);
-  const municipality = parseCms(z.array(MunicipalityIdentitySchema), rows)[0];
+  const identities = parseCms(z.array(MunicipalityIdentitySchema), rows);
+  if (identities.length > 1) throw createError({ statusCode: 409, statusMessage: "Ambiguous municipality" });
+  const municipality = identities[0];
   const empty: z.output<typeof MunicipalityPageSchema> = {
-    selectedCatalogVersion,
+    selectedCatalogVersion: requested,
     municipality: null,
     directusData: {},
     previewAuthorized: false,
   };
   if (!municipality) {
     if (previewToken) throw createError({ statusCode: 404, statusMessage: "Preview not found" });
-    return empty;
+    return { result: empty };
   }
 
   let previewAuthorized = false;
@@ -159,28 +229,75 @@ export async function loadMunicipalityPageData(
     if (!previewAuthorized) throw createError({ statusCode: 404, statusMessage: "Preview not found" });
   }
 
-  const safeIdentity = municipality;
-  const result = { ...empty, municipality: safeIdentity, previewAuthorized };
+  municipality.ars = directoryArs(municipality.ars);
+  const result = { ...empty, municipality, previewAuthorized };
+  if (!previewAuthorized && municipality.status !== "published") return { result };
+  // Only current public profiles may fall back. Catalogue creation dates
+  // distinguish prior versions from newer, still upcoming catalogues.
+  const current = catalogs.find((catalog) => catalog.isCurrentFrontend);
+  const candidates = [requested];
+  if (!previewAuthorized && current) {
+    if (requested.id === current.id) {
+      const currentDate = Date.parse(current.date_created ?? "");
+      candidates.push(
+        ...catalogs
+          .filter((catalog) => Date.parse(catalog.date_created ?? "") < currentDate)
+          .sort((a, b) => Date.parse(b.date_created!) - Date.parse(a.date_created!) || a.id.localeCompare(b.id)),
+      );
+    } else {
+      // A historical link may offer a current assessment if one exists.
+      candidates.push(current);
+    }
+  }
   const scores = await client
     .request(
       readItems("municipality_scores", {
         filter: {
           municipality: { _eq: municipality.id },
-          catalog_version: { _eq: selectedCatalogVersion.id },
-          ...(!previewAuthorized ? { published: { _eq: true } } : {}),
+          catalog_version: { _in: candidates.map((catalog) => catalog.id) },
+          ...(!previewAuthorized ? { published: { _eq: true }, percentage_rated: { _gte: 100 } } : {}),
         },
-        fields: scoreFields,
-        limit: 1,
+        fields: [...scoreFields, "catalog_version"],
+        limit: candidates.length,
       }),
     )
     .then(cmsRows);
-  const score = parseCms(z.array(ScoreSchema), scores)[0];
+  const byVersion = new Map(
+    parseCms(z.array(ScoreSchema.extend({ catalog_version: z.string() })).max(candidates.length), scores)
+      .filter((score) => previewAuthorized || isMunicipalityScoreComplete(score))
+      .map((score) => [score.catalog_version, score]),
+  );
+  const selectedCatalogVersion =
+    (!previewAuthorized && requested.isCurrentFrontend && candidates.find((catalog) => byVersion.has(catalog.id))) ||
+    requested;
+  const score = byVersion.get(selectedCatalogVersion.id);
   if (previewAuthorized && score?.preview_enabled !== true) {
     throw createError({ statusCode: 404, statusMessage: "Preview not enabled" });
   }
-  if (!score) return result;
+  // Never redirect a preview or an explicit historical version to another assessment.
+  if (!score) return { result: { ...result, hasCurrentAssessment: !!current && byVersion.has(current.id) } };
+  return {
+    result,
+    municipality,
+    score,
+    selectedCatalogVersion,
+    hasCurrentAssessment: !previewAuthorized && !!current && byVersion.has(current.id),
+  };
+}
 
-  const [details, measures, ratings] = await Promise.all([
+export async function loadMunicipalityPageData(
+  client: Client,
+  slug: string,
+  catalogName?: string,
+  previewToken?: string,
+) {
+  const selection = await resolveMunicipalityAssessment(client, slug, catalogName, previewToken);
+  if (!selection.score) return selection.result;
+  const { result, municipality, score, selectedCatalogVersion, hasCurrentAssessment } = selection;
+  const { previewAuthorized } = result;
+
+  const publicHistory = isMunicipalityScoreComplete(score) && municipality.status === "published";
+  const [details, measures, ratings, assessedAt, changes] = await Promise.all([
     client
       .request(
         readItems("municipalities", {
@@ -206,7 +323,9 @@ export async function loadMunicipalityPageData(
               filter: {
                 localteam_id: { _eq: municipality.localteam_id.id },
                 measure_id: { catalog_version: { _eq: selectedCatalogVersion.id }, status: { _eq: "published" } },
-                ...(!previewAuthorized ? { status: { _eq: "published" }, approved: { _eq: true } } : {}),
+                ...(!previewAuthorized
+                  ? { status: { _eq: "published" }, approved: { _eq: true }, measure_published: { _eq: true } }
+                  : {}),
               },
               fields: ratingFields,
               limit: 501,
@@ -214,6 +333,8 @@ export async function loadMunicipalityPageData(
           )
           .then(cmsRows)
       : Promise.resolve([]),
+    publicHistory ? latestAssessment(client, selectedCatalogVersion.id, score.id) : null,
+    publicHistory ? recentRatingChanges(client, selectedCatalogVersion.id, score.id) : [],
   ]);
   if (measures.length > 500 || ratings.length > 500) {
     throw createError({ statusCode: 502, statusMessage: "Municipality data limit exceeded" });
@@ -231,13 +352,21 @@ export async function loadMunicipalityPageData(
     ratingsBySector.set(key, entries);
   }
   const ratedIds = new Set<string>();
-  for (const row of parseCms(z.array(RatingSchema), ratings)) {
+  // Directus also advances date_updated on private autosaves. Keep the public DTO stable.
+  const assessmentSchema = RatingSchema.omit({ date_updated: true }).extend({
+    assessment_edited_at: RatingSchema.shape.date_updated,
+  });
+  for (const { assessment_edited_at, ...row } of parseCms(z.array(assessmentSchema), ratings)) {
     const measure = measureById.get(row.measure_id);
     if (!measure) continue;
-    const rating = { ...row };
+    const rating = { ...row, date_updated: assessment_edited_at };
     if (rating.applicable === false) rating.rating = null;
     addRating(rating, measure);
-    ratedIds.add(measure.id);
+    if (previewAuthorized || rating.applicable === false || rating.rating != null) ratedIds.add(measure.id);
+  }
+  // Score hooks may still be catching up with a publication change.
+  if (!previewAuthorized && ratedIds.size !== safeMeasures.length) {
+    return { ...result, hasCurrentAssessment: !selectedCatalogVersion.isCurrentFrontend && hasCurrentAssessment };
   }
   if (previewAuthorized) {
     for (const measure of safeMeasures) {
@@ -265,18 +394,23 @@ export async function loadMunicipalityPageData(
         a.measure.measure_id.localeCompare(b.measure.measure_id, undefined, { numeric: true }),
     );
   }
+  const detail = parseCms(MunicipalityDetailSchema, {
+    ...(details[0] ?? municipality),
+    localteam_id: municipality.localteam_id,
+  });
   return parseCms(MunicipalityPageSchema, {
     ...result,
+    selectedCatalogVersion,
+    hasCurrentAssessment,
     directusData: {
       municipalityScore: {
         ...score,
+        assessedAt,
+        changes: changes
+          .filter((change) => ratedIds.has(change.measure) && change.before !== change.after)
+          .slice(0, 10),
         catalog_version: selectedCatalogVersion,
-        municipality: {
-          ...parseCms(MunicipalityDetailSchema, {
-            ...(details[0] ?? municipality),
-            localteam_id: safeIdentity.localteam_id,
-          }),
-        },
+        municipality: { ...detail, ars: directoryArs(detail.ars), size_class: municipalitySize(detail.population) },
       },
       sectors: sectorsForMeasures(safeMeasures),
       ratingsBySector: Object.fromEntries(ratingsBySector),
@@ -303,7 +437,12 @@ export async function municipalityPageHandler(event: H3Event, preview: boolean) 
     throw createError({ statusCode: 404, statusMessage: "Preview not found" });
   }
   try {
-    return await loadMunicipalityPageData(createDirectusServerClient(), slug, query.v, token);
+    return await loadMunicipalityPageData(
+      createDirectusServerClient(preview ? undefined : event),
+      slug,
+      query.v,
+      token,
+    );
   } catch (error: unknown) {
     if (
       error &&

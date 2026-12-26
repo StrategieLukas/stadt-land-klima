@@ -12,7 +12,7 @@ meta:
   hidden: true
   icon: person_add
   item_duplication_fields: null
-  note: Private rolling invitation rate limits. No browser or editor access.
+  note: Private per-account limits for role invitations and dashboard editor counts. No browser or editor access.
   preview_url: null
   singleton: false
   sort: null

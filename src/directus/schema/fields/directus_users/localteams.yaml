@@ -14,12 +14,11 @@ meta:
         junctionFieldLocation: bottom
         layout: list
         limit: 15
-      required: true
+      required: false
       rule:
         _and:
           - role:
               _in:
-                - $ROLE:LokalteamAdmin
                 - $ROLE:LokalteamMitglied
   display: related-values
   display_options:
@@ -28,7 +27,7 @@ meta:
   group: null
   hidden: false
   interface: list-m2m
-  note: null
+  note: $t:localteam.membership_note
   options:
     enableCreate: false
     template: "{{localteam_id.name}}"
@@ -38,7 +37,13 @@ meta:
   sort: 1
   special:
     - m2m
-  translations: null
+  translations:
+    - language: de-DE
+      translation: Lokalteam-Mitgliedschaft
+    - language: en-GB
+      translation: Local team membership
+    - language: it-IT
+      translation: Appartenenza al gruppo locale
   validation: null
   validation_message: null
   width: full

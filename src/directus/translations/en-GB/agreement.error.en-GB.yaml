@@ -1,0 +1,3 @@
+language: en-GB
+key: agreement.error
+value: "The agreements could not be processed. Please reload the page."

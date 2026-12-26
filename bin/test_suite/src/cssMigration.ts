@@ -1,4 +1,6 @@
 /** Explicit, read-only layout/interaction regression gate for dev or production. */
+import { solveMathChallenge, solveNativeAltcha } from "./lib/captcha.js";
+import { guardPublicReads, visitPage, waitForPageStart } from "./lib/browserPacing.js";
 import assert from "node:assert/strict";
 import { firefox, webkit, type Page } from "playwright";
 import { launchBrowser, newContext, waitForHydration, collectPublicPageErrors } from "./lib/browser.js";
@@ -109,15 +111,14 @@ try {
   for (const width of [1440, 390])
     for (const preference of ["light", "dark"] as const) {
       const context = await newContext(browser, { viewport: { width, height: 1000 }, colorScheme: preference });
-      await context.route("**/*", async (route) => {
-        if (!["GET", "HEAD"].includes(route.request().method())) await route.abort();
-        else await route.continue();
-      });
+      await guardPublicReads(context, origin);
       await context.addInitScript((mode) => localStorage.setItem("slk_theme_preference", mode), preference);
       const page = await context.newPage();
       const errors = collectPublicPageErrors(page);
       try {
-        for (const path of ["/", "/measures"]) {
+        for (const path of ["/", "/measures?view=list"]) {
+          // Start the response timeout only after the navigation slot is available.
+          await waitForPageStart(origin);
           // Nuxt fetches build metadata after hydration. Hard navigation while it
           // is pending makes WebKit report the aborted fetch as an access error.
           const manifestReady = page
@@ -220,7 +221,7 @@ try {
             preference === "light" ? "rgb(255, 255, 255)" : "rgb(23, 33, 43)",
             "Newsletter input keeps an opaque theme background",
           );
-          if (path === "/measures") {
+          if (path === "/measures?view=list") {
             const card = page.locator("main .card-body").first();
             await card.waitFor();
             assert.equal(await card.evaluate((element) => getComputedStyle(element).padding), "32px");
@@ -229,16 +230,28 @@ try {
         // Replace only the browser-facing response; this gate never sends live newsletter mail.
         let subscriptions = 0;
         await page.route("**/api/newsletter-subscribe", async (route) => {
+          const body = route.request().postDataJSON();
+          assert(body.mathChallenge.token && body.mathChallenge.answer && body.altcha);
           subscriptions++;
           await route.fulfill({ json: { success: true, alreadySubscribed: false } });
         });
         const newsletter = page.locator("footer form");
         const email = newsletter.locator('input[type="email"]');
+        assert.equal(await newsletter.locator("altcha-widget").count(), 0, "Footer verification loads on demand");
         await email.fill("invalid");
         await newsletter.locator('button[type="submit"]').click();
         assert.equal(subscriptions, 0, "Invalid email must not reach the subscription API");
         await email.fill("style-regression@example.invalid");
-        await email.press("Enter");
+        const answer = newsletter.locator('input[inputmode="numeric"]');
+        const challengeRequest = page.waitForRequest((request) => new URL(request.url()).pathname === "/api/altcha");
+        await solveNativeAltcha(page);
+        assert.equal(new URL((await challengeRequest).url()).searchParams.get("purpose"), "newsletter");
+        await answer.fill("0");
+        await answer.press("Enter");
+        await newsletter.getByRole("alert").waitFor();
+        assert.equal(subscriptions, 0, "An incorrect answer must keep the address local");
+        await solveMathChallenge(page);
+        await answer.press("Enter");
         await newsletter.waitFor({ state: "detached" });
         assert.equal(subscriptions, 1, "Enter submits the newsletter form once and renders success");
         if (width < 640) {
@@ -260,7 +273,7 @@ try {
           await page.locator(".drawer-side").waitFor({ state: "hidden" });
         }
         for (const path of ["/municipalities", "/measures", "/projects", "/stats"]) {
-          await page.goto(origin + path, { waitUntil: "domcontentloaded" });
+          await visitPage(page, origin + path, { waitUntil: "domcontentloaded" });
           await waitForHydration(page);
           await assertFilterControls(page);
         }

@@ -176,38 +176,11 @@
             <p class="mb-3 text-sm text-gray-500">
               {{ $t("newsletter.register.description") }}
             </p>
-            <div v-if="newsletterState === 'success'" class="flex items-center gap-2 text-sm font-medium text-green">
-              <svg class="h-4 w-4 shrink-0" fill="currentColor" viewBox="0 0 20 20">
-                <path
-                  fill-rule="evenodd"
-                  d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z"
-                  clip-rule="evenodd"
-                />
-              </svg>
-              {{
-                newsletterAlreadySubscribed ? $t("newsletter.already_subscribed") : $t("newsletter.confirmation_sent")
-              }}
-            </div>
-            <form class="flex flex-col gap-2 xs:flex-row" @submit.prevent="subscribeNewsletter">
-              <input
-                v-model="newsletterEmail"
-                type="email"
-                required
-                autocomplete="email"
-                :aria-label="$t('newsletter.email.placeholder')"
-                :placeholder="$t('newsletter.email.placeholder')"
-                class="min-w-0 flex-1 rounded-md border border-gray-300 px-3 py-2 text-sm transition-colors focus:border-green focus:ring-2 focus:ring-green focus:outline-hidden"
-              />
-              <CanonicalButton
-                type="submit"
-                :label="newsletterState === 'subscribing' ? '...' : $t('newsletter.subscribe')"
-                icon-slug="icon_newsletter_click"
-                color="green"
-                :disabled="newsletterState === 'subscribing'"
-                class="w-full xs:w-auto"
-              />
-            </form>
-            <p v-if="newsletterError" class="mt-1 text-xs text-red-500">{{ newsletterError }}</p>
+            <NewsletterSignupForm
+              variant="registration"
+              :initial-email="submittedEmail"
+              :name="[form.firstName, form.lastName].filter(Boolean).join(' ')"
+            />
             <p class="mt-1.5 text-xs text-gray-400">{{ $t("newsletter.no_spam_hint") }}</p>
           </div>
         </div>
@@ -404,14 +377,7 @@
 <script setup lang="ts">
 import { sanitizeHtml } from "~/utils/sanitizeHtml";
 import { RegistrationRequestSchema } from "~/shared/contracts/submissions";
-import type { NewsletterRequest } from "~/shared/contracts/submissions";
-import {
-  captchaEventData,
-  captchaWidgetValue,
-  requestErrorData,
-  requestErrorMessage,
-  newsletterErrorKey,
-} from "~/shared/requestError";
+import { captchaEventData, captchaWidgetValue, requestErrorData, requestErrorMessage } from "~/shared/requestError";
 
 import { z } from "zod";
 const props = defineProps<{
@@ -445,12 +411,6 @@ const isDev = useRuntimeConfig().public.captchaDevBypass;
 
 const form = reactive({ firstName: "", lastName: "", email: "", phone: "", notifyMembers: true });
 const formHeading = ref<HTMLElement | null>(null);
-
-// Newsletter state
-const newsletterEmail = ref("");
-const newsletterState = ref<"idle" | "subscribing" | "success">("idle");
-const newsletterAlreadySubscribed = ref(false);
-const newsletterError = ref("");
 
 // Processing step state
 type StepKey = "user" | "team" | "email";
@@ -583,7 +543,6 @@ async function submit() {
     return;
   }
   submittedEmail.value = checked.data.email;
-  newsletterEmail.value = form.email;
 
   formState.value = "processing";
   processingDone.value = false;
@@ -627,30 +586,6 @@ async function submit() {
     processingError.value = errData?.errorKey
       ? $translateDynamic(errData.errorKey)
       : requestErrorMessage(err, $t("generic.error_try_again"));
-  }
-}
-
-async function subscribeNewsletter() {
-  if (newsletterState.value === "subscribing") return;
-  newsletterError.value = "";
-  if (!newsletterEmail.value.trim()) {
-    newsletterError.value = $t("newsletter.email.required");
-    return;
-  }
-  newsletterState.value = "subscribing";
-  try {
-    const result = await $fetch("/api/newsletter-subscribe", {
-      method: "POST",
-      body: {
-        email: newsletterEmail.value.trim(),
-        name: [form.firstName, form.lastName].filter(Boolean).join(" ") || undefined,
-      } satisfies NewsletterRequest,
-    });
-    newsletterAlreadySubscribed.value = result.alreadySubscribed;
-    newsletterState.value = "success";
-  } catch (err) {
-    newsletterState.value = "idle";
-    newsletterError.value = $t(newsletterErrorKey(err));
   }
 }
 </script>

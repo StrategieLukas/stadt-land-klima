@@ -12,7 +12,7 @@ export default defineEventHandler(async (event) => {
   if (typeof measureId !== "string" || !/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(measureId)) {
     throw createError({ statusCode: 400, statusMessage: "Invalid measure" });
   }
-  const client = createDirectusServerClient();
+  const client = createDirectusServerClient(event);
   // The service policy also excludes draft measures and hidden catalogs.
   const measures = await client
     .request(
@@ -82,6 +82,7 @@ export default defineEventHandler(async (event) => {
               localteam_id: { _in: [...municipalities.keys()] },
               status: { _eq: "published" },
               approved: { _eq: true },
+              measure_published: { _eq: true },
             },
             fields: ["rating", "applicable", "localteam_id"],
             limit: 10001,

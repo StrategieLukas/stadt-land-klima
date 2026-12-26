@@ -1,3 +1,4 @@
+import { visitPage } from "../lib/browserPacing.js";
 import { randomBytes } from "node:crypto";
 import type { Browser } from "playwright";
 import { assert, assertIncludes } from "../lib/assert.js";
@@ -219,7 +220,7 @@ export async function runMunicipalityDisclosureFlow(runner: TestRunner, fixture:
             { label: "private team comment", value: internalText },
           ]);
           const path = `/municipalities/${slug}?${query}&preview=${encodeURIComponent(token)}`;
-          const documentResponse = await page.goto(`${base}${path}`, { waitUntil: "networkidle" });
+          const documentResponse = await visitPage(page, `${base}${path}`, { waitUntil: "networkidle" });
           assert(
             documentResponse?.headers()["cache-control"]?.includes("no-store"),
             "Preview HTML/payload must also disable shared caching",
@@ -244,9 +245,7 @@ export async function runMunicipalityDisclosureFlow(runner: TestRunner, fixture:
             if (!app) throw new Error("Nuxt application not hydrated");
             await app.config.globalProperties.$router.push(target);
           }, publicPath);
-          await page
-            .getByText("Diese Gemeinde wird aktuell durch ein Lokalteam eingerichtet", { exact: false })
-            .waitFor({ timeout: 15_000 });
+          await page.getByTestId("municipality-locked-assessment").waitFor({ timeout: 15_000 });
           assert(
             !(await page.locator("body").innerText()).includes(draftText),
             "Client navigation to public view must remove private draft content",
@@ -270,9 +269,12 @@ export async function runMunicipalityDisclosureFlow(runner: TestRunner, fixture:
               document.querySelector("#__nuxt, #nuxt-root") as any
             ).__vue_app__.config.globalProperties.$router.push(target);
           }, `${publicPath}&preview=${otherToken}`);
-          await page
-            .getByText("Diese Gemeinde wird aktuell durch ein Lokalteam eingerichtet", { exact: false })
-            .waitFor({ timeout: 15_000 });
+          const locked = page.getByTestId("municipality-locked-assessment");
+          await locked.waitFor({ timeout: 15_000 });
+          assert(
+            (await locked.getByRole("link").getAttribute("href")) === `/measures?${query}`,
+            "The public catalogue link must never carry preview credentials",
+          );
           assert(
             !(await page.locator("body").innerText()).includes(draftText),
             "Changing preview credentials must reauthorize and remove the draft",

@@ -1,7 +1,10 @@
+import { fileURLToPath } from "node:url";
+import { reloadPage, visitPage } from "../lib/browserPacing.js";
+import { MunicipalityPageSchema, StatisticsSchema } from "../../../../src/frontend/shared/contracts/municipality.ts";
 import { MunicipalityUpdatesSchema } from "../../../../src/frontend/shared/contracts/municipalityUpdates.js";
 import type { Browser } from "playwright";
 import { assert, assertEqual, assertIncludes } from "../lib/assert.js";
-import { gotoDirectusContent, loginDirectus, newContext } from "../lib/browser.js";
+import { gotoDirectusContent, loginDirectus, newContext, waitForHydration } from "../lib/browser.js";
 import type { TestFixture } from "../lib/fixture.js";
 import type { TestRunner } from "../lib/runner.js";
 import { waitFor } from "../lib/wait.js";
@@ -66,6 +69,30 @@ export async function runMunicipalityPublishingFlow(runner: TestRunner, fixture:
         return rows[0];
       })
     ).id;
+    const panels = await admin.request<{ name: string; options: { filter: Record<string, unknown> } }[]>(
+      "GET",
+      "/panels",
+      {
+        query: { fields: "name,options", limit: -1 },
+      },
+    );
+    async function checkProgress(expected: string) {
+      for (const stage of ["noch nicht angefangen", "in Arbeit", "fertig"]) {
+        const panel = panels.find((p) => p.name === `Davon ${stage} (beta)`);
+        assert(panel, `Missing progress panel for ${stage}`);
+        // Run the imported filters against this disposable catalogue without changing the site's current version.
+        const filter = JSON.parse(JSON.stringify(panel.options.filter), (key, value) =>
+          key === "_eq" && value === "beta" ? `publishing-${fixture.config.runId}` : value,
+        );
+        const rows = await admin.readItems("municipalities", {
+          fields: ["id"],
+          filter: { ...filter, id: { _eq: fixture.municipality.id } },
+          limit: 1,
+        });
+        assertEqual(rows.length, stage === expected ? 1 : 0, `Dashboard panel "${stage}" during "${expected}"`);
+      }
+    }
+    await checkProgress("noch nicht angefangen");
     const ratings = await waitFor("publication fixture ratings", async () => {
       const rows = await admin.readItems<{ id: string }>("ratings_measures", {
         filter: { localteam_id: { _eq: fixture.localteam.id }, measure_id: { _in: ids } },
@@ -121,15 +148,24 @@ export async function runMunicipalityPublishingFlow(runner: TestRunner, fixture:
         const previewContext = await newContext(browser);
         try {
           const page = await previewContext.newPage();
-          await page.goto(
+          await visitPage(
+            page,
             `${fixture.config.frontendUrl}/municipalities/${fixture.municipality.slug}?v=${encodeURIComponent(`publishing-${fixture.config.runId}`)}&preview=${fixture.municipality.preview_token}`,
             { waitUntil: "domcontentloaded" },
           );
           await page.getByText(`Vorschau: „${fixture.municipalityName}“`, { exact: true }).waitFor({ timeout: 20_000 });
+          await waitForHydration(page);
+          const sector = page
+            .locator('[name^="sector-"]:visible')
+            .filter({ has: page.locator('[name="measure-PUB-0"]') })
+            .first();
+          await sector.locator('input[name="sectors-accordion"]').check();
+          await sector.getByText("Noch nicht bewertet", { exact: true }).first().waitFor();
+          const unrated = sector.locator('[name="measure-PUB-0"]');
+          await unrated.locator('input[type="checkbox"]').check();
+          await unrated.getByText("Noch nicht bewertet", { exact: true }).waitFor();
           assert(
-            !(await page.locator("body").innerText()).includes(
-              "Diese Gemeinde wird aktuell durch ein Lokalteam eingerichtet",
-            ),
+            (await page.getByTestId("municipality-locked-assessment").count()) === 0,
             "Enabled incomplete preview must render instead of the locked page",
           );
         } finally {
@@ -155,8 +191,37 @@ export async function runMunicipalityPublishingFlow(runner: TestRunner, fixture:
     const context = await newContext(browser);
     const page = await context.newPage();
     try {
+      // Exercise the real Studio bundle without sending automated traffic to OSM.
+      const tiles: { url: string; referer?: string | undefined; credentials: boolean }[] = [];
+      await page.route(/^https?:\/\/(?:[a-z]+\.)?tile\.openstreetmap\.org\//i, async (route) => {
+        const headers = await route.request().allHeaders();
+        tiles.push({
+          url: route.request().url(),
+          referer: headers.referer,
+          credentials: Boolean(headers.cookie || headers.authorization),
+        });
+        await route.fulfill({
+          path: fileURLToPath(
+            new URL("../../../../src/frontend/public/SLK-favicon/favicon-256x256.png", import.meta.url),
+          ),
+          headers: { "Access-Control-Allow-Origin": "*", "Cache-Control": "public, max-age=604800" },
+        });
+      });
       await loginDirectus(page, fixture.config.backendUrl, member.email, member.password);
       await gotoDirectusContent(page, fixture.config.backendUrl, "municipalities", fixture.municipality.id);
+      await runner.step("Studio map: canonical tile URL, origin-only referrer and visible attribution", async () => {
+        const credit = page.locator('.mapboxgl-map a[href="https://www.openstreetmap.org/copyright"]').first();
+        await credit.waitFor({ state: "visible", timeout: 20000 });
+        assert(tiles.length > 0, "Studio should request the visible map");
+        for (const tile of tiles) {
+          assert(
+            /^https:\/\/tile\.openstreetmap\.org\/\d+\/\d+\/\d+\.png$/.test(tile.url),
+            "Use the canonical tile host and path",
+          );
+          assertEqual(tile.referer, new URL(fixture.config.backendUrl).origin + "/", "Only send the Studio origin");
+          assert(!tile.credentials, "No credentials on tiles");
+        }
+      });
       const row = page
         .locator(".municipality-scores-publisher .scores-row")
         .filter({ hasText: `publishing-${fixture.config.runId}` })
@@ -175,7 +240,7 @@ export async function runMunicipalityPublishingFlow(runner: TestRunner, fixture:
           await page.keyboard.press("Escape");
           await admin.updateUser(member.id, { verified: true });
           await admin.updateItem("municipality_scores", scoreId, { percentage_rated: 99 });
-          await page.reload();
+          await reloadPage(page);
           await row.locator('[data-publication-control="published"]').click();
           await page.getByRole("dialog").waitFor();
           assertIncludes(
@@ -214,14 +279,32 @@ export async function runMunicipalityPublishingFlow(runner: TestRunner, fixture:
     await runner.step(
       "Publishing: complete preview stays unpublished until explicit publication; clearing preview preserves publication",
       async () => {
-        for (const rating of ratings)
+        for (const [index, rating] of ratings.entries()) {
           await admin.updateItem("ratings_measures", rating.id, {
             approved: true,
             applicable: true,
             rating: "1",
             status: "published",
           });
+          if (index === 0) {
+            await waitFor("partial assessment", async () => Number((await score()).percentage_rated) === 50);
+            await checkProgress("in Arbeit");
+            const response = await fetch(
+              `${fixture.config.frontendUrl}/api/public/stats/publishing-${fixture.config.runId}?view=statistics`,
+            );
+            assertEqual(response.status, 200, "Aggregate progress must be available");
+            const raw = await response.json();
+            const statistics = StatisticsSchema.pick({ participation: true }).parse(raw);
+            assert(
+              statistics.participation?.some((group) => group.inProgress > 0),
+              "Unpublished progress contributes to aggregate counts",
+            );
+            assert(!JSON.stringify(raw).includes(fixture.municipality.id), "Draft identities stay private");
+            assert(!JSON.stringify(raw).includes(owner.id), "Administrator IDs stay private");
+          }
+        }
         await waitFor("complete assessment", async () => Number((await score()).percentage_rated) === 100);
+        await checkProgress("fertig");
         assertEqual((await score()).published, false, "Completion must not auto-publish preview");
         await member.client.updateItem("municipality_scores", scoreId, { published: true });
         await member.client.updateItem("municipality_scores", scoreId, { preview_enabled: false });
@@ -249,6 +332,20 @@ export async function runMunicipalityPublishingFlow(runner: TestRunner, fixture:
           return entries.length === count;
         });
       await waitForEntries(1);
+      const detail = async () => {
+        const response = await fetch(
+          `${fixture.config.frontendUrl}/api/public/municipalities/${fixture.municipality.slug}?v=publishing-${fixture.config.runId}`,
+        );
+        assertEqual(response.status, 200, "Published detail responds");
+        const body = await response.json();
+        assert(!JSON.stringify(body).includes("assessment_snapshot"), "Private snapshot must stay private");
+        return MunicipalityPageSchema.parse(body).directusData.municipalityScore;
+      };
+      const initial = await detail();
+      assert(
+        !!initial?.assessedAt && initial.changes?.length === 0,
+        "First publication shows the real edit date without a movement",
+      );
       const first = await readHistory();
       assertEqual(first.length, 1, "First explicit publication creates one permanent entry");
       await admin.updateItem("ratings_measures", ratings[0]!.id, {
@@ -256,11 +353,85 @@ export async function runMunicipalityPublishingFlow(runner: TestRunner, fixture:
       });
       await waitForEntries(2);
       const changed = await readHistory();
+      const revised = await detail();
+      assert(
+        !!revised?.assessedAt && revised.changes?.length === 0,
+        "Text edits refresh the date without inventing score movement",
+      );
       assertEqual(changed.length, 2, "Public text changes are recorded even if the score stays the same");
       assert(
         changed.some((entry) => entry.id === first[0]!.id),
         "Existing entries must remain immutable",
       );
+      await admin.updateItem("ratings_measures", ratings[0]!.id, { status: "draft" });
+      await waitFor(
+        "draft rating with a numeric value is excluded",
+        async () => Number((await score()).percentage_rated) === 50,
+      );
+      assertEqual(await detail(), undefined, "Draft ratings cannot sustain a public score");
+      await admin.updateItem("ratings_measures", ratings[0]!.id, { status: "published" });
+      await waitFor(
+        "published rating restores completion",
+        async () => Number((await score()).percentage_rated) === 100,
+      );
+      await admin.updateItem("ratings_measures", ratings[0]!.id, { rating: null });
+      await waitFor(
+        "incomplete assessment after clearing",
+        async () => Number((await score()).percentage_rated) === 50,
+      );
+      assertEqual(
+        await detail(),
+        undefined,
+        "Incomplete published assessments must disappear from the public response",
+      );
+      await admin.updateItem("ratings_measures", ratings[0]!.id, { rating: "1" });
+      await waitFor("restored private assessment baseline", async () => {
+        const [latest] = await admin.readItems<{
+          assessment_snapshot: Record<string, { row: string; cleared: string | null }>;
+        }>("municipality_rating_updates", {
+          filter: { score: { _eq: scoreId } },
+          fields: ["assessment_snapshot"],
+          sort: ["-occurred_at", "-id"],
+          limit: 1,
+        });
+        return Object.values(latest?.assessment_snapshot ?? {}).some(
+          (item) => item.row === ratings[0]!.id && !!item.cleared,
+        );
+      });
+      assertEqual((await readHistory()).length, 2, "Restoring the same rating must not create a public event");
+      await admin.updateItem("ratings_measures", ratings[0]!.id, { rating: "0" });
+      await waitForEntries(3);
+      const movement = await detail();
+      assert(
+        movement?.changes?.length === 1 && movement.changes[0]?.before === 1 && movement.changes[0].after === 0,
+        "A real drop to zero appears once",
+      );
+      const historyContext = await newContext(browser, { reducedMotion: "reduce" });
+      try {
+        const historyPage = await historyContext.newPage();
+        await visitPage(
+          historyPage,
+          `${fixture.config.frontendUrl}/municipalities/${fixture.municipality.slug}?v=publishing-${fixture.config.runId}`,
+          { waitUntil: "domcontentloaded" },
+        );
+        await waitForHydration(historyPage);
+        const feed = historyPage.locator('[data-testid="rating-changes"]:visible');
+        await feed.getByText("Verschlechtert", { exact: true }).waitFor();
+        const link = feed.getByRole("link", { name: /Publication measure/ });
+        const hash = await link.getAttribute("href");
+        assert(hash?.startsWith("#measure-PUB-"), "The movement must link to the affected measure");
+        await link.click();
+        await historyPage
+          .locator(`[name="${hash!.slice(1)}"]:visible input:checked`)
+          .first()
+          .waitFor();
+      } finally {
+        await historyContext.close();
+      }
+      await admin.updateItem("ratings_measures", ratings[0]!.id, { rating: "1", is_correction: true });
+      await waitForEntries(4);
+      const correction = await detail();
+      assertEqual(correction?.changes?.length, 1, "Corrections must not create progress events");
       await member.client.updateItem("municipality_scores", scoreId, { published: false });
       assertEqual((await readHistory()).length, 0, "Unpublished assessments must hide their entire history");
       assertEqual(
@@ -284,9 +455,10 @@ export async function runMunicipalityPublishingFlow(runner: TestRunner, fixture:
         "Unpublished assessments cannot produce public PDFs",
       );
       await member.client.updateItem("municipality_scores", scoreId, { published: true });
-      await waitForEntries(3);
+      await waitForEntries(5);
+      assertEqual((await detail())?.assessedAt, correction?.assessedAt, "Republication leaves the edit date unchanged");
       const republished = await readHistory();
-      assertEqual(republished.length, 3, "Republishing appends an entry and restores the retained history");
+      assertEqual(republished.length, 5, "Republishing appends an entry and restores the retained history");
       assert(
         republished.some((entry) => entry.id === first[0]!.id),
         "Republishing preserves the original publication entry",

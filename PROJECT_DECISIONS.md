@@ -54,12 +54,46 @@ policies are compatibility/deployment state, not templates for new access.
 | Frontend-Preview                        | Isolated private verifier; distinct from individual municipality preview links.                                                                                                                                                                         |
 | Legacy Frontend                         | Retire after replacement access works; never reuse for new browser integrations.                                                                                                                                                                        |
 | Content-Translation-Worker              | Private translation job/memory controls, separate from public readers and ordinary CMS authority.                                                                                                                                                       |
-| LokalteamAdmin / LokalteamMitglied      | Existing local-team ownership through the user/team junction and scoped policies. A URL slug is not proof of membership.                                                                                                                                |
+| LokalteamMitglied                       | Existing local-team ownership through the user/team junction and scoped policies. A URL slug is not proof of membership.                                                                                                                                |
 | BlokkliEditor / Blokkli-Editor          | Personal editorial access, scoped draft/publication operations.                                                                                                                                                                                         |
 | ErfolgsprojekteRedaktion / Planungsteam | Existing editorial and article-editor invitation workflows; preserve their distinct authority.                                                                                                                                                          |
 | Maßnahmenteam                           | Read-only measures/ratings including drafts and archived catalogues, related scores/templates and Maßnahmen panels; no other-user data, internal notes, contacts or preview secrets. Own-account/consent permissions remain inherited from MinimalUser. |
 | Recruiter, WahlcheckAdmin               | Named editorial responsibilities defined by their checked policies.                                                                                                                                                                                     |
 | API and remaining roles                 | Keep the exact checked allowlists in `src/directus/{roles,policies}`; do not infer administrator access from a role label.                                                                                                                              |
+
+Founders and joiners share `LokalteamMitglied`. The designation in `localteams.admin_id`
+controls leadership. Verification stays personal. The [importer](src/directus/cli/localteamRoles.ts)
+migrates the former role before retirement and installs succession on account deletion.
+An account may have zero or one local team. Each team retains its full roster.
+[Membership migration](src/directus/cli/migrateLocalteamMemberships.ts) preserves
+complete Directus membership links and their mail preferences. After checking
+for conflicts it prunes incomplete legacy rows before applying the required
+keys. Unlinking or deleting either parent removes the junction row. It enforces uniqueness
+on complete links and prevents a conflicting administrator designation. The [read-only Studio roster](src/directus/extensions/custom-slk-interfaces/src/localteam-roster/endpoint.ts)
+joins the current membership and verification checks in one query. Full
+administrators can review every linked account. Verified local viewers see
+active teammates. The new presentation field gives no general user or
+membership editing rights. Shared
+draft editing follows the author's current team. Publishing requires separate
+editorial permission.
+
+Role import and export use [both recipient fields](src/directus/cli/tasks/shared/roleAccess.ts)
+in `directus_access`. Public links have a null user and a null role. Individual
+grants stay out of role YAML. Duplicate names block synchronization. Complete
+imports require an explicit Public role with its single non-privileged public
+policy. See the [membership and profile guide](docs/MULTIPLE_ROLES.md)
+for rollout and revocation. Administrators assign additional duties in the
+existing user profile. The editorial policy includes deletion and organisation
+management. Only the local and editorial primary roles
+are eligible for non-administrator team invitations and private rating documents.
+Each requires a current membership and the relevant local policies.
+An active, verified viewer with the local membership policy can read the names
+and email addresses of every active member of the same team, including its
+administrator. Teammate verification is irrelevant to this read permission.
+Studio invitations additionally require the team’s designated administrator
+and manual account verification. Public self-registration stays separate. The startup
+check accepts sensitive personal membership and invitation rules only for the
+editorial primary role and compares them with the checked-in policy definitions.
 
 Wahlcheck administration is split by the non-null boolean `is_localzero` on
 `elections` and `directus_users` (default `false`, meaning SLK). Administrators
@@ -79,11 +113,27 @@ reclassification if they belong to LocalZero. Permissions from additional roles
 or direct policies remain additive; assign scoped Wahlcheck admins only the
 intended policy set.
 
+Wahlcheck mail closes on first publication. The schema importer installs a
+PostgreSQL trigger that remembers publication even after a bulk update, restore
+or later change in visibility. The import checks current visibility, retained
+revision data and completed public Wahlchecks. Older hidden elections without
+any of this evidence cannot be identified automatically. Review those records
+before rollout. The election row stays locked through each individual mail
+handoff so a publication can stop a batch between recipients. Messages already
+accepted by the transport may arrive later. The only exception is a live,
+approved, one-time thank-you to a respondent. Internal batch reports, tests and
+review requests also stop. Use `npm --prefix bin/test_suite run test:election-mail:database`
+against the local development database to check the trigger and locking.
+
 Native Insights metric/chart query callbacks use GraphQL, which Caddy intentionally
 blocks on both CMS origins. Maintained Allgemein/Maßnahmen panels therefore use
 `slk-rest-metric` / `slk-rest-pie-chart` from the community-activity bundle. These
 reuse native query builders, options and renderers with the current CMS user's
-REST authority; no service credentials or new server endpoint are involved.
+REST authority. The editorial count uses a fixed, rate-limited
+[aggregate](src/directus/extensions/community-activity/src/endpoint/editorCount.ts)
+for administrators and authorized planning staff. It counts each account with
+the editorial policy once without granting planning staff read access to policy
+assignments. The local count uses distinct users with a team link.
 Requests are serialized to respect gateway budgets, stale queries are cancelled,
 and failed reads show an error/retry rather than a false zero. Dashboard variables
 remain resolved by Directus. Native dashboard refresh/auto-refresh is retained
@@ -97,7 +147,13 @@ same role; never reassign an active, suspended, archived or differently assigned
 account. Use Directus's native invitation URL and acceptance/password flow.
 The shared helper awaits mail because the pinned native generic sender does not;
 new account creation rolls back on send failure. Advisory locks prevent duplicate
-invites. Persistent rate limits are shared across both invitation interfaces.
+invites. The [sender quota](src/directus/extensions/shared/invitationQuota.ts)
+counts each recipient and resend across Studio, editorial, role and native
+invitations. Effective site administrators get 20 slots in a rolling 24 hours.
+Other authorized senders get 10 in a rolling seven days. Role changes preserve
+the sender history. Native and local Studio sends reserve slots before delivery
+because a later failure can occur after mail leaves the server. Public
+self-registration has its own limits.
 Local-team invitations share their implementation between Directus Studio and
 website registration. See [the registration specification](docs/LOCALTEAM_REGISTRATION.md).
 The pinned mail flow operation is source-hash patched to await `MailService.send`
@@ -131,6 +187,26 @@ acceptance does not prove inbox delivery.
 - Canonical/social/sitemap URLs derive from configured `PUBLIC_URL` or the runtime
   site override, not incoming Host headers. Token and editor-preview pages are
   noindex and omit canonical/social URLs.
+
+### Private rating documents
+
+Local teams can attach PDFs to an existing rating in Directus. Documents
+obtained by request may contain information that cannot be redistributed.
+The ordinary asset library grants broader read access, so the
+[rating documents endpoint](src/directus/extensions/custom-slk-interfaces/src/rating-documents/endpoint.ts)
+stores its own restricted records. There are no item grants on the document
+or quota collection. Each request requires a signed-in administrator or an
+active local rating team member for that rating and an eligible current
+measure. The document remains bound to its original team. The first release
+allows five files of up to 5 MiB per rating, with 5 writes and 10 reads per
+account per minute. Allow for base64 expansion in database backups.
+
+The endpoint checks PDF framing, size and metadata. It serves untrusted
+attachments as downloads, with no inline preview, rendering or malware
+scan. It never writes the public source field. Editors can explicitly insert
+a citation in their draft for review before saving. Deleting a file preserves
+any citation already entered. Deleting its rating or team removes attached
+documents. Sanitized database copies exclude the private records.
 
 ## Sessions and credentials
 
@@ -208,12 +284,61 @@ rollback. Commands are in [the deployment runbook](DEPLOYMENT_CHECKLIST.md).
   `unsafe-inline`/`unsafe-eval`; style attributes remain supported for Vue/maps/
   charts. Vega uses its AST interpreter and browser Zod avoids JIT evaluation.
 - Analytics is a locally pinned Plausible asset with source digest and SHA-384
-  integrity metadata. Repinning requires review. CAPTCHA uses the same-origin
+  integrity metadata. When configured, it runs automatically on public pages.
+  It suppresses events for candidate, preview, token and shared-result URLs
+  and referrers. Repinning requires review. CAPTCHA uses the same-origin
   worker and external CSS. Calendar booking uses a lazy native iframe.
 - PDF execution bounds input, time, termination and output buffers; Typst downloads
   are checksum verified. CSV export escapes spreadsheet formula prefixes.
 
+- Terms acceptance binds the displayed version and hash to an authenticated
+  account in a transaction. The privacy notice is information. Newsletter
+  membership lives in Listmonk. The CMS checks the active account's current
+  address on demand. A separate unchecked choice requests double opt-in only
+  after acceptance succeeds. Later status, resend and withdrawal use the same
+  provider. No historical consent is imported or used to subscribe people.
+  The CMS re-reads membership after writes and logs redacted errors when a
+  change cannot be verified. Per-account rate limits use a private request
+  table shared by replicas. Consent acceptance charges a separate quota before
+  locking the current agreement. Newsletter operations hold a per-account
+  advisory lock through the provider call and verification to serialize
+  cancellation and resend. Sanitised copies discard all request rows.
+- Content notices and data-rights requests use a separate MFA-protected reviewer
+  role. Routine notification email carries a case reference and does not carry
+  the evidence. See [compliance operations](docs/COMPLIANCE_OPERATIONS.md) for
+  decisions, reversible restrictions and response workflows.
+- Optional bug and suggestion screenshots stay on the restricted feedback
+  record as a read-only JPEG. The frontend scales the selected image before
+  submission. After CAPTCHA, the server verifies and re-encodes the bounded
+  image with Sharp. It never uploads the image to the asset library. The
+  general read policy lists the previous feedback fields explicitly so that
+  only feedback reviewers and administrators can access the screenshot.
+- Directus automatically assigns images uploaded without a folder to `public`.
+  Their asset URLs work even before the referring content is published. Explicit
+  folder selections and non-image uploads stay as supplied. Frontend-Public
+  reads only the public folder. Native raster upload and import decode and
+  re-encode JPEG, PNG and WebP under the pinned runtime before storage.
+  Incoming files up to 5,000,000 bytes keep their resolution. Larger ones
+  have a single stored version capped at 2,560 pixels per side and 5,000,000
+  bytes. A second resize from the input handles dense images that exceed
+  that byte budget. Both passes preserve aspect ratio and format. The existing
+  20 MiB, 40 million pixel, 100 frame and four concurrent upload limits apply.
+  The website requests cached, size-specific WebP images through Directus.
+- Election mail requires an approved input fingerprint and a persistent
+  reservation before delivery. Recipient links are never copied to an
+  administrative CC. Ordinary visitor result addresses contain no answer
+  profile. Third-party video is click-to-load.
+
 ## Pinned Directus and dependency security
+
+The [Studio map patch](podman/directus/security-patches/patch-studio.ts)
+checks the exact Directus 11.17.4 bundle before replacing the built-in
+subdomain template. Studio prepends that layer to any project basemaps.
+Use the [OpenStreetMap tile policy](https://operations.osmfoundation.org/policies/tiles/)
+URL, attribution and default browser caching. Only these tile requests set
+`strict-origin` and omit credentials. Keep the CMS document referrer policy
+and the website’s separate CARTO proxy unchanged. Recheck the upstream
+default and remove the patch when the supported Studio version complies.
 
 The pinned CMS image applies exact-source guards before startup. Unknown source
 digests/layouts fail the build. Keep authorization-before-side-effect checks,
@@ -231,6 +356,19 @@ cache miss. Skip range requests, nonlocal sources and
 other formats. Require a single PNG image and enforce the existing pixel,
 dimension and concurrency limits. A failed inspection preserves the rejection.
 No metadata write or original-file fallback is permitted.
+
+A full-resolution upload can be small in bytes and exceed the 6,000-pixel
+source limit. For these new uploads, create a bounded web source in the
+same local storage location using the file's UUID prefix and `__slk_web`
+suffix. Directus replaces and deletes it with the file. On a transform cache
+miss, after access checks, verify the web source's size, format and dimensions
+and transform only those inspected bytes. A missing or invalid web source
+leaves the original dimension rejection in place. Direct downloads still
+read the full-resolution sanitized file. Existing files are unchanged by the
+importer. The opt-in [pre-deployment image migration](docs/PRODUCTION_UPDATE.md#existing-image-migration)
+repairs local raster records and creates equivalent bounded web sources offline.
+Only inputs over 5 MB are replaced. Keep original IDs, links and folder access.
+Web requests never repair stored files.
 
 Compose forces response caching and TUS off, production WebSocket/MCP entrypoints
 off, and limits asset transforms (`SLK_ASSET_TRANSFORM_CONCURRENCY`, default 8).
@@ -261,11 +399,10 @@ is retired; reassess the integrity guard when upgrading the fixed upstream relea
 `audit:directus-image` retains raw findings. The reviewed gate additionally checks
 production controls, vendor regressions and the exact package/version/advisory
 list in `bin/test_suite/src/lib/imageAdvisoryReview.ts`. **The review expires
-2026-12-22.** Unknown findings/versions and expired reviews fail. Current
-dispositions cover disabled Directus response caching, validated unspecified-IP
-fetching, bounded own-property stream-json handling, absent JSONC code, the
-source-verified legacy glob ignore implementation and scoped esbuild/PM2
-reachability. The image retains the source-verified deepmerge backport.
+2026-12-28.** Unknown findings/versions and expired reviews fail. Current
+dispositions cover disabled Directus response caching, share-update checks,
+validated unspecified-IP fetching, bounded own-property stream-json handling,
+absent JSONC code and scoped esbuild/PM2 reachability. The image retains the source-verified deepmerge backport.
 
 The 2026-11-12 dependency refresh upgrades compatible direct/transitive packages,
 including upstream node-forge and the SDK's decode-uri-component override. Raw
@@ -377,10 +514,28 @@ artifact/host review. No remote installation is implied by these checked files.
   available, with publication and completion handled separately from team existence.
   Older municipality records without an ARS require a Stadt.Land.Zahl name match.
   URL and external slugs never select a team.
+  [Verified equal-boundary ARS pairs](docs/MUNICIPALITY_ARS.md) share one
+  registration lock and lookup. Keep the SLZ directory key for data products.
 - Score/rank hooks recalculate affected municipality/catalogue pairs, regroup all
   bulk rating changes and rank across the catalogue. Measure updates/deletes
   capture old publication/catalogue state before mutation. Progress/source/note
-  edits do not affect scores. Keep the active trigger reference beside the hook.
+  edits do not affect scores. Only approved, published ratings with a published
+  measure flag and a published measure in that catalogue count for publication,
+  scores, reports and public history. An explicitly inapplicable measure counts
+  toward completion. Keep the active trigger reference beside the hook.
+- Track assessment edits per rating and visible municipality/catalogue pair.
+  Technical writes, score recalculation and publication alone must never reset
+  the assessment date. The private snapshot contains rating values, row IDs,
+  reset markers and hashes of assessed fields. It contains no assessment text.
+  Existing publications receive a baseline only when their fingerprints match.
+  Show no date until an edit is known. The public service may read the recorded
+  edit date and numeric changes only under the existing complete publication
+  filter. Only the current published measures can supply labels and links.
+- The statistics view counts draft and published municipalities whose local
+  team has an administrator. A missing score counts as unstarted. Use one
+  catalogue-specific score for progress and keep nonpublic rows server-side.
+  Group the counts by state and municipality size before returning them.
+  Detailed results and the ranking retain their publication requirements.
 - Blökkli content uses immutable owner IDs. Drafts have local/server recovery,
   revision conflict checks and atomic publication; removed blocks are archived.
   Reject unsupported, malformed or cyclic persisted bundles without truncation.
@@ -501,6 +656,19 @@ tables must never be repaired by resetting credentials or skipping migrations.
 Only initial administrator creation may use the configured CLI token when no
 explicit `ADMIN_TOKEN` exists. Refuse weak/example initial tokens; never apply
 this fallback to an existing user.
+
+All application mail goes through the source-verified Directus 11.17.4 transport
+guard in `podman/directus/security-patches/mail-patches.ts`. The mailer applies
+[the delivery mode](README.md#outbound-email) after filters and independently
+checks the compiled envelope. Only explicit live production can deliver to the
+intended recipients. In simulation the configured mailbox receives a fixed staging
+notice with the original subject and an attached `message/rfc822` preview. The
+preview deliberately retains Bcc, so restrict mailbox and development log access.
+An invalid simulation mailbox blocks simulated delivery.
+Nuxt and the CMS consent panel use this same decision before preparing newsletter
+links. Listmonk owns membership state. Never use its provider-sent confirmations
+from the application. Simulated requests create no real subscriber or consent link.
+
 Development mail uses a local sendmail logger, pinned through the mounted-env launcher
 and a private empty Directus file configuration; production mail transport and
 stored SMTP credentials are preserved. Directus container liveness uses the
@@ -735,6 +903,34 @@ without a network connection. They also verify that the installed stream-json
 parser rejects comments and has no JSONC parser. The SQL Server check does
 not cover live connections.
 
+### Directus dependency fixes (2026-12-21)
+
+Keep Directus at 11.17.4. Replace its PapaParse 5.5.3 with 5.7.2
+([GHSA-2m3w-6mh6-8j3w](https://github.com/advisories/GHSA-2m3w-6mh6-8j3w))
+and move the mysql2 replacement from 3.24.6 to 3.27.0
+([GHSA-f763-mv98-7rv9](https://github.com/advisories/GHSA-f763-mv98-7rv9)).
+The offline image checks exercise quoted CSV parsing, Knex driver resolution
+and parameter binding. The supported database remains PostgreSQL. The CMS CLI
+uses parse5 8.1.1 to fix
+[GHSA-wp8c-jm64-5g84](https://github.com/advisories/GHSA-wp8c-jm64-5g84).
+These fixes require no additional advisory exceptions.
+
+The 21 December Linux/amd64 image scan reported eight version matches. The
+rebuilt image passed all 23 runtime checks and the effective configuration
+probe. The upstream fixes for the three Directus and three stream-json
+advisories in the [November review](#image-advisory-reassessment-2026-11-27)
+still require 12.x and 3.x respectively. Retain the share, address, cache,
+property and depth controls and the check for absent JSONC support. Compose
+runs the Directus CLI through Node. It starts neither PM2 monitoring nor an
+esbuild development server. The esbuild finding remains Windows-specific.
+Reassess these eight exact entries by 28 December 2026.
+
+Remove the obsolete glob 7.2.3 disposition. The current
+[glob advisory](https://github.com/advisories/GHSA-c6wh-w8c3-cv3g)
+covers versions from 14.0.0 up to, but excluding, 14.0.6. Both installed
+versions, 7.2.3 and 14.0.6, fall outside that range. Keep the legacy source
+verification in the image suite.
+
 ### Directus semver replacement (2026-12-16)
 
 The 16 December image audit found [GHSA-rfgr-cjwv-66j6](https://github.com/npm/node-semver/security/advisories/GHSA-rfgr-cjwv-66j6)
@@ -742,6 +938,9 @@ in the vendor copies of `semver` 7.5.4, 7.7.2 and 7.7.3. Replace each copy
 with the locked 7.8.6 fix. The image regression verifies the resolved version
 at every original location and checks range matching across the Directus major
 version boundary. The Directus pin and existing review expiry are unchanged.
+The extension workspace also pins `semver@7.8.6` for the SDK, HTML validation
+and the reset-link JWT bundle. It uses `css-what@8.1.0` for the SVG build path
+described below. Verify the shared lock with `npm audit` and rebuild all members.
 
 ### CSS selector parser replacement (2026-12-10)
 
@@ -754,6 +953,27 @@ The pinned Directus Linux image uses `css-what@8.1.0` for the vendor
 The rebuilt image audit reports none of these matches. The runtime gate exercises
 ordinary selector parsing and serialization, legacy CommonJS `css-select`
 compilation and SVG optimization with the pinned Node runtime.
+
+### DOM traversal and HTTP dependency updates (2026-12-23)
+
+The frontend, extension workspace and pinned Directus image use `domutils@4.1.2`
+for the nested document and feed fixes in [GHSA-42h4-gpjh-8xhf](https://github.com/advisories/GHSA-42h4-gpjh-8xhf),
+[GHSA-qx47-vpjg-465w](https://github.com/advisories/GHSA-qx47-vpjg-465w),
+[GHSA-f3vc-4w2g-4762](https://github.com/advisories/GHSA-f3vc-4w2g-4762),
+[GHSA-5pwf-qwq7-cwxj](https://github.com/advisories/GHSA-5pwf-qwq7-cwxj),
+[GHSA-pvqx-4ghw-x6gp](https://github.com/advisories/GHSA-pvqx-4ghw-x6gp) and
+[GHSA-67qx-9g9r-35qr](https://github.com/advisories/GHSA-67qx-9g9r-35qr).
+The image and extensions also need `css-select@7.0.0`. Its predecessors expect
+an `isTag` export that domutils 4 removed. The image test runs a real selection
+on nodes from the vendor HTML parser and optimises an SVG with embedded CSS.
+
+The extensions and runtime image pin `axios@1.23.0` for fetch cancellation cleanup
+([GHSA-6746-99mh-37fc](https://github.com/advisories/GHSA-6746-99mh-37fc))
+and URL handling with a slash-only base URL
+([GHSA-26pv-57r2-4g6r](https://github.com/advisories/GHSA-26pv-57r2-4g6r)).
+The runtime replacement uses `hono@4.13.28` for the Lambda adapter update
+([GHSA-fchq-xxfc-3c5m](https://github.com/advisories/GHSA-fchq-xxfc-3c5m)).
+Directus stays at 11.17.4.
 
 ### Linux-only advisory disposition
 
@@ -942,10 +1162,17 @@ links from the explorer open `/data/{canonicalMunicipalitySlug}#{collectionId}`;
 the municipality resolver retains ARS-disambiguated slug identity. Fragment-only
 navigation does not remount the municipality page or start a route-loading state.
 
-Overview, full selected-product metadata, regions and interactive histogram feeds
-use keyed Nuxt async data and reuse SSR payloads at hydration. The checked collection
-endpoint's existing `metadata_only=true` response loads alongside the overview;
-obsolete requests cancel and collection identity is checked before display.
+Only the CMS visibility check blocks the `/data` dashboard. SSR returns the
+localized introduction and panel frames, or the construction notice. The browser
+loads the manifest after mounting and starts `metadata_only=true` and the overview
+in parallel for the selected visible product. After validating the overview,
+the map, histogram, state list and applicable district list can load independently.
+Changing the selection cancels obsolete reads. Each response must match its
+request or snapshot. A 409 triggers one overview revalidation per stale snapshot
+and clears the affected selection. Navigation relies on normal HTTP cache rules,
+including SLZ's no-store responses. The one-time handoff during URL normalization
+cannot satisfy a later visit.
+
 The product information row renders complete product, ordered narrative-step,
 overview-visual and active-metric descriptions. Whitespace-normalized exact duplicate
 paragraphs and headings are removed; distinct explanations remain. Metadata failure
@@ -955,7 +1182,7 @@ and duplicate attribution are omitted; map attribution remains available even if
 WebGL fails. Municipality product catalogues/anchors and the
 first product's metadata/render/summary arrive through SSR; other sections load
 near the viewport or when targeted by a fragment. Standalone product URLs keep
-working with parallel SSR product reads. Collection charts render sanitized SVG
+working with parallel SSR product reads. Detail charts render sanitized SVG
 previews for both themes during SSR and replace them atomically with an interactive
 client canvas in the reserved frame. MapLibre remains client-rendered. The overview map placeholder uses the same bordered
 frame and explicit full-width sizing as the rendered map, including the portrait
@@ -1027,3 +1254,13 @@ fallback. No-store/private, Set-Cookie, unsupported Vary, member/search response
 and errors are excluded. Tile bytes and upstream cache restrictions are preserved.
 Publication/withdrawal/snapshot checks before 304 are required in the backend
 handoff. No dependencies or private credentials were added to browser state.
+
+Each Nuxt worker can share up to 512 explicitly public CARTO raster and SLZ
+overview/detail vector tiles (48 MiB total, 2 MiB per tile). The cache fills
+on demand after rate limiting. Up to 32 simultaneous tile loads can serve
+other requests for the identical URL, representation and upstream identity.
+Freshness follows upstream shared-cache lifetimes, capped at one day.
+`no-cache` and expired entries require a successful conditional request before
+reuse. A failed validation discards the old tile. Requests for ranges and
+client conditionals bypass the cache, as do private, cookie-setting, partial
+or unsupported responses. Snapshots and themes have separate keys.

@@ -2,6 +2,9 @@
   <!-- Invisible div just to carry the ref needed for the observer -->
   <div ref="measureDetailsSection"></div>
 
+  <p v-if="isUnrated(measure_rating)" class="slk-badge slk-badge--info my-3">
+    {{ $t("administrative_areas.not_rated_yet") }}
+  </p>
   <StaticMeasureDetails :measure="measure_rating.measure" />
 
   <div v-if="measure_rating.applicable" class="mb-4 border-gray-300">
@@ -33,7 +36,7 @@
     </dl>
   </div>
 
-  <div v-if="!measure_rating.applicable" class="mb-4 border-t-4 border-gray-300 p-4">
+  <div v-if="measure_rating.applicable === false" class="mb-4 border-t-4 border-gray-300 p-4">
     <div v-if="measure_rating.why_not_applicable">
       <h3 class="mb-3 text-h3 font-bold text-black">
         {{ $t("ratings_measure.why_not_applicable_heading") }}
@@ -109,7 +112,7 @@ import { formatLastUpdated, saneLinkifyStr } from "~/shared/utils";
 import { sanitizeHtml } from "~/utils/sanitizeHtml";
 import { calculateAndAddSimilarityScores } from "~/shared/compareMunicipalities";
 import { isMunicipalityScoreComplete } from "~/shared/municipality-score-publishing";
-import ratingIcons, { ratingIndex } from "~/shared/ratingIcons";
+import ratingIcons, { ratingIndex, isUnrated } from "~/shared/ratingIcons";
 type SimilarExample = {
   rating: string | number | null;
   municipality: Omit<Municipality, "geolocation"> & { lat: number | null; lon: number | null };

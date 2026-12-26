@@ -1,3 +1,4 @@
+import { canCountEditors, countEditors } from "./editorCount.ts";
 import { extensionError } from "../../../shared/securityLogger.ts";
 import type { Request, Response, Router } from "express";
 import type { ApiExtensionContext } from "@directus/types";
@@ -6,6 +7,8 @@ type Database = ApiExtensionContext["database"];
 
 interface Accountability {
   admin?: boolean;
+  share?: string;
+  app?: boolean;
   user?: string;
   role?: string;
 }
@@ -246,6 +249,22 @@ function aggregateCatalogAdoption(catalogs: CatalogRow[], latestScores: LatestSc
 export default {
   id: "community-activity",
   handler: (router: Router, { database, env, logger }: ExtensionContext) => {
+    router.get("/editor-count", async (req: AuthenticatedRequest, res: Response) => {
+      res.set("Cache-Control", "private, no-store");
+      const actor = req.accountability;
+      if (!actor?.user || actor.share) return res.status(403).json({ error: "Forbidden" });
+      try {
+        if (!actor.admin && (!actor.app || !actor.role || !(await canCountEditors(database, actor.user, actor.role))))
+          return res.status(403).json({ error: "Forbidden" });
+        const total = await countEditors(database, actor.user);
+        if (total === null) return res.status(429).json({ error: "Too many requests" });
+        return res.json({ data: [{ countDistinct: { id: total } }] });
+      } catch (error) {
+        extensionError(logger, "app.community-activity.editor-count.failed", error);
+        return res.status(500).json({ error: "Editor count unavailable" });
+      }
+    });
+
     router.get("/summary", async (req: AuthenticatedRequest, res: Response) => {
       try {
         if (!(await canAccessDashboard(database, req.accountability))) {

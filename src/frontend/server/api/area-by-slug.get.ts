@@ -1,3 +1,4 @@
+import { directoryAreaId, preciseMunicipalityArs } from "~/shared/municipalityArs";
 import { AreaSchema } from "~/shared/contracts/search";
 import { parseCms } from "~/server/utils/parseCms";
 import { queryText, queryChoice } from "~/server/utils/publicQuery";
@@ -18,6 +19,7 @@ import { queryText, queryChoice } from "~/server/utils/publicQuery";
 export default defineEventHandler(async (event) => {
   const query = getQuery(event);
   const slug = queryText(query.slug) ?? "";
+  const municipal = queryChoice(query.municipalityArs, ["true", "false"]) === "true";
   const requireGeo = queryChoice(query.requireGeo, ["true", "false"]) === "true";
   const geometryOnly = requireGeo || queryChoice(query.geometryOnly, ["true", "false"]) === "true";
   const includeGeo = geometryOnly || queryChoice(query.includeGeo, ["true", "false"]) === "true";
@@ -29,17 +31,19 @@ export default defineEventHandler(async (event) => {
   try {
     const data = parseCms(
       AreaSchema,
-      await fetchStadtlandzahl(`/api/areas/${encodeURIComponent(slug)}/`, {
+      await fetchStadtlandzahl(`/api/areas/${encodeURIComponent(directoryAreaId(slug))}/`, {
         ...(geometryOnly ? { params: { geometry_only: "true" } } : {}),
       }),
     );
     if (requireGeo && !data?.geo_area && !data?.geoArea) {
       throw createError({ statusCode: 502, statusMessage: `Geometry missing for area ${slug}` });
     }
-    if (!includeGeo && data && typeof data === "object") {
-      return { ...data, geo_area: undefined, geoArea: undefined };
-    }
-    return data;
+    // The municipal key is for display. Products and geometry always use the SLZ area.
+    return {
+      ...data,
+      ...(!includeGeo ? { geo_area: undefined, geoArea: undefined } : {}),
+      ...(municipal ? { municipalityArs: preciseMunicipalityArs(data.ars) } : {}),
+    };
   } catch (error) {
     if (requireGeo) throw error;
     return null;

@@ -1,0 +1,3 @@
+language: en-GB
+key: errors.invalid_local_group_url
+value: "Enter a valid HTTP or HTTPS link without credentials."

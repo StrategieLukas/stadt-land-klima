@@ -121,6 +121,9 @@ remove_app_containers() {
 }
 rollback() {
   trap - ERR
+  rm -f "$state/rollback.ok" || return 1
+  # Post-activation checks can fail after maintenance was already stopped.
+  compose --profile maintenance up -d --no-build --no-deps maintenance || return 1
   echo 'Restoring previous application images and output; data services remain running.'
   if [[ -f "$state/cms-origin.before.json" ]]; then
     node "$SCRIPT_DIR/lib/cms-origin.ts" restore "$config" "$state" || return 1
@@ -144,10 +147,18 @@ rollback() {
   wait_ready "http://127.0.0.1:${SLK_PODMAN_CMS_PORT:-9001}/server/info" || return 1
   host_command translation-worker || return 1
   compose up -d --no-build --no-deps frontend || return 1
-  wait_ready "http://127.0.0.1:${SLK_PODMAN_WEB_PORT:-9000}/" || return 1
+  # The old image must still be able to read the imported schema and permissions.
+  if ! wait_ready "http://127.0.0.1:${SLK_PODMAN_WEB_PORT:-9000}/" ||
+    ! node "$SCRIPT_DIR/cli/release-reads.ts" "${SLK_PODMAN_WEB_PORT:-9000}"; then
+    echo 'Rollback verification failed. Maintenance retained. Review CMS compatibility.' >&2
+    compose stop frontend || return 1
+    return 1
+  fi
   compose --profile maintenance stop maintenance || return 1
   touch "$state/rollback.ok"
 }
+# Only the private host file can waive production safeguards.
+deployment_target="$(env -u SLK_DEPLOYMENT_TARGET node "$SCRIPT_DIR/cli/host-environment.ts" "$config" node -p 'process.env.SLK_DEPLOYMENT_TARGET === "staging" ? "staging" : "production"')"
 case "$action" in
   backup)
     [[ ! -e "$state/backups.sha256" ]] || { echo 'Preserve the existing backup; use a new release record.' >&2; exit 1; }
@@ -205,18 +216,51 @@ case "$action" in
     fi
     compose -f "$state/stage.yaml" run --rm --no-deps -T frontend node scripts/productionOutput.mts verify
     compose run --rm --no-deps -T --entrypoint node directus --input-type=module -e 'await import("/opt/slk-directus-runtime-security/test-runtime.ts"); process.exit(0);'
+    # Check the effective transport with the real environment, without sending mail.
+    probe="$(node --input-type=module -e 'import {directusRuntimeConfigProbe} from "./bin/lib/podman-environment.ts"; process.stdout.write(directusRuntimeConfigProbe())')"
+    compose run --rm --no-deps -T --entrypoint /usr/local/bin/slk-env directus node --input-type=module -e "$probe"
+    # Exercise the incoming startup guard against the current database before taking the site offline.
+    compose run --rm --no-deps -T --entrypoint /usr/local/bin/slk-env directus /directus/cli/node_modules/.bin/tsx /directus/cli/security/startupChecks.ts
+    # Run the incoming read-only membership checks before maintenance. The
+    # importer repeats these checks and revalidates assignments under lock.
+    compose run --rm --no-deps -T --entrypoint /usr/local/bin/slk-env directus /directus/cli/node_modules/.bin/tsx /directus/cli/migrateLocalteamMemberships.ts --preflight
+    # An application rollback keeps imported policies. Require a compatible previous image in production.
+    if [[ "$deployment_target" == production ]]; then
+      compose run --rm --no-deps -T --entrypoint /usr/local/bin/slk-env directus /directus/cli/node_modules/.bin/tsx /directus/cli/security/startupChecks.ts --consent-readiness
+      SLK_PODMAN_TAG="$previous_tag" compose run --rm --no-deps -T --entrypoint /directus/cli/node_modules/.bin/tsx directus --eval '
+        import { isAllowedSensitiveAccessor, isAllowedSensitivePermission } from "/directus/cli/security/startupChecks.ts";
+        const reviewer = { collection: "feedback", accessor_name: "Compliance-Reviewer", policy_name: "Compliance-Reviewer",
+          enforce_tfa: true, admin_access: false, permissions: { type: { _in: ["illegal_content", "privacy_request"] } } };
+        const read = { ...reviewer, action: "read", fields: ["*"] };
+        const update = { ...reviewer, action: "update", fields: ["decision_automation", "decision_basis", "decision_redress", "decision_scope", "internal_response_summary", "status"] };
+        if (typeof isAllowedSensitivePermission !== "function" ||
+            ![read, update].every(row => isAllowedSensitiveAccessor(row.collection, row.action, row.accessor_name) && isAllowedSensitivePermission(row)) ||
+            isAllowedSensitivePermission({ ...read, permissions: null }) ||
+            isAllowedSensitivePermission({ ...read, enforce_tfa: false }) ||
+            isAllowedSensitivePermission({ ...update, fields: ["*"] }))
+          throw new Error("Deploy a reviewer-compatible Directus startup guard before importing the reviewer policy");
+      '
+    fi
     touch "$state/stage.ok"
     ;;
   activate)
     [[ -f "$state/stage.ok" && "$(cat "$state/revision")" == "$(git rev-parse HEAD)" && -z "$(git status --porcelain)" ]] || { echo 'A clean staged revision is required.' >&2; exit 1; }
-    # Only an explicit staging setting in the private host file waives the backup.
-    deployment_target="$(env -u SLK_DEPLOYMENT_TARGET node "$SCRIPT_DIR/cli/host-environment.ts" "$config" node -p 'process.env.SLK_DEPLOYMENT_TARGET === "staging" ? "staging" : "production"')"
     [[ "$deployment_target" == staging || -f "$state/backup.verified" ]] || { echo 'A verified backup is required for activation.' >&2; exit 1; }
-    curl --fail --silent "http://127.0.0.1:${SLK_PODMAN_WEB_PORT:-9000}/api/public/pages/index" | node -e 'let b="";for await(const c of process.stdin)b+=c;const p=JSON.parse(b).page;if(!p?.id)throw Error("Missing homepage");process.stdout.write(JSON.stringify(p))' > "$state/homepage.before.json"
-    # Snapshot block state for guarded rollback using the public read endpoint.
-    page_id="$(node -e 'const p=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); console.log(p.id)' "$state/homepage.before.json")"
-    curl --fail --silent --get --data-urlencode 'entityType=pages' --data-urlencode "entityUuid=$page_id" --data-urlencode 'fieldName=content' "http://127.0.0.1:${SLK_PODMAN_WEB_PORT:-9000}/api/public/blocks" > "$state/blocks.before.json"
-    copy_output "$active" "$saved"
+    if [[ -e "$state/recovery.from" ]]; then
+      failed_tag="$(cat "$state/recovery.from")"
+      [[ "$deployment_target" == staging && "$failed_tag" =~ ^release-[a-f0-9]{8,40}$ && "$failed_tag" != "$next_tag" && "$failed_tag" != "$previous_tag" ]] || exit 1
+      [[ -s "$state/homepage.before.json" && -s "$state/blocks.before.json" ]] || exit 1
+      [[ "$(podman --remote=false inspect "${project}_maintenance_1" --format '{{.State.Running}} {{.ImageName}}')" == "true localhost/slk-podman-maintenance:$failed_tag" ]] || exit 1
+      frontend="$(podman --remote=false ps -aq --filter "label=io.podman.compose.project=$project" --filter "label=io.podman.compose.service=frontend")"
+      [[ -z "$frontend" ]] || exit 1
+      copy_output "${project}_frontend-output_before_${failed_tag#release-}" "$saved"
+    else
+      curl --fail --silent "http://127.0.0.1:${SLK_PODMAN_WEB_PORT:-9000}/api/public/pages/index" | node -e 'let b="";for await(const c of process.stdin)b+=c;const p=JSON.parse(b).page;if(!p?.id)throw Error("Missing homepage");process.stdout.write(JSON.stringify(p))' > "$state/homepage.before.json"
+      # Snapshot block state for guarded rollback using the public read endpoint.
+      page_id="$(node -e 'const p=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); console.log(p.id)' "$state/homepage.before.json")"
+      curl --fail --silent --get --data-urlencode 'entityType=pages' --data-urlencode "entityUuid=$page_id" --data-urlencode 'fieldName=content' "http://127.0.0.1:${SLK_PODMAN_WEB_PORT:-9000}/api/public/blocks" > "$state/blocks.before.json"
+      copy_output "$active" "$saved"
+    fi
     node "$SCRIPT_DIR/lib/maintenance-meta.ts" "$XDG_RUNTIME_DIR/slk-podman/$project.maintenance-meta.js"
     compose --profile maintenance up -d --no-build --no-deps maintenance
     wait_ready "http://127.0.0.1:${SLK_PODMAN_MAINTENANCE_PORT:-9090}/logo.svg"
@@ -229,6 +273,15 @@ case "$action" in
       touch "$state/import.started"
     fi
     compose exec -T directus /directus/cli/import-all.sh
+    # Newly imported permissions must also pass the next cold start.
+    compose exec -T directus /directus/cli/node_modules/.bin/tsx /directus/cli/security/startupChecks.ts
+    if ! compose exec -T directus /directus/cli/node_modules/.bin/tsx /directus/cli/security/startupChecks.ts --consent-readiness; then
+      if [[ "$deployment_target" == production ]]; then
+        echo 'Consent is not ready for production.' >&2
+        false # Trigger the activation rollback trap.
+      fi
+      echo 'Staging consent pending. Enable all consent components, verify the approved agreements and repeat --consent-readiness before acceptance.' >&2
+    fi
     host_command translation-worker
     copy_output "$staged" "$active"
     persist_tag "$next_tag"

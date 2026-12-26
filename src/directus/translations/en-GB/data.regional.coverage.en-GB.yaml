@@ -1,0 +1,3 @@
+language: en-GB
+key: data.regional.coverage
+value: "Travel times are available for :valid of :total connections. Data is missing for :missing."

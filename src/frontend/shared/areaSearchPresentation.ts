@@ -39,7 +39,7 @@ export function areaSearchPresentation(area: UnifiedArea, catalogName: string | 
       oldCatalogName = oldScore && !currentScore ? (scoreCatalogName(oldScore) ?? null) : null;
     } else if (area.hasLocalteam || municipality?.localteam_id || externalRating?.slug) {
       ctaType = "in-progress";
-    } else {
+    } else if (!area.teamPending) {
       ctaType = "none";
     }
   }

@@ -14,7 +14,7 @@ import * as municipalityContracts from "../../../src/frontend/shared/contracts/m
 import * as searchContracts from "../../../src/frontend/shared/contracts/search.js";
 import { CONTENT_LOCALE_QUERY } from "../../../src/frontend/shared/contentTranslation.js";
 import { MapResponseSchema } from "../../../src/frontend/shared/contracts/map.js";
-import { municipalityType } from "../../../src/frontend/shared/municipalityClassification.js";
+import { municipalitySize, municipalityType } from "../../../src/frontend/shared/municipalityClassification.js";
 import * as contentContracts from "../../../src/frontend/shared/contracts/content.js";
 import * as organisationTeams from "../../../src/frontend/shared/organisationTeams.js";
 import { parseAuthentikMailGroups } from "../../../src/frontend/server/utils/authentikMail.js";
@@ -51,6 +51,10 @@ function load(path: string, dependencies: Record<string, unknown>, globals: Row 
           if (id === "~/server/utils/cmsValue") return load("server/utils/cmsValue.ts", {});
           if (id === "~/shared/contracts/navigation") return frontend("./shared/contracts/navigation.ts");
           if (id === "zod") return frontend("zod");
+          if (id === "~/shared/municipalityArs") return frontend("./shared/municipalityArs.ts");
+          if (id === "~/shared/municipalityClassification") return { municipalitySize, municipalityType };
+          if (id === "~/shared/municipality-score-publishing")
+            return frontend("./shared/municipality-score-publishing.ts");
           if (id === "~/shared/contracts/municipality") return municipalityContracts;
           if (id === "~/shared/contracts/sectors") return frontend("./shared/contracts/sectors.ts");
           if (id.endsWith("/measureSectors"))
@@ -411,18 +415,25 @@ test("statistics accept dotted catalog names and retain map coordinates through 
     status: "published",
     localteam_id: "team",
     name: "Public city",
+    image: "public-image",
+    image_credits: "photo credit",
     geolocation: { type: "Point", coordinates: [13, 52] },
     privateNote: "secret",
   };
   const route = load("server/api/public/stats/[catalog].get.ts", {
     ...transport.dependencies,
+    "../../../utils/rateLimit": { rateLimit: async () => true },
+    "../../../utils/municipalityParticipation": frontend("./server/utils/municipalityParticipation.ts"),
     "../../../utils/municipalityPageData": {
-      readMunicipalityCatalogs: async () => catalogs,
+      latestAssessment: async () => "2026-05-01T10:00:00Z",
+      readPublicCatalogs: async () => catalogs,
       publicMeasureFields: ["id", "name"],
     },
     "../../../utils/publicItems": {
       readPublicItems: async (collection: string, query: Row) => {
         reads.push({ collection, query: plain(query) });
+        if (collection === "municipality_scores" && query.fields.length === 2)
+          return [{ municipality: "city", percentage_rated: 100 }];
         if (collection === "municipality_scores")
           return [
             {
@@ -447,12 +458,24 @@ test("statistics accept dotted catalog names and retain map coordinates through 
     },
   });
   const result = await route.default({ params: { catalog: "v1.0" } });
+  function checkList(response: Row) {
+    assert.equal(response.municipalities.length, 1);
+    assert.equal(response.municipalities[0].image ?? null, null);
+    assert.equal(response.municipalities[0].image_credits ?? null, null);
+    assert.equal(response.scores[0].municipality.image, "public-image");
+    assert.equal(response.scores[0].municipality.image_credits, "photo credit");
+    for (const { query } of reads.filter(({ collection }) => collection === "municipalities")) {
+      assert.ok(!query.fields.includes("image") && !query.fields.includes("image_credits"));
+    }
+  }
+  checkList(result);
   assert.deepEqual(plain(result.scores[0].municipality.geolocation), municipality.geolocation);
   assert.ok(!JSON.stringify(result).includes("secret"));
   const scoreQuery = reads.find((read) => read.collection === "municipality_scores")!.query;
   assert.ok(scoreQuery.fields.includes("municipality.geolocation"));
   assert.equal(scoreQuery.filter.catalog_version._eq, "current-id");
   assert.equal(scoreQuery.filter.published._eq, true);
+  assert.equal(scoreQuery.filter.percentage_rated._gte, 100);
   assert.equal(scoreQuery.filter.municipality.status._eq, "published");
   assert.ok(!JSON.stringify(scoreQuery).includes("localteam_id."));
   assert.deepEqual(reads.find((read) => read.collection === "ratings_measures")!.query.filter.localteam_id._in, [
@@ -465,7 +488,15 @@ test("statistics accept dotted catalog names and retain map coordinates through 
     ["municipality_scores"],
   );
   assert.deepEqual(plain(ranking.scores), plain(result.scores));
+  assert.equal(ranking.assessedAt, "2026-05-01T10:00:00Z");
   assert.deepEqual(plain(ranking.ratings), []);
+  assert.equal(reads[0]!.query.filter.percentage_rated._gte, 100);
+  reads.length = 0;
+  checkList(await route.default({ params: { catalog: "v1.0" }, query: { view: "statistics" } }));
+  const scores = reads.filter((r) => r.collection === "municipality_scores");
+  assert.equal(scores[0]!.query.filter.percentage_rated._gte, 100);
+  assert.deepEqual(scores[1]!.query.fields, ["municipality", "percentage_rated"]);
+  assert.equal(scores[1]!.query.filter.percentage_rated, undefined);
   await assert.rejects(() => route.default({ params: { catalog: "../private" } }), { statusCode: 400 });
   await assert.rejects(() => route.default({ params: { catalog: "missing" } }), { statusCode: 404 });
 });
@@ -525,10 +556,8 @@ test("public map includes progress metadata but redacts unpublished and incomple
   const route = load("server/api/public/map.get.ts", {
     ...transport.dependencies,
     "~/shared/contracts/map": { MapResponseSchema },
-    "~/shared/municipalityClassification": { municipalityType },
-    "~/server/utils/directusServerClient": { createDirectusServerClient: () => transport.client },
     "~/server/utils/municipalityPageData": {
-      readMunicipalityCatalogs: async () => catalogs,
+      readPublicCatalogs: async () => catalogs,
       catalogForRequest: () => catalogs[0],
     },
     "~/server/utils/publicItems": {
@@ -568,6 +597,166 @@ test("measure projections select real columns rather than the feasibility interf
   assert.ok(publicMeasureFields.includes("description_about"));
 });
 
+test("locked municipality reads stop at structured facts even with an incomplete published score", async () => {
+  const identity = {
+    id: "city",
+    slug: "city",
+    name: "City",
+    ars: "110000000001",
+    status: "published",
+    localteam_id: { id: "team", date_created: null },
+    state: "Berlin",
+    population: 50000,
+    municipality_type: "small_city",
+    climate_region_type: null,
+    geolocation: { type: "Point", coordinates: [13, 52] },
+  };
+  const transport = cms(({ collection, query }) => {
+    if (collection === "measure_catalog") return catalogs;
+    if (collection === "municipalities") {
+      assert.ok(!query.fields.includes("description"));
+      return [
+        { ...identity, description: "private draft", public_contact: "private", overall_status_comment: "private" },
+      ];
+    }
+    assert.equal(collection, "municipality_scores");
+    assert.equal(query.filter.published._eq, true);
+    assert.equal(query.filter.percentage_rated._gte, 100);
+    return [
+      {
+        id: "partial",
+        catalog_version: "current-id",
+        published: true,
+        percentage_rated: 99,
+        score_total: 82,
+        score_max: 100,
+        score_points: 82,
+        rank: 1,
+        score_agriculture: 50,
+        score_buildings: 50,
+        score_energy: 50,
+        score_industry: 50,
+        score_management: 50,
+        score_transport: 50,
+      },
+    ];
+  });
+  const { loadMunicipalityPageData } = load("server/utils/municipalityPageData.ts", {
+    ...transport.dependencies,
+    "./municipalityPreview": { verifyMunicipalityPreview: async () => false },
+  });
+  const result = await loadMunicipalityPageData(transport.client, "city");
+  assert.deepEqual(plain(result.municipality), identity);
+  assert.deepEqual(plain(result.directusData), {});
+  assert.equal(transport.commands.length, 3);
+});
+
+test("current profiles prefer complete publications, then the newest older catalogue without changing previews", async () => {
+  const versions = [
+    { id: "first", name: "alpha", date_created: "2023-02-01" },
+    { id: "future", name: "next", date_created: "2026-02-01" },
+    { id: "current", name: "v1.0", date_created: "2025-02-01", isCurrentFrontend: true, isCurrentBackend: true },
+    { id: "old", name: "beta", date_created: "2024-02-01" },
+  ];
+  const score = (catalog_version: string, published = true, percentage_rated = 100) => ({
+    id: catalog_version + "-score",
+    catalog_version,
+    published,
+    percentage_rated,
+    score_total: 72,
+    score_max: 100,
+    score_points: 72,
+    rank: 2,
+    score_agriculture: 50,
+    score_buildings: 50,
+    score_energy: 50,
+    score_industry: 50,
+    score_management: 50,
+    score_transport: 50,
+  });
+  let missingRating = false;
+  let rows = [score("first"), score("old"), score("current", true, 99)];
+  const transport = cms(({ collection, query }) => {
+    if (collection === "measure_catalog") {
+      assert.equal(query.filter.hidden._eq, false);
+      return versions;
+    }
+    if (collection === "municipalities") {
+      return [{ id: "city", name: "City", slug: "city", status: "published", localteam_id: { id: "team" } }];
+    }
+    if (collection === "municipality_scores") {
+      assert(query.fields.includes("catalog_version"));
+      return rows.filter((entry) => query.filter.catalog_version._in.includes(entry.catalog_version));
+    }
+    if (collection === "measures")
+      return [
+        {
+          id: "m",
+          measure_id: "M",
+          name: "Measure",
+          slug: "measure",
+          weight: 1,
+          image: null,
+          impact: null,
+          feasibility_economical: null,
+          feasibility_political: null,
+        },
+      ];
+    if (collection === "ratings_measures") {
+      if (missingRating) return [];
+      assert.ok(query.fields.includes("assessment_edited_at"));
+      assert.ok(!query.fields.includes("date_updated"));
+      return [
+        {
+          id: "r",
+          measure_id: "m",
+          rating: 1,
+          applicable: true,
+          assessment_edited_at: "2026-01-01",
+          date_updated: "2026-02-01",
+        },
+      ];
+    }
+    return [];
+  });
+  const { loadMunicipalityPageData } = load("server/utils/municipalityPageData.ts", {
+    ...transport.dependencies,
+    "./municipalityPreview": { verifyMunicipalityPreview: async () => true },
+  });
+  const read = (v?: string, token?: string) => loadMunicipalityPageData(transport.client, "city", v, token);
+  const page = await read();
+  assert.equal(page.selectedCatalogVersion.name, "beta");
+  assert.equal(page.directusData.municipalityScore.id, "old-score");
+  assert.equal(page.hasCurrentAssessment, false);
+  assert.equal(page.directusData.ratingsBySector.unassigned[0].date_updated, "2026-01-01");
+  for (const { collection, query } of transport.commands) {
+    if (collection === "municipality_scores")
+      assert.deepEqual(query.filter.catalog_version._in, ["current", "old", "first"]);
+    if (collection === "measures") assert.equal(query.filter.catalog_version._eq, "old");
+    if (collection === "ratings_measures") assert.equal(query.filter.measure_id.catalog_version._eq, "old");
+    if (collection === "municipality_rating_updates") assert.equal(query.filter.score.id._eq, "old-score");
+  }
+  assert.equal((await read("v1.0")).selectedCatalogVersion.name, "beta");
+  await assert.rejects(read("v1.0", "preview"), { statusCode: 404 });
+  assert.deepEqual(transport.commands.at(-1)?.query.filter.catalog_version._in, ["current"]);
+  rows = [score("old", false), score("future")];
+  assert.deepEqual(plain((await read()).directusData), {});
+  rows = [score("first"), score("current")];
+  assert.equal((await read()).selectedCatalogVersion.name, "v1.0");
+  const missing = await read("beta");
+  assert.deepEqual(plain(missing.directusData), {});
+  assert.equal(missing.selectedCatalogVersion.name, "beta");
+  assert.equal(missing.hasCurrentAssessment, true);
+  const historical = await read("alpha");
+  assert.equal(historical.hasCurrentAssessment, true);
+  assert.equal(historical.selectedCatalogVersion.name, "alpha");
+  missingRating = true;
+  const stale = await read();
+  assert.deepEqual(plain(stale.directusData), {}, "An outdated completion flag cannot expose an incomplete profile");
+  assert.equal(stale.hasCurrentAssessment, false);
+  assert.equal((await read("alpha")).hasCurrentAssessment, true);
+});
+
 test("municipality public query accepts content locale without widening preview or unknown query access", async () => {
   const transport = cms(() => []);
   const { municipalityPageHandler } = load("server/utils/municipalityPageData.ts", {
@@ -598,6 +787,130 @@ test("municipality public query accepts content locale without widening preview 
   assert.equal(transport.commands.length, 4, "Invalid and preview locale queries must fail before CMS access");
 });
 
+test("area and catalogue callers share one pending public read and recover after an outage", async () => {
+  let failing = true;
+  const transport = cms(({ collection }) => {
+    if (collection !== "measure_catalog") return [];
+    if (failing) throw new Error("unavailable");
+    return catalogs;
+  });
+  const first = { query: { ars: "110000000001" }, context: { publicCmsUnavailable: false } };
+  const second = { context: { publicCmsUnavailable: false } };
+  const data = load("server/utils/municipalityPageData.ts", {
+    ...transport.dependencies,
+    "./directusServerClient": {
+      createDirectusServerClient: (event: typeof first) => {
+        assert.equal(event, first);
+        event.context.publicCmsUnavailable = failing;
+        return transport.client;
+      },
+    },
+    "./municipalityPreview": { verifyMunicipalityPreview: async () => false },
+  });
+  const route = load("server/api/public/area-municipalities.get.ts", {
+    ...transport.dependencies,
+    "../../utils/directusServerClient": {
+      createDirectusServerClient: (event: typeof first) => {
+        assert.equal(event, first);
+        return transport.client;
+      },
+    },
+    "../../utils/municipalityPageData": data,
+  }).default;
+  const results = await Promise.allSettled([route(first), data.readPublicCatalogs(second)]);
+  assert.deepEqual(
+    results.map(({ status }) => status),
+    ["rejected", "rejected"],
+  );
+  assert.ok(first.context.publicCmsUnavailable && second.context.publicCmsUnavailable);
+  assert.equal(transport.commands.length, 1);
+  failing = false;
+  assert.deepEqual(plain(await route(first)), { municipalities: [] });
+  assert.equal(transport.commands.filter(({ collection }) => collection === "measure_catalog").length, 2);
+});
+
+test("area directory results cannot expose unverified scores or completion percentages", async () => {
+  const route = load(
+    "server/api/area-search.get.ts",
+    {
+      "~/server/utils/publicQuery": load("server/utils/publicQuery.ts", { h3 }),
+    },
+    {
+      ...h3,
+      fetchStadtlandzahl: async () => ({
+        results: [
+          {
+            name: "Aachen",
+            ars: "053340002000",
+            prefix: "Stadt",
+            level: 5,
+            population: null,
+            is_reasonable_for_municipal_rating: true,
+            stadtlandklima_data_all: [
+              { slug: "aachen", score_total: 33, percentage_rated: 80, measure_catalog_name: "v1.0" },
+            ],
+          },
+        ],
+      }),
+    },
+  );
+  const result = await route.default({ query: { term: "Aachen" } });
+  assert.deepEqual(plain(result[0].stadtlandklimaDataAll), [
+    { slug: "aachen", scoreTotal: null, percentageRated: null, measureCatalogName: "v1.0" },
+  ]);
+});
+
+test("search, list and neighbouring area reads agree on Aachen and hide locked artwork", async () => {
+  const town = {
+    id: "city",
+    name: "Aachen",
+    ars: "053340002002",
+    slug: "aachen",
+    image: "photo",
+    image_credits: "credits",
+  };
+  const transport = cms(({ collection }) => (collection === "municipalities" ? [town] : []));
+  for (const route of ["area-municipalities", "municipalities"]) {
+    const read = load(`server/api/public/${route}.get.ts`, {
+      ...transport.dependencies,
+      "~/server/utils/publicQuery": load("server/utils/publicQuery.ts", { h3 }),
+      "../../utils/publicItems": { readPublicItems: async () => [] },
+      "../../utils/municipalityPageData": {
+        readPublicCatalogs: async () => catalogs,
+        catalogForRequest: () => catalogs[0],
+      },
+    }).default;
+    const result = await read({ query: { ars: "053340002000", search: "Aachen" } });
+    const municipality = result.municipalities[0];
+    assert.equal(municipality.ars, "053340002000");
+    assert.equal(municipality.image, null);
+    assert.equal(municipality.image_credits, null);
+  }
+  assert.deepEqual(transport.commands[0]!.query.filter._or[0].ars._in, ["053340002000", "053340002002"]);
+});
+
+test("explicit area lookups expose only team presence for draft municipalities, including ARS aliases", async () => {
+  const transport = cms(({ query }) => {
+    if (query.filter.status._eq === "published") return [];
+    assert.deepEqual(plain(query.fields), ["ars"]);
+    assert.deepEqual(plain(query.filter.ars._in), ["120610112000", "120610112112"]);
+    assert.deepEqual(plain(query.filter.localteam_id), { _nnull: true });
+    return [{ ars: "120610112112", name: "private", localteam_id: "secret", slug: "hidden" }];
+  });
+  const route = load("server/api/public/area-municipalities.get.ts", {
+    ...transport.dependencies,
+    "../../utils/municipalityPageData": {
+      readPublicCatalogs: async () => catalogs,
+      catalogForRequest: () => catalogs[0],
+    },
+  }).default;
+  assert.deepEqual(plain(await route({ query: { ars: "120610112000" } })), {
+    municipalities: [],
+    teamAreas: ["120610112000"],
+  });
+  assert.deepEqual(plain(await route({ query: { arsPrefix: "12" } })), { municipalities: [] });
+});
+
 test("area enrichment joins municipality scores, keeps catalog metadata and prefers the requested catalog", async () => {
   const transport = cms(({ collection }) =>
     collection === "municipalities"
@@ -610,7 +923,7 @@ test("area enrichment joins municipality scores, keeps catalog metadata and pref
   const route = load("server/api/public/area-municipalities.get.ts", {
     ...transport.dependencies,
     "../../utils/municipalityPageData": {
-      readMunicipalityCatalogs: async () => catalogs,
+      readPublicCatalogs: async () => catalogs,
       catalogForRequest: (_catalogs: Row[], name: string) => catalogs.find((c) => c.name === name) ?? catalogs[0],
     },
   });
@@ -625,6 +938,7 @@ test("area enrichment joins municipality scores, keeps catalog metadata and pref
   assert.equal(result.municipalities[0].scores[0].score_total, 75);
   const query = transport.commands.find((c) => c.collection === "municipality_scores")!.query;
   assert.deepEqual(query.filter.municipality, { _in: ["city"] });
+  assert.equal(query.filter.percentage_rated._gte, 100);
   assert.equal(query.filter.published._eq, true);
   assert.ok(!("localteam_id" in query.filter));
   await assert.rejects(() => route.default({ query: { ars: "invalid" } }), { statusCode: 400 });
@@ -633,6 +947,79 @@ test("area enrichment joins municipality scores, keeps catalog metadata and pref
 // Use real Vue reactivity; replace only the external SLZ and HTTP transports.
 const frontendRequire = createRequire(new URL("../../../src/frontend/package.json", import.meta.url));
 const vue = frontendRequire("vue");
+
+test("nearby cards batch by ARS, preserve order, cancel obsolete loads and distinguish missing data from outages", async () => {
+  const areas = ["110000000001", "110000000002", "110000000003"].map((ars) => ({ ars, name: ars, prefix: "Stadt" }));
+  const failures: string[] = [];
+  const batches: string[] = [];
+  const signals: AbortSignal[] = [];
+  let release!: () => void;
+  const paused = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const { useNearbyMunicipalities } = load(
+    "composables/useNearbyMunicipalities.ts",
+    {
+      "~/shared/contracts/geometry": frontendRequire("./shared/contracts/geometry.ts"),
+      "~/shared/securityLog": { clientFailure: (event: string) => failures.push(event) },
+    },
+    {
+      AbortController,
+      ref: vue.ref,
+      watch: vue.watch,
+      onMounted: (run: () => void) => run(),
+      useRuntimeConfig: () => ({ public: { stadtlandzahlBaseUrl: "/proxy" } }),
+      $fetch: async (path: string, options: Row) => {
+        assert.equal(options.retry, 0);
+        if (path.startsWith("/proxy/")) {
+          signals.push(options.signal);
+          if (path.includes("/pending/")) await paused;
+          return { bordering_municipalities: [...areas, areas[0]] };
+        }
+        assert.equal(path, "/api/public/area-municipalities");
+        assert.equal(options.query.ars, areas.map(({ ars }) => ars).join(","));
+        batches.push(options.query.v);
+        if (options.query.v === "unavailable") throw new Error("unavailable");
+        return {
+          municipalities: [
+            { ...areas[1], id: "team", localteam_id: "active" },
+            {
+              ...areas[0],
+              id: "complete",
+              slug: "city",
+              scores: [
+                { catalog_version: catalogs[1], published: true, percentage_rated: 100, score_total: 20 },
+                { catalog_version: catalogs[0], published: true, percentage_rated: 100, score_total: 75 },
+              ],
+            },
+          ],
+        };
+      },
+    },
+  );
+  const props = vue.reactive({ ars: "first", catalogVersionName: "v1.0", catalogVersionId: "current-id" });
+  const scope = vue.effectScope();
+  const state = scope.run(() => useNearbyMunicipalities(props));
+  const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
+  await settle();
+  assert.deepEqual(plain(state.nearbyAreas.value.map((row: Row) => row.ctaType)), ["complete", "in-progress", "none"]);
+  assert.equal(state.nearbyAreas.value[0].scoreTotal, 75);
+  props.ars = "pending";
+  await settle();
+  assert.equal(state.nearbyAreas.value.length, 3);
+  props.ars = "next";
+  props.catalogVersionName = "unavailable";
+  await settle();
+  assert.equal(signals[1]?.aborted, true);
+  release();
+  await settle();
+  assert.deepEqual(batches, ["v1.0", "unavailable"]);
+  assert.equal(state.nearbyAreas.value[0].ctaType, "unknown");
+  assert.equal(state.loading.value, false);
+  assert.deepEqual(failures, ["app.components.NearbyMunicipalitiesCarousel.failed"]);
+  scope.stop();
+  assert.equal(signals[2]?.aborted, true);
+});
 
 function chartHarness(stored: Row, scores: Row[] = []) {
   const transport = cms(() => [{ entity_type: "pages", entity_uuid: "page", field_name: "content" }]);
@@ -711,15 +1098,13 @@ function areaSearchHarness(scores: Row[], upstreamFails = false) {
     {
       "~/shared/contracts/search": searchContracts,
       vue,
-      lodash: {
-        debounce: (callback: (...args: unknown[]) => Promise<void>) =>
-          Object.assign(
-            (...args: unknown[]) => {
-              pending = callback(...args);
-            },
-            { cancel() {} },
-          ),
-      },
+      "lodash/debounce.js": (callback: (...args: unknown[]) => Promise<void>) =>
+        Object.assign(
+          (...args: unknown[]) => {
+            pending = callback(...args);
+          },
+          { cancel() {} },
+        ),
       "~/shared/utils": { getScorePercentageColor: () => "rating-3", getStateFromArs: () => "Berlin" },
       "~/shared/municipality-score-publishing": {
         isMunicipalityScoreComplete: (score: Row) => score.published === true && Number(score.percentage_rated) >= 100,
@@ -780,6 +1165,7 @@ test("area search passes the selected catalogue name and classifies current and 
 
 test("area search distinguishes outdated, in-progress and unavailable external data without misreporting completion", async () => {
   for (const [scores, expected] of [
+    [[], "in-progress"],
     [[{ catalog_version: { id: "old-id", name: "beta" }, published: true, percentage_rated: 100 }], "outdated"],
     [[{ catalog_version: { id: "current-id", name: "v1.0" }, published: true, percentage_rated: 50 }], "in-progress"],
     [[{ catalog_version: { id: "current-id", name: "v1.0" }, published: false, percentage_rated: 100 }], "in-progress"],
@@ -900,19 +1286,81 @@ test("site layout projects website settings and rejects private logos and unsafe
   assert.equal((await route({})).websiteSettings.header_color, "neutral");
 });
 
+test("social previews render Nitro byte arrays as a visible logo and six sector outlines", async () => {
+  const globals = {
+    Buffer,
+    useStorage: (mount: string) => ({
+      getItemRaw: (key: string) => {
+        const dir = mount === "assets:share-brand" ? "assets/images" : "public/icons";
+        return new Uint8Array(readFileSync(new URL(`../../../src/frontend/${dir}/${key}`, import.meta.url)));
+      },
+    }),
+  };
+  const assets = load(
+    "server/utils/jobShareAssets.ts",
+    {
+      sharp: frontend("sharp"),
+      "node:fs/promises": frontend("node:fs/promises"),
+      "node:path": frontend("node:path"),
+      "node:os": frontend("node:os"),
+    },
+    globals,
+  );
+  const { sectorArtwork, sendSocialImage } = load(
+    "server/utils/socialRenderer.ts",
+    {
+      "node:crypto": frontend("node:crypto"),
+      "@resvg/resvg-js": frontend("@resvg/resvg-js"),
+      h3: { ...h3, getHeader: () => undefined },
+      "./jobShareImageCache": frontend("./server/utils/jobShareImageCache.ts"),
+      "./jobShareAssets": {
+        ...assets,
+        shareRaster: async () => undefined,
+        shareFont: (name: string) => frontend.resolve(`./server/assets/fonts/${name}.ttf`),
+      },
+      "./socialArtwork": frontend("./server/utils/socialArtwork.ts"),
+    },
+    globals,
+  );
+  const slugs = ["energy", "transport", "agriculture", "industry", "buildings", "management"];
+  const sectors = await Promise.all(
+    slugs.map(async (slug, index) => ({
+      label: slug,
+      score: 50,
+      icon: await sectorArtwork({ slug, icon_dark: index ? "unavailable" : null }),
+    })),
+  );
+  const png = await sendSocialImage(
+    {},
+    {
+      section: "municipalities",
+      title: "Karlsruhe",
+      assessment: { percent: "50 %", sectors },
+    },
+  );
+  const image = frontend("sharp")(png);
+  async function hasInk(left: number, top: number, width: number, height: number) {
+    const pixels: Buffer = await image.clone().extract({ left, top, width, height }).greyscale().raw().toBuffer();
+    return pixels.filter((value) => value < 100).length > 100;
+  }
+  assert.ok(await hasInk(56, 48, 266, 94), "SLK logo");
+  const { polarRingLayout } = frontend("./utils/polarRing.ts");
+  const slots = polarRingLayout(
+    slugs.map((label) => ({ label, mask: true })),
+    () => 30,
+  );
+  for (const [index, { icon }] of slots.entries()) {
+    const size = Math.floor(icon.size * 1.66875);
+    assert.ok(
+      await hasInk(618 + Math.round(icon.x * 1.66875), 48 + Math.round(icon.y * 1.66875), size, size),
+      slugs[index],
+    );
+  }
+});
+
 test("municipality social image returns 429 before reading or rendering", async () => {
   const { default: handler } = load("server/api/public/municipalities/[slug]/social-image.get.ts", {
     h3,
-    "@resvg/resvg-js": {
-      Resvg: class {
-        constructor() {
-          assert.fail("Rendered after rate-limit denial");
-        }
-      },
-    },
-    "node:fs/promises": {},
-    "node:path": {},
-    "node:os": {},
     "~/server/utils/municipalityPageData": {
       loadMunicipalityPageData: () => assert.fail("Read after rate-limit denial"),
     },
@@ -921,11 +1369,40 @@ test("municipality social image returns 429 before reading or rendering", async 
     },
     "~/server/utils/rateLimit": { rateLimit: async () => false },
     "~/server/utils/publicQuery": {},
-    "~/server/utils/sectorPreview": {},
+    "~/server/utils/socialRenderer": {},
+    "~/shared/socialPreview": {},
     "~/shared/seoMessages": {},
     "~/shared/municipality-score-publishing": {},
   });
   await assert.rejects(handler({ params: { slug: "city" } }), { statusCode: 429 });
+});
+
+test("page social images reject excessive, private and arbitrary requests before reading data", async () => {
+  let allowed = false;
+  const { default: handler } = load("server/api/public/social-image.get.ts", {
+    h3,
+    "~/server/utils/rateLimit": { rateLimit: async () => allowed },
+    "~/server/utils/publicQuery": load("server/utils/publicQuery.ts", { h3 }),
+    "~/shared/i18n": { locales: ["de-DE", "en-GB", "it-IT"] },
+    "~/shared/socialPreview": frontend("./shared/socialPreview.ts"),
+    "~/server/utils/socialContent": { socialContent: () => assert.fail("Unexpected data read") },
+    "~/server/utils/socialRenderer": { sendSocialImage: () => assert.fail("Unexpected render") },
+  });
+  const path = "/news/example";
+  await assert.rejects(handler({ query: { path } }), { statusCode: 429 });
+  allowed = true;
+  for (const query of [
+    { path, lang: ["it-IT", "en-GB"] },
+    { path, lang: "xx" },
+    { path, v: "draft" },
+    { path, preview: "secret" },
+    { path, url: "https://other.invalid" },
+    { path: "/elections/thesen/private" },
+    { path: "//example.org" },
+    { path: "/news" },
+  ]) {
+    await assert.rejects(handler({ query }), { statusCode: 400 });
+  }
 });
 
 test("fixed public reads share one attempt, propagate CMS outages and discard failed and successful results", async () => {
@@ -971,4 +1448,126 @@ test("only unfiltered measures share a read and each version, search or sector u
   assert.equal(filters.filter((filter) => filter.catalog_version._eq === "old-id").length, 1);
   assert.equal(filters.filter((filter) => filter._or?.[0]?.name?._contains === "solar").length, 1);
   assert.equal(filters.filter((filter) => filter.sector_id?.slug?._eq === "energy").length, 1);
+});
+
+test("landing page shares a published count and three cards per feed without loading full lists", async () => {
+  let total: number | string = "37";
+  const transport = cms(({ collection }) => {
+    if (collection === "measures") return [{ count: { id: total } }];
+    return [
+      {
+        id: collection === "articles" ? 7 : "news-id",
+        title: "Card",
+        slug: "card",
+        image: { id: "img", type: "image/png", private: true },
+        extra: "private",
+      },
+    ];
+  });
+  let allowed = true;
+  const route = load("server/api/public/landing-page.get.ts", {
+    ...transport.dependencies,
+    "@directus/sdk": {
+      ...transport.dependencies["@directus/sdk"],
+      aggregate: transport.dependencies["@directus/sdk"].readItems,
+    },
+    "~/shared/contracts/content": contentContracts,
+    "../../utils/parseCms": load("server/utils/parseCms.ts", { h3, zod: frontend("zod") }),
+    "../../utils/rateLimit": { rateLimit: async (_: unknown, key: string) => allowed && key === "landing-page" },
+    "../../utils/municipalityPageData": {
+      readPublicCatalogs: async () => catalogs,
+      catalogForRequest: () => catalogs[0],
+    },
+  }).default;
+  const [a, b] = await Promise.all([route({ context: {} }), route({ context: {} })]);
+  assert.equal(a.measureCount, 37);
+  assert.equal(a.catalog, catalogs[0]!.name);
+  assert.equal(a.projects[0].id, 7);
+  assert.equal(a.news[0].id, "news-id");
+  assert.ok(!JSON.stringify(a).includes("private"));
+  a.news[0].title = "Translated";
+  assert.equal(b.news[0].title, "Card");
+  const [count, projects, news] = transport.commands;
+  assert.equal(transport.commands.length, 3);
+  assert.deepEqual(count!.query, {
+    aggregate: { count: ["id"] },
+    query: { filter: { catalog_version: { _eq: catalogs[0]!.id }, status: { _eq: "published" } } },
+  });
+  for (const command of [projects!, news!]) {
+    assert.equal(command.query.limit, 3);
+    assert.equal(command.query.filter.status._eq, "published");
+    assert.deepEqual(command.query.fields, ["id", "slug", "title", { image: ["id", "type"] }]);
+  }
+  assert.deepEqual(news!.query.sort, ["-date_published", "-date_created"]);
+  assert.deepEqual(projects!.query.sort, ["-date_created"]);
+  assert.equal(news!.query.filter.is_tour_redirect._eq, false);
+  allowed = false;
+  await assert.rejects(route({ context: {} }), { statusCode: 429 });
+  assert.equal(transport.commands.length, 3);
+  allowed = true;
+  total = 0;
+  assert.equal((await route({ context: {} })).measureCount, 0);
+  total = "";
+  await assert.rejects(route({ context: {} }), { statusCode: 502 });
+});
+
+test("social content uses public area labels, visible products and published tour covers only", async () => {
+  const assets: string[] = [];
+  const data: Row = {
+    "/api/area-by-slug": { name: "München", prefix: "Stadt" },
+    "/api/public/measures/solar": { measure: { name: "Solar", image: "teaser", sectorDetails: { title: "Energie" } } },
+    "/api/public/area-municipalities": {
+      municipalities: [{ slug: "city", status: "published", name: "Berlin", image: "berlin" }],
+    },
+    "/api/public/data-page-config": { config: { collection_ids: ["secret"] } },
+    "/api/public/tour-detail": { series: { id: "tour", title: "Tour" } },
+    "/api/public/tour-stops-by-tour": {
+      stops: [
+        {
+          slug: "city",
+          title: "City",
+          report_status: "draft",
+          report_title: "Private",
+          image: "private",
+          itinerary_image: "public",
+        },
+      ],
+    },
+  };
+  const { socialContent } = load(
+    "server/utils/socialContent.ts",
+    {
+      h3,
+      "../../shared/staticSearchMessages": frontend("./shared/staticSearchMessages.ts"),
+      "../../shared/seoMessages": frontend("./shared/seoMessages.ts"),
+      "../../shared/contracts/sectors": frontend("./shared/contracts/sectors.ts"),
+      "../../shared/contracts/slz": frontend("./shared/contracts/slz.ts"),
+      "../../shared/seo": { metadataText: (s: string) => s, socialAssetId: (id: string) => id },
+      "../../utils/dataPageVisibility": frontend("./utils/dataPageVisibility.ts"),
+      "./stadtlandzahl": {
+        fetchStadtlandzahl: async () => ({ id: "wind", title: { "en-US": "Wind energy" }, description: {} }),
+      },
+      "./jobShareAssets": {
+        shareRaster: (id: string) => {
+          assets.push(id);
+          return Buffer.from(id);
+        },
+      },
+      "./directusServerClient": {},
+      "./wahlcheckRoute": {},
+    },
+    { $fetch: async (path: string) => data[path], encodeURIComponent },
+  );
+  const area = { kind: "data", slug: "city" };
+  assert.equal((await socialContent(area, "de-DE")).title, "München");
+  assert.equal((await socialContent({ ...area, child: "wind" }, "en-GB")).title, "Wind energy");
+  await assert.rejects(socialContent({ ...area, child: "secret" }, "de-DE"), { statusCode: 404 });
+  assert.equal((await socialContent({ kind: "tour", slug: "tour", child: "city" }, "de-DE")).title, "City");
+  const measure = await socialContent({ kind: "measures", slug: "solar" }, "de-DE");
+  assert.equal(measure.caption, "Maßnahme · Energie");
+  assert.equal(measure.photo, "data:image/png;base64," + Buffer.from("teaser").toString("base64"));
+  const city = await socialContent({ kind: "municipalities", slug: "city" }, "de-DE");
+  assert.equal(city.title, "Berlin");
+  assert.equal(city.photo, "data:image/png;base64," + Buffer.from("berlin").toString("base64"));
+  assert.deepEqual(assets, ["public", "teaser", "berlin"]);
 });

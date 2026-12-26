@@ -1,0 +1,3 @@
+language: de-DE
+key: localteam.admin_note
+value: "Die Teamleitung und die Mitgliedschaft werden getrennt gespeichert. Prüfe im Benutzerkonto die Lokalteam-Mitgliedschaft. Beide Angaben müssen zum selben Lokalteam gehören."

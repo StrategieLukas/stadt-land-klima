@@ -6,7 +6,7 @@ const Challenge = z.object({
   token: z.string().min(1).max(4096),
 });
 
-export function useMathChallenge(purpose: "contact" | "register" | "form" | "article") {
+export function useMathChallenge(purpose: "contact" | "register" | "form" | "article" | "newsletter") {
   const { $t } = useNuxtApp();
   const mathChallenge = ref({ num1: 0, num2: 0, token: "" });
   const mathChallengeAnswer = ref("");
@@ -16,7 +16,12 @@ export function useMathChallenge(purpose: "contact" | "register" | "form" | "art
     mathChallengeError.value = "";
     mathChallenge.value = { num1: 0, num2: 0, token: "" };
     try {
-      mathChallenge.value = Challenge.parse(await $fetch("/api/math-challenge", { query: { purpose } }));
+      // Load the widget alongside the challenge.
+      const [challenge] = await Promise.all([
+        $fetch("/api/math-challenge", { query: { purpose } }),
+        import("~/app/altcha.client"),
+      ]);
+      mathChallenge.value = Challenge.parse(challenge);
     } catch {
       mathChallengeError.value = $t("generic.technical_error");
     }

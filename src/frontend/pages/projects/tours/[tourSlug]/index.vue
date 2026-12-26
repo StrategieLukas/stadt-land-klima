@@ -251,6 +251,8 @@
                   >
                     <TourMediaPreview
                       :item="photo"
+                      :priority="activeStop === index"
+                      :sizes="reportMedia(stop.id).length > 1 ? 'min(20rem, 24vw)' : 'min(34rem, 44vw)'"
                       preserve-aspect-ratio
                       @status="postcardStatuses[postcardKey(stop.id, photo)] = $event"
                     />
@@ -697,7 +699,6 @@ onUnmounted(() => {
 usePageSeo({
   title: () => series.value?.title,
   description: () => series.value?.introduction,
-  image: () => series.value?.cover_image,
 });
 </script>
 

@@ -223,6 +223,38 @@ timeouts, native/deployed limitations and report handling. The existing
 CMS fixture suite is writable and requires disposable data. The `ready` runner
 executes the development suite's unit and live halves once each.
 
+## Outbound email
+
+Configure `SMTP_SEND_MODE` and `SMTP_SIMULATED_MAIL_ADDRESS` in the private
+**Directus** dotenv and recreate Directus after changes. Build and release
+the patched runtime, CMS extensions, templates and frontend together.
+
+| Mode                  | Effective delivery                                                                                                                                                                                          |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `simulated` (default) | Only `SMTP_SIMULATED_MAIL_ADDRESS` appears in To, Reply-To and the SMTP recipient list. The configured sender sends the original subject, a fixed German staging notice and one attachment, `original.eml`. |
+| `live`                | Original delivery only with `SLK_ENV=production`, locked `SLK_DEPLOYMENT_TARGET=production` and Directus `PUBLIC_URL` on the HTTPS origin of `stadt-land-klima.de` or `www.stadt-land-klima.de`.            |
+
+Compose presets the simulation mailbox to `accounts+staging@stadt-land-klima.de`.
+Set exactly one plain email address to override it. A missing effective address,
+blank value, address list or malformed mailbox blocks simulated delivery.
+Missing, invalid or mismatched mode or site settings select simulation. Explicitly
+provision `live` before production rollout. Set `simulated` on staging even though
+the staging target forces simulation. Development keeps its pinned local logger.
+
+Open `original.eml` in a mail client to inspect the rendered message, including
+the intended To, Cc **and Bcc**, sender, Reply-To, text, HTML and attachments.
+The preview excludes custom headers, raw MIME and envelope overrides. It can
+contain personal data and working reset links. Restrict access to the mailbox
+and development logs, disable forwarding and automatic replies, and keep retention
+short. Manual mail-client links and independent external campaigns are outside
+this guard.
+
+The pinned [mailer patch](podman/directus/security-patches/mail-patches.ts)
+runs after Directus email filters and checks the compiled envelope before
+transport. Verify offline with `./bin/slk check ready --only image.audit --output brief`
+and the newsletter tests. The container audit reports the effective mode
+without sending mail. Never send test email to verify routing.
+
 ## Newsletter runtime configuration
 
 The frontend's private runtime dotenv must provide `LISTMONK_ENDPOINT`,
@@ -241,9 +273,37 @@ do not replace an existing private dotenv with the empty example during deployme
 Run diagnostic commands through the runtime environment loader: a bare container
 `exec` does not inherit the mounted dotenv values loaded by the server process.
 
-Subscription acknowledgement accepts both legacy `data: true` and Listmonk 6's
-`data: { has_optin: boolean }`. Actual confirmation-email delivery remains a
-separate acceptance check requiring an explicitly approved test recipient.
+Nuxt resolves allowed list UUIDs with read-only credentials. It sends a
+validated request to `POST /consent/newsletter/website` using the private
+Frontend-Server identity. Only Directus can prepare and mail a confirmation.
+A successful public request discloses no subscription or suppression status.
+
+### Directus newsletter management
+
+Set the same four `LISTMONK_*` keys in the private **Directus** runtime dotenv.
+Use the public-facing HTTPS base URL without `/api`, an active public double
+opt-in default and a dedicated API user. Keep Nuxt's credentials read-only.
+For Listmonk 6.2, allow subscriber lookup across lists (`subscribers:get_all`
+with full list visibility), list reads, and `subscribers:manage` with management
+restricted to the intended lists. No SQL query permission is needed. Exclude
+addresses, query strings and confirmation URLs from provider and proxy logs.
+
+Live signup uses [Listmonk subscriber management](https://listmonk.app/docs/apis/subscribers/)
+without invoking its public subscription or resend APIs. A new subscriber is
+created with **zero lists** and automatic opt-in email suppressed. A separate
+bulk operation adds only unconfirmed memberships. Directus verifies those
+memberships and sends the [list-specific confirmation link](https://github.com/knadh/listmonk/blob/v6.2.0/cmd/subscribers.go)
+through `MailService`. Keep the confirmation page enabled for an explicit click.
+Review this contract before any Listmonk upgrade. In simulation the CMS skips
+subscriber operations. The preview shows the same text with an inactive
+confirmation button. Pending status
+is transient and withdrawal is unavailable.
+
+Import the schema including `newsletter_requests` and restart Directus with
+the configured environment. Without it, terms acceptance still works and the
+newsletter panel reports an unavailable service. Use an isolated provider
+outside production. See [newsletter operations](docs/COMPLIANCE_OPERATIONS.md#newsletter-management)
+and [failure logs](docs/CENTRAL_LOGGING.md#newsletter-synchronisation).
 
 ## Local-team registration mail
 
@@ -281,13 +341,20 @@ The contact categories, new local-team notifications and Erfolgsprojekte
 notifications support overrides in the frontend's private dotenv. Each value in
 `NUXT_MAIL_RECIPIENTS` is either a single email address or a key from
 `NUXT_AUTHENTIK_MAIL_GROUPS`. Supported routes are `legal`, `inaccuracy`, `bug`,
-`suggestion`, `cooperation`, `press`, `onboarding`, `localteam_join`, `thesis`,
-`other`, `localteam_registration`, and `erfolgsprojekte`. Unspecified join,
-onboarding and new-team routes go to `community@stadt-land-klima.de`.
+`suggestion`, `cooperation`, `press`, `localteam`, `thesis`,
+`other`, `localteam_registration`, and `erfolgsprojekte`. Unspecified local-team inquiries and registrations go to `community@stadt-land-klima.de`.
 `ERFOLGSPROJEKTE_NOTIFICATION_EMAIL` remains the fallback for article submissions.
 
+The contact form uses one `localteam` category for joining and founding.
+Legacy `localteam_join` and `onboarding` links and submissions map to it.
+Set the `localteam` recipient explicitly if the former routes used different
+addresses. The fallback order is `localteam_join`, then `onboarding`, then the
+community mailbox. The normal YAML import also runs `migrateFeedbackCategories.ts`
+to reclassify existing inquiries without sending notifications. Registration
+continues to use its own route.
+
 For example, configure the local-team department once in Authentik and route all
-three requests to its primary address. Use the department or project group's
+inquiries and registrations to its primary address. Use the department or project group's
 UUID as the value and the Directus Team's `team_key` as the key when linking a
 public Team on `/organisation`. Keys written for the former organisation chart
 (`lokalteams`, `technik`, `kommunikation`, `massnahmen`, `finance`, `steuerkreis`,
@@ -295,7 +362,7 @@ public Team on `/organisation`. Keys written for the former organisation chart
 settings keep working until they are updated.
 
 ```dotenv
-NUXT_MAIL_RECIPIENTS='{"localteam_join":"localteams","onboarding":"localteams","localteam_registration":"localteams","press":"presse@example.org"}'
+NUXT_MAIL_RECIPIENTS='{"localteam":"localteams","localteam_registration":"localteams","press":"presse@example.org"}'
 NUXT_AUTHENTIK_MAIL_GROUPS='{"localteams":"6a4135c0-a7f2-428a-bca3-408e26ca3709"}'
 NUXT_AUTHENTIK_URL=https://identity.example.org
 NUXT_AUTHENTIK_TOKEN=
@@ -442,7 +509,14 @@ image labels and output fingerprint, then imports Directus YAML and verifies the
 running application. If the branch advances during the transfer, rerun the command.
 
 The workstation needs rootless Podman and `podman-compose`. Builds use the
-checked-in inputs without private configuration. The runtime base images
+checked-in inputs without private configuration. The local frontend builder
+defaults to 6 GiB of RAM and 8 GiB including swap. On a workstation with no
+swap, the native bundler needs room alongside the 3 GiB Node heap. Setting
+either `SLK_FRONTEND_BUILD_MEMORY_LIMIT` or `SLK_FRONTEND_BUILD_SWAP_LIMIT`
+uses the configured Compose limits, including the Compose default for any
+unset limit. Server builds and running services keep their existing limits.
+
+The runtime base images
 (`slk-runtime-env`, `slk-podman-{directus,frontend}-runtime:local`) are rebuilt
 when their inputs differ. The staging image import requires at least 3 GiB
 free after retention. Podman buffers the archive and then extracts new layers

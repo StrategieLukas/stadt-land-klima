@@ -1,174 +1,107 @@
-import type { RegisterFunctions, HookExtensionContext, SchemaOverview } from "@directus/types";
+import type { RegisterFunctions, HookExtensionContext, Accountability } from "@directus/types";
+import type { Request, Router } from "express";
+import { assertAccess, AgreementRequired } from "../agreements.ts";
+import { studioGate } from "./studio.ts";
 
-// ─── Types ────────────────────────────────────────────────────────────────────
-
-interface AgreementVersion {
-  id: string;
-  type: "terms_of_service" | "data_protection" | "newsletter";
-}
-
-interface DirectusRole {
-  id: string;
-  name: string;
-}
-
-// ─── Error ────────────────────────────────────────────────────────────────────
-
-class ConsentNotAcceptedError extends Error {
-  override name = "DirectusError";
-  code = "CONSENT_NOT_ACCEPTED";
-  status = 400;
-
-  constructor() {
-    super(
-      "Du musst die AGB und Datenschutzerklärung akzeptieren, um auf diese Inhalte zugreifen " +
-        "zu können. Bitte akzeptiere die Vereinbarungen im Consent Management Modul.",
-    );
-  }
-}
-
-class ConsentConfigurationError extends Error {
-  override name = "DirectusError";
-  code = "CONSENT_CONFIGURATION_ERROR";
-  status = 500;
-
-  constructor() {
-    super(
-      "Die aktuellen AGB oder die aktuelle Datenschutzerklärung sind nicht konfiguriert. " +
-        "Bitte veröffentliche beide Versionen im Consent Management Modul.",
-    );
-  }
-}
-
-// ─── Collections that must always be readable regardless of consent status ───
-//
-// Using a Set instead of an array makes the lookup O(1). Add any collection
-// that the consent flow itself needs to read (e.g. the module's own tables).
-
-const CONSENT_COLLECTIONS = new Set(["user_consent", "agreement_versions"]);
-
-// Role names whose members are exempt from the consent gate. Keep in sync with
-// your Directus role configuration.
-const EXEMPT_ROLE_NAMES = [
-  "Administrator",
-  "Frontend",
-  "Frontend-Public",
-  "Frontend-Server",
-  "Frontend-Preview",
-  "frontend",
-] as const;
-
-// ─── Hook ─────────────────────────────────────────────────────────────────────
-
-export default ({ filter }: Pick<RegisterFunctions, "filter">, { services }: HookExtensionContext) => {
-  const { ItemsService } = services;
-
-  // ── Helpers ────────────────────────────────────────────────────────────────
-
-  async function getIgnoredRoleIds(schema: SchemaOverview): Promise<Set<string>> {
-    const rolesService = new ItemsService<DirectusRole>("directus_roles", {
-      accountability: null,
-      schema,
-    });
-
-    const roles = (await rolesService.readByQuery({
-      fields: ["id"],
-      filter: { name: { _in: [...EXEMPT_ROLE_NAMES] } },
-    })) as DirectusRole[];
-
-    return new Set(roles.map((r) => r.id));
-  }
-
-  async function getRequiredVersionIds(
-    schema: SchemaOverview,
-  ): Promise<{ agbId: string; dataProtectionId: string } | null> {
-    const versionsService = new ItemsService<AgreementVersion>("agreement_versions", {
-      accountability: null,
-      schema,
-    });
-
-    const versions = (await versionsService.readByQuery({
-      filter: { isCurrentVersion: { _eq: true } },
-      fields: ["id", "type"],
-      limit: -1,
-    })) as AgreementVersion[];
-
-    const agb = versions.find((v) => v.type === "terms_of_service");
-    const dp = versions.find((v) => v.type === "data_protection");
-
-    return agb && dp ? { agbId: agb.id, dataProtectionId: dp.id } : null;
-  }
-
-  async function userHasAcceptedRequiredAgreements(userId: string | number, schema: SchemaOverview): Promise<boolean> {
-    const versionIds = await getRequiredVersionIds(schema);
-
-    if (!versionIds) throw new ConsentConfigurationError();
-
-    const consentsService = new ItemsService("user_consent", {
-      accountability: null,
-      schema,
-    });
-
-    const consents = (await consentsService.readByQuery({
-      filter: {
-        user_id: { _eq: userId },
-        consent_target: { _in: [versionIds.agbId, versionIds.dataProtectionId] },
-      },
-      fields: ["consent_target"],
-      limit: 2,
-    })) as { consent_target: string }[];
-
-    const accepted = new Set(consents.map((c) => c.consent_target));
-    return accepted.has(versionIds.agbId) && accepted.has(versionIds.dataProtectionId);
-  }
-
-  async function isUserRoleExempt(userId: string | number, schema: SchemaOverview): Promise<boolean> {
-    const [ignoredRoleIds, usersService] = await Promise.all([
-      getIgnoredRoleIds(schema),
-      Promise.resolve(new ItemsService("directus_users", { accountability: null, schema })),
-    ]);
-
-    // readOne throws if the user doesn't exist, which is the correct behaviour —
-    // a missing user should not silently pass the consent gate.
-    const user = await usersService.readOne(userId as string, { fields: ["role"] });
-    const roleId = user.role as string | undefined;
-
-    return Boolean(roleId && ignoredRoleIds.has(roleId));
-  }
-
-  // ── Filter registration ────────────────────────────────────────────────────
-  //
-  const GATED_EVENTS = ["items.create", "items.update", "items.read"] as const;
-
-  GATED_EVENTS.forEach((event) => {
-    filter(event, async (items, meta, context) => {
-      const { collection } = meta as { collection: string };
-
-      // Always allow operations on consent-related collections so the
-      // acceptance flow can never deadlock itself.
-      if (CONSENT_COLLECTIONS.has(collection)) return items;
-
-      const { accountability, schema } = context as {
-        accountability: { user?: string | number; role?: string } | null;
-        schema: SchemaOverview;
-      };
-
-      const userId = accountability?.user;
-
-      // No authenticated user (e.g. public API call or system operation) —
-      // pass through. Public routes should be secured at the policy level.
-      if (!userId) return items;
-
-      // Run role-exemption check and — if not exempt — the consent check.
-      // We check exemption first because it's cheaper when the cache is warm:
-      // one Set.has() vs two DB queries.
-      const exempt = await isUserRoleExempt(userId, schema);
-      if (exempt) return items;
-
-      const hasAccepted = await userHasAcceptedRequiredAgreements(userId, schema);
-      if (!hasAccepted) throw new ConsentNotAcceptedError();
-
-      return items;
+export default ({ filter, init, embed }: RegisterFunctions, { database }: HookExtensionContext) => {
+  embed("head", '<script src="../consent/studio.js"></script>');
+  init("app.before", ({ app }) => {
+    (app as Router).get("/consent/studio.js", (_req, res) => {
+      res.setHeader("Cache-Control", "no-store");
+      res.type("application/javascript").send("(" + studioGate.toString() + ")()");
     });
   });
+  // Directus has verified the session at routes.before. This covers system,
+  // GraphQL and custom endpoints as well as item routes. API caching is off.
+  init("routes.before", ({ app }) => {
+    (app as Router).use(
+      async (req: Request & { accountability?: Accountability; token?: string | null }, res, next) => {
+        const path = req.path.replace(/\/$/, "");
+        if (
+          (req.method === "GET" && ["/consent/review", "/consent/status"].includes(path)) ||
+          (req.method === "POST" && ["/consent/accept", "/auth/login", "/auth/refresh", "/auth/logout"].includes(path))
+        )
+          return next();
+        // The Studio bootstrap can check its session without requesting workspace
+        // data or retrieving the legal texts a second time.
+        const probe = req.method === "HEAD" && path === "/consent/status";
+        if (probe) res.setHeader("Cache-Control", "private, no-store");
+        try {
+          // Authentication already validated the credential. Directus issues JWTs
+          // for password logins, and opaque static tokens for automation.
+          await assertAccess(database, req.accountability, req.token?.includes(".") === true);
+        } catch (error) {
+          res.setHeader("Cache-Control", "private, no-store");
+          res.setHeader("X-SLK-Agreement", "required");
+          if (probe) return res.sendStatus(204);
+          const pending = error instanceof AgreementRequired;
+          return res.status(pending ? 403 : 503).json({
+            errors: [
+              {
+                message: "Agreement check required",
+                extensions: { code: pending ? "CONSENT_NOT_ACCEPTED" : "CONSENT_CONFIGURATION_ERROR" },
+              },
+            ],
+          });
+        }
+        if (probe) return res.sendStatus(204);
+        return next();
+      },
+    );
+  });
+
+  for (const event of ["items.create", "items.update", "items.delete", "items.read"] as const) {
+    filter(event, async (payload, meta, context) => {
+      const { collection, keys } = meta as { collection: string; keys?: (string | number)[] };
+      if (collection === "agreement_versions" && event !== "items.read") {
+        const input = payload as Record<string, unknown>;
+        const publish = input.isCurrentVersion === true || input.isCurrentVersion === "true";
+        const retire = input.isCurrentVersion === false || input.isCurrentVersion === "false";
+        if (event === "items.create") {
+          if (publish) return { ...input, released_at: new Date().toISOString() };
+          return payload;
+        }
+
+        const ids = event === "items.delete" ? (payload as (string | number)[]) : keys;
+        if (!Array.isArray(ids) || !ids.length) return payload;
+        if ((publish || retire) && ids.length !== 1)
+          throw Object.assign(new Error("Bitte veröffentliche oder archiviere jeweils eine Vereinbarung."), {
+            name: "DirectusError",
+            code: "AGREEMENT_SINGLE_RELEASE",
+            status: 409,
+          });
+        const database = context.database;
+        const released = await database("agreement_versions")
+          .whereIn("id", ids)
+          .andWhere(function () {
+            this.where("isCurrentVersion", true)
+              .orWhereNotNull("released_at")
+              .orWhereIn("id", database("user_consent").select("consent_target"));
+          })
+          .first("id");
+
+        if (
+          released &&
+          (event === "items.delete" ||
+            ["type", "version", "legal_text", "language", "released_at"].some((key) => Object.hasOwn(input, key)))
+        ) {
+          throw Object.assign(new Error("Veröffentlichte Vereinbarungen sind unveränderlich."), {
+            name: "DirectusError",
+            code: "AGREEMENT_IMMUTABLE",
+            status: 409,
+          });
+        }
+        if (publish && !released) return { ...input, released_at: new Date().toISOString() };
+        if (retire && released) {
+          const version = await database("agreement_versions").where({ id: ids[0] }).first("released_at");
+          if (!version?.released_at) return { ...input, released_at: new Date().toISOString() };
+        }
+        return payload;
+      }
+
+      // Also enforce for event-emitting service calls outside HTTP (e.g. live reads).
+      if (!collection.startsWith("directus_")) await assertAccess(context.database, context.accountability);
+      return payload;
+    });
+  }
 };

@@ -1,7 +1,7 @@
 /** Explicit, offline regressions against the actual rebuilt vendor bytes and resolved dependencies. */
 import { dependencyReplacements } from "./dependency-replacements.ts";
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, symlinkSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -16,6 +16,20 @@ import { Readable } from "node:stream";
 const require = createRequire("/directus/package.json");
 const root = dirname(require.resolve("@directus/api/package.json"));
 const api = createRequire(join(root, "package.json"));
+// The pinned Studio defaults to the first built-in layer, ahead of settings.basemaps.
+const studio = readFileSync(
+  join(dirname(api.resolve("@directus/app/package.json")), "dist/assets/v-form-DeyhrAq5.js"),
+  "utf8",
+);
+assert.ok(!studio.includes(".tile.openstreetmap.org"));
+assert.ok(!studio.includes("removeControl(N.attribution)"));
+assert.equal(studio.split("new fY.AttributionControl({compact:!1})").length, 3);
+assert.ok(studio.includes("https://tile.openstreetmap.org/{z}/{x}/{y}.png"));
+assert.ok(studio.includes('href="https://www.openstreetmap.org/copyright"'));
+assert.ok(studio.includes('e.url.startsWith("https://tile.openstreetmap.org/")'));
+assert.ok(studio.includes('referrerPolicy:"strict-origin",credentials:"omit"'));
+const studioHtml = readFileSync(join(dirname(api.resolve("@directus/app/package.json")), "dist/index.html"), "utf8");
+assert.match(studioHtml, /index\.It9epdPJ\.entry\.js\?slk=([a-f0-9]{16})[\s\S]*v-form-DeyhrAq5\.js\?slk=\1/);
 const silent = { warn() {}, error() {}, info() {} };
 function load(file: string, dependencies: Record<string, unknown> = {}): Record<string, any> {
   const source = readFileSync(join(root, file), "utf8");
@@ -45,6 +59,95 @@ async function check(name: string, run: () => Promise<void> | void) {
   console.info(`PASS ${name}`);
 }
 
+await check("raster uploads preserve resolution through 5 MB and only store a reduced image above it", async () => {
+  const sharp = api("sharp");
+  const writes: Buffer[] = [];
+  const names: string[] = [];
+  const disk = {
+    async write(name: string, stream: Readable) {
+      const chunks = [];
+      for await (const chunk of stream) chunks.push(chunk);
+      names.push(name);
+      writes.push(Buffer.concat(chunks));
+    },
+    stat: async () => ({ size: writes.at(-1)?.length }),
+  };
+  const { FilesService } = load("dist/services/files.js", {
+    useEnv: () => ({ ASSETS_TRANSFORM_IMAGE_MAX_DIMENSION: 6000 }),
+    slkSharp: sharp,
+    SLKReadable: Readable,
+    path,
+    toArray: () => ["local"],
+    clone: structuredClone,
+    getStorage: async () => ({ location: () => disk }),
+    ItemsService: class {
+      createOne() {
+        return "fixture";
+      }
+      updateOne() {}
+    },
+    extractMetadata: (_location: string, payload: Record<string, unknown>) => {
+      for (const key of ["width", "height", "metadata"]) assert.ok(!(key in payload));
+      return {};
+    },
+    InvalidPayloadError: Error,
+    ContentTooLargeError: Error,
+  });
+  const files = new FilesService({});
+  async function upload(bytes: Buffer, format: string, length = bytes.length, expectedWrites = 1) {
+    const before = writes.length;
+    await files.uploadOne(
+      Readable.from([bytes, Buffer.alloc(length - bytes.length)]),
+      { type: "image/" + format, filename_download: "test." + format, folder: null, width: 1, height: 2, metadata: {} },
+      undefined,
+      { emitEvents: false },
+    );
+    assert.equal(writes.length, before + expectedWrites);
+    const output = writes[before]!;
+    if (length > 5_000_000) assert.ok(output.length <= 5_000_000);
+    const data = await sharp(output, { animated: true }).metadata();
+    assert.equal(data.format, format);
+    assert.equal(data.exif, undefined);
+    return data;
+  }
+  const jpeg = await sharp({ create: { width: 3200, height: 800, channels: 3, background: "blue" } })
+    .withMetadata({ orientation: 6 })
+    .jpeg()
+    .toBuffer();
+  const atLimit = await upload(jpeg, "jpeg", 5_000_000);
+  assert.deepEqual([atLimit.width, atLimit.height], [800, 3200]);
+  const over = await upload(jpeg, "jpeg", 5_000_001);
+  assert.deepEqual([over.width, over.height], [640, 2560]);
+  const dense = await sharp(randomBytes(1280 * 1024 * 4), { raw: { width: 1280, height: 1024, channels: 4 } })
+    .png()
+    .toBuffer();
+  assert.ok(dense.length > 5_000_000);
+  const png = await upload(dense, "png");
+  assert.ok(png.hasAlpha && png.width < 1280 && png.height < 1024);
+  const frames = await sharp(Buffer.concat([Buffer.alloc(3000 * 300 * 3), Buffer.alloc(3000 * 300 * 3, 255)]), {
+    raw: { width: 3000, height: 600, channels: 3, pageHeight: 300 },
+  })
+    .webp({ loop: 2, delay: [30, 120] })
+    .toBuffer();
+  const animated = await upload(frames, "webp", 5_000_001);
+  assert.deepEqual(
+    [animated.pages, animated.width, animated.pageHeight, animated.loop, animated.delay],
+    [2, 2560, 256, 2, [30, 120]],
+  );
+  await assert.rejects(upload(jpeg, "png"));
+  await assert.rejects(upload(Buffer.from("invalid"), "jpeg"));
+  await assert.rejects(upload(jpeg, "jpeg", 20 * 1024 * 1024 + 1));
+  assert.equal(writes.length, 4);
+  const panorama = await sharp({ create: { width: 6400, height: 800, channels: 3, background: "blue" } })
+    .jpeg()
+    .toBuffer();
+  const preserved = await upload(panorama, "jpeg", panorama.length, 2);
+  assert.deepEqual([preserved.width, preserved.height], [6400, 800]);
+  assert.deepEqual(names.slice(-2), ["fixture.jpeg", "fixture__slk_web"]);
+  const display = await sharp(writes.at(-1)).metadata();
+  assert.deepEqual([display.width, display.height], [2560, 320]);
+});
+
 await check("legacy PNGs use the requested resize and derivative cache key after access checks", async () => {
   const sharp = api("sharp");
   const png = await sharp({ create: { width: 800, height: 284, channels: 3, background: "white" } })
@@ -55,11 +158,13 @@ await check("legacy PNGs use the requested resize and derivative cache key after
   let bytes = png;
   let allowed = true;
   const file = { type: "image/png", storage: "local", filesize: String(png.length), filename_disk: "PRIVATE.png" };
-  let current = file;
+  let current: typeof file & { width?: number; height?: number } = file;
   const cache = new Map<string, Buffer>();
+  let webSource: Buffer | undefined;
   const location = {
     exists: async (name: string) => name === file.filename_disk || cache.has(name),
     read: async (name: string, input: { range?: { end: number } }) => {
+      if (name === "id__slk_web" && webSource) return Readable.from([webSource]);
       if (name !== file.filename_disk) return Readable.from([cache.get(name)]);
       if (input.range) {
         assert.equal(input.range.end, bytes.length - 1);
@@ -72,10 +177,11 @@ await check("legacy PNGs use the requested resize and derivative cache key after
       for await (const chunk of stream) chunks.push(chunk);
       cache.set(name, Buffer.concat(chunks));
     },
-    stat: async () => ({}),
+    stat: async (name: string) => ({ size: name === "id__slk_web" ? webSource?.length : undefined }),
   };
   const { AssetsService } = load("dist/services/assets.js", {
     ...load("dist/utils/transformations.js"),
+    SLKReadable: Readable,
     path,
     sharp,
     hash: api("object-hash"),
@@ -145,6 +251,163 @@ await check("legacy PNGs use the requested resize and derivative cache key after
   assert.match(JSON.stringify(messages.at(-1)), /oversized_source/);
   assert.match(JSON.stringify(messages.at(-2)), /missing_dimensions/);
   assert.doesNotMatch(JSON.stringify(messages), /PRIVATE/);
+  current = { ...file, width: 6400, height: 800 };
+  await assert.rejects(inspect({ width: 480 }));
+  webSource = bytes;
+  await assert.rejects(inspect({ width: 480 }));
+  webSource = await sharp({ create: { width: 2560, height: 320, channels: 3, background: "green" } })
+    .png()
+    .toBuffer();
+  allowed = false;
+  await assert.rejects(inspect({ width: 480 }));
+  allowed = true;
+  assert.deepEqual(await inspect({ width: 480 }), [480, 60]);
+  webSource = undefined;
+  assert.deepEqual(await inspect({ width: 480 }), [480, 60]);
+  await assert.rejects(inspect({ width: 960 }));
+});
+
+await check("Directus confines simulated headers and SMTP envelope after filters, including native mail", async () => {
+  const sink = "qa+preview@example.net";
+  const production = {
+    SLK_ENV: "production",
+    SLK_DEPLOYMENT_TARGET: "production",
+    PUBLIC_URL: "https://www.stadt-land-klima.de/directus",
+    SMTP_SEND_MODE: "live",
+  };
+  const env = { EMAIL_TRANSPORT: "smtp", EMAIL_FROM: "system@example.net", EMAIL_TEMPLATES_PATH: "." };
+  const options = {
+    to: ["one@example.org", { name: "Two", address: "two@example.org" }],
+    cc: "copy@example.org",
+    bcc: "blind@example.org",
+    replyTo: "reply@example.org",
+    sender: "sender@example.org",
+    from: "untrusted@example.org",
+    envelope: { from: "return@example.org", to: ["hidden@example.org"] },
+    headers: {
+      "Resent-To": "resent@example.org",
+      Bcc: "other@example.org",
+      "Disposition-Notification-To": "read@example.org",
+    },
+    subject: "Private notification",
+    text: "Plain original",
+    html: "<p>Body</p>",
+    attachments: [{ filename: "example.txt", content: "attached" }],
+  };
+  function mailer(settings: Record<string, string | undefined>) {
+    // The only available transport is an in-memory MIME buffer, even for live mode.
+    return load("dist/mailer.js", {
+      createRequire,
+      useEnv: () => env,
+      process: { env: settings },
+      getConfigFromEnv: () => ({}),
+      nodemailer: { createTransport: () => api("nodemailer").createTransport({ streamTransport: true, buffer: true }) },
+    }).default;
+  }
+  for (const address of [
+    undefined,
+    "",
+    "broken",
+    "a@example.org,b@example.org",
+    "a@example.org\r\nBcc: b@example.org",
+  ]) {
+    const getMailer = mailer({ SMTP_SIMULATED_MAIL_ADDRESS: address });
+    // A failed initialization must not cache an unguarded transport.
+    for (let attempt = 0; attempt < 2; attempt++)
+      assert.throws(() => getMailer(), /SMTP_SIMULATED_MAIL_ADDRESS must be one mailbox/);
+  }
+  function preview(mime: string) {
+    const boundary = /boundary="([^"]+)"/.exec(mime)?.[1];
+    assert.ok(boundary);
+    const parts = mime.split("--" + boundary);
+    assert.equal(parts.length, 4, "Only the notice and a single attached message");
+    const [headers, notice, attachment] = parts;
+    assert.ok(headers!.includes("To: " + sink) && headers!.includes("Reply-To: " + sink));
+    assert.doesNotMatch(headers!, /^(Cc|Bcc|Resent-To|Disposition-Notification-To|Sender):/im);
+    assert.doesNotMatch(headers!, /@example\.org/);
+    assert.match(notice!, /Content-Type: text\/plain/);
+    assert.equal(
+      notice!.split("\r\n\r\n")[1]?.trim(),
+      "Dies ist eine Testmail aus der Staging-Umgebung.\r\nDie Originalnachricht findest du im Anhang.",
+    );
+    assert.match(attachment!, /Content-Type: message\/rfc822; name=original\.eml/);
+    assert.match(attachment!, /Content-Disposition: attachment; filename=original\.eml/);
+    return attachment!.slice(attachment!.indexOf("\r\n\r\n") + 4);
+  }
+  for (const overrides of [
+    { SMTP_SEND_MODE: "simulated" },
+    { SMTP_SEND_MODE: undefined },
+    { SMTP_SEND_MODE: "LIVE" },
+    { SLK_DEPLOYMENT_TARGET: "staging" },
+    { SLK_DEPLOYMENT_TARGET: "future" },
+    { SLK_DEPLOYMENT_TARGET: undefined },
+    { SLK_ENV: "development" },
+    { PUBLIC_URL: "https://stadt-land-klima.de.example.org" },
+    { PUBLIC_URL: "invalid" },
+    { PUBLIC_URL: "blob:https://stadt-land-klima.de/uuid" },
+    {},
+  ]) {
+    const live = !Object.keys(overrides).length;
+    const getMailer = mailer({ ...production, ...overrides, SMTP_SIMULATED_MAIL_ADDRESS: live ? undefined : sink });
+    const { MailService } = load("dist/services/mail/index.js", {
+      useEnv: () => env,
+      path,
+      fileURLToPath,
+      Liquid: class {},
+      database_default: () => ({}),
+      useEmailRateLimiterQueue: async () => {},
+      isObject: () => false,
+      getMailer,
+      emitter_default: { emitFilter: async () => structuredClone(options) },
+    });
+    const service = new MailService({ schema: {} });
+    assert.equal(service.mailer.slkSendMode, live ? "live" : "simulated");
+    const result = await service.send({ html: options.html }, { defaultTemplateData: { projectName: "SLK" } });
+    const mime = result.message.toString();
+    assert.match(mime.split("\r\n\r\n")[0]!, /Subject: Private notification/);
+    assert.match(mime, /<p>Body<\/p>/);
+    assert.match(mime, /example\.txt/);
+    if (live) {
+      assert.doesNotMatch(mime, /original\.eml|Staging-Umgebung/);
+      assert.deepEqual(result.envelope.to, ["hidden@example.org"]);
+      assert.match(mime, /copy@example.org/);
+      assert.match(mime, /reply@example.org/);
+    } else {
+      assert.deepEqual(result.envelope.to, [sink]);
+      assert.equal(result.envelope.from, env.EMAIL_FROM);
+      const original = preview(mime);
+      assert.match(original, /From: SLK <untrusted@example.org>/);
+      assert.match(original, /To: one@example.org, Two <two@example.org>/);
+      assert.match(original, /Cc: copy@example.org/);
+      assert.match(original, /Bcc: blind@example.org/);
+      assert.match(original, /Reply-To: reply@example.org/);
+      assert.match(original, /Subject: Private notification/);
+      assert.match(original, /Plain original/);
+      assert.match(original, /<p>Body<\/p>/);
+      assert.match(original, /filename=example\.txt/);
+      assert.ok(original.includes(Buffer.from("attached").toString("base64")));
+      assert.doesNotMatch(mime, /(hidden|other|resent|read|return)@example.org/);
+      const raw = await getMailer().sendMail({ ...options, raw: "To: raw@example.org\r\n\r\nraw" });
+      assert.deepEqual(raw.envelope.to, [sink]);
+      assert.doesNotMatch(raw.message.toString(), /raw@example/);
+      const blind = await getMailer().sendMail({ bcc: ["one@example.org", "two@example.org"] });
+      assert.deepEqual(blind.envelope.to, [sink]);
+      assert.match(preview(blind.message.toString()), /Bcc: one@example.org, two@example.org/);
+      for (const path of ["/etc/hostname", "https://example.invalid/attachment"]) {
+        await assert.rejects(
+          getMailer().sendMail({ ...options, attachments: [{ path }] }),
+          /Could not compose simulated email/,
+        );
+      }
+      await assert.rejects(getMailer().sendMail({ to: [{ address: {} }] }), /Invalid mail recipient/);
+      // A late compile plugin cannot silently add another delivery address.
+      getMailer().use("compile", (mail: { data: { envelope: { to: string[] } } }, next: () => void) => {
+        mail.data.envelope.to.push("late@example.org");
+        next();
+      });
+      await assert.rejects(getMailer().sendMail(options), /Unsafe simulated mail envelope/);
+    }
+  }
 });
 
 await check("mail flows await transport acceptance and sanitize rejected or cancelled sends", async () => {
@@ -783,9 +1046,15 @@ await check("legacy glob retains the reviewed v7 ignore implementation", () => {
   }
 });
 
-await check("the fixed CSS selector parser works with legacy css-select and the patched SVG optimizer", async () => {
+await check("patched DOM traversal works with legacy HTML nodes, CSS selection and SVG optimization", async () => {
   const selector = createRequire("/directus/node_modules/.pnpm/css-select@5.2.2/node_modules/css-select/package.json");
   const { parse, stringify } = selector("css-what");
+  const dom = selector("domutils");
+  const legacy = createRequire("/directus/node_modules/.pnpm/htmlparser2@8.0.2/node_modules/htmlparser2/package.json");
+  const document = legacy("htmlparser2").parseDocument('<svg><g data-kind="label"></g></svg>');
+  const label = document.children[0].children[0];
+  assert.equal(dom.getElementsByTagName("g", document.children)[0], label);
+  assert.equal(selector("css-select").selectOne("g[data-kind=label]", document.children), label);
   const rule = "svg > g[data-kind='label']";
   assert.deepEqual(parse(stringify(parse(rule))), parse(rule));
   assert.equal(typeof selector("css-select").compile(rule), "function");
@@ -795,6 +1064,21 @@ await check("the fixed CSS selector parser works with legacy css-select and the 
   const input =
     '<svg xmlns="http://www.w3.org/2000/svg"><style>.label{fill:red}</style><path class="label" d="M0 0h5v5z"/></svg>';
   assert.match(optimize(input).data, /<svg/);
+});
+
+await check("Directus parses quoted CSV and Knex loads the patched MySQL driver offline", async () => {
+  const csv = api("papaparse");
+  const parsed = csv.parse('name,city\n"Lee, Jo","Köln"', { header: true });
+  assert.deepEqual(parsed.errors, []);
+  assert.deepEqual(parsed.data, [{ name: "Lee, Jo", city: "Köln" }]);
+  const knex = api("knex")({ client: "mysql2" });
+  try {
+    assert.equal(knex.client._driver(), api("mysql2"));
+    assert.equal(typeof api("mysql2").createConnection, "function");
+    assert.deepEqual(knex("probe").where("id", 1).toSQL().bindings, [1]);
+  } finally {
+    await knex.destroy();
+  }
 });
 
 await check("Knex constructs the patched SQL Server driver and compiles a query offline", async () => {

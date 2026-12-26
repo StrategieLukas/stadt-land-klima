@@ -1,0 +1,3 @@
+language: de-DE
+key: measure_rating.dialogue.invalid_number
+value: "Ungültige Eingabe. Der letzte gültige Wert bleibt im Entwurf."

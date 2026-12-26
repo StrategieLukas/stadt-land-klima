@@ -11,6 +11,7 @@ export interface RenderElement {
   description?: Record<string, string> | undefined;
   vegalite_spec: EditableSpec | null;
   maplibre_spec?: MapLibreRenderSpec | null | undefined;
+  maplibre_tile_spec?: MapLibreRenderSpec | null | undefined;
   maplibreSpec?: MapLibreRenderSpec | null | undefined;
   field?: string | undefined;
   unit?: Record<string, string> | undefined;
@@ -194,7 +195,9 @@ export interface SummaryAggregate {
 }
 
 export interface CollectionSummary {
-  aggregate: SummaryAggregate;
+  status?: string | undefined;
+  reason?: string | undefined;
+  aggregate: SummaryAggregate | null;
   kpi_values?:
     | Record<
         string,

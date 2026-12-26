@@ -1,0 +1,3 @@
+language: de-DE
+key: directus.interfaces.unsplash_image.unreadable
+value: Das Bild lässt sich nicht lesen. Speichere es als JPG, PNG oder WebP und lade es erneut hoch.

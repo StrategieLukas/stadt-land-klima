@@ -9,7 +9,7 @@ import importFolders from "./importFolders.ts";
 import importPolicies from "./importPolicies.ts";
 import importPresets from "./importPresets.ts";
 import importRoles from "./importRoles.ts";
-import importRolesAndPolicies from "./importRolesAndPolicies.ts";
+import importRolesAndPolicies, { readAccessDefinitions } from "./importRolesAndPolicies.ts";
 import importSchema from "./importSchema.ts";
 import importSettings from "./importSettings.ts";
 import importTranslations from "./importTranslations.ts";
@@ -158,6 +158,7 @@ function importTasks(yargs: CliArguments) {
         const src = argv.src;
 
         console.info("Starting full import...");
+        const access = readAccessDefinitions(src);
 
         // Clear cache once at the beginning
         console.info("Clearing cache...");
@@ -174,11 +175,7 @@ function importTasks(yargs: CliArguments) {
 
         // Import policies and roles together (policies must be before roles in v11+)
         console.info("Importing policies and roles...");
-        await importRolesAndPolicies(src, {
-          verbose: argv.verbose,
-          remove: argv["remove-orphans"],
-          overwrite: argv.force,
-        });
+        await importRolesAndPolicies(src, getImportOptions(argv), access);
 
         // A fresh database gets roles after the schema: resolve role-based field conditions now.
         if (pendingRoleReferences.length) {

@@ -21,6 +21,11 @@ for fresh/restored databases. The wrapper also links legacy editor records befor
 removing the duplicate email field. The raw `import:all` command does not include
 these application-specific steps.
 
+Complete imports validate the roles and policies together before applying the snapshot.
+Duplicate names anywhere in the corresponding YAML tree stop the import. Include
+the explicit Public role and its single Public policy with both `admin_access`
+and `app_access` set to `false`. A partial roles-only import can omit Public when orphan removal is disabled.
+
 Inside the container, inspect commands and defaults with:
 
 ```bash
@@ -163,8 +168,46 @@ export with an array of `{ "key", "name", "url", "place", "state", "ars" }` reco
 Use JSON null for an unavailable field. Place, state and ARS can be omitted. For
 district chapters, review coverage manually and add each municipality in Directus.
 
-Select a curated asset from `local_group_logos` before publishing. To add an
+Save a draft without a logo. Before publishing, upload the approved image in
+the logo field or select an existing PNG, JPEG, WebP or SVG from `local_group_logos`.
+Replace a logo by selecting another approved file. Editing the shared file
+itself changes it for all groups using it.
+
+Three hidden admin fields describe imported entries. `source_key` combines
+the provider with its stable entry identifier. `source_snapshot` holds the last
+observation for comparison. `source_seen_at` records when the importer last
+saw the entry. Manual groups need none of them. Refreshing an import leaves
+editorial fields, logo and assignments untouched.
+
+To add an
 independent initiative, create it in **Lokale Klimagruppen** and add its coverage
 under **Einsatzorte** using the Stadt.Land.Zahl place picker or a known ARS. For an
 existing CMS municipality, its local group picker uses the saved ARS. Assignments
 made in the picker are saved immediately.
+
+## NRW 2027 campaign draft
+
+After the frontend knows the campaign bundles and the translations have been
+imported, invoke the opt-in task from this directory in the configured CLI
+environment. Set `CAMPAIGN_EDITOR_EMAIL` to the intended active website editor
+and supply the usual private CLI credential and `FRONTEND_DIRECTUS_URL`.
+
+```bash
+node --import tsx prepareNrwCampaign.ts
+```
+
+The task compares the existing page to the reviewed original HTML and refuses
+changed sources, unpublished pages, existing blocks or editor states. It creates
+one owner-specific draft based on the current publication revision. The regular
+CMS import never runs this task. Only on a loopback development endpoint, append
+`--local-fixture` to initialise a missing page with its original public HTML.
+
+Open the printed preview URL and use **Interner Login** with the draft owner's
+website account. The separate Directus Studio login does not establish a website
+session. In the German block picker, start with **Kampagnengeschichte** and add
+**Kapitel** inside it. Add **Kampagnenkarte**, **Bewertungsdiagramm** and
+**Aktionslink** as needed. Use
+`?blokkliEditing=<page UUID>` on the same slug to edit. The three quotation
+slots stay empty until the team supplies approved words and names. Verify
+the displayed municipality, unmodified grant credit, and workshop mail routing
+before editorial publication. Discarding the draft retains the original HTML.

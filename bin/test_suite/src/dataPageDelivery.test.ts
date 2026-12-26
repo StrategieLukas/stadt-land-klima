@@ -42,6 +42,73 @@ const feature = (id: number) => ({
 });
 const input = "/api/stadtlandzahl/api/collections/solar-plants/items/?area=081110000000&no_page=1";
 
+test("an incomplete collection without a next link cannot be downloaded", async () => {
+  const { fetchCollectionItems } = load(async () =>
+    Response.json({ type: "FeatureCollection", numberMatched: 2, features: [feature(0)] }),
+  );
+  await assert.rejects(fetchCollectionItems(input), /Incomplete collection/);
+});
+
+test("overlapping or shifting collection pages cannot produce a complete-looking download", async () => {
+  for (const changedTotal of [false, true]) {
+    const { fetchCollectionItems } = load(async (url) => {
+      const first = !url.searchParams.has("offset");
+      const next = new URL(url);
+      next.searchParams.set("offset", "1");
+      return Response.json({
+        type: "FeatureCollection",
+        numberMatched: !first && changedTotal ? 3 : 2,
+        features: [feature(!first && changedTotal ? 1 : 0)],
+        next: first ? next.href : null,
+      });
+    });
+    await assert.rejects(
+      fetchCollectionItems(input),
+      changedTotal ? /changed during pagination/ : /Duplicate collection feature/,
+    );
+  }
+});
+
+test("paginated exports pin filters, validate a late total and reject repeated anonymous rows", async () => {
+  function pages(change?: (next: URL) => void, total = 2, overlap = false) {
+    return load(async (url) => {
+      const first = !url.searchParams.has("offset");
+      const next = new URL(url);
+      next.searchParams.set("offset", "1");
+      change?.(next);
+      const properties = first ? { name: "same", value: 1 } : { value: overlap ? 1 : 2, name: "same" };
+      return Response.json({
+        type: "FeatureCollection",
+        features: [{ ...feature(0), id: undefined, properties }],
+        ...(first ? { next: next.href } : { numberMatched: total }),
+      });
+    }).fetchCollectionItems(input + "&edition=2026&geojson_type=classified_network");
+  }
+  assert.equal((await pages()).numberMatched, 2);
+  await assert.rejects(pages(undefined, 3), /Incomplete collection/);
+  await assert.rejects(pages(undefined, 2, true), /Duplicate collection feature/);
+  await assert.rejects(
+    pages((url) => url.searchParams.delete("edition")),
+    /Invalid collection pagination/,
+  );
+  await assert.rejects(
+    pages((url) => url.searchParams.set("geojson_type", "other")),
+    /Invalid collection pagination/,
+  );
+});
+
+test("collection pagination has a total bound even with distinct next links", async () => {
+  let count = 0;
+  const { fetchCollectionItems } = load(async (url) => {
+    assert.ok(++count <= 250);
+    const next = new URL(url);
+    next.searchParams.set("offset", String(count));
+    return Response.json({ type: "FeatureCollection", features: [], next: next.href });
+  });
+  await assert.rejects(fetchCollectionItems(input), /Invalid collection pagination/);
+  assert.equal(count, 250);
+});
+
 test("point maps follow OGC next links beyond the unpaged energy limit", async () => {
   const calls: number[] = [];
   const { fetchCollectionItems } = load(async (url, options) => {

@@ -7,6 +7,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { gunzipSync, zstdDecompressSync } from "node:zlib";
 import { randomUUID } from "node:crypto";
 import { request } from "node:https";
 import { request as httpRequest } from "node:http";
@@ -189,7 +190,12 @@ try {
             resolve({
               status: response.statusCode!,
               headers: response.headers,
-              body: Buffer.concat(chunks).toString(),
+              body: (response.headers["content-encoding"] === "gzip"
+                ? gunzipSync(Buffer.concat(chunks))
+                : response.headers["content-encoding"] === "zstd"
+                  ? zstdDecompressSync(Buffer.concat(chunks))
+                  : Buffer.concat(chunks)
+              ).toString(),
             }),
           );
         },
@@ -267,6 +273,20 @@ try {
   writeFileSync(allowedRanges, "0.0.0.0 255.255.255.255\n:: ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff\n");
   reload("Caddyfile");
   await waitForStatus(200);
+  for (const ext of ["js", "mjs", "css"]) {
+    const path = `/_nuxt/fixture.${ext}`;
+    const original = await fetch(path, { "Accept-Encoding": "identity" });
+    assert.equal(original.headers["content-encoding"], undefined);
+    assert.equal(original.body, "/* public bundle */".repeat(256));
+    for (const encoding of ["gzip", "zstd"]) {
+      const encoded = await fetch(path, { "Accept-Encoding": encoding });
+      assert.equal(encoded.headers["content-encoding"], encoding);
+      assert.match(encoded.headers.vary ?? "", /accept-encoding/i);
+      assert.equal(encoded.headers["cache-control"], "public, max-age=31536000, immutable");
+      assert.equal(encoded.body, original.body);
+    }
+  }
+  assert.equal((await fetch("/api/fixture.js", { "Accept-Encoding": "gzip" })).headers["content-encoding"], undefined);
   assert.equal(
     (await fetch("/redirect?keep=1", {}, undefined, "www.stadt-land-klima.de", true)).headers.location,
     "https://www.stadt-land-klima.de/redirect?keep=1",
@@ -308,12 +328,15 @@ try {
     "/api/candidate/private-path-canary",
     "/municipalities/example?preview=private-query-canary",
     "/municipalities/example?%70review=private-query-canary",
+    "/elections/wahlcheck/example?share=private-query-canary",
+    "/embed/wahlcheck/example?theme=localzero&%73hare=private-query-canary",
   ]) {
     const response = await fetch(path);
     assert.equal(response.headers["referrer-policy"], "no-referrer");
     assert.equal(response.headers["x-powered-by"], undefined);
   }
   const embed = await fetch("/embed/wahlcheck/example?answers=1");
+  assert.equal(embed.headers["referrer-policy"], "strict-origin-when-cross-origin");
   assert.equal(embed.headers["x-frame-options"], undefined, "Partner embeds must omit X-Frame-Options");
   const embedCsp = String(embed.headers["content-security-policy"]);
   for (const origin of [
@@ -417,11 +440,13 @@ try {
     },
     Buffer.from("private-body-canary"),
   );
-  assert.equal(fallback.status, 200);
+  assert.equal(fallback.status, 503);
+  assert.equal(fallback.headers["retry-after"], "60");
+  assert.equal(fallback.headers["cache-control"], "no-store");
   assert.match(fallback.body, /"maintenance":true/);
   assert.match(fallback.body, /"method":"GET"/);
   assert.doesNotMatch(fallback.body, /private-auth-canary|private-cookie-canary/);
-  assert.equal((await fetch("/backend/unavailable")).status, 200);
+  assert.equal((await fetch("/backend/unavailable")).status, 503);
   const checkApiFailures = async () => {
     for (const code of [500, 502, 503, 504]) {
       const result = await fetch(`/api/stadtlandzahl/unavailable/${code}`);
@@ -464,12 +489,20 @@ try {
   );
   assert.equal((await fetch("/backend/server/ping")).status, 200, "Admin chunks leave API capacity available");
   assert.equal((await fetch("/_test/cms-down")).status, 200, "Fixture CMS stop reaches its control endpoint");
-  assert.match(
-    (await fetch("/backend/server/health")).body,
-    /"maintenance":true/,
-    "Connection failure reaches maintenance",
-  );
+  assert.equal((await fetch("/sitemap.xml")).status, 503);
+  const offlineHealth = await fetch("/backend/server/health");
+  assert.equal(offlineHealth.status, 503);
+  assert.equal((await fetch("/logo.svg")).status, 200);
+  assert.match(offlineHealth.body, /"maintenance":true/, "Connection failure reaches maintenance");
   const assets = await Promise.all(Array.from({ length: 180 }, (_, i) => fetch(`/_nuxt/chunk-${i}.js`)));
+  const failures = await Promise.all([
+    fetch("/_nuxt/disconnected-private-path-canary.css?private-query-canary"),
+    fetch("/_nuxt/unavailable-private-path-canary.js"),
+  ]);
+  assert.deepEqual(
+    failures.map(({ status }) => status),
+    [502, 503],
+  );
   assert.ok(
     assets.every((response) => response.status === 200),
     "180 asset chunks must fit independent budget",
@@ -485,8 +518,10 @@ try {
     logs,
     /private-(?:path|query|referrer|auth|cookie|body)-canary|forged-json-canary|203\.0\.113\.55/,
   );
+  const assetLogs: Record<string, unknown>[] = [];
   for (const line of logs.split("\n").filter(Boolean)) {
     const value = JSON.parse(line) as Record<string, unknown>;
+    if (value.route === "assets") assetLogs.push(value);
     assert.equal(value.remote_ip, undefined);
     if (value.level === "error" && typeof value.status === "number")
       assert.ok(value.status >= 500, "Ordinary rejections must not emit errors");
@@ -497,6 +532,15 @@ try {
         assert.equal(requestFields[key], undefined, key);
     }
   }
+  assert.ok(
+    assetLogs.some((entry) => entry.status === 502 && entry.assetKind === "style" && entry.assetFailure === "gateway"),
+  );
+  assert.ok(
+    assetLogs.some(
+      (entry) => entry.status === 503 && entry.assetKind === "script" && entry.assetFailure === "upstream",
+    ),
+  );
+  assert.ok(assetLogs.some((entry) => entry.status === 200 && entry.assetKind === "script" && !entry.assetFailure));
   assert.match(logs, /"userAgent":"bot"/);
   await new Promise((resolve) => setTimeout(resolve, 1100));
   await fetch("/_test/cms-up");

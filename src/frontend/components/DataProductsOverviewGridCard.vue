@@ -7,16 +7,19 @@
     :aria-controls="compact ? 'data-explorer' : !showKpi && expanded ? 'data-collection-detail' : undefined"
     :class="[
       { 'ring-2 ring-stats-dark': expanded && !compact, 'data-product-picker-selected': expanded && compact },
-      compact ? 'h-[104px]' : 'h-[250px] xl:h-[260px]',
+      compact ? 'min-h-[104px]' : 'h-[250px] xl:h-[260px]',
     ]"
     @click="$emit('select')"
   >
-    <div class="relative min-h-0 flex-1 overflow-hidden bg-gray-100">
+    <div
+      class="relative flex w-full flex-auto flex-col justify-between overflow-hidden bg-gray-100"
+      :class="{ 'min-h-0': !compact }"
+    >
       <img
         v-if="coverImageUrl"
         :src="coverImageUrl"
         :alt="title"
-        class="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+        class="absolute inset-0 h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
         loading="lazy"
       />
       <div class="pointer-events-none absolute inset-0 bg-linear-to-t from-black/85 via-black/20 to-black/10" />
@@ -29,7 +32,7 @@
       </span>
       <div
         v-if="!coverImageUrl"
-        class="relative z-0 flex h-full w-full items-center justify-center"
+        class="absolute inset-0 z-0 flex h-full w-full items-center justify-center"
         :style="fallbackBackground"
       >
         <Icon
@@ -38,17 +41,20 @@
         />
       </div>
 
-      <div class="absolute inset-x-0 top-0 z-1 flex items-start justify-between gap-2 p-3">
+      <div class="relative z-1 flex items-start justify-between gap-2 p-3">
         <span
-          class="inline-flex max-w-[70%] items-center rounded-full px-2 py-0.5 text-[10px] font-bold tracking-wide text-white uppercase shadow-xs"
+          class="inline-flex max-w-full items-center rounded-xl px-2 py-0.5 text-[10px] font-bold tracking-wide wrap-anywhere text-white uppercase shadow-xs"
           :style="{ backgroundColor: color }"
         >
           {{ sector }}
         </span>
       </div>
 
-      <div class="absolute inset-x-0 bottom-0 z-1 px-3 pb-3">
-        <h3 class="line-clamp-2 text-sm leading-tight font-black text-white drop-shadow-sm sm:text-base">
+      <div class="relative z-1 px-3 pb-3">
+        <h3
+          class="text-sm leading-tight font-black wrap-anywhere text-white drop-shadow-sm sm:text-base"
+          :class="{ 'line-clamp-2': !compact }"
+        >
           {{ title }}
         </h3>
       </div>
@@ -118,11 +124,12 @@ defineEmits<{
 }>();
 
 const collectionDetails = ref<Collection | null>(null);
+const noData = ref(false);
 const aggregate = ref<Record<string, unknown> | null>(null);
 const canonicalKpi = ref<{ value: number | null; precision?: number | null | undefined } | null>(null);
 const resources = useCollectionResources(props.baseUrl);
 const runtimeConfig = useRuntimeConfig();
-const { $translateDynamic, $t: _$t, $locale } = useNuxtApp();
+const { $translateDynamic, $t, $locale } = useNuxtApp();
 let generation = 0;
 
 const effectiveCollection = computed(() => collectionDetails.value ?? normalizeCollection(props.collection));
@@ -153,7 +160,11 @@ const kpiValue = computed(() => {
   return kpiValueFromAggregate(kpi.value, aggregate.value, props.population);
 });
 const kpiDisplay = computed(() =>
-  kpi.value ? formatKpiValue(kpi.value, kpiValue.value, canonicalKpi.value?.precision) : "Keine KPI",
+  noData.value
+    ? $t("generic.no_data")
+    : kpi.value
+      ? formatKpiValue(kpi.value, kpiValue.value, canonicalKpi.value?.precision)
+      : "Keine KPI",
 );
 const kpiCategoryColor = computed(() => thresholdColor(kpiValue.value, kpi.value?.thresholds ?? {}, color.value));
 const kpiTintBackground = computed(() => hexToRgba(kpiCategoryColor.value ?? color.value ?? "#006e94", 0.11));
@@ -180,6 +191,7 @@ async function loadSummary() {
   const id = props.collection.id;
   const ars = props.ars;
   collectionDetails.value = null;
+  noData.value = false;
   aggregate.value = null;
   canonicalKpi.value = null;
   if (!props.showKpi || !ars || !id) return;
@@ -190,6 +202,7 @@ async function loadSummary() {
   if (current !== generation || id !== props.collection.id || ars !== props.ars) return;
   if (metadata.status === "fulfilled") collectionDetails.value = normalizeCollection(metadata.value);
   if (summary.status !== "fulfilled") return;
+  noData.value = summary.value.status === "no_data";
   aggregate.value = summary.value.aggregate;
   const kpiValues = summary.value.kpi_values ?? summary.value.kpiValues ?? {};
   canonicalKpi.value = kpi.value ? (kpiValues[kpi.value.plot_id] ?? null) : null;

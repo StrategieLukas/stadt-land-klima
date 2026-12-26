@@ -16,8 +16,8 @@
 
     <div class="min-w-0 grow">
       <div class="flex flex-row items-start">
-        <div class="mb-2">
-          <h3 class="font-heading text-h2 font-bold break-words text-black">
+        <div class="mb-2 min-w-0">
+          <h3 class="font-heading text-h2 font-bold break-words hyphens-auto text-black">
             {{ isRanking ? municipality.name : $t("municipality.hero.score") }}
           </h3>
           <p v-if="isRanking">{{ municipality.state }}</p>
@@ -27,6 +27,28 @@
         </div>
       </div>
       <progress-bar :score-total="scoreTotalRounded"></progress-bar>
+      <div v-if="!isRanking && complete" class="mt-3 flex items-center gap-3">
+        <PdfExportForm
+          class="shrink-0"
+          :action="`/api/pdf/municipality/${municipality.slug}`"
+          :public-query="{ catalogVersion: municipalityScore.catalog_version.name, includeSectors }"
+        >
+          <button
+            type="submit"
+            class="flex h-10 w-16 cursor-pointer scroll-mb-28 items-center justify-center bg-gray text-white focus-visible:outline-2 focus-visible:outline-offset-2"
+          >
+            {{ $t("municipality.hero.pdf") }}
+          </button>
+        </PdfExportForm>
+        <label class="flex min-w-0 cursor-pointer items-center gap-2 text-sm text-gray-700">
+          <input
+            v-model="includeSectors"
+            type="checkbox"
+            class="checkbox shrink-0 scroll-mb-28 checkbox-sm focus-visible:outline-2 focus-visible:outline-offset-2 motion-reduce:transition-none"
+          />
+          {{ $t("municipality.hero.pdf_sectors") }}
+        </label>
+      </div>
     </div>
 
     <div v-if="isRanking" class="flex items-start">
@@ -41,19 +63,6 @@
         <path d="M1 1l12 11L1 23" />
       </svg>
     </div>
-    <PdfExportForm
-      v-else-if="complete"
-      class="shrink-0"
-      :action="`/api/pdf/municipality/${municipality.slug}`"
-      :request="{ slug: municipality.slug, catalogVersion: props.municipalityScore.catalog_version?.name }"
-    >
-      <button
-        type="submit"
-        class="flex h-10 w-16 cursor-pointer items-center justify-center bg-gray text-white focus-visible:outline-2 focus-visible:outline-offset-2"
-      >
-        {{ $t("municipality.hero.pdf") }}
-      </button>
-    </PdfExportForm>
   </div>
 </template>
 <script setup lang="ts">
@@ -72,6 +81,7 @@ const props = defineProps({
     default: false,
   },
 });
+const includeSectors = defineModel<boolean>("includeSectors", { default: false });
 const municipality = computed(() => props.municipalityScore.municipality);
 const scoreTotalRounded = computed(() => Math.round(Number(props.municipalityScore.score_total) * 10) / 10);
 const complete = computed(() => isMunicipalityScoreComplete(props.municipalityScore));

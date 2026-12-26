@@ -52,8 +52,9 @@ if (reviewed) {
   if (new Date().toISOString().slice(0, 10) > IMAGE_REVIEW_EXPIRES)
     throw Error("Pinned-image advisory review expired; reassess before release");
   const { parse } = require("yaml") as { parse: (source: string) => Record<string, any> };
+  const compose = parse(readFileSync(new URL("../../../podman-compose.yaml", import.meta.url), "utf8"));
   assertReleasePolicy(
-    parse(readFileSync(new URL("../../../podman-compose.yaml", import.meta.url), "utf8")),
+    compose,
     parse(readFileSync(new URL("../../../podman-compose.prod.yaml", import.meta.url), "utf8")),
   );
   execFileSync(
@@ -78,6 +79,8 @@ if (reviewed) {
       "--network=none",
       "--cap-drop=ALL",
       "--security-opt=no-new-privileges",
+      "-e",
+      `SMTP_SIMULATED_MAIL_ADDRESS=${compose.services.directus.environment.SMTP_SIMULATED_MAIL_ADDRESS}`,
       ...["CACHE_ENABLED", "TUS_ENABLED", "WEBSOCKETS_ENABLED", "MCP_ENABLED"].flatMap((key) => ["-e", `${key}=false`]),
       "--entrypoint=node",
       image,

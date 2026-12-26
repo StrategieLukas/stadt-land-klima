@@ -1,3 +1,5 @@
+import { assertCampaign } from "./campaign.js";
+import { visitPage } from "../lib/browserPacing.js";
 import { assertPageComposition } from "./pageComposition.js";
 import { solveMathChallenge, solveNativeAltcha } from "../lib/captcha.js";
 import { randomUUID } from "node:crypto";
@@ -95,6 +97,7 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
       sector: "energy",
       status: "published",
       catalog_version: catalog.id,
+      choices_rating: "7",
       impact: 4,
       social_impact: 0,
       description_about: "Public regression measure description",
@@ -230,6 +233,8 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
       title: `Published ordinary event ${config.runId}`,
       slug: `${slug}-series-visible`,
       status: "published",
+      image: projectImage.id,
+      image_credits: "Public regression image",
       series: ordinarySeries.id,
       start_date: `${timelineDay}T12:00:00`,
     });
@@ -369,7 +374,7 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
       const mobile = await newContext(browser, { viewport: { width: 390, height: 844 } });
       try {
         const page = await mobile.newPage();
-        await page.goto(`${config.frontendUrl}/tools`, { waitUntil: "domcontentloaded" });
+        await visitPage(page, `${config.frontendUrl}/tools`, { waitUntil: "domcontentloaded" });
         await waitForHydration(page);
         const link = page.locator(".slk-dock button").filter({ hasText: `Public blocks ${config.runId}` });
         const icon = await link.locator("svg").boundingBox();
@@ -465,7 +470,7 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
         const page = await context.newPage();
         try {
           await page.setViewportSize({ width, height: 1000 });
-          await page.goto(`${config.frontendUrl}/municipalities/${fixture.municipality.slug}?v=${slug}`, {
+          await visitPage(page, `${config.frontendUrl}/municipalities/${fixture.municipality.slug}?v=${slug}`, {
             waitUntil: "domcontentloaded",
           });
           await waitForHydration(page);
@@ -640,6 +645,10 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
         ordinary.events.length === 1 && ordinary.events[0].slug === `${slug}-series-visible`,
         "A public ordinary series includes only its published events",
       );
+      assert(
+        ordinary.events[0].image?.id === projectImage.id && ordinary.events[0].image.type === "image/svg+xml",
+        "Published series events expose a checked card image",
+      );
       assertNotIncludes(
         JSON.stringify(ordinary),
         hidden,
@@ -674,7 +683,7 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
         try {
           const page = await newsContext.newPage();
           const errors = collectPublicPageErrors(page);
-          await page.goto(`${config.frontendUrl}/news`, { waitUntil: "domcontentloaded" });
+          await visitPage(page, `${config.frontendUrl}/news`, { waitUntil: "domcontentloaded" });
           await waitForHydration(page);
           await page.getByText(newsTitle, { exact: true }).first().waitFor();
           const order = await page
@@ -694,7 +703,7 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
     await runner.step("Public CAPTCHA: native widget solves challenges with signed purpose and expiry", async () => {
       const page = await context.newPage();
       try {
-        await page.goto(`${config.frontendUrl}/contact`, { waitUntil: "domcontentloaded" });
+        await visitPage(page, `${config.frontendUrl}/contact`, { waitUntil: "domcontentloaded" });
         await waitForHydration(page);
         const payload = await page.evaluate(async () => {
           await customElements.whenDefined("altcha-widget");
@@ -737,6 +746,10 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
         await page.close();
       }
     });
+
+    await runner.step("Campaign: workshop chapters, map selection and protected enquiry", () =>
+      assertCampaign(context, config.frontendUrl, admin),
+    );
 
     await runner.step(
       "Public forms: nested saved definition submits with signed proofs and trusted routing",
@@ -781,7 +794,7 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
         const page = await context.newPage();
         let responseId: string | number | undefined;
         try {
-          await page.goto(`${config.frontendUrl}/${slug}-form`, { waitUntil: "domcontentloaded" });
+          await visitPage(page, `${config.frontendUrl}/${slug}-form`, { waitUntil: "domcontentloaded" });
           await waitForHydration(page);
           await page.locator('[name="message"]').fill("<b>Stored as submitted</b>");
           await solveMathChallenge(page);
@@ -821,7 +834,7 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
       async () => {
         const page = await context.newPage();
         const errors = collectPublicPageErrors(page);
-        await page.goto(`${config.frontendUrl}/tools`, { waitUntil: "domcontentloaded" });
+        await visitPage(page, `${config.frontendUrl}/tools`, { waitUntil: "domcontentloaded" });
         await waitForHydration(page);
         await page.getByText(`Public tool ${config.runId}`, { exact: true }).first().waitFor();
         assertIncludes(
@@ -835,13 +848,113 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
         await page.locator('a[href="/measures"]').first().click();
         await page.waitForURL((url) => url.pathname === "/measures" && Boolean(url.searchParams.get("v")));
         await waitForHydration(page);
+        assert(
+          await page.locator('main [role="radio"][data-value="cards"]').isChecked(),
+          "The measure catalogue must open in card view",
+        );
+        const catalogueTitleSize = await page.locator("main h1").evaluate((title) => getComputedStyle(title).fontSize);
         await page.evaluate(() => {
           (window as unknown as Record<string, unknown>).publicNavigationMarker = true;
         });
+        // Use the real catalogue with two isolated photo IDs. One succeeds
+        // after a burst limit, the other stays unavailable.
+        const recover = randomUUID();
+        const unavailable = randomUUID();
+        const attempts = new Map<string, number>();
+        await page.route(
+          (url) => url.pathname === "/api/public/measures" && url.searchParams.get("v") === slug,
+          async (route) => {
+            const response = await route.fetch();
+            const data = await response.json();
+            for (const row of data.measures) row.image = row.id === measure.id ? recover : unavailable;
+            await route.fulfill({ response, json: data });
+          },
+          { times: 1 },
+        );
+        for (const asset of [recover, unavailable]) {
+          await page.route(`**/assets/${asset}?*`, (route) => {
+            const count = (attempts.get(asset) ?? 0) + 1;
+            attempts.set(asset, count);
+            return route.fulfill(
+              count === 1 || asset === unavailable
+                ? { status: 429, body: "" }
+                : {
+                    contentType: "image/svg+xml",
+                    body: '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="160"/>',
+                  },
+            );
+          });
+        }
         await page.locator(`a[href="/measures?v=${slug}"]`).first().click();
         await page.waitForURL((url) => url.searchParams.get("v") === slug);
         await page.getByText(firstTitle, { exact: true }).first().waitFor();
         await page.getByText(secondTitle, { exact: true }).first().waitFor();
+        const firstCard = page.locator(`a.card[href^="/measures/${slug}?"]`).first();
+        const secondCard = page.locator(`a.card[href^="/measures/${slug}-buildings?"]`).first();
+        await firstCard.scrollIntoViewIfNeeded();
+        await waitFor("retrying a throttled catalogue photo", async () =>
+          firstCard
+            .locator('img[width="400"]')
+            .evaluateAll((images) => images.some((image) => (image as HTMLImageElement).naturalWidth === 400)),
+        );
+        await secondCard.scrollIntoViewIfNeeded();
+        await waitFor(
+          "sector fallback after a failed retry",
+          async () => attempts.get(unavailable) === 2 && !(await secondCard.locator('img[width="400"]').count()),
+        );
+        assert(attempts.get(recover) === 2, "A throttled photo recovers on one retry");
+        // A clean development database need not contain the production v1.0
+        // catalogue. Supply its two stable identifiers on the disposable CMS
+        // entry, leaving the palette, metrics and criteria from the public API.
+        await page.route(
+          (url) => url.pathname === "/api/public/measures" && url.searchParams.get("v") === "v1.0",
+          async (route) => {
+            const catalogue = await json(`/api/public/measures?v=${slug}`);
+            const entry = catalogue.measures.find((row: { id: string }) => row.id === measure.id);
+            await route.fulfill({
+              json: {
+                catalogVersion: { ...catalogue.catalogVersion, name: "v1.0" },
+                measures: [{ ...entry, measure_id: "EN_03" }],
+              },
+            });
+          },
+          { times: 1 },
+        );
+        const practiceToggle = page.locator('button[aria-controls="rating-practice"]');
+        await practiceToggle.click();
+        await page.locator('button[aria-controls="rating-practice"][aria-expanded="true"]').waitFor();
+        const practice = page.getByTestId("practice");
+        await practice.getByRole("link", { name: `EN_03 · ${firstTitle} (v1.0)` }).waitFor();
+        await practice.locator("#section-criteria").getByText("First criterion").waitFor();
+        await practice.getByText("Public regression verification").waitFor();
+        await practice.locator("#section-feasibility figure").nth(3).waitFor();
+        const answer = (question: string, value: boolean) =>
+          practice
+            .locator(`[data-question="${question}"]`)
+            .getByRole("radio")
+            .nth(value ? 0 : 1);
+        const check = practice.getByRole("button", { name: "Antwort prüfen" });
+        await answer("own", true).check();
+        await check.click();
+        assertIncludes(
+          await practice.getByRole("status").innerText(),
+          "Wer organisiert",
+          "Premature credit gets a hint",
+        );
+        await answer("own", false).check();
+        await answer("promote", false).check();
+        await answer("link", true).check();
+        await check.click();
+        assertIncludes(await practice.getByRole("status").innerText(), "Kosten", "Missing subsidy gets a hint");
+        await answer("promote", true).check();
+        assert(await check.isDisabled(), "Changing an answer clears the previous path");
+        await answer("subsidy", true).check();
+        assertIncludes(await practice.getByRole("status").innerText(), "75 %", "Subsidised advice earns light green");
+        await check.click();
+        await practice.getByRole("heading", { name: /Geschafft/ }).waitFor();
+        await practice.getByRole("button", { name: "Noch einmal üben" }).click();
+        assert(!(await answer("own", false).isChecked()), "Replay clears practice answers");
+        await practiceToggle.click();
         await page
           .locator("button")
           .filter({ has: page.locator(energyIconSelector) })
@@ -858,6 +971,11 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
         );
         await page.locator(`a[href^="/measures/${slug}?"]`).first().click();
         await page.getByRole("heading", { name: firstTitle, exact: true }).waitFor();
+        const measureTitle = page.locator("main h1");
+        assert(
+          (await measureTitle.evaluate((title) => getComputedStyle(title).fontSize)) === catalogueTitleSize,
+          "The measure title must match the catalogue heading size",
+        );
         const indicators = page.locator("#section-feasibility figure");
         const socialImpact = page.getByRole("meter", { name: "Soziale Wirkung", exact: true });
         assert((await socialImpact.getAttribute("aria-valuenow")) === "0", "Social impact must show zero");
@@ -899,6 +1017,12 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
         await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
         await page.locator('html[data-theme="staedteChallengeDark"]').waitFor({ state: "attached" });
         assert(
+          await measureTitle.evaluate(
+            (title) => getComputedStyle(title).fontSize === "36px" && title.scrollWidth <= title.clientWidth,
+          ),
+          "The narrow measure title must use the mobile heading size and wrap within its column",
+        );
+        assert(
           (await indicators.evaluateAll(
             (elements) => new Set(elements.map((element) => element.getBoundingClientRect().top)).size,
           )) === 2,
@@ -919,19 +1043,34 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
       "Public UI: municipality hero, sidebar history, themed toggles and statistics deep links",
       async () => {
         await admin.updateItem("municipalities", fixture.municipality.id, { population: 50000 });
+        const detail = await json(`/api/public/municipalities/${fixture.municipality.slug}?v=${slug}`);
+        const municipality = detail.directusData.municipalityScore.municipality;
+        assert(
+          municipality.size_class === "medium_city" && municipality.municipality_type === "big_city",
+          "The detail API derives size from population independently of the legacy type",
+        );
         const ssr = await fetch(`${config.frontendUrl}/municipalities/${fixture.municipality.slug}?v=${slug}`, {
           headers: { "Accept-Language": "de-DE" },
         });
+        const html = await ssr.text();
         assert(
-          /data-testid="municipality-population"[^>]*>50\.000<\/span>/.test(await ssr.text()),
+          /data-testid="municipality-size"[^>]*>Mittelstadt<\/span>/.test(html),
+          "SSR must show the population-based size",
+        );
+        assert(
+          /data-testid="municipality-population"[^>]*>50\.000<\/span>/.test(html),
           "SSR must format the population using the page locale",
         );
         const page = await context.newPage();
         const errors = collectPublicPageErrors(page);
         try {
-          await page.goto(`${config.frontendUrl}/municipalities/${fixture.municipality.slug}?v=${slug}#sector-energy`, {
-            waitUntil: "domcontentloaded",
-          });
+          await visitPage(
+            page,
+            `${config.frontendUrl}/municipalities/${fixture.municipality.slug}?v=${slug}#sector-energy`,
+            {
+              waitUntil: "domcontentloaded",
+            },
+          );
           await waitForHydration(page);
           await page.getByRole("heading", { level: 1, name: fixture.municipalityName, exact: true }).waitFor();
           await assertMunicipalityDetailLayout(page);
@@ -971,6 +1110,13 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
             (await page.getByTestId("municipality-population").filter({ visible: true }).innerText()) === "50.000",
             "Hydrated population must match SSR",
           );
+          const facts = page.getByTestId("municipality-facts").filter({ visible: true });
+          assert(
+            (await facts.getByTestId("municipality-size").innerText()) === "Mittelstadt" &&
+              (await facts.getByText("Stadttyp", { exact: true }).count()) === 1 &&
+              (await facts.getByText("Großstadt", { exact: true }).count()) === 0,
+            "The hydrated facts card must show only the population-based city type",
+          );
           const hero = page.locator("header").filter({ has: page.locator("h1") });
           assert(
             (await hero.locator("nav, a.canonical-button").count()) === 0,
@@ -991,7 +1137,7 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
             await sector.locator('input[type="checkbox"]').first().isChecked(),
             "Sector hashes must open the matching accordion",
           );
-          await page.goto(`${config.frontendUrl}/stats?v=${slug}`, { waitUntil: "domcontentloaded" });
+          await visitPage(page, `${config.frontendUrl}/stats?v=${slug}`, { waitUntil: "domcontentloaded" });
           await waitForHydration(page);
           const toggle = page.locator('.canonical-toggle-group[data-roundedness="medium"]').first();
           await toggle.getByRole("radio").last().click();
@@ -1015,6 +1161,162 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
       },
     );
 
+    await runner.step("Public UI: PDF opens the full selected catalogue from a filtered view", async () => {
+      const page = await context.newPage();
+      try {
+        await visitPage(page, `${config.frontendUrl}/measures?v=${slug}-second`, { waitUntil: "domcontentloaded" });
+        await waitForHydration(page);
+        await page.locator(`a[href="/measures?v=${slug}"]`).first().click();
+        await page.getByText(firstTitle, { exact: true }).first().waitFor();
+        await page
+          .locator("button")
+          .filter({ has: page.locator(energyIconSelector) })
+          .click();
+        await page.waitForURL((url) => url.searchParams.get("sector") === "energy");
+        const direct = await page.request.post(`${config.backendUrl}/pdf-service/measure-catalog/${catalog.id}`);
+        assert([401, 403].includes(direct.status()), "Anonymous users cannot bypass the website PDF rate limit");
+        const form = page.locator('form[action="/api/pdf/measure-catalog"]');
+        const button = form.getByRole("button");
+        assertIncludes(await button.innerText(), slug, "The PDF action identifies the selected version");
+        const [response, viewer] = await Promise.all([
+          context.waitForEvent("response", {
+            predicate: (response) =>
+              new URL(response.url()).pathname === "/api/pdf/measure-catalog" && response.request().method() === "GET",
+          }),
+          context.waitForEvent("page"),
+          button.press("Enter"),
+        ]);
+        await viewer.close();
+        const options = new URL(response.url()).searchParams;
+        assert(
+          options.size === 1 && options.get("catalogId") === catalog.id,
+          "Only the selected catalogue may be submitted",
+        );
+        const reopened = await page.request.get(response.url());
+        assert(
+          reopened.ok() && (await reopened.body()).subarray(0, 5).toString() === "%PDF-",
+          "Copied catalogue URLs must work without the form",
+        );
+        assert(
+          reopened.headers()["content-disposition"] === response.headers()["content-disposition"],
+          "Reload preserves the selected catalogue",
+        );
+        assert(
+          response.request().isNavigationRequest() && response.ok(),
+          `Expected a native PDF, got ${response.status()}`,
+        );
+        assertIncludes(response.headers()["content-type"] ?? "", "application/pdf", "Catalogue PDF type");
+        assertIncludes(
+          response.headers()["content-disposition"] ?? "",
+          `inline; filename="StadtLandKlima-Massnahmenkatalog_${slug}.pdf"`,
+          "Catalogue PDF filename",
+        );
+        assert(Number(response.headers()["content-length"]) > 1000, "Catalogue PDF has content");
+      } finally {
+        await page.close();
+      }
+    });
+
+    await runner.step("Public UI: locked municipality shows facts and projects without rating controls", async () => {
+      // The first catalogue is fully published. Its results must not appear on the second.
+      const path = `/municipalities/${fixture.municipality.slug}?v=${slug}-second`;
+      const detail = await json(`/api/public${path}`);
+      assert(Object.keys(detail.directusData).length === 0, "Locked responses must omit scores, ratings and sectors");
+      const page = await context.newPage();
+      try {
+        await visitPage(page, config.frontendUrl + path, { waitUntil: "domcontentloaded" });
+        await waitForHydration(page);
+        for (const width of [1440, 390]) {
+          await page.setViewportSize({ width, height: 900 });
+          const locked = page.getByTestId("municipality-locked-assessment");
+          await locked.locator(`a[href="/measures?v=${slug}-second"]`).waitFor();
+          await page.locator("article h1").filter({ hasText: fixture.municipalityName }).waitFor();
+          await page.getByTestId("municipality-facts").getByText(climateRegion, { exact: true }).waitFor();
+          await page.getByTestId("municipality-population").filter({ hasText: "50.000" }).waitFor();
+          const projectTitle = page.locator(`article a[href="/projects/${slug}"] h2`);
+          await projectTitle.waitFor();
+          assert(
+            await projectTitle.evaluate((heading) => {
+              const card = heading.closest(".card")?.getBoundingClientRect();
+              const title = heading.getBoundingClientRect();
+              return card && title.bottom <= card.bottom && title.right <= card.right;
+            }),
+            "The linked project title must fit inside the project card",
+          );
+          const actions = page.getByTestId("municipality-sidebar-actions");
+          await actions.locator('a[href="/data/110000000001"]').waitFor();
+          await actions.locator(`a[href="/elections/${fixture.municipality.slug}"]`).waitFor();
+          const assessment = page
+            .locator("article")
+            .locator(
+              [
+                '[name^="sector-"]',
+                '[name^="measure-"]',
+                "canvas",
+                "form",
+                '[data-testid="municipality-polar-chart"]',
+                '[data-testid="municipality-assessment-summary"]',
+                '[data-testid="rating-changes"]',
+                'a[href^="/municipalities/updates"]',
+              ].join(","),
+            );
+          assert((await assessment.count()) === 0, "Locked profile must omit assessment markup at every width");
+        }
+        await page.getByTestId("municipality-locked-assessment").getByRole("link").click();
+        await page.waitForURL((url) => url.pathname === "/measures" && url.searchParams.get("v") === `${slug}-second`);
+        await page.getByText(`Second version ${config.runId}`, { exact: true }).first().waitFor();
+        const form = page.locator('form[action="/api/pdf/measure-catalog"]');
+        assert(
+          (await form.locator('[name="catalogId"]').inputValue()) === secondCatalog.id,
+          "The public catalogue link must preserve the locked profile's version",
+        );
+      } finally {
+        await page.close();
+      }
+    });
+
+    await runner.step("Public UI: only eligible unrated areas show a city type", async () => {
+      const page = await context.newPage();
+      try {
+        await visitPage(page, `${config.frontendUrl}/tools`, { waitUntil: "domcontentloaded" });
+        await waitForHydration(page);
+        await page.evaluate(() => {
+          (window as unknown as Record<string, unknown>).publicNavigationMarker = true;
+        });
+        await page.route("**/bordering-municipalities/", (route) =>
+          route.fulfill({ json: { bordering_municipalities: [] } }),
+        );
+        const areas = [
+          { prefix: "Landkreis", level: 4, is_reasonable_for_municipal_rating: false, size: null },
+          { prefix: "Bundesland", level: 2, size: null },
+          { prefix: "Stadtstaat", level: 2, is_reasonable_for_municipal_rating: true, size: "Großstadt" },
+          { prefix: "Gemeinde", level: 6, isReasonableForMunicipalRating: true, size: "Großstadt" },
+        ];
+        for (const [index, { size, ...area }] of areas.entries()) {
+          const areaSlug = `${slug}-area-${index}`;
+          await page.route(
+            (url) => url.pathname === "/api/area-by-slug" && url.searchParams.get("slug") === areaSlug,
+            (route) =>
+              route.fulfill({ json: { ...area, name: areaSlug, ars: `09999999999${index}`, population: 150000 } }),
+          );
+          await clientNavigate(page, `/municipalities/${areaSlug}?v=${slug}`);
+          const facts = page.getByTestId("municipality-facts");
+          await facts.getByText(area.prefix, { exact: true }).waitFor();
+          assert(
+            (await facts.getByTestId("municipality-population").innerText()) === "150.000",
+            `Population must remain visible for ${area.prefix}`,
+          );
+          const cityType = facts.getByTestId("municipality-size");
+          assert(
+            size ? (await cityType.innerText()) === size : (await cityType.count()) === 0,
+            `Unexpected city type for ${area.prefix}`,
+          );
+        }
+      } finally {
+        await page.close();
+      }
+    });
+
     await runner.step("Organisation: retry loads a large team index and follows the requested team link", async () => {
       const page = await context.newPage();
       try {
@@ -1035,7 +1337,7 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
                   })),
                 }),
         );
-        await page.goto(`${config.frontendUrl}/tools`, { waitUntil: "domcontentloaded" });
+        await visitPage(page, `${config.frontendUrl}/tools`, { waitUntil: "domcontentloaded" });
         await waitForHydration(page);
         await page.evaluate(() => {
           (window as unknown as Record<string, unknown>).publicNavigationMarker = true;
@@ -1095,7 +1397,7 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
             ],
           }),
       );
-      await page.goto(`${config.frontendUrl}/tools`, { waitUntil: "domcontentloaded" });
+      await visitPage(page, `${config.frontendUrl}/tools`, { waitUntil: "domcontentloaded" });
       await waitForHydration(page);
       await page.evaluate(() => {
         (window as unknown as Record<string, unknown>).publicNavigationMarker = true;
@@ -1294,7 +1596,7 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
             (url) => url.pathname === `/api/public/pages${path}`,
             (route) => route.fulfill({ status: 503, json: { statusCode: 503, statusMessage: "Service Unavailable" } }),
           );
-          await page.goto(`${config.frontendUrl}/${slug}`, { waitUntil: "domcontentloaded" });
+          await visitPage(page, `${config.frontendUrl}/${slug}`, { waitUntil: "domcontentloaded" });
           await waitForHydration(page);
           await page.evaluate(() => {
             (window as unknown as Record<string, unknown>).publicNavigationMarker = true;

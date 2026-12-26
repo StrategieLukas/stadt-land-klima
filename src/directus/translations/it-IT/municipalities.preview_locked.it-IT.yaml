@@ -1,4 +1,3 @@
 language: it-IT
 key: municipalities.preview_locked
-value: Questa comunità è attualmente in fase di creazione da parte di un team
-  locale e non è ancora aperta al pubblico.
+value: "Non è disponibile una valutazione pubblicata per il catalogo :version."

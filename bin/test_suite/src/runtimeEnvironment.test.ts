@@ -16,22 +16,34 @@ test("runtime audit checks effective Directus flags and rejects an autoloaded do
   try {
     const api = join(root, "node_modules/@directus/api");
     const env = join(root, "node_modules/@directus/env");
-    mkdirSync(api, { recursive: true });
+    mkdirSync(join(api, "dist"), { recursive: true });
     mkdirSync(env, { recursive: true });
     writeFileSync(join(root, "package.json"), "{}");
     writeFileSync(join(api, "package.json"), '{"name":"@directus/api"}');
     writeFileSync(join(env, "index.js"), "exports.useEnv=()=>JSON.parse(process.env.CONFIG_FIXTURE)");
     const flags = { CACHE_ENABLED: false, TUS_ENABLED: false, WEBSOCKETS_ENABLED: false, MCP_ENABLED: false };
-    const invoke = (values: Record<string, unknown>) =>
+    const invoke = (values: Record<string, unknown>, target = "staging", requested = "simulated") =>
       spawnSync(process.execPath, ["--input-type=module", "-e", directusRuntimeConfigProbe(root)], {
         encoding: "utf8",
         env: {
           ...process.env,
           CACHE_ENABLED: "false",
+          SLK_DEPLOYMENT_TARGET: target,
+          SMTP_SEND_MODE: requested,
           CONFIG_FIXTURE: JSON.stringify({ ...values, SECRET: "private-canary" }),
         },
       });
-    assert.equal(invoke(flags).status, 0);
+    const mailer = join(api, "dist/mailer.js");
+    writeFileSync(mailer, "module.exports=()=>({})");
+    assert.match(invoke(flags).stderr, /Missing or unsafe Directus mail guard/);
+    writeFileSync(mailer, "module.exports=()=>({slkSendMode:'live'})");
+    assert.match(invoke(flags).stderr, /Missing or unsafe Directus mail guard/);
+    writeFileSync(mailer, "module.exports=()=>({slkSendMode:'simulated'})");
+    assert.match(invoke(flags, "production", "live").stderr, /differs from the requested/);
+    assert.equal(invoke(flags, "production", "simulated").status, 0);
+    const safe = invoke(flags);
+    assert.equal(safe.status, 0);
+    assert.match(safe.stdout, /Effective Directus mail mode: simulated/);
     for (const key of Object.keys(flags)) {
       const result = invoke({ ...flags, [key]: true });
       assert.equal(result.status, 1);

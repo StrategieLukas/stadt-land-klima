@@ -1,5 +1,9 @@
 <template>
   <div v-if="isExistingRecord" class="election-actions">
+    <v-notice v-if="published" type="info" class="published-mail-lock">
+      {{ translate("directus.interfaces.election_actions.published_mail_lock") }}
+    </v-notice>
+
     <!-- Generate Theses card -->
     <div class="action-card">
       <div class="card-header">
@@ -37,7 +41,7 @@
         </v-button>
 
         <v-button
-          v-if="!reviewRequested"
+          v-if="!reviewRequested && canSendBeforePublication"
           :loading="loadingReview"
           :disabled="isAnyLoading || !alreadyGenerated"
           secondary
@@ -46,7 +50,7 @@
           <v-icon name="rate_review" left />
           Review der Thesen anfragen
         </v-button>
-        <v-button v-else secondary disabled>
+        <v-button v-else-if="reviewRequested" secondary disabled>
           <v-icon name="check" left />
           Review angefragt
         </v-button>
@@ -66,7 +70,7 @@
     </div>
 
     <!-- Send Emails card — only shown when election is approved -->
-    <div v-if="isApproved" class="action-card">
+    <div v-if="isApproved && canSendBeforePublication" class="action-card">
       <div class="card-header">
         <v-icon name="mail" class="card-icon" />
         <div class="card-title-group">
@@ -98,13 +102,13 @@
       </div>
     </div>
 
-    <!-- Reminder card — invitations must have been sent first -->
-    <div v-if="isApproved" class="action-card">
+    <!-- The API checks the invitation receipt for each current destination. -->
+    <div v-if="isApproved && canSendBeforePublication" class="action-card">
       <div class="card-header">
         <v-icon name="notifications_active" class="card-icon" />
         <div class="card-title-group">
           <h3 class="card-title">{{ participantPlural }} erinnern</h3>
-          <p class="card-subtitle">Einmalig an {{ participantPlural }} ohne eingereichte Antworten senden</p>
+          <p class="card-subtitle">{{ translate("directus.interfaces.election_actions.confirmed_reminders") }}</p>
         </div>
         <v-chip v-if="alreadySentReminder" x-small class="status-chip status-chip--success">
           <v-icon name="check_circle" x-small left />
@@ -120,7 +124,7 @@
         <v-button
           v-if="!alreadySentReminder"
           :loading="loadingReminders"
-          :disabled="isAnyLoading || !alreadySent"
+          :disabled="isAnyLoading"
           @click="handleSendReminders"
         >
           <v-icon name="send" left />
@@ -139,7 +143,9 @@
         <v-icon name="volunteer_activism" class="card-icon" />
         <div class="card-title-group">
           <h3 class="card-title">Für Antworten bedanken</h3>
-          <p class="card-subtitle">Einmalig an {{ participantPlural }} mit eingereichten Antworten senden</p>
+          <p class="card-subtitle">
+            {{ translate("directus.interfaces.election_actions.partial_thanks") }}
+          </p>
         </div>
         <v-chip v-if="alreadySentThankYou" x-small class="status-chip status-chip--success">
           <v-icon name="check_circle" x-small left />
@@ -155,7 +161,7 @@
         <v-button
           v-if="!alreadySentThankYou"
           :loading="loadingThankYou"
-          :disabled="isAnyLoading || !alreadySent"
+          :disabled="isAnyLoading || (!alreadySent && remote.published !== true)"
           @click="handleSendThankYouMails"
         >
           <v-icon name="send" left />
@@ -167,6 +173,22 @@
         </v-button>
       </div>
     </div>
+
+    <v-notice v-if="duplicates.length" type="danger" class="duplicate-recipients" role="alert">
+      <div>
+        <strong>{{ translate("directus.interfaces.election_actions.duplicates") }}</strong>
+        <ul>
+          <li v-for="group in duplicates" :key="group.email">
+            <b>{{ group.email }}</b>
+            <ul>
+              <li v-for="candidate in group.candidates" :key="candidate.id">
+                {{ candidate.name }} ({{ candidate.id }})
+              </li>
+            </ul>
+          </li>
+        </ul>
+      </div>
+    </v-notice>
 
     <!-- Feedback notices -->
     <transition name="fade">
@@ -212,7 +234,7 @@
             </div>
             <div class="mail-summary-count mail-summary-count--warning">
               <strong>{{ mailSummary.skippedCount ?? 0 }}</strong>
-              <span>Ohne E-Mail übersprungen</span>
+              <span>{{ translate("directus.interfaces.election_actions.skipped") }}</span>
             </div>
           </div>
 
@@ -245,7 +267,7 @@
             <section class="mail-summary-section">
               <h4>Übersprungen</h4>
               <p v-if="skippedCandidates.length === 0" class="mail-summary-empty">
-                Keine {{ participantPlural }} ohne E-Mail-Adresse.
+                {{ translate("directus.interfaces.election_actions.none_skipped") }}
               </p>
               <ul v-else>
                 <li v-for="candidate in skippedCandidates" :key="`skipped-${candidate.id}`">
@@ -269,6 +291,7 @@
 
 <script setup lang="ts">
 import { ref, computed, getCurrentInstance, onMounted, onBeforeUnmount, watch, type Ref } from "vue";
+import type { DuplicateRecipient } from "../validationError";
 import { useApi } from "@directus/extensions-sdk";
 
 // ---------------------------------------------------------------------------
@@ -300,15 +323,13 @@ const remote = ref({
   alreadySentThankYou: false,
   isApproved: false,
   reviewRequested: false,
+  published: null as boolean | null,
   isPartyElection: false,
 });
 
 // Session-level optimistic flags — set immediately on success so the UI
 // reflects the change without waiting for the next fetchStatus call.
 const sessionGenerated = ref(false);
-const sessionSent = ref(false);
-const sessionSentReminder = ref(false);
-const sessionSentThankYou = ref(false);
 const sessionReviewRequested = ref(false);
 
 // ---------------------------------------------------------------------------
@@ -319,20 +340,24 @@ const alreadyGenerated = computed(
   () => sessionGenerated.value || remote.value.alreadyGenerated || !!props.values?.already_generated_questions,
 );
 
-const alreadySent = computed(() => sessionSent.value || remote.value.alreadySent || !!props.values?.already_sent_mails);
+const alreadySent = computed(() => remote.value.alreadySent || !!props.values?.already_sent_mails);
 
 const alreadySentReminder = computed(
-  () => sessionSentReminder.value || remote.value.alreadySentReminder || !!props.values?.already_sent_reminder_mails,
+  () => remote.value.alreadySentReminder || !!props.values?.already_sent_reminder_mails,
 );
 
 const alreadySentThankYou = computed(
-  () => sessionSentThankYou.value || remote.value.alreadySentThankYou || !!props.values?.already_sent_thank_you_mails,
+  () => remote.value.alreadySentThankYou || !!props.values?.already_sent_thank_you_mails,
 );
 
 const reviewRequested = computed(
   () => sessionReviewRequested.value || remote.value.reviewRequested || !!props.values?.review_requested,
 );
 
+const published = computed(
+  () => props.values?.is_public === true || props.values?.has_been_public === true || remote.value.published === true,
+);
+const canSendBeforePublication = computed(() => !published.value && remote.value.published === false);
 const isApproved = computed(() => remote.value.isApproved || !!props.values?.is_approved);
 const isPartyElection = computed(() => remote.value.isPartyElection || props.values?.is_party_election === true);
 const participantPlural = computed(() => (isPartyElection.value ? "Parteien" : "Kandidat:innen"));
@@ -376,6 +401,7 @@ interface MailCandidateSummary {
 interface MailSendResult extends Record<string, unknown> {
   success?: boolean;
   testMode?: boolean;
+  interrupted?: boolean;
   sentCount?: number;
   failedCount?: number;
   skippedCount?: number;
@@ -389,6 +415,7 @@ interface MailSendResult extends Record<string, unknown> {
   selectedCandidate?: MailCandidateSummary;
 }
 
+const duplicates = ref<DuplicateRecipient[]>([]);
 const feedback = ref<Feedback>({ type: "success", message: null });
 const mailSummary = ref<MailSendResult | null>(null);
 let feedbackTimer: ReturnType<typeof setTimeout> | null = null;
@@ -414,7 +441,7 @@ const mailSummarySubtitle = computed(() => {
   return [
     `${mailSummary.value.sentCount ?? 0} versendet`,
     `${mailSummary.value.failedCount ?? 0} fehlgeschlagen`,
-    `${mailSummary.value.skippedCount ?? 0} ohne E-Mail übersprungen`,
+    `${mailSummary.value.skippedCount ?? 0} übersprungen`,
   ].join(", ");
 });
 
@@ -428,6 +455,7 @@ function closeMailSummary() {
 
 async function fetchStatus() {
   if (!isExistingRecord.value) return;
+  const id = props.primaryKey;
 
   try {
     const { data } = await api.get(`/items/elections/${props.primaryKey}`, {
@@ -438,19 +466,27 @@ async function fetchStatus() {
           "already_sent_reminder_mails",
           "already_sent_thank_you_mails",
           "is_approved",
+          "is_public",
+          "has_been_public",
           "is_party_election",
           "review_requested",
         ],
       },
     });
 
-    if (data?.data) {
+    if (data?.data && id === props.primaryKey) {
       remote.value = {
         alreadyGenerated: !!data.data.already_generated_questions,
         alreadySent: !!data.data.already_sent_mails,
         alreadySentReminder: !!data.data.already_sent_reminder_mails,
         alreadySentThankYou: !!data.data.already_sent_thank_you_mails,
         isApproved: !!data.data.is_approved,
+        published:
+          data.data.is_public === true || data.data.has_been_public === true
+            ? true
+            : data.data.has_been_public === false && (data.data.is_public === false || data.data.is_public === null)
+              ? false
+              : null,
         isPartyElection: !!data.data.is_party_election,
         reviewRequested: !!data.data.review_requested,
       };
@@ -461,19 +497,38 @@ async function fetchStatus() {
 }
 
 onMounted(fetchStatus);
-watch(() => props.primaryKey, fetchStatus);
+watch(
+  () => props.primaryKey,
+  () => {
+    duplicates.value = [];
+    mailSummary.value = null;
+    remote.value.published = null;
+    void fetchStatus();
+  },
+);
 
 // ---------------------------------------------------------------------------
 // Actions
 // ---------------------------------------------------------------------------
 
 async function callEndpoint<T extends Record<string, unknown> = Record<string, unknown>>(endpoint: string): Promise<T> {
-  const { data } = await api.post(`/election-actions/${endpoint}`, {
-    election_id: String(props.primaryKey),
-  });
+  const id = props.primaryKey;
+  duplicates.value = [];
+  try {
+    const { data } = await api.post(`/election-actions/${endpoint}`, {
+      election_id: String(props.primaryKey),
+    });
 
-  if (data?.error) throw new Error(data.error);
-  return data as T;
+    if (data?.error) throw new Error(data.error);
+    return data as T;
+  } catch (error) {
+    const groups = (error as { response?: { data?: { duplicates?: DuplicateRecipient[] } } })?.response?.data
+      ?.duplicates;
+    if (id === props.primaryKey && Array.isArray(groups)) duplicates.value = groups;
+    // Another editor may have published while this tab was open.
+    void fetchStatus();
+    throw error;
+  }
 }
 
 function extractErrorMessage(err: unknown): string {
@@ -497,7 +552,7 @@ async function handleGenerate() {
     showFeedback("success", "Thesen wurden erfolgreich generiert.");
     fetchStatus(); // refresh in background to sync full server state
   } catch (err) {
-    showFeedback("danger", `Fehler: ${extractErrorMessage(err)}`);
+    if (!duplicates.value.length) showFeedback("danger", `Fehler: ${extractErrorMessage(err)}`);
   } finally {
     loadingGenerate.value = false;
   }
@@ -517,7 +572,7 @@ async function handleRequestReview() {
     showFeedback("success", "Review der Thesen wurde angefragt.");
     fetchStatus();
   } catch (err) {
-    showFeedback("danger", `Fehler: ${extractErrorMessage(err)}`);
+    if (!duplicates.value.length) showFeedback("danger", `Fehler: ${extractErrorMessage(err)}`);
   } finally {
     loadingReview.value = false;
   }
@@ -528,31 +583,22 @@ async function handleSendMails() {
     endpoint: "send-mails",
     confirmation: `E-Mails wirklich an alle ${participantPlural.value} mit hinterlegter E-Mail-Adresse versenden? ${participantPlural.value} ohne E-Mail werden übersprungen.`,
     loading: loadingMails,
-    setSessionSent: () => {
-      sessionSent.value = true;
-    },
   });
 }
 
 async function handleSendReminders() {
   await handleBulkMail({
     endpoint: "send-reminders",
-    confirmation: `Reminder-E-Mails wirklich einmalig an alle ${participantPlural.value} ohne eingereichte Antworten versenden?`,
+    confirmation: translate("directus.interfaces.election_actions.confirm_reminders"),
     loading: loadingReminders,
-    setSessionSent: () => {
-      sessionSentReminder.value = true;
-    },
   });
 }
 
 async function handleSendThankYouMails() {
   await handleBulkMail({
     endpoint: "send-thank-you-mails",
-    confirmation: `Dankes-E-Mails wirklich einmalig an alle ${participantPlural.value} mit eingereichten Antworten versenden?`,
+    confirmation: translate("directus.interfaces.election_actions.confirm_partial_thanks"),
     loading: loadingThankYou,
-    setSessionSent: () => {
-      sessionSentThankYou.value = true;
-    },
   });
 }
 
@@ -560,12 +606,10 @@ async function handleBulkMail({
   endpoint,
   confirmation,
   loading,
-  setSessionSent,
 }: {
   endpoint: string;
   confirmation: string;
   loading: Ref<boolean>;
-  setSessionSent: () => void;
 }) {
   const confirmed = window.confirm(confirmation);
   if (!confirmed) return;
@@ -578,9 +622,16 @@ async function handleBulkMail({
     const skippedCount = result.skippedCount ?? 0;
 
     mailSummary.value = result;
-    if (sentCount > 0) setSessionSent();
 
-    if (failedCount > 0) {
+    if (result.success && sentCount === 0 && result.mailType === "invitation") {
+      showFeedback("success", translate("directus.interfaces.election_actions.reconciled"));
+    } else if (result.interrupted) {
+      showFeedback(
+        "danger",
+        "Versand unterbrochen. Prüfe die Freigabe und die übersprungenen Empfänger:innen vor einem erneuten Versand.",
+        9000,
+      );
+    } else if (failedCount > 0) {
       showFeedback(
         "danger",
         `E-Mail-Versand abgeschlossen: ${sentCount} versendet, ${failedCount} fehlgeschlagen, ${skippedCount} übersprungen.`,
@@ -595,14 +646,14 @@ async function handleBulkMail({
     } else {
       showFeedback(
         "danger",
-        `Keine E-Mails wurden versendet. ${skippedCount} ${participantPlural.value} ohne E-Mail wurden übersprungen.`,
+        `Keine E-Mails wurden versendet. ${skippedCount} ${participantPlural.value} wurden übersprungen.`,
         9000,
       );
     }
 
-    fetchStatus();
+    await fetchStatus();
   } catch (err) {
-    showFeedback("danger", `Fehler: ${extractErrorMessage(err)}`);
+    if (!duplicates.value.length) showFeedback("danger", `Fehler: ${extractErrorMessage(err)}`);
   } finally {
     loading.value = false;
   }
@@ -622,7 +673,7 @@ async function handleSendTestMail() {
       showFeedback("danger", `Test-E-Mail konnte nicht versendet werden.${failure ? ` ${failure}` : ""}`, 9000);
     }
   } catch (err) {
-    showFeedback("danger", `Fehler: ${extractErrorMessage(err)}`);
+    if (!duplicates.value.length) showFeedback("danger", `Fehler: ${extractErrorMessage(err)}`);
   } finally {
     loadingTestMail.value = false;
   }
@@ -694,6 +745,14 @@ async function handleSendTestMail() {
 
 .rerun-button {
   --v-button-color: var(--foreground-subdued);
+}
+
+.duplicate-recipients {
+  overflow-wrap: anywhere;
+}
+.duplicate-recipients ul {
+  padding-inline-start: 1rem;
+  margin-top: 0.25rem;
 }
 
 .result-notice {

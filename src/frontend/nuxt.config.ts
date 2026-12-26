@@ -4,12 +4,17 @@ import tailwindcss from "@tailwindcss/vite";
 import { resolveSiteOrigin } from "./shared/serviceUrl";
 import { frontendRuntimeEnvironment } from "./shared/runtimeEnvironment.mts";
 
+import { buildSocialCards } from "./scripts/socialCards";
 import { staticIconStyleHashes } from "./scripts/securityStyles.mts";
 
 if (process.env.NODE_ENV !== "production") Object.assign(process.env, frontendRuntimeEnvironment(process.env));
 
 export default defineNuxtConfig({
   telemetry: false,
+  // Long lists and the site logo should not download every linked page on mount.
+  experimental: {
+    defaults: { nuxtLink: { prefetchOn: { visibility: false, interaction: true } } },
+  },
   plugins: ["~/plugins/collection-chart-preview.server"],
   typescript: {
     strict: true,
@@ -97,6 +102,7 @@ export default defineNuxtConfig({
   // Blökkli 2 uses the custom Directus adapter and the existing block bundles.
   blokkli: {
     itemEntityType: "block",
+    chunkNames: ["charts", "richtext"],
     defaultLanguage: "de",
     globalOptions: {
       anchor: {
@@ -175,6 +181,18 @@ export default defineNuxtConfig({
     },
   },
   hooks: {
+    // Include pre-rendered social artwork in both the development server and the production image.
+    async "nitro:config"(config) {
+      const root = fileURLToPath(new URL(".", import.meta.url));
+      const dir = fileURLToPath(new URL("./.nuxt/social", import.meta.url));
+      await buildSocialCards(root, dir);
+      (config.publicAssets ??= []).push({ baseURL: "/social", dir, maxAge: config.dev ? 0 : 86400 });
+    },
+    "build:manifest"(manifest) {
+      // Preserve current-page modulepreloads. Speculative prefetch otherwise
+      // downloads unused async dependencies (including Apollo) on every page.
+      for (const resource of Object.values(manifest)) resource.prefetch = false;
+    },
     "app:resolve"(app) {
       // Nuxt's development overlay forwards raw browser messages/stacks over HMR
       // and prints them on the server. Fixed security diagnostics replace it.
@@ -213,12 +231,7 @@ export default defineNuxtConfig({
       ],
     },
   },
-  css: [
-    "maplibre-gl/dist/maplibre-gl.css",
-    "~/assets/css/vega-embed.css",
-    "~/assets/css/vega-tooltip.css",
-    "~/assets/css/main.css",
-  ],
+  css: ["~/assets/css/vega-embed.css", "~/assets/css/vega-tooltip.css", "~/assets/css/main.css"],
   routeRules: {
     "/api/**": { security: { enabled: false } },
     "/embed/wahlcheck/*": {
@@ -248,9 +261,14 @@ export default defineNuxtConfig({
   nitro: {
     serverAssets: [
       {
-        baseName: "job-brand",
+        baseName: "sector-art",
+        dir: fileURLToPath(new URL("./public/icons", import.meta.url)),
+        pattern: "icon_category_*-dark.svg",
+      },
+      {
+        baseName: "share-brand",
         dir: fileURLToPath(new URL("./assets/images", import.meta.url)),
-        pattern: "Stadt-Land-Klima-Logo.svg",
+        pattern: "{Stadt-Land-Klima-Logo,Stadt-Land-Klima-Blume,Klima-Wahlcheck-Logo}.svg",
       },
     ],
     errorHandler: fileURLToPath(new URL("./server/errorHandler.ts", import.meta.url)),
@@ -258,11 +276,11 @@ export default defineNuxtConfig({
     rollupConfig: {
       plugins: [
         {
-          // Handles `import foo from '~/...svg?raw'` in the Nitro/SSR bundle.
-          // Regular .svg imports (used as <img src>) now use /public/icons/ paths instead.
+          // Nitro embeds server assets as raw bytes. Wrapping those SVGs in
+          // an ES module would feed JavaScript to the social image renderer.
           name: "svg-raw-loader",
           transform(code: string, id: string) {
-            if (id.includes(".svg")) {
+            if (id.endsWith(".svg?raw")) {
               return { code: `export default ${JSON.stringify(code)}`, map: null };
             }
             return undefined;
@@ -303,7 +321,7 @@ export default defineNuxtConfig({
         "htmlparser2",
         "leaflet",
         "linkify-string",
-        "lodash",
+        "lodash/debounce.js",
         "maplibre-gl",
         "markdown-it",
         "ml-pca",

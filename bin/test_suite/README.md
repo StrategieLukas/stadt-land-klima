@@ -93,19 +93,27 @@ their fixtures and never call DeepL. See [setup and coverage](../../DYNAMIC_CONT
 and Vue search reactivity with transport boundaries replaced. Stadt.Land.Zahl
 fixtures cover current/older/incomplete/unpublished assessments and upstream
 failure without live credentials. `test:public` needs no environment file or CMS
-login. It opens eight public pages with two browser workers and blocks every
+login. It opens eight public pages with two local workers or one deployed worker and blocks every
 non-GET/HEAD request. It checks HTTP errors, hydrated content, measure links and
 Vue hydration mismatches. It works with the earlier staging deployment as well
 as the branch's same-origin public APIs; passing pages do not prove API parity
 between versions. It never runs the writable CMS fixture suite on staging.
 
+Browser tests use the actual destination to pace explicit page loads and reloads.
+On deployed SLK origins these start at least four seconds apart across tabs and
+themes within a process. Public smoke and layout checks already intercept reads.
+For these checks the deployed browser starts at most one API or backend read
+every 125 ms and one other resource read every 25 ms. Non-read requests remain
+blocked. Other suites retain normal browser caching. Local origins, including
+the loopback TLS proxy, keep their original parallelism and timing.
+
 `./bin/slk test staging` runs the **full, writable** staging workflow;
 it creates and removes CMS fixtures and must not be used as a read-only smoke test.
 
 Mail webhook authorization is part of the full suite. It checks anonymous,
-Frontend, LokalteamMitglied and LokalteamAdmin rejection before any mail operation,
+Frontend, local team members and designated administrators rejection before any mail operation,
 and administrator access. Without an SMTP capture, the administrator probe uses
-empty recipients to avoid sending test messages and checks the flow's execution
+a malformed address object to prevent delivery and checks the flow's execution
 steps instead. `npm run test:mail-client` separately tests the Nuxt caller's
 credential handling, private destination routing (including public URL aliases),
 redirects and failures.
@@ -117,8 +125,12 @@ local Mailpit SMTP server, then run this from the repository root:
 TEST_MAILPIT_URL=http://127.0.0.1:18025 ./bin/slk test full
 ```
 
-The capture API
-must belong to that same test SMTP server; keep it bound to loopback. The suite
+These optional checks are for isolated local infrastructure only. They
+expect one recipient in Mailpit matching Directus `SMTP_SIMULATED_MAIL_ADDRESS`
+or its Compose default. They parse the raw message and inspect the attached
+`original.eml` for the expected body and links.
+Never use a real relay. Verify the delivery safeguard with the network-disabled
+image regressions, without sending any mail. The capture API must belong to that same test SMTP server; keep it bound to loopback. The suite
 then verifies successful authorized webhook delivery and both registration mails,
 including the welcome activation link. Restore the development SMTP configuration
 and remove captured messages after testing. This does not test production mail

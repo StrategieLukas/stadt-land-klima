@@ -1,4 +1,9 @@
+import * as assessmentTime from "../../../src/frontend/shared/assessmentTime.ts";
+import * as measureCatalog from "../../../src/directus/extensions/endpoint-pdf-service/src/measureCatalog.ts";
+import * as municipalityLinks from "../../../src/frontend/shared/municipalityLinks.ts";
+import * as pdfComparison from "../../../src/directus/extensions/endpoint-pdf-service/src/comparison.ts";
 import * as searchDocumentContent from "../../../src/frontend/shared/searchDocumentContent.js";
+import * as polarChart from "../../../src/directus/extensions/endpoint-pdf-service/src/polarChart.ts";
 import * as pdfFilename from "../../../src/directus/extensions/endpoint-pdf-service/src/filename.ts";
 import * as municipalityClassification from "../../../src/frontend/shared/municipalityClassification.ts";
 import { loggingModule } from "./lib/loggingModules.js";
@@ -39,13 +44,15 @@ function load(path: string, deps: Row = {}, globals: Row = {}, extra = ""): Row 
       console,
       process: { env: {} },
       require: (id: string) =>
-        id.endsWith("/municipalityClassification.ts")
-          ? municipalityClassification
-          : id in deps
-            ? deps[id]
-            : id === "h3"
-              ? h3
-              : (loggingModule(id) ?? frontend(id)),
+        id.endsWith("/assessmentTime.ts")
+          ? assessmentTime
+          : id.endsWith("/municipalityClassification.ts")
+            ? municipalityClassification
+            : id in deps
+              ? deps[id]
+              : id === "h3"
+                ? h3
+                : (loggingModule(id) ?? frontend(id)),
       ...globals,
     },
   );
@@ -318,7 +325,14 @@ test("CSP reports never log document URLs, blocked URLs, script samples or unbou
   });
   await handler({
     body: [
-      { body: { effectiveDirective: "script-src-elem" } },
+      {
+        body: {
+          effectiveDirective: "script-src-elem",
+          documentURL: "https://site.test",
+          blockedURL: "https://other.test/private",
+        },
+      },
+      { body: { effectiveDirective: "script-src-elem", blockedURL: "inline" } },
       { body: { effectiveDirective: "private-token" } },
       { body: { effectiveDirective: "bad input" } },
     ],
@@ -326,7 +340,9 @@ test("CSP reports never log document URLs, blocked URLs, script samples or unbou
   assert.equal(logs.length, 0);
   assert.ok(report);
   report();
-  assert.equal(logs.length, 2);
+  assert.equal(logs.length, 3);
+  assert.match(logs.join(), /"operation":"external"/);
+  assert.match(logs.join(), /"operation":"inline"/);
   assert.match(logs.join(), /csp_blocked/);
   assert.match(logs.join(), /"resource":"script-src-elem","count":2/);
   assert.match(logs.join(), /"resource":"other"/);
@@ -516,7 +532,11 @@ test("PDF compilation passes a native kill timeout and bounded binary buffers to
   const extension = load(
     "src/directus/extensions/endpoint-pdf-service/src/index.ts",
     {
+      "../../../../frontend/shared/municipalityLinks.ts": municipalityLinks,
+      "./measureCatalog.ts": measureCatalog,
+      "./comparison.ts": pdfComparison,
       "./filename.ts": pdfFilename,
+      "./polarChart.ts": polarChart,
       "../../shared/sectorIcon.ts": { readSectorIcon: async () => null },
       child_process: {
         execFile: (...args: unknown[]) => {
@@ -783,6 +803,51 @@ test("editor cookie holds only an opaque identity and CSRF; tokens live in revoc
   );
 });
 
+test("pending agreements direct website editors to Studio without opening a session or leaking a refresh token", async () => {
+  const calls: string[] = [];
+  let code = "CONSENT_NOT_ACCEPTED";
+  const { loginEditor } = utility(
+    "editorUpstream.ts",
+    {
+      "~/shared/contracts/auth": frontend("./shared/contracts/auth.ts"),
+      "./editorSession": {},
+      "./protectionRedis": {},
+    },
+    {
+      useRuntimeConfig: () => ({ directusServerUrl: "http://cms" }),
+      $fetch: async (url: string, options: Row) => {
+        calls.push(url);
+        if (url.endsWith("/logout")) {
+          assert.equal(options.body.refresh_token, "temporary");
+          return;
+        }
+        if (url.endsWith("/users/me")) throw { data: { errors: [{ extensions: { code } }] } };
+        return { data: { access_token: "access", refresh_token: "temporary", expires: 600000 } };
+      },
+    },
+  );
+  const { default: login } = load("src/frontend/server/api/editor/session/login.post.ts", {
+    "../../../utils/editorUpstream": { loginEditor },
+    "../../../utils/editorSession": {
+      editorMutationOrigin() {},
+      openEditorSession() {
+        assert.fail("Blocked session");
+      },
+    },
+    "../../../utils/rateLimit": { rateLimit: async () => true },
+    "../../../utils/readRequestBody": {
+      readRequestBody: async () => ({ email: "user@example.org", password: "secret" }),
+    },
+  });
+  await assert.rejects(
+    login({}),
+    (error: Row) => error.statusCode === 403 && error.data.code === "AGREEMENTS_REQUIRED",
+  );
+  assert.deepEqual(calls, ["http://cms/auth/login", "http://cms/users/me", "http://cms/auth/logout"]);
+  code = "FORBIDDEN";
+  await assert.rejects(login({}), { statusCode: 401 });
+});
+
 test("editor refresh rotates exactly once across concurrent requests and revocation wins an in-flight refresh", async () => {
   let session: Row | null = { accessToken: "old", refreshToken: "old-refresh", expiresAt: 0, user: { id: "personal" } };
   let lock = false,
@@ -1018,10 +1083,15 @@ test("pinned analytics retains normal delivery and drops candidate/preview event
     fetch: true,
     localStorage: {},
     navigator: {},
-    history: {},
+    history: {
+      pushState(_state: unknown, _title: string, url: string) {
+        location.href = new URL(url, location).href;
+      },
+    },
     addEventListener() {},
     innerHeight: 100,
   };
+  let referrer = "";
   runInNewContext(script, {
     window,
     location,
@@ -1042,28 +1112,41 @@ test("pinned analytics retains normal delivery and drops candidate/preview event
           name === "data-api" ? "https://analytics.example.org/api/event" : "example.org",
       },
       visibilityState: "visible",
-      referrer: "",
+      get referrer() {
+        return referrer;
+      },
       documentElement: {},
       addEventListener() {},
       hasFocus: () => true,
     },
   });
-  assert.equal(calls.length, 1);
+  assert.equal(calls.length, 1, "the first public pageview needs no preference cookie");
+  assert.equal(calls[0].body.n, "pageview");
+  assert.equal(calls[0].body.u, location.href);
   assert.equal(calls[0].url, "https://analytics.example.org/api/event");
   for (const path of [
     "/elections/thesen/private",
     "/elections/thesen#token=secret",
     "/municipalities/test?preview=secret",
     "/public?blokkliPreview=1",
+    "/public?preview_token=secret",
+    "/public?token=secret",
     "/public#access_token=secret",
+    "/elections/wahlcheck/example?share=profile",
+    "/elections/wahlcheck/example#share=profile",
+    "/embed/wahlcheck/example#share=profile",
   ]) {
-    location.href = "https://example.org" + path;
+    window.history.pushState(null, "", path);
     window.plausible("pageview");
   }
   assert.equal(calls.length, 1);
-  location.href = "https://example.org/public-again";
+  window.history.pushState(null, "", "/public-again");
+  assert.equal(calls.length, 2, "public tracking resumes on navigation without a second tracker");
+  assert.equal(calls[1].body.u, location.href);
+  referrer = "https://example.org/elections/wahlcheck/example?share=profile";
   window.plausible("pageview");
-  assert.equal(calls.length, 2);
+  window.plausible("engagement");
+  assert.equal(calls.length, 2, "sensitive referrers suppress pageviews and engagement");
 });
 
 test("pinned Directus runtime guards reject inherited deep paths, SQL geometry and oversized transforms without running a CMS", async () => {
@@ -1097,6 +1180,7 @@ test("pinned Directus runtime guards reject inherited deep paths, SQL geometry a
 
 test("tour media uses private runtime CMS configuration, checks publication and preserves streaming/ranges without build-time env", async () => {
   let reports = true;
+  let mediaStatus = 206;
   const reads: Row[] = [];
   const requests: Row[] = [];
   const handler = load(
@@ -1121,7 +1205,7 @@ test("tour media uses private runtime CMS configuration, checks publication and 
       fetch: async (url: string, options: Row) => {
         requests.push({ url, options });
         return new Response("image-bytes", {
-          status: 206,
+          status: mediaStatus,
           headers: {
             "content-type": "image/png",
             "content-range": "bytes 0-10/11",
@@ -1149,13 +1233,26 @@ test("tour media uses private runtime CMS configuration, checks publication and 
   reports = false;
   await assert.rejects(handler(event), { statusCode: 404 });
   assert.equal(requests.length, 1, "Unpublished media must never be fetched");
+  assert.equal(reads[0].options.retry, 0);
+  reports = true;
+  for (const status of [400, 404, 416, 429, 503, 504, 403, 500]) {
+    mediaStatus = status;
+    await assert.rejects(handler(event), {
+      statusCode: status === 403 || status === 500 ? 502 : status,
+      statusMessage: "Media unavailable",
+    });
+  }
 });
 
 test("PDF report data refuses unpublished/incomplete assessments and reads only public catalog ratings", async () => {
   const extension = load(
     "src/directus/extensions/endpoint-pdf-service/src/index.ts",
     {
+      "../../../../frontend/shared/municipalityLinks.ts": municipalityLinks,
+      "./measureCatalog.ts": measureCatalog,
+      "./comparison.ts": pdfComparison,
       "./filename.ts": pdfFilename,
+      "./polarChart.ts": polarChart,
       "../../shared/sectorIcon.ts": { readSectorIcon: async () => null },
       "html-to-text": { convert: (value: unknown) => value },
     },
@@ -1165,43 +1262,158 @@ test("PDF report data refuses unpublished/incomplete assessments and reads only 
   const score = {
     published: true,
     percentage_rated: 100,
-    catalog_version: { hidden: false },
-    municipality: { status: "published", localteam_id: "team" },
+    catalog_version: { hidden: false, name: "v2026" },
+    municipality: { status: "published", localteam_id: "team", slug: "town", name: "Town", population: 20000 },
+    id: "s1",
+    score_total: 55,
+    rank: 7,
   };
+  let missingRating = false;
+  let assessedAt: string | null = "2026-03-05T12:00:00Z";
   const commands: Row[] = [];
   class ItemsService {
     constructor(readonly collection: string) {}
     async readByQuery(query: Row) {
-      commands.push({ collection: this.collection, query });
-      if (this.collection === "municipality_scores") return [score];
+      commands.push({ collection: this.collection, query: structuredClone(query) });
+      if (this.collection === "municipality_rating_updates") {
+        assert.equal(query.filter.score._eq, score.id);
+        assert.equal(query.filter.assessed_at._nnull, true);
+        assert.equal(query.sort[0], "-assessed_at");
+        assert.equal(query.limit, 1);
+        return assessedAt ? [{ assessed_at: assessedAt }] : [];
+      }
+      if (this.collection === "municipality_scores") return [structuredClone(score)];
       if (this.collection === "measures")
         return [
-          { id: "measure", sector_id: null },
-          { id: "missing-icon", sector_id: { id: "new-sector", title: "Test", sort: null, icon: null } },
+          { id: "measure", measure_id: "M0", weight: 1, sector_id: null },
+          {
+            id: "another",
+            measure_id: "M1",
+            weight: 3,
+            sector_id: {
+              id: "other-sector",
+              slug: "b",
+              title: "Another",
+              description: "[Klima](https://example.org) **vor Ort**",
+              sort: null,
+              icon: null,
+            },
+          },
+          {
+            id: "missing-icon",
+            measure_id: "M2",
+            weight: 99,
+            sector_id: { id: "new-sector", slug: "a", title: "Test", sort: null, icon: null },
+          },
         ];
-      return [{ measure_id: "measure", rating: 1, applicable: true, date_updated: "2026-01-01" }];
+      return [
+        { measure_id: "measure", rating: 1, applicable: true, date_updated: "2026-01-01" },
+        { measure_id: "another", rating: 0, applicable: true },
+        ...(missingRating ? [] : [{ measure_id: "missing-icon", rating: 1, applicable: false }]),
+      ];
     }
   }
-  const read = () =>
+  const read = (includeComparison = true, includeSectors = false) =>
     extension.fetchReportDataForTest(
-      { params: { slug: "town", version: "v2026" }, accountability: { admin: false } },
+      { params: { slug: "town", version: "v2026" }, body: { includeSectors }, accountability: { admin: false } },
       {},
       ItemsService,
+      includeComparison,
     );
+  missingRating = true;
+  await assert.rejects(read(true, true), { status: 404 });
+  missingRating = false;
+  commands.length = 0;
   const [report, groups] = await read();
-  assert.equal(report.sectors.length, 1);
+  assert.deepEqual(report.assessedAt, { date: "05.03.2026", time: "13:00" });
+  assessedAt = "2026-07-12T22:30:00Z";
+  assert.deepEqual((await read())[0].assessedAt, { date: "13.07.2026", time: "00:30" });
+  assessedAt = null;
+  assert.equal((await read())[0].assessedAt, null);
+  assert.equal(report.comparison.rank, 1);
+  assert.equal(report.assessmentUrl, "https://www.stadt-land-klima.de/municipalities/town?v=v2026");
+  assert.equal(groups.unassigned[0].url, undefined);
+  assert.equal(report.rank, 7);
+  const peers = commands.find(
+    (command) => command.collection === "municipality_scores" && command.query.limit > 1,
+  )!.query;
+  // Directus 11.17.4 only traverses the first path in each raw nested relation.
+  // A sibling slug after status would select the first published town before limit: 1.
+  const visibleCatalog = [
+    { catalog_version: { name: { _eq: "v2026" } } },
+    { catalog_version: { hidden: { _eq: false } } },
+  ];
+  const publishedScores = [
+    { published: { _eq: true } },
+    { percentage_rated: { _gte: 100 } },
+    ...visibleCatalog,
+    { municipality: { status: { _eq: "published" } } },
+  ];
+  const selected = commands.find(
+    (command) => command.collection === "municipality_scores" && command.query.limit === 1,
+  )!.query;
+  assert.deepEqual(selected.filter, { _and: [...publishedScores, { municipality: { slug: { _eq: "town" } } }] });
+  assert.deepEqual(peers.filter, { _and: publishedScores });
+  assert.equal(peers.fields.includes("municipality.localteam_id"), false);
+  assert.equal(peers.fields.includes("*"), false);
+  assert.equal(report.sectors.length, 2);
+  assert.equal(report.sectors[0].id, "new-sector", "Tied sector positions follow the same slug order as the website");
+  assert.equal(report.sectors[0].outline, null);
+  assert.equal(report.sectors[0].ring.lines[0], "Test");
+  const measures = commands.find((command) => command.collection === "measures")!.query;
+  assert.deepEqual(measures.filter, { _and: [...visibleCatalog, { status: { _eq: "published" } }] });
+  const sectorFields = measures.fields;
+  assert.ok(sectorFields.includes("sector_id.icon_dark.filename_disk"));
   assert.equal(report.sectors[0].score, 0);
   assert.equal(report.sectors[0].icon, null);
   assert.equal(groups.unassigned[0].measure_id, "measure");
   const ratings = commands.find((command) => command.collection === "ratings_measures")!.query;
-  assert.equal(ratings.filter.status._eq, "published");
-  assert.equal(ratings.filter.approved._eq, true);
-  assert.equal(ratings.filter.measure_id.catalog_version.name._eq, "v2026");
+  assert.deepEqual(ratings.filter, {
+    _and: [
+      { localteam_id: { _eq: "team" } },
+      { approved: { _eq: true } },
+      { measure_published: { _eq: true } },
+      { status: { _eq: "published" } },
+      { measure_id: { status: { _eq: "published" } } },
+      { measure_id: { catalog_version: { name: { _eq: "v2026" } } } },
+      { measure_id: { catalog_version: { hidden: { _eq: false } } } },
+    ],
+  });
   assert.equal(ratings.fields.includes("*"), false);
   assert.equal(ratings.limit, 501);
+  assert.equal(sectorFields.includes("sector_id.description"), false);
+  commands.length = 0;
+  const [detail, details] = await read(true, true);
+  assert.ok(
+    commands.find((command) => command.collection === "measures")!.query.fields.includes("sector_id.description"),
+  );
+  assert.equal(detail.sectors[1].share, 75, "Weight includes zero-rated measures and excludes inapplicable ones");
+  assert.equal(detail.sectors[0].share, 0);
+  assert.equal(detail.sectors[1].description, "Klima vor Ort");
+  assert.equal(details["other-sector"][0].url, report.assessmentUrl + "#measure-M1");
+  commands.length = 0;
+  const [election] = await read(false, true);
+  assert.equal(election.assessmentUrl, undefined);
+  assert.equal(
+    commands.find((command) => command.collection === "measures")!.query.fields.includes("sector_id.description"),
+    false,
+  );
+  assert.equal(
+    commands.filter((command) => command.collection === "municipality_scores").length,
+    1,
+    "Election PDF skips peers",
+  );
+  score.municipality.slug = "oranienburg";
+  await assert.rejects(read(), { status: 404 });
+  score.municipality.slug = "town";
+  score.catalog_version.name = "another-version";
+  await assert.rejects(read(), { status: 404 });
+  score.catalog_version.name = "v2026";
   score.published = false;
   await assert.rejects(read(), { status: 404 });
   score.published = true;
+  score.percentage_rated = NaN;
+  await assert.rejects(read(), { status: 404 });
   score.percentage_rated = 99;
   await assert.rejects(read(), { status: 404 });
   score.percentage_rated = 100;

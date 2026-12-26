@@ -1,0 +1,3 @@
+language: de-DE
+key: errors.invalid_local_group_url
+value: "Gib einen gültigen HTTP- oder HTTPS-Link ohne Zugangsdaten ein."

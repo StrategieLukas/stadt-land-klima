@@ -1,0 +1,3 @@
+language: en-GB
+key: directus.interfaces.election_actions.reconciled
+value: "All invitations were confirmed. The status was repaired without resending any mail."

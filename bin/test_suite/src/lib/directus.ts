@@ -135,10 +135,24 @@ export class DirectusClient {
     await this.request<null>("DELETE", `/users/${id}`);
   }
 
-  async uploadFile<T>(filename: string, contentType: string, bytes: Uint8Array, title: string): Promise<T> {
+  // Keep the fixture identity for binary requests as well as JSON requests.
+  async readAsset(id: string, width: number, height: number): Promise<Response> {
+    const url = this.url("/assets/" + encodeURIComponent(id));
+    url.search = new URLSearchParams({ width: String(width), height: String(height), fit: "cover" }).toString();
+    return fetch(url, { headers: this.token ? { Authorization: `Bearer ${this.token}` } : {}, redirect: "error" });
+  }
+
+  async uploadFile<T>(
+    filename: string,
+    contentType: string,
+    bytes: Uint8Array,
+    title: string,
+    folder?: string,
+  ): Promise<T> {
     const url = this.url("/files");
     const formData = new FormData();
     formData.set("title", title);
+    if (folder) formData.set("folder", folder);
     const fileBytes = new Uint8Array(bytes);
     const fileBuffer = fileBytes.buffer.slice(
       fileBytes.byteOffset,

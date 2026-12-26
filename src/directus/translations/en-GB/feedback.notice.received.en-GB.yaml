@@ -1,0 +1,3 @@
+language: en-GB
+key: feedback.notice.received
+value: "Your report was received. Keep this case reference: :reference"

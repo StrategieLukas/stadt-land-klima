@@ -24,6 +24,7 @@ const isEditing = import.meta.blokkliEditing;
 
 const { options, uuid } = defineBlokkli({
   bundle: "richtext",
+  chunkName: "richtext",
   propsFieldMapping: {
     content: { name: "content", type: "editable" },
   },

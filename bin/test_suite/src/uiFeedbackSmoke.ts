@@ -1,3 +1,4 @@
+import { visitPage } from "./lib/browserPacing.js";
 import assert from "node:assert/strict";
 import { launchBrowser, newContext, waitForHydration, collectPublicPageErrors } from "./lib/browser.js";
 import { MapResponseSchema } from "../../../src/frontend/shared/contracts/map.js";
@@ -21,7 +22,9 @@ try {
   const mapContext = await newContext(browser);
   try {
     const page = await mapContext.newPage();
-    await page.goto(`${base}/map?v=${encodeURIComponent(map.catalogVersion.name)}`, { waitUntil: "domcontentloaded" });
+    await visitPage(page, `${base}/map?v=${encodeURIComponent(map.catalogVersion.name)}`, {
+      waitUntil: "domcontentloaded",
+    });
     await waitForHydration(page);
     const markers = page.locator(".leaflet-marker-icon:visible");
     const located = map.scores.filter((score) => score.municipality.geolocation !== null);
@@ -64,7 +67,7 @@ try {
         try {
           const page = await context.newPage();
           const errors = collectPublicPageErrors(page);
-          await page.goto(base, { waitUntil: "domcontentloaded" });
+          await visitPage(page, base, { waitUntil: "domcontentloaded" });
           await waitForHydration(page);
           assert.equal(await page.locator("h1").count(), 1);
           const steps = page.locator('[aria-labelledby="home-how"]');
@@ -101,9 +104,13 @@ try {
               ),
             );
           }
-          await page.goto(`${base}/municipalities/${city.slug}?v=${encodeURIComponent(map.catalogVersion.name)}`, {
-            waitUntil: "domcontentloaded",
-          });
+          await visitPage(
+            page,
+            `${base}/municipalities/${city.slug}?v=${encodeURIComponent(map.catalogVersion.name)}`,
+            {
+              waitUntil: "domcontentloaded",
+            },
+          );
           await waitForHydration(page);
           await page.getByRole("heading", { level: 1, name: city.name, exact: true }).waitFor();
           await assertMunicipalityDetailLayout(page);
@@ -132,7 +139,7 @@ try {
           );
           await page.keyboard.press("Home");
           assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
-          await page.goto(`${base}/municipalities?v=${encodeURIComponent(map.catalogVersion.name)}`, {
+          await visitPage(page, `${base}/municipalities?v=${encodeURIComponent(map.catalogVersion.name)}`, {
             waitUntil: "domcontentloaded",
           });
           await waitForHydration(page);
@@ -168,7 +175,7 @@ try {
       try {
         const page = await context.newPage();
         for (const path of ["/projects", "/measures", "/stats", `/projects/tours/${tours.tours[0].slug}`]) {
-          await page.goto(`${base}${path}`, { waitUntil: "domcontentloaded" });
+          await visitPage(page, `${base}${path}`, { waitUntil: "domcontentloaded" });
           await waitForHydration(page);
           if (width < 420 && path === "/measures") await page.locator(".slk-filter-panel > button").first().click();
           const group = page.locator(".canonical-toggle-group:visible").first();

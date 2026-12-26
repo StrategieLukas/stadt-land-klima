@@ -1,3 +1,4 @@
+import { municipalityKeys } from "../../../../frontend/shared/municipalityArs.ts";
 import { randomBytes } from "node:crypto";
 import type { Accountability, AbstractServiceOptions, EndpointExtensionContext } from "@directus/types";
 import type { Request, Response, Router } from "express";
@@ -83,12 +84,14 @@ export default {
       try {
         const schema = await getSchema();
         const result = await database.transaction(async (knex) => {
-          await knex.raw("SELECT pg_advisory_xact_lock(hashtext(?), hashtext(?))", ["localteam-registration", ars]);
+          // Serialize both spellings even when no municipality row exists yet.
+          const keys = municipalityKeys(ars);
+          await knex.raw("SELECT pg_advisory_xact_lock(hashtext(?), hashtext(?))", ["localteam-registration", keys[0]]);
           const options = { schema, knex, accountability: actor } satisfies AbstractServiceOptions;
           // Prefer the ARS. Older municipality records can have the official name but no ARS.
           const candidates = knex<Municipality>("municipalities")
             .select("id", "name", "ars", "localteam_id")
-            .where({ ars });
+            .whereIn("ars", keys);
           if (legacyName) candidates.orWhere((query) => query.whereNull("ars").where({ name: legacyName }));
           const matches = await candidates.forUpdate();
           const linked = matches.filter((item) => item.localteam_id);
@@ -98,7 +101,7 @@ export default {
           const existing = linked[0];
           if (existing?.localteam_id) {
             const team = existing.localteam_id;
-            const user = await createLocalteamUser(services, options, userData, "LokalteamMitglied", team);
+            const user = await createLocalteamUser(services, options, userData, team);
             await new services.ItemsService("editors", options).createOne(
               { user_id: user.id, localteam_id: team },
               { emitEvents: false },
@@ -111,7 +114,7 @@ export default {
             return { userId: user.id, team, name: existing.name, newMunicipality: null };
           }
 
-          const user = await createLocalteamUser(services, options, userData, "LokalteamAdmin");
+          const user = await createLocalteamUser(services, options, userData);
           const team = await new services.ItemsService("localteams", options).createOne(
             {
               name: `Stadt.Land.Klima! ${municipalityName}`,

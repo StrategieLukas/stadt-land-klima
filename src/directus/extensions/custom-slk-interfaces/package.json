@@ -23,8 +23,18 @@
       },
       {
         "type": "endpoint",
+        "name": "rating-documents-api",
+        "source": "./src/rating-documents/endpoint.ts"
+      },
+      {
+        "type": "endpoint",
         "name": "data-page-catalog",
         "source": "./src/data-page-catalog/endpoint.ts"
+      },
+      {
+        "type": "endpoint",
+        "name": "localteam-roster-api",
+        "source": "./src/localteam-roster/endpoint.ts"
       },
       {
         "type": "endpoint",
@@ -40,6 +50,11 @@
         "type": "interface",
         "name": "data-page-collections",
         "source": "./src/data-page-collections/index.ts"
+      },
+      {
+        "type": "interface",
+        "name": "feedback-screenshot",
+        "source": "./src/feedback-screenshot/index.ts"
       },
       {
         "type": "interface",
@@ -63,6 +78,11 @@
       },
       {
         "type": "interface",
+        "name": "localteam-roster",
+        "source": "./src/localteam-roster/index.ts"
+      },
+      {
+        "type": "interface",
         "name": "measure-preview",
         "source": "./src/measure-infos/index.ts"
       },
@@ -70,6 +90,11 @@
         "type": "interface",
         "name": "municipality-local-groups",
         "source": "./src/municipality-local-groups/index.ts"
+      },
+      {
+        "type": "interface",
+        "name": "rating-documents",
+        "source": "./src/rating-documents/index.ts"
       },
       {
         "type": "interface",
@@ -103,6 +128,11 @@
       },
       {
         "type": "hook",
+        "name": "moderation-case",
+        "source": "./src/moderation-case/index.ts"
+      },
+      {
+        "type": "hook",
         "name": "organisation-team-validation",
         "source": "./src/organisation-team-validation/index.ts"
       },
@@ -133,7 +163,8 @@
   "dependencies": {
     "@directus/errors": "^3.0.0",
     "slugify": "^1.6.9",
-    "dompurify": "^3.5.1"
+    "dompurify": "^3.5.1",
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@directus/extensions-sdk": "18.1.1",

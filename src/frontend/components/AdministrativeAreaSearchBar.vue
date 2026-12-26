@@ -71,8 +71,8 @@
               @click="selectSuggestion($event, suggestion)"
               @focus="focusedIndex = index"
             >
-              <div class="flex items-start justify-between gap-2 sm:items-center">
-                <div class="min-w-0 flex-1">
+              <div class="flex flex-wrap items-start justify-between gap-2 sm:items-center">
+                <div class="min-w-0 flex-[1_1_12rem]">
                   <div class="truncate text-xs font-medium text-gray-500 uppercase">
                     {{ suggestion.prefix }}
                   </div>
@@ -80,42 +80,36 @@
                     {{ suggestion.name }}
                   </div>
                 </div>
-                <div class="flex shrink-0 flex-col items-end space-y-1">
+                <div class="ml-auto flex max-w-full flex-col items-end space-y-1">
                   <!-- Published: score -->
                   <div
                     v-if="suggestion.ctaType === 'complete' && suggestion.scoreDisplay"
                     class="flex flex-col gap-1 sm:flex-row sm:gap-2"
                   >
                     <span
-                      class="slk-rating-chip inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap"
+                      class="slk-rating-chip inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium wrap-anywhere"
                       :class="`bg-${suggestion.scoreTotalColorClass}`"
                     >
                       {{ suggestion.scoreDisplay }}
                     </span>
                   </div>
-                  <!-- Localteam active, rating in progress -->
+                  <!-- Team without a public assessment -->
                   <div
                     v-else-if="suggestion.ctaType === 'in-progress'"
-                    class="slk-badge slk-badge--warning inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap"
+                    class="slk-badge slk-badge--warning inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium wrap-anywhere"
                   >
-                    {{ $t("rating.in_progress") }}
+                    {{ $t("rating.no_published_score") }}
                   </div>
                   <span
                     v-else-if="suggestion.ctaType === 'outdated'"
-                    class="slk-badge slk-badge--warning rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap"
+                    class="slk-badge slk-badge--warning rounded-full px-2 py-0.5 text-xs font-medium wrap-anywhere"
                   >
                     {{ olderAreaRatingLabel(suggestion.scoreDisplay, $t("search.rating.old")) }}
-                  </span>
-                  <span
-                    v-else-if="suggestion.ctaType === 'not-started'"
-                    class="slk-badge rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap"
-                  >
-                    {{ $t("rating.not_started") }}
                   </span>
                   <!-- No localteam yet -->
                   <div
                     v-else-if="suggestion.ctaType === 'none'"
-                    class="slk-badge inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap"
+                    class="slk-badge inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium wrap-anywhere"
                   >
                     {{ $t("administrative_areas.not_rated_yet") }}
                   </div>

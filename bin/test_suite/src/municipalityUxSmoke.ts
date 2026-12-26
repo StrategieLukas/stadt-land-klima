@@ -1,3 +1,4 @@
+import { visitPage } from "./lib/browserPacing.js";
 import assert from "node:assert/strict";
 import { launchBrowser, waitForHydration, collectPublicPageErrors } from "./lib/browser.js";
 import { waitFor } from "./lib/wait.js";
@@ -26,7 +27,7 @@ try {
     { width: 390, height: 844 },
   ]) {
     await page.setViewportSize(viewport);
-    await page.goto(detail, { waitUntil: "networkidle" });
+    await visitPage(page, detail, { waitUntil: "networkidle" });
     await waitForHydration(page);
     await assertMunicipalityDetailLayout(page);
     const canvas = page.locator('[data-testid="municipality-polar-chart"] canvas:visible').first();
@@ -57,7 +58,7 @@ try {
     await page.screenshot({ path: `/tmp/slk-municipality-ux-${viewport.width}.png`, fullPage: false });
     const pdfResponse = context.waitForEvent("response", {
       predicate: (response) =>
-        response.request().method() === "POST" && response.url().includes("/api/pdf/municipality/"),
+        response.request().method() === "GET" && response.url().includes("/api/pdf/municipality/"),
       timeout: 90_000,
     });
     const viewerPromise = context.waitForEvent("page");
@@ -111,7 +112,7 @@ try {
   );
   await page.getByRole("heading", { name: "Bewertungsverlauf", exact: true }).waitFor();
   for (const path of ["news", "events"]) {
-    await page.goto(`${base}/${path}`, { waitUntil: "networkidle" });
+    await visitPage(page, `${base}/${path}`, { waitUntil: "networkidle" });
     await waitForHydration(page);
     await page.evaluate(() => window.scrollTo(0, 650));
     await waitFor("timeline sticks to visible header", () =>
@@ -136,7 +137,7 @@ try {
   }
   const news = (await (await fetch(`${base}/api/public/news`)).json()) as Record<string, unknown>;
   assert.equal("municipalities" in news, false);
-  await page.goto(`${base}/municipalities/updates`, { waitUntil: "networkidle" });
+  await visitPage(page, `${base}/municipalities/updates`, { waitUntil: "networkidle" });
   await waitForHydration(page);
   await page.getByRole("heading", { name: "Bewertungsverlauf", exact: true }).waitFor();
   assert.deepEqual(errors, []);

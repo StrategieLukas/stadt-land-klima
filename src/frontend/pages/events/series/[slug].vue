@@ -26,6 +26,5 @@ const events = computed(() => seriesData.value?.events ?? []);
 usePageSeo({
   title: () => series.value?.title,
   description: () => series.value?.introduction,
-  image: () => series.value?.cover_image,
 });
 </script>

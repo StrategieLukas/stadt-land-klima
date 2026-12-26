@@ -1,0 +1,3 @@
+language: en-GB
+key: auth.otp.label
+value: "Code from your authenticator app"

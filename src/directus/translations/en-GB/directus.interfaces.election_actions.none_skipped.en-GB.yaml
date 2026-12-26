@@ -1,0 +1,3 @@
+language: en-GB
+key: directus.interfaces.election_actions.none_skipped
+value: No recipients were skipped.

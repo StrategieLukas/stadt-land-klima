@@ -1,0 +1,3 @@
+language: it-IT
+key: directus.interfaces.election_actions.confirm_reminders
+value: "Inviare un unico promemoria solo a chi non ha risposto e ha un invito confermato all’indirizzo attuale?"

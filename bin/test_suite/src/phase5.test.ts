@@ -1,5 +1,7 @@
+import { PUBLIC_NUXT_ROUTES } from "../../../src/frontend/shared/publicRoutes.js";
 import { olderAreaRatingLabel } from "../../../src/frontend/shared/areaSearchPresentation.js";
 import { isRaster } from "../../../src/frontend/shared/utils.js";
+import { cmsImageUrl, webImageUrl } from "../../../src/frontend/shared/webImage.js";
 import { jobCompensation } from "../../../src/frontend/shared/jobCompensation.js";
 import { withCollectionBarAxes } from "../../../src/frontend/shared/collectionChartAxes.js";
 import { prepareButtonIcons } from "../../../src/frontend/utils/buttonIcons.js";
@@ -19,6 +21,8 @@ import { resolveBlokkliInternalLink, getBlokkliBlockId } from "../../../src/fron
 import { BETTERPLACE_PROJECT_URL, getBetterplaceWidgetUrl } from "../../../src/frontend/shared/donation.js";
 import { legacyImageButton } from "../../../src/frontend/utils/legacyImageButtons.js";
 import { legacyCmsHtml } from "../../../src/frontend/utils/legacyCmsHtml.js";
+import { collectionCoverImage } from "../../../src/frontend/utils/dataProducts.js";
+import { imageCreditParts } from "../../../src/frontend/utils/dataAttribution.js";
 import { sanitizeHtml } from "../../../src/frontend/utils/sanitizeHtml.js";
 import { parse as parseYaml } from "yaml";
 
@@ -60,6 +64,9 @@ function load(name: string, globals: Record<string, unknown> = {}, dependencies:
       if (logging && !(id in dependencies)) return logging;
       if (id === "vue") return dependencies.vue ?? vue;
       if (id === "~/utils/buttonIcons") return { prepareButtonIcons };
+      if (id === "~/shared/webImage") return { cmsImageUrl, webImageUrl };
+      if (id === "~/shared/publicRoutes") return { PUBLIC_NUXT_ROUTES };
+      if (id === "#components") return { NuxtLink: "NuxtLink" };
       assert.ok(id in dependencies, `Unexpected import ${id}`);
       return dependencies[id];
     },
@@ -92,7 +99,7 @@ async function render(
     }),
   );
   for (const [componentName, component] of Object.entries(components)) app.component(componentName, component);
-  app.config.globalProperties.$t = (key: string) => key;
+  app.config.globalProperties.$t = globals.$t ?? ((key: string) => key);
   app.directive("blokkli-editable", { getSSRProps: () => ({}) });
   return ssr.renderToString(app);
 }
@@ -308,10 +315,11 @@ test("boolean filter emits exactly the inverse model value on click", () => {
 test("smart images retain raster transforms, SVG behavior, cookie preview scoping and empty state", async () => {
   const deps = { "~/shared/successProjectTour": { TOUR_REPORT_MEDIA: Symbol("report") } };
   const raster = await render("SmartImg.vue", { assetId: "photo", width: 640, height: 480 }, {}, deps);
-  assert.match(raster, /assets\/photo\?width=640&amp;height=480&amp;fit=cover/);
+  assert.match(raster, /assets\/photo\?width=640&amp;height=480&amp;fit=cover&amp;format=webp&amp;quality=80/);
+  assert.doesNotMatch(raster, /srcset|withoutEnlargement/);
   const svg = await render("SmartImg.vue", { assetId: "logo", width: 640, isRaster: false }, {}, deps);
   assert.match(svg, /src="https:\/\/cms.example.org\/assets\/logo"/);
-  assert.doesNotMatch(svg, /[?&](?:fit|width)=/);
+  assert.doesNotMatch(svg, /srcset|[?&](?:fit|width|format)=/);
   const report = await render(
     "SmartImg.vue",
     { assetId: "private", assetBaseUrl: "/api/tour-media", editorPreview: true },
@@ -319,8 +327,70 @@ test("smart images retain raster transforms, SVG behavior, cookie preview scopin
     deps,
   );
   assert.match(report, /api\/editor\/cms\/assets\/private/);
-  assert.doesNotMatch(report, /access_token|limited/);
+  assert.match(report, /width=1200&amp;fit=cover&amp;format=webp/);
+  assert.doesNotMatch(report, /access_token|limited|withoutEnlargement|cms\.example/);
+  const tour = await render(
+    "SmartImg.vue",
+    { assetId: "private", assetBaseUrl: "/api/tour-media", width: 900 },
+    {},
+    deps,
+  );
+  assert.match(tour, /\/api\/tour-media\/private\?width=480&amp;fit=cover 480w/);
+  assert.doesNotMatch(tour, /cms\.example|format=|quality=|withoutEnlargement/);
+  const group = await render(
+    "SmartImg.vue",
+    { assetId: "group", assetBaseUrl: "/api/public/local-group-logos", width: 88 },
+    {},
+    deps,
+  );
+  assert.match(group, /src="\/api\/public\/local-group-logos\/group"/);
   assert.doesNotMatch(await render("SmartImg.vue", {}, {}, deps), /<img/);
+});
+
+test("public photos offer bounded WebP candidates at the displayed size with no untransformed fallback", async () => {
+  const deps = { "~/shared/successProjectTour": { TOUR_REPORT_MEDIA: Symbol("report") } };
+  const photo = await render("SmartImg.vue", { assetId: "photo", width: 960, sizes: "33vw", priority: true }, {}, deps);
+  assert.match(photo, /sizes="33vw"/);
+  assert.match(photo, /fetchpriority="high"/);
+  const urls = photo.replaceAll("&amp;", "&");
+  const src = cmsImageUrl("https://cms.example.org/", "photo", 960);
+  assert.ok(urls.includes('src="' + src + '"'));
+  const candidates = /srcset="([^"]+)"/.exec(urls)?.[1]?.split(", ");
+  assert.deepEqual(
+    candidates,
+    [480, 768, 960].map(
+      (width) =>
+        "https://cms.example.org/assets/photo?width=" +
+        width +
+        "&fit=cover&format=webp&quality=80&withoutEnlargement=true " +
+        width +
+        "w",
+    ),
+  );
+  const fallback = await render("SmartImg.vue", { assetId: "unsized" }, {}, deps);
+  assert.match(fallback, /src="https:\/\/cms.example.org\/assets\/unsized\?width=1200&amp;/);
+  assert.match(fallback, /sizes="100vw"/);
+});
+
+test("CMS content and data covers resize local images without changing links, authored crops or foreign URLs", () => {
+  const id = "11111111-1111-4111-8111-111111111111";
+  const base = "https://cms.example.org";
+  const local = `${base}/assets/${id}`;
+  const foreign = `https://outside.example.org/assets/${id}`;
+  const html = legacyCmsHtml(
+    `<a href="${local}"><img src="/backend/assets/${id}"></a><img src="${local}?width=90"><img src="${foreign}">`,
+    base,
+  );
+  assert.ok(html.includes(`href="${local}"`));
+  assert.ok(html.includes(`src="${local}?width=1200&amp;fit=cover&amp;format=webp`));
+  assert.ok(html.includes(`src="${local}?width=90"`));
+  assert.ok(html.includes(`src="${foreign}"`));
+  const collection = { id, title: {}, description: {}, sector: null };
+  assert.equal(
+    collectionCoverImage({ ...collection, cover_image: { type: "slk_backend_asset", asset_uuid: id } }, base).url,
+    cmsImageUrl(base, id, 960),
+  );
+  assert.equal(collectionCoverImage({ ...collection, cover_image: { type: "url", url: foreign } }, base).url, foreign);
 });
 
 test("search accepts actual textual metadata and rejects malformed result shapes", () => {
@@ -424,8 +494,9 @@ test("project cards render both asset IDs and expanded organisation logos as act
       dependencies,
       components,
     );
-    assert.match(html, /src="https:\/\/cms.example.org\/assets\/logo-id"/);
-    assert.match(html, /src="https:\/\/cms.example.org\/assets\/dark-logo-id"/);
+    if (typeof logo === "string") assert.match(html, /src="https:\/\/cms.example.org\/assets\/logo-id\?width=\d+&amp;/);
+    else assert.match(html, /src="https:\/\/cms.example.org\/assets\/logo-id"/);
+    assert.match(html, /src="https:\/\/cms.example.org\/assets\/dark-logo-id\?width=\d+&amp;/);
     assert.doesNotMatch(html, /object Object/);
   }
 });
@@ -543,6 +614,36 @@ test("CanonicalButton forwards a typed native click exactly once with disabled a
   assert.equal(vnode.props["data-test"], "action");
   (vnode.props.onClick as (event: MouseEvent) => void)(event);
   assert.equal(clicks, 1);
+});
+
+test("CanonicalButton routes plain public landing links on interaction and preserves native link semantics", () => {
+  const component = load(
+    "CanonicalButton.vue",
+    {},
+    {
+      vue: { ...vue, useAttrs: () => ({}) },
+      "@iconify/vue": { Icon: {} },
+    },
+  ) as {
+    setup: (
+      props: unknown,
+      context: unknown,
+    ) => (context: unknown, cache: unknown[]) => { type: string; props: Record<string, unknown> };
+  };
+  const button = (href: string, extra = {}) => {
+    const props = { label: "Action", href, ...extra };
+    return component.setup(props, {})(props, []);
+  };
+  const link = button("/job-market");
+  assert.equal(link.type, "NuxtLink");
+  assert.equal(link.props.to, "/job-market");
+  assert.equal(link.props.prefetchOn, "interaction");
+  assert.equal(button("/jobs", { onClick() {} }).type, "a");
+  assert.equal(button("/jobs", { external: true }).type, "a");
+  for (const href of ["/backend", "//example.org", "/contact?title=Test", "/stats#section", "#section", "/api/file"]) {
+    assert.equal(button(href).type, "a");
+    assert.equal(button(href).props.href, href);
+  }
 });
 
 test("translation legal note is a small non-German footer component with no content alert", async () => {
@@ -716,4 +817,191 @@ test("collection chart axes preprocessing retains visible axes without mutating 
   assert.deepEqual(result.usermeta, { barLabels: [] });
   assert.equal(input.layer.length, 2);
   assert.equal(input.encoding.x.axis.labels, false);
+});
+
+test("municipality facts show the CMS teaser with escaped credits and preserve legacy breaks without enabling HTML", async () => {
+  const facts = (image: string | null, credits = "Photo <Credit>") =>
+    render(
+      "DetailMunicipalityQuickInfoDesktop.vue",
+      {
+        municipality: {
+          image,
+          image_credits: credits,
+          description: "First<br><br />Second\nThird<script>alert(1)</script>",
+        },
+      },
+      {},
+      {
+        ...Object.fromEntries(
+          readdirSync(new URL("../assets/icons/", componentRoot)).map((file) => ["assets/icons/" + file, file]),
+        ),
+        "~/assets/images/major-city-dark.svg?raw": "",
+        "~/assets/images/minor-city-dark.svg?raw": "",
+        "markdown-it": frontend("markdown-it"),
+        "sanitize-html": frontend("sanitize-html"),
+        "~/utils/dataAttribution": { imageCreditParts },
+        "~/shared/utils": {},
+        "~/shared/svg-logic": {},
+      },
+      { GermanyMapIndicator: vue.defineComponent({ render: () => null }) },
+    );
+  const html = await facts("picture");
+  assert.match(html, /cms\.example\.org\/assets\/picture\?width=800.*format=webp/);
+  assert.match(html, /Photo &lt;Credit&gt;/);
+  assert.match(html, /<figcaption[^>]*tabindex="0"/);
+  assert.match(html, /First<\/p>\s*<p>Second<br\s*\/?>(?:\s*)Third/);
+  assert.doesNotMatch(html, /<script>/);
+  assert.doesNotMatch(await facts(null), /<figure|Photo/);
+  assert.doesNotMatch(await facts("picture", " "), /<figcaption/);
+
+  const linked = await facts(
+    "picture",
+    "Rufus46 · https://commons.wikimedia.org/?curid=115932124 · CC BY-SA 4.0 · https://creativecommons.org/licenses/by-sa/4.0 · Bildausschnitt",
+  );
+  assert.match(linked, /<a href="https:\/\/commons\.wikimedia\.org\/\?curid=115932124"[^>]*>Rufus46<\/a>/);
+  assert.match(linked, /<a href="https:\/\/creativecommons\.org\/licenses\/by-sa\/4\.0"[^>]*>CC BY-SA 4\.0<\/a>/);
+  assert.match(linked, /Bildausschnitt/);
+  assert.doesNotMatch(linked, />https?:/);
+  const unsafe = await facts("picture", "Photo · javascript:alert(1) · License · https://user:pass@example.org/");
+  assert.doesNotMatch(unsafe, /<a /);
+});
+
+test("missing product strips name the area and prefill a localized report without copying the page query", async () => {
+  const createTranslator = frontend("./shared/createTranslator.ts").default;
+  for (const locale of ["de-DE", "en-GB", "it-IT"]) {
+    const messages = new Map<string, string>();
+    for (const field of ["unavailable", "prompt", "report", "subject", "content"]) {
+      const key = "data.missing." + field;
+      const path = new URL(`../../../src/directus/translations/${locale}/${key}.${locale}.yaml`, import.meta.url);
+      const entry = parseYaml(readFileSync(path, "utf8")) as { key: string; value: string };
+      messages.set(entry.key, entry.value);
+    }
+    const { t } = createTranslator(messages);
+    for (const section of [true, false]) {
+      const path = section ? "/data/berlin" : "/data/berlin/transport";
+      const html = await render(
+        "DataProductUnavailable.vue",
+        {
+          collectionId: "transport",
+          collection: { title: { name: "ÖPNV & Rad" }, description: { name: "Details" } },
+          areaName: "Berlin & Umland",
+          ars: "110000000000",
+          section,
+        },
+        { useRoute: () => ({ path, fullPath: path + "?private=1" }), useNuxtApp: () => ({ $t: t }) },
+        { "~/composables/useSlzLocale": { useSlzLocale: () => ({ t: (value: { name: string }) => value.name }) } },
+        {
+          CanonicalButton: vue.defineComponent({
+            props: { href: String, label: String },
+            setup: (props) => () => vue.h("a", { href: props.href }, props.label),
+          }),
+        },
+      );
+      assert.match(html, /ÖPNV &amp; Rad/);
+      assert.match(html, /Details/);
+      assert.match(html, /role="status"[^>]*>[^<]*Berlin &amp; Umland/);
+      assert.ok(html.includes(`>${t("data.missing.report")}</a>`));
+      const link = new URL(/href="([^"]+)"/.exec(html)![1]!.replaceAll("&amp;", "&"), "https://site.test");
+      assert.equal(link.pathname, "/contact");
+      assert.equal(link.searchParams.get("type"), "suggestion");
+      const content = link.searchParams.get("content")!;
+      for (const text of ["ÖPNV & Rad", "Berlin & Umland", "110000000000", section ? path + "#transport" : path])
+        assert.ok(content.includes(text));
+      assert.ok(link.searchParams.get("title")?.includes("ÖPNV & Rad"));
+      assert.doesNotMatch(content, /private=1|:area|:measure|:ars|:url/);
+    }
+  }
+});
+
+test("regional detail shows the incoming and outgoing KPI next to the map and both comparison plots", async () => {
+  const deps = {
+    "~/shared/visualization": frontend("./shared/visualization.ts"),
+    "~/utils/dataProducts": frontend("./utils/dataProducts.ts"),
+    "~/composables/useSlzLocale": { useSlzLocale: () => ({ t: () => "" }) },
+  };
+  const plot = vue.defineComponent({
+    props: { element: Object },
+    setup: (props) => () => vue.h("div", props.element?.plot_id),
+  });
+  const journey = (elements: object[]) =>
+    render(
+      "JourneyStep.vue",
+      {
+        collection: { id: "regional-transport-score" },
+        ars: "110000000000",
+        baseUrl: "",
+        step: { layout: "full_width", index: 0, elements },
+      },
+      {},
+      deps,
+      {
+        DataProductPanel: plot,
+        DataImage: plot,
+        KPICard: plot,
+        CollectionVegaChart: plot,
+        MapLibreRenderElement: plot,
+        ClientOnly: vue.defineComponent({
+          setup:
+            (_, { slots }) =>
+            () =>
+              slots.default?.(),
+        }),
+      },
+    );
+  const pair = await journey([
+    {
+      type: "map",
+      plot_id: "map-regional-travel-times",
+      maplibre_spec: { renderer: "maplibre", version: 1, sources: {}, layers: [] },
+    },
+    { type: "kpi", plot_id: "kpi-regional-travel-time" },
+  ]);
+  assert.match(pair, /kpi-regional-travel-time/);
+  assert.match(pair, /map-regional-travel-times/);
+  const charts = await journey([
+    { type: "histogram", plot_id: "hist-regional-travel-times", vegalite_spec: { mark: "bar" } },
+    { type: "altair", plot_id: "hist-regional-connections", vegalite_spec: { mark: "bar" } },
+  ]);
+  assert.match(charts, /hist-regional-travel-times/);
+  assert.match(charts, /hist-regional-connections/);
+});
+
+test("regional KPI shows coverage, distinguishes a zero from no valid mean and uses the summary directly", async () => {
+  const entry = parseYaml(
+    readFileSync(
+      new URL("../../../src/directus/translations/en-GB/data.regional.coverage.en-GB.yaml", import.meta.url),
+      "utf8",
+    ),
+  );
+  const { t } = frontend("./shared/createTranslator.ts").default([entry]);
+  const card = (mean: number | null, valid: number) =>
+    render(
+      "KPICard.vue",
+      {
+        element: { plot_id: "kpi-regional-travel-time", field: "mean_travel_time_minutes" },
+        collectionSlug: "regional-transport-score",
+        ars: "110000000000",
+        baseUrl: "",
+        summary: {
+          aggregate: {
+            mean_travel_time_minutes: mean,
+            valid_connection_count: valid,
+            missing_connection_count: 58 - valid,
+            connection_count: 58,
+          },
+        },
+      },
+      { $t: t },
+      {
+        "~/shared/contracts/slz": {},
+        "~/shared/thresholds": frontend("./shared/thresholds.ts"),
+        "~/composables/useSlzLocale": { useSlzLocale: () => ({ t: () => "" }) },
+      },
+      { ThresholdBar: vue.defineComponent({ render: () => null }) },
+    );
+  const berlin = await card(89.629391, 30);
+  assert.match(berlin, /89,6/);
+  assert.match(berlin, /30 of 58 connections.*missing for 28/);
+  assert.match(await card(0, 1), />0<\/div>/);
+  assert.match(await card(null, 0), /—/);
 });

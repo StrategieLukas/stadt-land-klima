@@ -1,3 +1,10 @@
+import registration from "../../../src/directus/extensions/editor-manager/src/registration.js";
+import { equivalentMunicipalities } from "../../../src/frontend/shared/municipalityArsData.js";
+import {
+  directoryArs,
+  municipalityKeys,
+  preciseMunicipalityArs,
+} from "../../../src/frontend/shared/municipalityArs.js";
 import { isPageSlug, pageModes, pagePlacement } from "../../../src/frontend/shared/pageRouting.js";
 import { ORGANISATION_TEAM_KEY } from "../../../src/frontend/shared/organisationTeamKeys.js";
 import { newsletterErrorKey } from "../../../src/frontend/shared/requestError.js";
@@ -27,7 +34,11 @@ import {
   MunicipalityPdfRequestSchema,
   ElectionPdfRequestSchema,
 } from "../../../src/frontend/shared/contracts/submissions.js";
-import { checkedWahlcheckState, ElectionTeamSchema } from "../../../src/frontend/shared/contracts/elections.js";
+import {
+  checkedWahlcheckState,
+  checkedWahlcheckSession,
+  ElectionTeamSchema,
+} from "../../../src/frontend/shared/contracts/elections.js";
 import { WahlcheckEmbedHostMessageSchema } from "../../../src/frontend/shared/wahlcheckEmbed.js";
 import { StatisticsSchema } from "../../../src/frontend/shared/contracts/municipality.js";
 import { SummarySchema, CollectionsResponseSchema } from "../../../src/frontend/shared/contracts/slz.js";
@@ -36,6 +47,37 @@ import { resolveDataAttribution } from "../../../src/frontend/utils/dataAttribut
 import { kMeans, pairwiseDominance, statisticsDatum } from "../../../src/frontend/shared/statistics.js";
 import { formatProjectDate } from "../../../src/frontend/shared/projectDate.js";
 import { resolveMailRecipient } from "../../../src/frontend/server/utils/mailRouting.js";
+
+test("illegal content notices require precise, safe reporting data and allow the statutory exception", () => {
+  const ordinary = {
+    title: "Test",
+    type: "illegal_content",
+    content: "Explanation",
+    name: "Reporter",
+    contact: "reporter@example.org",
+    altcha: "proof",
+    mathChallenge: { token: "challenge", answer: "1" },
+  };
+  const notice = { location: "https://example.org/item#position", goodFaith: true, contactException: false };
+  assert(FeedbackRequestSchema.safeParse({ ...ordinary, notice }).success);
+  assert(!FeedbackRequestSchema.safeParse(ordinary).success);
+  assert(!FeedbackRequestSchema.safeParse({ ...ordinary, notice: { ...notice, goodFaith: false } }).success);
+  assert(
+    !FeedbackRequestSchema.safeParse({ ...ordinary, notice: { ...notice, location: "javascript:alert(1)" } }).success,
+  );
+  assert(!FeedbackRequestSchema.safeParse({ ...ordinary, name: "", contact: "", notice }).success);
+  assert(
+    FeedbackRequestSchema.safeParse({
+      ...ordinary,
+      name: "",
+      contact: "",
+      notice: { ...notice, contactException: true },
+    }).success,
+  );
+  assert(FeedbackRequestSchema.safeParse({ ...ordinary, type: "privacy_request" }).success);
+  assert(!FeedbackRequestSchema.safeParse({ ...ordinary, type: "privacy_request", notice }).success);
+});
+
 const frontend = createRequire(new URL("../../../src/frontend/package.json", import.meta.url));
 type Row = Record<string, any>;
 const h3 = {
@@ -63,6 +105,8 @@ function load(path: string, dependencies: Row = {}, globals: Row = {}): Row {
     if (id.endsWith("/cmsValue")) return load("server/utils/cmsValue.ts");
     if (id.endsWith("/parseCms")) return load("server/utils/parseCms.ts");
     if (id.endsWith("/publicQuery")) return load("server/utils/publicQuery.ts");
+    if (id.endsWith("/measureCatalogPdf")) return load("server/utils/measureCatalogPdf.ts", dependencies, globals);
+    if (id.endsWith("/pdfService")) return load("server/utils/pdfService.ts", dependencies, globals);
     if (id.endsWith("/pdfResponse")) return load("server/utils/pdfResponse.ts");
     throw new Error("Unexpected import in " + path + ": " + id);
   };
@@ -84,7 +128,7 @@ function load(path: string, dependencies: Row = {}, globals: Row = {}): Row {
 const plain = <T>(value: T): T => JSON.parse(JSON.stringify(value));
 
 test("mail routes resolve explicit recipients and Authentik groups with community defaults", async (t) => {
-  for (const route of ["onboarding", "localteam_join", "localteam_registration"] as const)
+  for (const route of ["localteam", "localteam_registration"] as const)
     assert.equal(await resolveMailRecipient({}, route), "community@stadt-land-klima.de");
   assert.equal(
     await resolveMailRecipient({ mailRecipients: '{"press":"news@example.org"}' }, "press"),
@@ -112,14 +156,14 @@ test("mail routes resolve explicit recipients and Authentik groups with communit
   });
   assert.deepEqual(
     await Promise.all([
-      resolveMailRecipient(config, "localteam_join"),
+      resolveMailRecipient(config, "localteam"),
       resolveMailRecipient(config, "localteam_registration"),
     ]),
     ["community@example.org", "community@example.org"],
   );
   assert.equal(fetchGroup.mock.callCount(), 1);
   await assert.rejects(
-    resolveMailRecipient({ ...config, authentikMailGroups: "{}" }, "localteam_join"),
+    resolveMailRecipient({ ...config, authentikMailGroups: "{}" }, "localteam"),
     /unknown Authentik group/,
   );
 });
@@ -146,7 +190,13 @@ function registrationRoute(
       "../utils/verifyAltcha": { verifyAltcha: async () => options.captcha ?? true },
       "../utils/verifyMathChallenge": { verifyMathChallenge: () => options.captcha ?? true },
       "../utils/rateLimit": { rateLimit: async () => options.rate ?? true },
-      "../utils/registrationMunicipality": { registrationMunicipalities: async () => ({ legacyName: undefined }) },
+      "../utils/registrationMunicipality": {
+        registrationMunicipalities: async (registrationArs: string) => ({
+          legacyName: undefined,
+          matches: [],
+          registrationArs,
+        }),
+      },
       "../utils/sendDirectusMailFlow": {
         sendDirectusMailFlow: async (_flow: string, _origin: string, _token: string, mail: Row) => {
           assert.equal(mail.to, "test@example.invalid");
@@ -165,6 +215,71 @@ function registrationRoute(
     },
   ).default;
 }
+
+test("Aachen registration finds the existing municipal team from either directory key without guessing nearby towns", async () => {
+  const municipal = "053340002002";
+  const directory = "053340002000";
+  assert.deepEqual(municipalityKeys("053340002003"), ["053340002003"]);
+  const { registrationMunicipalities } = load("server/utils/registrationMunicipality.ts", {
+    "../../shared/municipalityArs": { municipalityKeys, preciseMunicipalityArs },
+    "@directus/sdk": { readItems: (_collection: string, query: Row) => query },
+    "./directusServerClient": {
+      createDirectusServerClient: () => ({
+        request: async (query: Row) => {
+          assert.deepEqual(plain(query.filter._or[0].ars._in), [directory, municipal]);
+          return [{ ars: municipal, localteam_id: "existing" }];
+        },
+      }),
+    },
+    "./stadtlandzahl": {
+      fetchStadtlandzahl: async () => {
+        throw new Error("offline");
+      },
+    },
+  });
+  for (const ars of [directory, municipal]) {
+    const result = await registrationMunicipalities(ars, "Aachen");
+    assert.equal(result.registrationArs, municipal);
+    assert.equal(result.matches[0].localteam_id, "existing");
+  }
+});
+
+test("verified ARS pairs use one registration identity in either direction, without secondary searches", async () => {
+  assert.equal(equivalentMunicipalities.length, 3278);
+  assert.equal(new Set(equivalentMunicipalities.map(directoryArs)).size, 3278);
+  for (const key of equivalentMunicipalities) {
+    const directory = directoryArs(key);
+    assert.match(key, /^(0[1-9]|1[0-6])\d{10}$/);
+    assert.notEqual(key, directory);
+    assert.equal(preciseMunicipalityArs(directory), key);
+    assert.deepEqual(municipalityKeys(key), municipalityKeys(directory));
+  }
+  // Eberbach's Verwaltungsgemeinschaft and city have different boundaries.
+  for (const key of ["082265001000", "082265001013", "081235001000", "110000000000"]) {
+    assert.deepEqual(municipalityKeys(key), [key]);
+  }
+  const parent = "051660016000",
+    child = "051660016016";
+  for (const existing of [null, parent, child]) {
+    const { registrationMunicipalities } = load("server/utils/registrationMunicipality.ts", {
+      "../../shared/municipalityArs": { municipalityKeys, preciseMunicipalityArs },
+      "@directus/sdk": { readItems: (_collection: string, query: Row) => query },
+      "./directusServerClient": {
+        createDirectusServerClient: () => ({
+          request: async (query: Row) => {
+            assert.deepEqual(plain(query.filter._or[0].ars._in), [parent, child]);
+            return existing ? [{ ars: existing, localteam_id: "team" }] : [];
+          },
+        }),
+      },
+      "./stadtlandzahl": { fetchStadtlandzahl: async () => assert.fail("Unnecessary lookup") },
+    });
+    for (const ars of [parent, child]) {
+      const result = await registrationMunicipalities(ars, "Nettetal");
+      assert.equal(result.registrationArs, existing ?? child);
+    }
+  }
+});
 
 test("local-team registration reports founding mail acceptance only with a reset link", async () => {
   for (const scenario of ["accepted", "welcome-failed", "reset-fallback", "info-failed"]) {
@@ -202,7 +317,7 @@ test("local-team registration reports founding mail acceptance only with a reset
   }
 });
 
-test("registration validates CAPTCHA, rate limit, explicit consent and stale actions before exposing any result", async () => {
+test("registration validates CAPTCHA, rate limit, member notification and stale actions before exposing any result", async () => {
   for (const notifyMembers of [true, false]) {
     const handler = registrationRoute(async (url, options) => {
       assert.equal(new URL(url).pathname, "/localteam-registration");
@@ -344,6 +459,8 @@ test("contact and registration reject malformed JSON, limits, invalid coordinate
     mathChallenge: { token: "signed", answer: "20" },
   };
   assert.equal(FeedbackRequestSchema.parse(feedback).title, "Subject");
+  for (const type of ["localteam", "localteam_join", "onboarding"])
+    assert.equal(FeedbackRequestSchema.parse({ ...feedback, type }).type, "localteam");
   for (const type of [
     "legal",
     "inaccuracy",
@@ -394,10 +511,34 @@ test("contact and registration reject malformed JSON, limits, invalid coordinate
     assert.equal(RegistrationRequestSchema.safeParse({ ...registration, ...extra }).success, false);
 });
 
+const signupVerification = { altcha: "proof", mathChallenge: { token: "signed", answer: "20" } };
+const newsletterProtection = {
+  "../utils/abuseProtection": { abuseProtection: () => ({ hmacKey: "test-key", devMode: false }) },
+  "../utils/verifyMathChallenge": {
+    verifyMathChallenge(token: string, answer: string, key: string, purpose: string, devMode: boolean) {
+      assert.deepEqual([key, purpose, devMode], ["test-key", "newsletter", false]);
+      return token === "signed" && answer === "20";
+    },
+  },
+  "../utils/verifyAltcha": {
+    async verifyAltcha(proof: string, key: string, options: Row) {
+      assert.equal(key, "test-key");
+      assert.deepEqual(plain(options), { purpose: "newsletter", devMode: false });
+      return proof === "proof";
+    },
+  },
+};
+
 test("newsletter and generic forms reject malformed list IDs, nested values and excessive field counts", () => {
-  assert.equal(NewsletterRequestSchema.safeParse({ email: "person@example.org", listIds: [1, 2] }).success, true);
+  assert.equal(
+    NewsletterRequestSchema.safeParse({ ...signupVerification, email: "person@example.org", listIds: [1, 2] }).success,
+    true,
+  );
   for (const listIds of [[1, "2"], [0], [], [Infinity], [1.2]])
-    assert.equal(NewsletterRequestSchema.safeParse({ email: "person@example.org", listIds }).success, false);
+    assert.equal(
+      NewsletterRequestSchema.safeParse({ ...signupVerification, email: "person@example.org", listIds }).success,
+      false,
+    );
   const form = {
     formUuid: "form-uuid",
     entityType: "pages",
@@ -429,6 +570,29 @@ test("candidate aliases and shared answers preserve election/question ownership,
   for (const answer of [-1, 5, 1.5, "4", true, {}])
     assert.equal(checkedWahlcheckState({ ...state, answers: { [question]: answer } }, "election", [question]), null);
   assert.ok(checkedWahlcheckState({ ...state, answers: { [question]: null } }, "election", [question]));
+});
+
+test("Wahlcheck resumes local steps and skips by question ID without changing the share contract", () => {
+  const first = "b9c68a79-224a-4da2-8580-caa2326e69b4";
+  const second = "ce6424b6-e405-4a05-bf2b-6eaa38d6dd2c";
+  const old = { electionId: "one", answers: { [first]: 0 }, doubleWeighted: [first] };
+  const draft = { ...old, questions: [first, second], skipped: [second], questionId: second, step: 1 };
+  const restore = (value: unknown) => checkedWahlcheckSession(value, "one", [second, first]);
+  assert.equal(restore(old)?.step, 1);
+  assert.equal(restore(draft)?.questionIndex, 0);
+  assert.deepEqual(restore(draft)?.skipped, [second]);
+  assert.equal(restore({ ...draft, step: 2 })?.step, 2);
+  assert.equal(restore({ ...draft, step: 3 })?.step, 3);
+  assert.equal(checkedWahlcheckState(draft, "one", [first, second]), null);
+  for (const patch of [
+    { step: 4 },
+    { step: 2, answers: {} },
+    { electionId: "two" },
+    { questions: [first] },
+    { skipped: [first] },
+    { questionId: "bad" },
+  ])
+    assert.equal(restore({ ...draft, ...patch }), null);
 });
 
 test("statistics normalize decimals and relations, preserve null and strip private fields", () => {
@@ -479,6 +643,7 @@ test("collection summaries retain metadata and native chart vocabulary, rejectin
   const summary = SummarySchema.parse({
     aggregate: { custom_metric: 12, metadata: { effective_date: "2026-10-01", license_name: "CC BY" } },
   });
+  assert.ok(summary.aggregate);
   assert.equal(summary.aggregate.metadata?.license_name, "CC BY");
   assert.equal(summary.aggregate.custom_metric, 12);
   const collection = {
@@ -796,7 +961,24 @@ test("newsletter responses and PDF requests validate nested records and bound in
   assert.equal(MunicipalityPdfRequestSchema.safeParse({ catalogVersion: "v2026" }).success, true);
   assert.equal(MunicipalityPdfRequestSchema.safeParse({ catalogVersion: "v2026", slug: "city" }).success, true);
   assert.equal(MunicipalityPdfRequestSchema.safeParse({ catalogVersion: "v2026", slug: {} }).success, false);
-  for (const value of [null, { catalogVersion: {} }, { catalogVersion: "../secret" }])
+  assert.equal(MunicipalityPdfRequestSchema.safeParse({ catalogVersion: "v2026", includeSectors: true }).success, true);
+  assert.equal(
+    ElectionPdfRequestSchema.safeParse({
+      catalogVersion: "v2026",
+      municipalitySlug: "city",
+      measures: [],
+      includeSectors: true,
+    }).success,
+    false,
+  );
+  for (const value of [
+    null,
+    { catalogVersion: {} },
+    { catalogVersion: "../secret" },
+    { catalogVersion: "." },
+    { catalogVersion: ".." },
+    { catalogVersion: "v2026", includeSectors: "true" },
+  ])
     assert.equal(MunicipalityPdfRequestSchema.safeParse(value).success, false);
   assert.equal(
     ElectionPdfRequestSchema.safeParse({ catalogVersion: "v2026", municipalitySlug: "city", measures: [] }).success,
@@ -807,6 +989,32 @@ test("newsletter responses and PDF requests validate nested records and bound in
       ElectionPdfRequestSchema.safeParse({ catalogVersion: "v2026", municipalitySlug: "city", measures }).success,
       false,
     );
+});
+
+test("Nettetal has a single SLZ entry and separate display ARS, even for old and suffixed links", async () => {
+  const area = { prefix: "Gemeinschaftsfreie Gemeinde", name: "Nettetal", ars: "051660016000", level: 5 };
+  const requests: string[] = [];
+  const lookup = load(
+    "server/api/area-by-slug.get.ts",
+    {},
+    {
+      fetchStadtlandzahl: async (path: string) => {
+        requests.push(path);
+        return area;
+      },
+    },
+  ).default;
+  const slug = "gemeinschaftsfreie-gemeinde_nettetal";
+  assert.equal((await lookup({ query: { slug } })).municipalityArs, undefined);
+  for (const key of [area.ars, "051660016016", slug + "--051660016016"]) {
+    const result = await lookup({ query: { slug: key, municipalityArs: "true" } });
+    assert.equal(result.ars, area.ars);
+    assert.equal(result.municipalityArs, "051660016016");
+  }
+  assert.deepEqual(
+    requests,
+    [slug, area.ars, area.ars, slug + "--" + area.ars].map((id) => `/api/areas/${id}/`),
+  );
 });
 
 test("administrative proxies reject repeated queries and malformed upstream areas without exposing arbitrary fields", async () => {
@@ -846,79 +1054,132 @@ test("administrative proxies reject repeated queries and malformed upstream area
   }
 });
 
+test("newsletter rejects missing or invalid verification before list lookup or subscription", async () => {
+  const handler = load("server/api/newsletter-subscribe.post.ts", newsletterProtection, {
+    readRequestBody: async (event: Row) => event.body,
+    useRuntimeConfig: () => assert.fail("Unverified signup reached provider configuration"),
+    $fetch: async () => assert.fail("Unverified signup reached a service"),
+  }).default;
+  const email = "person@example.org";
+  for (const fields of [{}, { altcha: "proof" }, { mathChallenge: signupVerification.mathChallenge }]) {
+    await assert.rejects(handler({ body: { email, ...fields } }), { statusCode: 400 });
+  }
+  for (const fields of [
+    { altcha: "wrong" },
+    { mathChallenge: { token: "signed", answer: "0" } },
+    { mathChallenge: { token: "contact", answer: "20" } },
+  ]) {
+    await assert.rejects(handler({ body: { email, ...signupVerification, ...fields } }), { statusCode: 403 });
+  }
+});
+
 test("newsletter selection never permits client-requested private lists, including the configured default", async () => {
   let writes = 0;
-  const handler = load(
-    "server/api/newsletter-subscribe.post.ts",
-    {},
-    {
-      useRuntimeConfig: () => ({
-        listmonkEndpoint: "https://newsletter.example",
-        listmonkApiUsername: "user",
-        listmonkApiToken: "secret",
-        listmonkListId: "2",
-      }),
-      readRequestBody: async (event: Row) => event.body,
-      $fetch: async (url: string) => {
-        if (url.endsWith("/api/lists"))
-          return {
-            data: {
-              results: [
-                { id: 1, uuid: "public-id", type: "public" },
-                { id: 2, uuid: "private-id", type: "private" },
-              ],
-            },
-          };
-        writes++;
-        return { data: true };
-      },
+  const handler = load("server/api/newsletter-subscribe.post.ts", newsletterProtection, {
+    useRuntimeConfig: () => ({
+      listmonkEndpoint: "https://newsletter.example",
+      directusServerUrl: "https://cms.example/",
+      directusFrontendServerToken: "private-server",
+      listmonkApiUsername: "user",
+      listmonkApiToken: "secret",
+      listmonkListId: "2",
+    }),
+    readRequestBody: async (event: Row) => event.body,
+    $fetch: async (url: string) => {
+      if (url.endsWith("/api/lists"))
+        return {
+          data: {
+            results: [
+              { id: 1, uuid: "public-id", type: "public" },
+              { id: 2, uuid: "private-id", type: "private" },
+            ],
+          },
+        };
+      writes++;
+      return { success: true };
     },
-  ).default;
+  }).default;
   for (const listIds of [[2], [1, 2], [3]])
-    await assert.rejects(handler({ body: { email: "person@example.org", listIds } }), { statusCode: 400 });
+    await assert.rejects(handler({ body: { ...signupVerification, email: "person@example.org", listIds } }), {
+      statusCode: 400,
+    });
   assert.equal(writes, 0);
-  assert.equal((await handler({ body: { email: "person@example.org", listIds: [1] } })).success, true);
-  assert.equal((await handler({ body: { email: "person@example.org" } })).success, true);
+  assert.equal(
+    (await handler({ body: { ...signupVerification, email: "person@example.org", listIds: [1] } })).success,
+    true,
+  );
+  assert.equal((await handler({ body: { ...signupVerification, email: "person@example.org" } })).success, true);
   assert.equal(writes, 2);
 });
 
+test("default signup without provider credentials can request only guarded simulation", async () => {
+  const requests: Row[] = [];
+  const handler = load("server/api/newsletter-subscribe.post.ts", newsletterProtection, {
+    useRuntimeConfig: () => ({
+      directusServerUrl: "https://cms.example",
+      directusFrontendServerToken: "private-server",
+    }),
+    readRequestBody: async (event: Row) => event.body,
+    $fetch: async (url: string, options: Row) => {
+      assert.equal(url, "https://cms.example/consent/newsletter/website");
+      requests.push(plain(options.body));
+      return { success: true };
+    },
+  }).default;
+  const email = "person@example.org";
+  await handler({ body: { ...signupVerification, email } });
+  await assert.rejects(handler({ body: { ...signupVerification, email, listIds: [2] } }), { statusCode: 503 });
+  assert.deepEqual(requests, [{ email, listUuids: [], useDefault: true }]);
+});
+
 test("newsletter normalizes provider URLs, validates acknowledgement and hides provider failures", async () => {
-  // Listmonk 6.2 returns opt-in metadata after it has queued the confirmation.
-  let response: unknown = { data: { has_optin: true } };
+  let response: unknown = { success: true };
   let defaultListId = "1";
   let rejectLookup = false;
   const requests: Row[] = [];
-  const handler = load(
-    "server/api/newsletter-subscribe.post.ts",
-    {},
-    {
-      useRuntimeConfig: () => ({
-        listmonkEndpoint: "https://newsletter.example/",
-        listmonkApiUsername: "user",
-        listmonkApiToken: "secret",
-        listmonkListId: defaultListId,
-      }),
-      readRequestBody: async (event: Row) => event.body,
-      $fetch: async (url: string, options: Row) => {
-        if (rejectLookup) throw Object.assign(new Error("private-provider-detail"), { statusCode: 400 });
-        assert.ok(!url.includes("example//"));
+  const handler = load("server/api/newsletter-subscribe.post.ts", newsletterProtection, {
+    useRuntimeConfig: () => ({
+      listmonkEndpoint: "https://newsletter.example/",
+      directusServerUrl: "https://cms.example/",
+      directusFrontendServerToken: "private-server",
+      listmonkApiUsername: "user",
+      listmonkApiToken: "secret",
+      listmonkListId: defaultListId,
+    }),
+    readRequestBody: async (event: Row) => event.body,
+    $fetch: async (url: string, options: Row) => {
+      if (rejectLookup) throw Object.assign(new Error("private-provider-detail"), { statusCode: 400 });
+      assert.ok(!url.includes("example//"));
+      assert.equal(options.redirect, "error");
+      if (url.endsWith("/api/lists")) {
         assert.equal(options.timeout, 10_000);
-        if (url.endsWith("/api/lists")) return { data: { results: [{ id: 1, uuid: "public-id", type: "public" }] } };
-        requests.push(options);
-        if (response instanceof Error) throw response;
-        return response;
-      },
+        assert.match(options.headers.Authorization, /^Basic /);
+        assert.equal(options.body, undefined);
+      } else {
+        assert.equal(url, "https://cms.example/consent/newsletter/website");
+        assert.equal(options.timeout, 45_000);
+        assert.equal(options.retry, 0);
+      }
+      if (url.endsWith("/api/lists")) return { data: { results: [{ id: 1, uuid: "public-id", type: "public" }] } };
+      requests.push(options);
+      if (response instanceof Error) throw response;
+      return response;
     },
-  ).default;
-  const event = { body: { email: "person@example.org" } };
+  }).default;
+  const event = { body: { ...signupVerification, email: "person@example.org" } };
   assert.equal((await handler(event)).success, true);
-  assert.deepEqual(plain(requests[0]!.body.list_uuids), ["public-id"]);
-  assert.ok(!requests[0]!.headers.Authorization, "Public subscription never receives provider credentials");
-  for (const value of [{ data: { has_optin: true } }, { data: { has_optin: false } }, { data: true }]) {
-    response = value;
-    assert.deepEqual(plain(await handler(event)), { success: true, alreadySubscribed: false });
-  }
+  assert.deepEqual(plain(requests[0]!.body), {
+    email: "person@example.org",
+    listUuids: ["public-id"],
+    useDefault: true,
+  });
+  assert.equal(requests[0]!.headers.Authorization, "Bearer private-server");
+  assert.deepEqual(plain(await handler(event)), { success: true, alreadySubscribed: false });
   for (const value of [
+    { success: false },
+    { data: { has_optin: true } },
+    { data: true },
+    { data: { has_optin: false } },
     { data: false },
     { data: {} },
     { data: { has_optin: "true" } },
@@ -941,6 +1202,13 @@ test("newsletter normalizes provider URLs, validates acknowledgement and hides p
         newsletterErrorKey(error) === "newsletter.check_input",
     );
   }
+  for (const status of [403, 404, 503]) {
+    response = Object.assign(new Error("unavailable"), { status });
+    await assert.rejects(
+      handler(event),
+      (error: Row) => error.statusCode === 503 && newsletterErrorKey(error) === "newsletter.unavailable",
+    );
+  }
   rejectLookup = true;
   await assert.rejects(
     handler(event),
@@ -950,10 +1218,164 @@ test("newsletter normalizes provider URLs, validates acknowledgement and hides p
       newsletterErrorKey(error) === "newsletter.subscribe_failed",
   );
   rejectLookup = false;
-  response = Object.assign(new Error("already subscribed"), { status: 409 });
-  assert.equal((await handler(event)).alreadySubscribed, true);
+  response = Object.assign(new Error("rate limited"), { status: 429 });
+  await assert.rejects(handler(event), { statusCode: 429 });
   defaultListId = "invalid";
   await assert.rejects(handler(event), { statusCode: 503 });
+});
+
+test("catalogue PDF accepts only a catalogue ID and forwards no caller content or ratings", async () => {
+  const catalogId = "11111111-1111-4111-8111-111111111111";
+  const calls: Row[] = [];
+  let allowed = true;
+  let output = "%PDF-fixture";
+  let upstream = 200;
+  let visible = true;
+  let available = true;
+  const handler = load(
+    "server/api/pdf/measure-catalog.post.ts",
+    {
+      "./municipalityPageData": {
+        readPublicCatalogs: async () => {
+          assert.equal(upstream, 404);
+          if (!available) throw new Error("private-cms-detail");
+          return visible ? [{ id: catalogId }] : [];
+        },
+      },
+      "#imports": {
+        useRuntimeConfig: () => ({ directusServerUrl: "https://cms.example", directusFrontendServerToken: "secret" }),
+      },
+      "../../utils/rateLimit": {
+        rateLimit: async (_event: unknown, key: string) => {
+          assert.equal(key, "measure-catalog-pdf");
+          return allowed;
+        },
+      },
+    },
+    {
+      fetch: async (url: string, options: Row) => {
+        calls.push({ url, options });
+        if (!upstream) throw new Error("private-network-detail");
+        return new Response(output, { status: upstream });
+      },
+    },
+  ).default;
+  for (const body of [{}, { catalogId: "../other" }, { catalogId, slug: "city" }, { catalogId, ratings: [] }])
+    await assert.rejects(handler({ body }), { statusCode: 400 });
+  assert.equal(calls.length, 0);
+  const pdf = await handler({ body: { request: JSON.stringify({ catalogId }) } });
+  assert.equal(pdf.toString(), output);
+  assert.equal(calls[0].url, `https://cms.example/pdf-service/measure-catalog/${catalogId}`);
+  assert.equal(calls[0].options.body, "{}");
+  assert.equal(calls[0].options.headers.Authorization, "Bearer secret");
+  assert.equal(calls[0].options.redirect, "error");
+  output = "internal error page";
+  await assert.rejects(handler({ body: { catalogId } }), { statusCode: 502 });
+  allowed = false;
+  await assert.rejects(handler({ body: { catalogId } }), { statusCode: 429 });
+  assert.equal(calls.length, 2);
+  allowed = true;
+  for (upstream of [0, 401, 403, 404]) {
+    await assert.rejects(handler({ body: { catalogId } }), { statusCode: 502 });
+  }
+  visible = false;
+  await assert.rejects(handler({ body: { catalogId } }), { statusCode: 404, message: "Catalogue not found" });
+  available = false;
+  await assert.rejects(handler({ body: { catalogId } }), { statusCode: 503 });
+});
+
+test("catalogue PDF links default to the current catalogue and keep explicit versions on reload", async () => {
+  const current = "11111111-1111-4111-8111-111111111111";
+  const older = "22222222-2222-4222-8222-222222222222";
+  let allowed = true;
+  let lookups = 0;
+  const handler = load("server/api/pdf/measure-catalog.get.ts", {
+    "../../utils/rateLimit": {
+      rateLimit: async (_event: unknown, key: string) => {
+        assert.equal(key, "measure-catalog-pdf");
+        return allowed;
+      },
+    },
+    "../../utils/municipalityPageData": {
+      readPublicCatalogs: async () => {
+        lookups++;
+        return [{ id: current }];
+      },
+      catalogForRequest: (catalogs: Row[], name: unknown, preview: boolean) => {
+        assert.equal(name, undefined);
+        assert.equal(preview, false);
+        return catalogs[0];
+      },
+    },
+    "../../utils/measureCatalogPdf": { measureCatalogPdf: (_event: unknown, id: string) => id },
+  }).default;
+  assert.equal(await handler({}), current);
+  assert.equal(await handler({ query: { catalogId: older } }), older);
+  for (const query of [
+    { catalogId: [current, older] },
+    { catalogId: "bad" },
+    { preview: "token" },
+    { catalogId: older, request: "{}" },
+  ]) {
+    await assert.rejects(handler({ query }), { statusCode: 400 });
+  }
+  allowed = false;
+  await assert.rejects(handler({}), { statusCode: 429 });
+  assert.equal(lookups, 1);
+});
+
+test("municipality PDF links match public profile defaults and preserve explicit sector and version choices", async () => {
+  let allowed = true;
+  let published = true;
+  let lookups = 0;
+  const reports: Row[] = [];
+  const handler = load("server/api/pdf/municipality/[slug].get.ts", {
+    "../../../utils/rateLimit": {
+      rateLimit: async (_event: unknown, key: string) => {
+        assert.equal(key, "municipality-pdf");
+        return allowed;
+      },
+    },
+    "../../../utils/directusServerClient": { createDirectusServerClient: () => ({}) },
+    "../../../utils/municipalityPageData": {
+      resolveMunicipalityAssessment: async (_client: unknown, slug: string, ...args: unknown[]) => {
+        lookups++;
+        assert.equal(slug, "city");
+        assert.equal(args.length, 0);
+        return published ? { score: {}, municipality: { slug }, selectedCatalogVersion: { name: "beta" } } : {};
+      },
+    },
+    "../../../utils/pdfService": {
+      proxyPdf: (_event: unknown, path: string, body: unknown) => reports.push(plain({ path, body })),
+    },
+  }).default;
+  const call = (query: Row = {}, slug = "city") => handler({ params: { slug }, query });
+  await call();
+  await call({ catalogVersion: "v1.0", includeSectors: "true" });
+  await call({ catalogVersion: "v1.0", includeSectors: "false" });
+  assert.deepEqual(reports, [
+    { path: "municipality/city/beta", body: { slug: "city", includeSectors: false } },
+    { path: "municipality/city/v1.0", body: { slug: "city", includeSectors: true } },
+    { path: "municipality/city/v1.0", body: { slug: "city", includeSectors: false } },
+  ]);
+  assert.equal(lookups, 1);
+  published = false;
+  await assert.rejects(call(), { statusCode: 404 });
+  await assert.rejects(call({}, "../other"), { statusCode: 400 });
+  for (const query of [
+    { catalogVersion: ".." },
+    { catalogVersion: ["v1.0", "beta"] },
+    { includeSectors: "1" },
+    { slug: "other" },
+    { previewToken: "secret" },
+    { request: "{}" },
+  ]) {
+    await assert.rejects(call(query), { statusCode: 400 });
+  }
+  allowed = false;
+  await assert.rejects(call(), { statusCode: 429 });
+  assert.equal(lookups, 2);
+  assert.equal(reports.length, 3);
 });
 
 test("PDF proxy accepts legacy redundant slug, rejects mismatches and never reflects upstream errors", async () => {
@@ -974,14 +1396,14 @@ test("PDF proxy accepts legacy redundant slug, rejects mismatches and never refl
           status: 502,
           headers: { get: () => null },
           text: async () => "private-upstream-body",
-          arrayBuffer: async () => new TextEncoder().encode("%PDF").buffer,
+          arrayBuffer: async () => new TextEncoder().encode("%PDF-fixture").buffer,
         };
       },
       TextEncoder,
     },
   ).default;
   const response = await handler({ params: { slug: "city" }, body: { slug: "city", catalogVersion: "v2026" } });
-  assert.equal(response.toString(), "%PDF");
+  assert.equal(response.toString(), "%PDF-fixture");
   await assert.rejects(handler({ params: { slug: "city" }, body: { slug: "other", catalogVersion: "v2026" } }), {
     statusCode: 400,
   });
@@ -989,7 +1411,7 @@ test("PDF proxy accepts legacy redundant slug, rejects mismatches and never refl
     params: { slug: "city" },
     body: { request: JSON.stringify({ slug: "city", catalogVersion: "v2026" }) },
   });
-  assert.equal(formResponse.toString(), "%PDF");
+  assert.equal(formResponse.toString(), "%PDF-fixture");
   assert.equal(writes, 2);
   upstreamOk = false;
   await assert.rejects(
@@ -1086,4 +1508,236 @@ test("CMS page paths reserve workflows and details, and allow nested pages and e
     !ContentPageSchema.safeParse({ id: "id", slug: "map", name: "Map", status: "published", render_mode: "bogus" })
       .success,
   );
+});
+test("collection summaries require explicit no-data evidence and keep partial aggregates", () => {
+  for (const reason of ["area_outside_published_cohort", "invalid-osm-vegetation-geometry"]) {
+    const result = SummarySchema.parse({ status: "no_data", reason, aggregate: null, kpi_values: {} });
+    assert.equal(result.aggregate, null);
+    assert.deepEqual(
+      resolveDataAttribution({ summary: result }, () => ""),
+      [],
+    );
+  }
+  for (const invalid of [
+    { aggregate: null },
+    { status: "no_data", aggregate: null },
+    { status: "no_data", reason: "x", aggregate: {} },
+    { status: "unavailable", aggregate: null },
+  ])
+    assert.equal(SummarySchema.safeParse(invalid).success, false);
+  assert.equal(SummarySchema.parse({ aggregate: { count: 0 }, child_distribution: null }).aggregate?.count, 0);
+});
+
+test("feedback accepts screenshots only for bugs and suggestions and stores only re-encoded JPEG pixels", async () => {
+  const { normalizeFeedbackScreenshot } = await import("../../../src/frontend/server/utils/feedbackScreenshot.js");
+  const sharp = frontend("sharp") as typeof import("../../../src/frontend/node_modules/sharp/dist/index.cjs");
+  const pixels = { create: { width: 2, height: 2, channels: 3 as const, background: "red" } };
+  const jpeg = await sharp(pixels)
+    .withExif({ IFD0: { Artist: "private-name" } })
+    .jpeg()
+    .toBuffer();
+  const screenshot = Buffer.concat([jpeg, Buffer.from("private-trailer")]).toString("base64");
+  const submission = {
+    screenshot,
+    title: "Test",
+    name: "Test",
+    contact: "test@example.org",
+    content: "Details",
+    altcha: "proof",
+    mathChallenge: { token: "challenge", answer: "1" },
+  };
+  for (const type of ["bug", "suggestion", "privacy_request", "localteam_join", "press"]) {
+    assert.equal(
+      FeedbackRequestSchema.safeParse({ ...submission, type }).success,
+      ["bug", "suggestion"].includes(type),
+    );
+  }
+  assert(!FeedbackRequestSchema.safeParse({ ...submission, type: "bug", screenshot: "a".repeat(700001) }).success);
+  const normalized = await normalizeFeedbackScreenshot(screenshot);
+  assert(normalized);
+  const bytes = Buffer.from(normalized, "base64");
+  assert.equal((await sharp(bytes).metadata()).exif, undefined);
+  assert(!bytes.includes("private-trailer"));
+  for (const invalid of [
+    "",
+    "/9j/AAAA",
+    screenshot + "!",
+    Buffer.from("<svg/>").toString("base64"),
+    (
+      await sharp({ create: { ...pixels.create, width: 1601 } })
+        .jpeg()
+        .toBuffer()
+    ).toString("base64"),
+  ]) {
+    assert.equal(await normalizeFeedbackScreenshot(invalid), null);
+  }
+});
+
+test("contact screenshots only write the restricted feedback item and never create a file or return an asset URL", async () => {
+  // A folderless Directus upload would automatically publish the image. Observe the SDK's actual HTTP requests.
+  const sdk = frontend("@directus/sdk");
+  const calls: { method: string; path: string; body: Row }[] = [];
+  const fetch = async (url: URL, init: RequestInit) => {
+    calls.push({ method: init.method!, path: new URL(url).pathname, body: JSON.parse(String(init.body)) });
+    return Response.json({ data: { id: 123 } });
+  };
+  const submit = load(
+    "server/api/submit-feedback.post.ts",
+    {
+      "@directus/sdk": { ...sdk, createDirectus: (url: string) => sdk.createDirectus(url, { globals: { fetch } }) },
+      "../utils/abuseProtection": { abuseProtection: () => ({ hmacKey: "test-key", devMode: false }) },
+      "../utils/verifyAltcha": { verifyAltcha: async () => true },
+      "../utils/verifyMathChallenge": { verifyMathChallenge: () => true },
+      "../utils/mailRouting": { resolveMailRecipient },
+      "../utils/feedbackScreenshot": { normalizeFeedbackScreenshot: async () => "sanitized-jpeg" },
+    },
+    {
+      useRuntimeConfig: () => ({ directusServerUrl: "https://cms.invalid", directusAdminToken: "test-token" }),
+      readRequestBody: h3.readBody,
+    },
+  ).default;
+  for (const type of ["bug", "suggestion"]) {
+    const body = {
+      type,
+      title: "Private report",
+      content: "Details",
+      name: "Reporter",
+      contact: "reporter@example.org",
+      screenshot: "original-image",
+      altcha: "proof",
+      mathChallenge: { token: "challenge", answer: "1" },
+    };
+    calls.length = 0;
+    assert.deepEqual(plain(await submit({ body })), { success: true });
+    assert.deepEqual(
+      calls.map(({ method, path }) => [method, path]),
+      [["POST", "/items/feedback"]],
+    );
+    assert.equal(calls[0]!.body.screenshot, "sanitized-jpeg");
+    assert(!JSON.stringify(calls).includes(body.screenshot));
+    await assert.rejects(submit({ body: { ...body, folder: "public" } }), { statusCode: 400 });
+    assert.equal(calls.length, 1);
+  }
+});
+
+test("detail strips only replace confirmed absent products, preserving zeros and missing connection records", async () => {
+  const { hasNoProductData } = await import("../../../src/frontend/utils/dataProducts.js");
+  const regional = "regional-transport-score";
+  assert.equal(
+    hasNoProductData("green", SummarySchema.parse({ status: "no_data", reason: "outside_cohort", aggregate: null })),
+    true,
+  );
+  assert.equal(
+    hasNoProductData(regional, { aggregate: { connection_count: 0, mean_travel_time_minutes: null } }),
+    true,
+  );
+  assert.equal(
+    hasNoProductData(regional, { aggregate: { connection_count: 3, mean_travel_time_minutes: null } }),
+    false,
+  );
+  assert.equal(hasNoProductData(regional, { aggregate: { connection_count: 1, mean_travel_time_minutes: 0 } }), false);
+  assert.equal(hasNoProductData("green", { aggregate: { count: 0 } }), false);
+  assert.equal(hasNoProductData("green", null), false);
+});
+
+test("simultaneous founding with the two Nettetal keys provisions just one team in the Directus transaction", async () => {
+  const keys = ["051660016000", "051660016016"];
+  const rows: { ars: string; localteam_id: string }[] = [];
+  const locks = new Map<string, Promise<void>>();
+  const teamLocks: string[] = [];
+  let users = 0;
+  let register!: (req: unknown, res: unknown) => Promise<number>;
+  const router = {
+    post(_path: string, handler: typeof register) {
+      register = handler;
+    },
+  };
+  const context = {
+    getSchema: async () => ({}),
+    logger: { info() {}, error() {} },
+    emitter: { emitAction() {} },
+    database: {
+      async transaction(work: (db: unknown) => Promise<unknown>) {
+        const release: (() => void)[] = [];
+        const db = Object.assign(
+          () => ({
+            select() {
+              return this;
+            },
+            whereIn(column: string, selected: string[]) {
+              assert.equal(column, "ars");
+              assert.deepEqual(selected, keys);
+              return { forUpdate: async () => rows.filter((row) => selected.includes(row.ars)) };
+            },
+          }),
+          {
+            async raw(sql: string, [scope, key]: [string, string]) {
+              assert.match(sql, /pg_advisory_xact_lock/);
+              if (scope !== "localteam-registration") return;
+              teamLocks.push(key);
+              const prior = locks.get(key);
+              locks.set(key, new Promise<void>((unlock) => release.push(unlock)));
+              await prior;
+            },
+          },
+        );
+        try {
+          return await work(db);
+        } finally {
+          for (const unlock of release) unlock();
+        }
+      },
+    },
+    services: {
+      UsersService: class {
+        async getUserByEmail() {
+          return null;
+        }
+        async createOne() {
+          return String(++users);
+        }
+      },
+      RolesService: class {
+        async readByQuery() {
+          return [{ id: "role" }];
+        }
+      },
+      ItemsService: class {
+        constructor(readonly collection: string) {}
+        async createOne(row: (typeof rows)[number]) {
+          if (this.collection === "municipalities") rows.push(row);
+          return this.collection;
+        }
+      },
+      MailService: class {
+        async send() {
+          return true;
+        }
+      },
+    },
+  };
+  type Setup = Parameters<typeof registration.handler>;
+  registration.handler(router as unknown as Setup[0], context as unknown as Setup[1]);
+  const statuses = await Promise.all(
+    keys.map((ars, i) =>
+      register(
+        {
+          accountability: { user: "admin", admin: true },
+          body: {
+            mode: "create",
+            ars,
+            municipalityName: "Nettetal",
+            firstName: "Test",
+            lastName: "Team",
+            email: `test${i}@example.test`,
+          },
+        },
+        { setHeader() {}, status: (code: number) => ({ json: () => code }) },
+      ),
+    ),
+  );
+  assert.deepEqual(teamLocks, [keys[0], keys[0]]);
+  assert.deepEqual(statuses.sort(), [201, 409]);
+  assert.equal(users, 1);
+  assert.equal(rows.length, 1);
 });

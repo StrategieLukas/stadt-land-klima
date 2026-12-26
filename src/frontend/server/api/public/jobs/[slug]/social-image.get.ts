@@ -13,13 +13,13 @@ import { JobsDetailResponseSchema } from "~/shared/contracts/jobs";
 import { locales } from "~/shared/i18n";
 import { resolveJobShareContent } from "~/shared/jobSharing";
 import { metadataText } from "~/shared/seo";
-import { jobShareFont, jobShareLogo } from "~/server/utils/jobShareAssets";
+import { jobShareFont, jobShareLogo, shareBrand } from "~/server/utils/jobShareAssets";
 import { JOB_IMAGE_REVISION, renderJobShareImage } from "~/server/utils/jobShareImage";
-import { createJobImageCache } from "~/server/utils/jobShareImageCache";
+import { createShareImageCache } from "~/server/utils/jobShareImageCache";
 import { queryChoice } from "~/server/utils/publicQuery";
 import { rateLimit } from "~/server/utils/rateLimit";
 
-const cachedImage = createJobImageCache();
+const cachedImage = createShareImageCache();
 const markdown = new MarkdownIt({ html: false });
 
 export default defineEventHandler(async (event) => {
@@ -47,8 +47,7 @@ export default defineEventHandler(async (event) => {
     .update(logo ?? "")
     .digest("hex");
   const png = await cachedImage(key, async () => {
-    const brand = await useStorage("assets:job-brand").getItemRaw<Buffer>("Stadt-Land-Klima-Logo.svg");
-    if (!brand) throw new Error("Job sharing logo unavailable");
+    const brand = await shareBrand("Stadt-Land-Klima-Logo");
     return renderJobShareImage(content, format, await jobShareFont(), brand.toString("utf8"), logo);
   });
   const etag = `"${createHash("sha256").update(png).digest("hex")}"`;

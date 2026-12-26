@@ -6,6 +6,24 @@ Nuxt 4 frontend + Directus CMS backend, running in rootless Podman with Caddy.
 Code language and variables always favour english language.
 ---
 
+## Mandatory outbound email safeguard
+
+**Every application email must go through the guarded Directus mailer.**
+Use Directus `MailService` or a Directus mail flow, including for Nuxt, jobs,
+invitations, password resets and newsletter confirmations. Never add a standalone
+SMTP client, sendmail command, provider delivery API, or subscription call that
+triggers an external provider to send mail. Never accept a delivery mode, SMTP
+envelope or simulation destination from a caller, database record or template.
+
+Keep `SMTP_SEND_MODE=simulated` outside production. Preserve the final envelope
+check in `podman/directus/security-patches/mail-patches.ts`. Only the
+single mailbox in the private Directus setting `SMTP_SIMULATED_MAIL_ADDRESS`
+may receive simulated email. Keep the original To, Cc, Bcc, body and files
+inside the attached `original.eml`. **Never send
+test messages to verify this safeguard**, even to the staging mailbox. Use
+network-disabled, in-memory transport tests and mocked providers. Treat rendered
+mail and activation links as secrets. See [outbound email](README.md#outbound-email).
+
 ## Overnight log analysis
 
 For “perform overnight log analysis fixes” or similar requests, follow the [overnight log analysis workflow](docs/OVERNIGHT_LOG_ANALYSIS.md) across SLK and `~/IdeaProjects/CampaignManager`. Verify findings on the monitoring server and present proposed fixes for the user's response before implementing them.
@@ -154,8 +172,8 @@ DO NOT update Directus beyond 11.17.4
 10. Do not edit public-role permissions. Website read permissions belong to `src/directus/policies/Frontend-Server.yaml` and checked Nuxt DTOs.
 11. Extensions and the CLI script are to be written in Typescript only. Avoid nonsense interfaces for only a single primitive field.
 12. Elsewhere prefer typescript for all new implementations, unless it would be significant effort or would cause interop problems.
-13. Commit changes directly to the permanent `staging` branch unless the user explicitly requests a different branch. Fetch `origin/staging` first and fast-forward the local branch before starting work. Preserve unrelated work in other checkouts and use meaningful commit messages.
-14. Push only when authorized by the user, subject to the verification and dependency exception in Checks below. In worktrees whose root folder name contains `agent`, always squash your own unpublished commits and push when done. Never rewrite shared `staging` or `main` history. Pushing a branch and deploying it are separate operations.
+13. Use the user's requested branch or an existing task or PR branch. For independent changes, fetch `origin/staging` and create a descriptive working branch from it. Keep unrelated work separate. Use meaningful commit messages. In checkouts whose root folder name contains `agent`, squash only your own unpublished commits.
+14. After the required checks, automatically commit the task changes, push to the matching branch on `origin` and create or update its GitHub pull request. This includes `staging` and requires no separate confirmation. Only pushes to `main` require explicit user permission, including in agent worktrees. Respect requests to keep work local or defer publication. Never force-push shared history. Merging and deploying require separate authorization.
 15. DO NOT write plain text into the frontend. Instead, create translation keys and corresponding translations for german, english and italian.
 16. In German user-facing text and translations, use proper German characters (`ä`, `ö`, `ü`, `ß`) instead of ASCII transliterations (`ae`, `oe`, `ue`, `ss`). Keep ASCII transliterations only for stable identifiers, enum values, slugs, emails, URLs, or other machine-facing keys.
 17. Use `CanonicalButton` for prominent action buttons and links in frontend pages. Keep native buttons or existing filter pills for form submission, tabs, filters, map controls, and other compact controls whose interaction needs a different shape. Do not create one-off decorative call-to-action button styles.
@@ -229,14 +247,34 @@ only dispositions backed by current evidence. Ask the user only when the
 remaining fix requires a product or security decision, additional authorization,
 or access to an unavailable environment or credential.
 
-1. Match verification to the task. Read-only investigations use targeted evidence and need no readiness run unless validation is requested or necessary to answer the question. Documentation-only changes use the scoped formatting, diff and link checks in [documentation-only validation](docs/CHECKS.md#documentation-only-validation), including before an authorized documentation-only push. Inspect the entire unpublished change range against the destination branch, not just the last commit; mixed or uncertain changes require the full path. Code, configuration, schema, permissions, translations, assets, dependencies and executable workflow changes require `./bin/slk check ready` from the repository root and completion before finishing or pushing. Fix failures before pushing, except for the verified unresolvable dependency findings described below.
+1. Match verification to the task. Read-only investigations use targeted evidence and need no readiness run unless validation is requested or necessary to answer the question. Documentation-only changes use the scoped formatting, diff and link checks in [documentation-only validation](docs/CHECKS.md#documentation-only-validation), including before a documentation-only push. Inspect the entire unpublished change range against the destination branch, not just the last commit; mixed or uncertain changes require the full path. Code, configuration, schema, permissions, translations, assets, dependencies and executable workflow changes require `./bin/slk check ready` from the repository root and completion before finishing or pushing. Fix failures before pushing, except for the verified unresolvable dependency findings described below.
 2. Check prerequisites first. During implementation run affected gates with `./bin/slk check ready --only <id-or-group> --output brief`. Use `--list` when selectors are unknown. After relevant edits, run the full `./bin/slk check ready --output brief`. Reuse a successful full run when the application tree is unchanged, including after qualifying documentation edits. Diagnose failed gates with focused checks. For an unchanged checkout use the full ready profile with `--resume <report.json>` to reuse eligible passes. If the same failure occurs twice, identify and address its cause before retrying.
 3. Optional native macOS/Windows portability and deployed acceptance require their own environments. Use `./bin/slk check native` and `./bin/slk check release --target staging` (or an explicitly authorized production read-only target), respectively. These commands do not deploy. Report failures and the actual validation scope.
-4. Review the final diff for security regressions and unintended generated files; curl the relevant `localhost:8080` route after frontend changes. Never weaken checks, suppress advisories or raise the Directus cap to obtain a pass. No automatic push or deployment is authorized by this checklist.
-5. After the full run, an authorized push may proceed when the only remaining failures are verified dependency advisories that cannot currently be resolved within project constraints or cannot affect the supported Linux workflows. Investigate current upstream advisories and fixes. Document exact packages, versions, advisory IDs, the supported-environment disposition and the check report in the PR description and final response. Reverify existing dispositions before reuse. Keep raw audit findings, nonzero exit statuses and reports intact. This exception excludes registry/network failures, uninvestigated advisories, newly introduced applicable vulnerabilities and functional check failures. It grants no deployment authorization.
+4. Review the final diff for security regressions and unintended generated files; curl the relevant `localhost:8080` route after frontend changes. Never weaken checks, suppress advisories or raise the Directus cap to obtain a pass. Follow the publication rules above. These checks do not authorize deployment.
+5. After the full run, a push may proceed when the only remaining failures are verified dependency advisories that cannot currently be resolved within project constraints or cannot affect the supported Linux workflows. Investigate current upstream advisories and fixes. Document exact packages, versions, advisory IDs, the supported-environment disposition and the check report in the PR description and final response. Reverify existing dispositions before reuse. Keep raw audit findings, nonzero exit statuses and reports intact. This exception excludes registry/network failures, uninvestigated advisories, newly introduced applicable vulnerabilities and functional check failures. It grants no deployment authorization.
 6. [Check runner reference](docs/CHECKS.md) documents prerequisites and profiles. The shared plan is `bin/cli/check-plan.ts`; GitHub Actions calls the same runner. Keep workflow coverage and its targeted `bin/cli/checks.test.ts` regressions aligned when adding or changing gates.
 7. Settle changes before starting the final gate. Launch each long check once with brief output and keep one job handle. Let that tool invocation wait for completion using the longest responsive yields supported by the client. Avoid separate model calls to poll status or reread logs. Inspect interim output only for actionable failures, timeouts, or a user status request. Review each result once unless new evidence warrants another look. Inspect failed IDs, exit statuses and relevant excerpts from the private logs in `.reports/checks/`. Use `--output summary --tail 12` for inline excerpts and JSON for programmatic parsing. For commands outside the runner, save verbose output to a file and preserve the command's exit status. Report the actual validation scope and blockers.
 8. Handle routine edits, lookups and checks directly. Reserve subagents for substantial independent work when delegation is authorized.
+
+## Pull requests after pushing
+
+After each push, verify the remote branch points to the checked commit. Look
+for an open GitHub PR from that branch and update it in place. Preserve its
+base, reviewer notes and contributor edits unless the user requests a change.
+Never create duplicate PRs.
+
+If there is no open PR, create one automatically. Use the user's requested
+base when given. Otherwise target `main` from `staging`, the parent branch
+for dependent work, or `staging` for independent working branches. Check the
+full diff against the base. Skip empty diffs and self-PRs.
+
+Give the PR a specific title and explain the problem, user-visible changes,
+important implementation choices, verification results and remaining risks.
+Include relevant measurements, rollout requirements and dependencies on other
+PRs. Omit secrets and machine-local links. Verify the PR base, head commit and
+published description, then report its URL and any outstanding checks or conflicts.
+Respect explicit instructions to skip or defer a PR. Publishing a PR does not
+authorize merging or deploying it.
 
 ## Deployment
 
@@ -245,8 +283,10 @@ Staging requires `staging` at `origin/staging`. Production requires `main` at `o
 Fetch both remote branches with `git fetch origin main staging` before each deployment. Apply these rules to the requested environment only.
 
 - **“Deploy to staging”** means deploy the permanent `staging` branch to staging. Ensure it is rebased on the latest `origin/main`. If `git merge-base --is-ancestor origin/main staging` succeeds, the base is already current. Otherwise, rebase unpublished work on the latest main, preserving shared history. If bringing staging up to date would require rewriting published commits, resolve that conflict with the user before proceeding. Never force-push a shared branch.
-- After verification and an authorized push, confirm `git merge-base --is-ancestor origin/main origin/staging` succeeds and the verified revision matches `origin/staging`. Run `./bin/slk deploy staging --local-build` from the repository root. The CLI builds Directus and the frontend locally from a clean checkout of that revision and streams them over SSH. The staging host supports `ssh root@staging` and the CLI runs the release as `deploy`. Leave `main` and production untouched.
+- Before every authorized staging deployment, run `ssh root@staging apt-get distclean` to clear cached APT archives and package indexes, then check free space in the Podman image store. This staging-only cleanup has standing approval and needs no separate confirmation. Keep all deployment disk checks in place. Refresh package indexes with `apt-get update` before the next package installation.
+- After verification and pushing `staging`, confirm `git merge-base --is-ancestor origin/main origin/staging` succeeds and the verified revision matches `origin/staging`. Run `./bin/slk deploy staging --local-build` from the repository root. The CLI builds Directus and the frontend locally from a clean checkout of that revision and streams them over SSH. The staging host supports `ssh root@staging` and the CLI runs the release as `deploy`. Leave `main` and production untouched.
 - **“Deploy to prod” or “deploy to production”** means deploy the latest `origin/main` to production using the [production updater](docs/PRODUCTION_UPDATE.md). First run `git rev-list --count origin/main..origin/staging`. If the count is nonzero, warn the user before deploying that main is missing staging commits and a merge may be required to include all desired functionality. Summarize the missing changes. Merge staging into main and push main only when explicitly authorized, then verify the resulting revision.
+- For production releases, include the [Caddy acceptance steps](docs/PRODUCTION_UPDATE.md#production-caddy-acceptance). Check the installed import against the deployed commit and test compression over public HTTPS. The updater only reports drift. Record unresolved drift or a missing host change approval as incomplete acceptance.
 - Require explicit user authorization for each deployment. A staging request never authorizes a production deployment or a change to any other server.
 
 ### Rules for deployment

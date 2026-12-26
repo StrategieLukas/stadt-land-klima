@@ -1,9 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
+import * as preview from "../../../src/frontend/shared/socialPreview.js";
 import * as seo from "../../../src/frontend/shared/seo.js";
 import { seoMessages } from "../../../src/frontend/shared/seoMessages.js";
 import type { EditorBlock } from "../../../src/frontend/shared/editorBlocks.js";
@@ -44,7 +45,7 @@ function loadComposables(
     },
     "~/shared/seo": seo,
     "~/shared/seoMessages": { seoMessages },
-    "~/assets/images/Stadt-Land-Klima-Logo_quad_bordered.png": "/_nuxt/logo.png",
+    "~/shared/socialPreview": preview,
   };
   runInNewContext(compiled.outputText, {
     module,
@@ -106,19 +107,18 @@ test("crawler SSR includes localized, deduplicated previews without JavaScript o
     assert.equal(meta(html, "og:title"), `${seoMessages[locale]["seo.title"]} - ${seo.SITE_NAME}`);
     assert.equal(meta(html, "twitter:title"), meta(html, "og:title"));
     assert.equal(meta(html, "og:locale"), locale.replace("-", "_"));
-    assert.equal(meta(html, "og:image"), "https://future.stadt-land-klima.de/_nuxt/logo.png");
-    assert.equal(meta(html, "twitter:card"), "summary");
+    assert.equal(meta(html, "og:image"), `https://future.stadt-land-klima.de/social/${locale}/home.png`);
+    assert.equal(meta(html, "twitter:card"), "summary_large_image");
     assert.ok(!html.includes("Description") && !html.includes("seo.description"));
   }
 });
 
-test("public detail SSR uses checked CMS text and public raster images with matching canonical and OG URLs", async () => {
+test("public detail SSR uses checked CMS text and a same-origin generated image with matching canonical and OG URLs", async () => {
   const html = await renderMetadata(
     "/news/klimaschutz/",
     {
       title: "Klimaschutz & Kommunen",
       description: "<p>Mehr <strong>Klimaschutz</strong>.</p><p>Jetzt mitmachen!</p>",
-      image: { id: "56a814bb-fac4-4b80-88d7-a6fc8bd71580", type: "image/jpeg" },
       type: "article",
     },
     "de-DE",
@@ -132,7 +132,7 @@ test("public detail SSR uses checked CMS text and public raster images with matc
   assert.match(html, /rel="canonical" href="https:\/\/future.stadt-land-klima.de\/news\/klimaschutz\?v=2026"/);
   assert.equal(
     meta(html, "og:image"),
-    "https://future.stadt-land-klima.de/backend/assets/56a814bb-fac4-4b80-88d7-a6fc8bd71580?width=1200&height=630&fit=cover&format=jpg",
+    "https://future.stadt-land-klima.de/api/public/social-image?path=%2Fnews%2Fklimaschutz&lang=de-DE",
   );
   assert.equal(meta(html, "og:image:width"), "1200");
   assert.equal(meta(html, "twitter:card"), "summary_large_image");
@@ -162,6 +162,7 @@ test("preview/candidate URLs emit no canonical or secret-bearing social identifi
     );
     assert.equal(meta(html, "robots"), "noindex, nofollow, noarchive");
     assert.equal(meta(html, "og:title"), seo.SITE_NAME);
+    assert.equal(meta(html, "og:image"), "https://future.stadt-land-klima.de/social/de-DE/home.png");
     assert.equal(meta(html, "og:description"), seoMessages["de-DE"]["seo.description"]);
     assert.ok(
       !html.includes('rel="canonical"') &&
@@ -193,6 +194,7 @@ test("metadata prose preserves Unicode and word boundaries while discarding mark
   assert.ok(Array.from(value).length <= 180 && value.endsWith("…") && !value.includes("\ufffd"));
   assert.equal(seo.metadataText('<img src="x" onerror="alert(1)">'), "");
   assert.equal(seo.metadataTitle(seo.SITE_NAME), seo.SITE_NAME);
+  assert.equal(seo.metadataTitle("Klimawahlcheck - Stadt.Land.Klima"), `Klimawahlcheck - ${seo.SITE_NAME}`);
   assert.equal(seo.metadataTitle(`Titel - ${seo.SITE_NAME}`), `Titel - ${seo.SITE_NAME}`);
 });
 
@@ -216,24 +218,69 @@ test("canonical origins and raster URLs reject credentials, arbitrary asset URLs
     seo.canonicalUrl("https://stadt-land-klima.de", "//evil.example/path", { token: "secret", v: ["2025", "2026"] }),
     "https://stadt-land-klima.de//evil.example/path",
   );
-  assert.equal(
-    seo.socialAssetUrl("/backend", "https://evil.example/private?token=secret", "https://stadt-land-klima.de"),
-    null,
-  );
-  assert.equal(
-    seo.socialAssetUrl(
-      "https://user:secret@example.com",
-      "56a814bb-fac4-4b80-88d7-a6fc8bd71580",
-      "https://stadt-land-klima.de",
-    ),
-    null,
-  );
-  assert.equal(
-    seo.socialAssetUrl(
-      "/backend",
-      { id: "56a814bb-fac4-4b80-88d7-a6fc8bd71580", type: "image/svg+xml" },
-      "https://stadt-land-klima.de",
-    ),
-    null,
-  );
+  assert.equal(seo.socialAssetId("https://evil.example/private?token=secret"), undefined);
+  const id = "56a814bb-fac4-4b80-88d7-a6fc8bd71580";
+  assert.equal(seo.socialAssetId({ id, type: "image/svg+xml" }), undefined);
+  assert.equal(seo.socialAssetId({ id, type: "image/png" }), id);
+});
+
+test("every Nuxt page has an explicit preview family or a documented exclusion", () => {
+  const excluded = new Set([
+    "backend",
+    "feedback",
+    "spenden-statt-schenken",
+    "stats/[ars]",
+    "measures/sectors",
+    "measures/sectors/[sector]",
+    "elections/thesen/[[access_token]]",
+    "jobs/[slug]",
+  ]);
+  const pages = readdirSync(new URL("../../../src/frontend/pages/", import.meta.url), {
+    recursive: true,
+    encoding: "utf8",
+  }).filter((path) => path.endsWith(".vue"));
+  for (const file of pages) {
+    const name = file.replace(/\.vue$/, "").replace(/(^|\/)index$/, "");
+    if (excluded.has(name)) continue;
+    const path =
+      "/" +
+      name
+        .replace("[...slug]", "about/team")
+        .replace("[ars]", "12345")
+        .replace(/\[\w+\]/g, "example");
+    const route = preview.previewRoute(path);
+    assert.ok(route, path);
+    if (name === "[...slug]") assert.equal(route.kind, "cms");
+    else if (!name.includes("[")) assert.equal(route.kind, "static", path);
+    else assert.ok(!["static", "cms"].includes(route.kind), path);
+  }
+  for (const path of [
+    "https://evil.example",
+    "//evil.example",
+    "/news/example#token",
+    "/elections/thesen",
+    "/elections/thesen/secret",
+    "/backend",
+    "/data/../news",
+    "/projects/foo/bar",
+    "/admin/secret",
+  ])
+    assert.equal(preview.previewRoute(path), undefined, path);
+});
+
+test("card metadata preserves selected catalogues and excludes private query data", async () => {
+  const html = await renderMetadata("/measures/solar", { catalogue: "v1.0" }, "it-IT", {
+    utm_source: "sentinel",
+    v: "v1.0",
+  });
+  const url = new URL(meta(html, "og:image"));
+  assert.equal(url.searchParams.get("v"), "v1.0");
+  assert.equal(new URL(meta(html, "og:url")).searchParams.get("v"), "v1.0");
+  assert.equal(url.searchParams.get("lang"), "it-IT");
+  assert.equal(meta(html, "twitter:image"), url.href);
+  assert.equal(meta(html, "og:image:type"), "image/png");
+  assert.equal(meta(html, "og:image:height"), "630");
+  assert.ok(!html.includes("sentinel"));
+  const wahl = await renderMetadata("/elections/wahlcheck/example", {}, "de-DE", { share: "secret" });
+  assert.ok(!wahl.includes("secret"));
 });

@@ -56,6 +56,11 @@
 		header_up -Authorization
 		header_up -Cookie
 		method GET
+		# The maintenance document must never look like a healthy page or sitemap.
+		@maintenance_document header Content-Type text/html*
+		replace_status @maintenance_document 503
+		header_down Cache-Control no-store
+		header_down Retry-After 60
 		transport http {
 			dial_timeout 3s
 			response_header_timeout 10s
@@ -76,6 +81,12 @@
 		~(?i)edg/ edge
 		~(?i)chrome|chromium chromium
 		~(?i)safari safari
+		default other
+	}
+	map {path} {slk_asset_kind} {
+		~[.]m?js$ script
+		~[.]css$ style
+		~[.]woff2?$ font
 		default other
 	}
 	map {path} {slk_route} {
@@ -114,6 +125,12 @@
 		vars slk_referrer_policy strict-origin-when-cross-origin
 		@private_referrer expression `path('/api/candidate', '/api/candidate/*', '/elections/thesen', '/elections/thesen/*') || query({'preview':'*'}) || query({'preview_token':'*'}) || query({'blokkliPreview':'*'}) || query({'access_token':'*'}) || query({'token':'*'})`
 		vars @private_referrer slk_referrer_policy no-referrer
+		# Keep legacy Wahlcheck answers out of same-origin subresource referrers before hydration.
+		@shared_wahlcheck {
+			path /elections/wahlcheck /elections/wahlcheck/* /embed/wahlcheck /embed/wahlcheck/*
+			query share=*
+		}
+		vars @shared_wahlcheck slk_referrer_policy no-referrer
 		import slk_security_headers
 		vars slk_maintenance false
 		@blocked_cms path /backend/graphql /backend/graphql/* /backend/utils/hash /backend/utils/hash/*
@@ -242,12 +259,22 @@
 			}
 		}
 		handle /_nuxt/* {
+			# Identify failed bundle types without logging filenames, URLs or proxy errors.
+			log_append <assetKind {slk_asset_kind}
+			# Negotiate compression only for public build assets, outside personalized HTML and APIs.
+			@bundles path *.js *.mjs *.css
+			encode @bundles zstd gzip
 			request_body {
 				max_size 1048576
 			}
 			reverse_proxy {$SLK_CADDY_FRONTEND_UPSTREAM:127.0.0.1:9000} {
 				import slk_proxy_headers
 				import slk_short_transport
+				@asset_failure status 5xx
+				handle_response @asset_failure {
+					log_append <assetFailure upstream
+					copy_response
+				}
 			}
 		}
 		handle {
@@ -285,6 +312,8 @@
 			import slk_maintenance
 		}
 		handle {
+			@asset_transport path /_nuxt/*
+			log_append @asset_transport <assetFailure gateway
 			respond "{err.status_text}" {err.status_code}
 		}
 	}

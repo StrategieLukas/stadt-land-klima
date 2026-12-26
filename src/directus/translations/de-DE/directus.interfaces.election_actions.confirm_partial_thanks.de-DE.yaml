@@ -1,0 +1,3 @@
+language: de-DE
+key: directus.interfaces.election_actions.confirm_partial_thanks
+value: Einmalig nur den Teilnehmenden danken, die geantwortet haben und deren Einladung an die aktuelle E-Mail-Adresse bestätigt wurde?

@@ -1,3 +1,4 @@
+import { visitPage } from "./lib/browserPacing.js";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { createAdminClient, DirectusClient } from "./lib/directus.js";
@@ -167,7 +168,7 @@ try {
   const page = await context.newPage();
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
-  await page.goto(`${base}/projects?view=map&municipality=${encodeURIComponent(name)}`);
+  await visitPage(page, `${base}/projects?view=map&municipality=${encodeURIComponent(name)}`);
   await waitForHydration(page);
   await page.locator(".leaflet-container").waitFor();
   await page.locator(".leaflet-container").scrollIntoViewIfNeeded();

@@ -1,3 +1,4 @@
+import { directoryArs, municipalityKeys } from "~/shared/municipalityArs";
 import { cmsRows } from "~/server/utils/cmsValue";
 import { z } from "zod";
 import { PublicMunicipalitySchema } from "~/shared/contracts/search";
@@ -5,10 +6,10 @@ import { parseCms } from "~/server/utils/parseCms";
 import { readItems } from "@directus/sdk";
 import { createError, defineEventHandler, getQuery, setResponseHeader } from "h3";
 import { createDirectusServerClient } from "../../utils/directusServerClient";
-import { readMunicipalityCatalogs, catalogForRequest } from "../../utils/municipalityPageData";
+import { readPublicCatalogs, catalogForRequest } from "../../utils/municipalityPageData";
 
 export default defineEventHandler(async (event) => {
-  const client = createDirectusServerClient();
+  const client = createDirectusServerClient(event);
   const query = getQuery(event);
   const ars =
     typeof query.ars === "string"
@@ -35,10 +36,10 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 400, statusMessage: "Invalid municipality selection" });
   }
   if (!ars.length && !slugs.length && !arsPrefix) return { municipalities: [] };
-  const catalogs = await readMunicipalityCatalogs(client);
+  const catalogs = await readPublicCatalogs(event);
   const selectedCatalog = catalogForRequest(catalogs, query.v, false);
   const identities = [
-    ...(ars.length ? [{ ars: { _in: ars } }] : []),
+    ...(ars.length ? [{ ars: { _in: ars.flatMap(municipalityKeys) } }] : []),
     ...(slugs.length ? [{ slug: { _in: slugs } }] : []),
   ];
   const municipalities = await client
@@ -56,6 +57,32 @@ export default defineEventHandler(async (event) => {
     .then(cmsRows);
   if (municipalities.length > 10000)
     throw createError({ statusCode: 502, statusMessage: "Municipality limit exceeded" });
+  // An unpublished municipality can already have a team. For explicitly
+  // requested ARS only, return presence without exposing any draft records.
+  const requested = new Set(
+    ars.filter((code) => code.length === 12 && (!arsPrefix || code.startsWith(arsPrefix))).map(directoryArs),
+  );
+  const teamAreas = new Set<string>();
+  if (requested.size) {
+    const teams = parseCms(
+      z.array(z.object({ ars: z.string().regex(/^\d{12}$/) })).max(400),
+      await client.request(
+        readItems("municipalities", {
+          filter: {
+            ars: { _in: [...requested].flatMap(municipalityKeys) },
+            status: { _eq: "draft" },
+            localteam_id: { _nnull: true },
+          },
+          fields: ["ars"],
+          limit: 401,
+        }),
+      ),
+    );
+    for (const team of teams) {
+      const area = directoryArs(team.ars);
+      if (requested.has(area)) teamAreas.add(area);
+    }
+  }
   const scores = municipalities.length
     ? await client
         .request(
@@ -64,6 +91,7 @@ export default defineEventHandler(async (event) => {
               municipality: { _in: municipalities.map((row) => row.id) },
               catalog_version: { _in: catalogs.map((catalog) => catalog.id) },
               published: { _eq: true },
+              percentage_rated: { _gte: 100 },
             },
             fields: ["municipality", "published", "percentage_rated", "score_total", "catalog_version", "rank"],
             limit: 10001,
@@ -76,10 +104,13 @@ export default defineEventHandler(async (event) => {
   const catalogNames = new Map(catalogs.map(({ id, name }) => [id, name]));
   setResponseHeader(event, "Cache-Control", "public, max-age=60");
   return {
+    ...(teamAreas.size ? { teamAreas: [...teamAreas] } : {}),
     municipalities: parseCms(
       z.array(PublicMunicipalitySchema),
       municipalities.map((row) => ({
         ...row,
+        ars: directoryArs(row.ars),
+        ...(!scoresByMunicipality.has(row.id) ? { image: null, image_credits: null } : {}),
         scores: (scoresByMunicipality.get(row.id) ?? [])
           .sort(
             (a, b) =>

@@ -1,0 +1,3 @@
+language: it-IT
+key: errors.invalid_local_group_status
+value: "Scegli Bozza, Pubblicato o Archiviato."

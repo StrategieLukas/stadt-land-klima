@@ -1,4 +1,7 @@
+import { directoryArs } from "../../../src/frontend/shared/municipalityArs.js";
+import { EventEmitter } from "node:events";
 import * as stadtlandzahlAvailability from "../../../src/frontend/server/utils/stadtlandzahlAvailability.js";
+import * as mapTileCache from "../../../src/frontend/server/utils/mapTileCache.js";
 import * as stadtlandzahlResponseCache from "../../../src/frontend/server/utils/stadtlandzahlResponseCache.js";
 import { loggingModule } from "./lib/loggingModules.js";
 import { test } from "node:test";
@@ -195,6 +198,7 @@ test("StadtLandZahl proxy forwards Node request bytes while replacing credential
   let secondaryStatus = 200;
   let cacheControl = "";
   let fixture: Response | undefined;
+  const downstream = new EventEmitter();
   const privateValue = "private-fixture-must-never-be-logged";
   const requestId = "21cd9239-4051-49ad-9c89-87aa88642930";
   const warnings = t.mock.method(console, "warn", () => {});
@@ -204,6 +208,7 @@ test("StadtLandZahl proxy forwards Node request bytes while replacing credential
     Headers,
     Response,
     AbortSignal,
+    AbortController,
     performance,
     URL,
     Buffer,
@@ -212,7 +217,9 @@ test("StadtLandZahl proxy forwards Node request bytes while replacing credential
       const logging = loggingModule(id);
       if (logging) return logging;
       if (id === "../../utils/stadtlandzahlAvailability") return stadtlandzahlAvailability;
+      if (id === "../../utils/mapTileCache") return mapTileCache;
       if (id === "../../utils/stadtlandzahlResponseCache") return stadtlandzahlResponseCache;
+      if (id === "~/shared/municipalityArs") return { directoryArs };
       assert.equal(id, "../../utils/rateLimit");
       return {
         rateLimit: async (_event: unknown, key: string) => {
@@ -233,6 +240,10 @@ test("StadtLandZahl proxy forwards Node request bytes while replacing credential
     rewriteStadtlandzahlPayload: (value: unknown) => value,
     fetch: async (url: URL, init: RequestInit) => {
       requests.push({ url: String(url), init });
+      if (url.pathname === "/api/collections/slow/") {
+        downstream.emit("close");
+        init.signal?.throwIfAborted();
+      }
       if (fixture) return fixture;
       const status = url.hostname === "upstream.example.org" ? primaryStatus : secondaryStatus;
       if (status === 403 && url.searchParams.has("interrupted-denial")) {
@@ -290,6 +301,12 @@ test("StadtLandZahl proxy forwards Node request bytes while replacing credential
   assert.equal(response.headers.get("set-cookie"), null);
   assert.equal(response.headers.get("location"), "/api/stadtlandzahl/next");
   assert.deepEqual(await response.json(), { results: [{ id: "ok" }] });
+  await module.exports.default({
+    method: "GET",
+    node: { req: { headers: {} } },
+    path: "/api/stadtlandzahl/api/areas/051660016016/?format=json",
+  });
+  assert.equal(requests.at(-1)?.url, "https://upstream.example.org/api/areas/051660016000/?format=json");
   for (const [path, key] of [
     ["overview", "municipality-overview"],
     ["overview/regions/", "municipality-overview-regions"],
@@ -331,6 +348,24 @@ test("StadtLandZahl proxy forwards Node request bytes while replacing credential
       path: `/api/stadtlandzahl/api/manifests/collections-index${query}`,
       node: { req: { headers: {} } },
     });
+  // The dashboard relies on browser HTTP caching and conditional upstream reads.
+  cacheControl = "no-store";
+  assert.equal((await get("?private")).headers.get("cache-control"), "no-store");
+  await get("?private");
+  assert.equal(new Headers(requests.at(-1)?.init.headers).has("if-none-match"), false);
+  cacheControl = "public, max-age=60";
+  const manifest = await get("?public");
+  assert.equal(manifest.headers.get("etag"), '"fixture"');
+  assert.equal(manifest.headers.get("cache-control"), cacheControl);
+  primaryStatus = 304;
+  assert.deepEqual(await (await get("?public")).json(), { collections: [] });
+  assert.equal(new Headers(requests.at(-1)?.init.headers).get("if-none-match"), '"fixture"');
+  primaryStatus = 404;
+  assert.equal((await get("?public")).status, 404);
+  primaryStatus = 200;
+  await get("?public");
+  assert.equal(new Headers(requests.at(-1)?.init.headers).has("if-none-match"), false);
+  cacheControl = "";
   alternate = true;
   primaryStatus = 503;
   const beforeFailover = requests.length;
@@ -422,4 +457,140 @@ test("StadtLandZahl proxy forwards Node request bytes while replacing credential
   assert.equal(moved.body, null);
   fixture = Response.json({ ok: true }, { headers: { "x-internal": privateValue, "x-request-id": privateValue } });
   assert.ok(!JSON.stringify([...(await get()).headers]).includes(privateValue));
+
+  alternate = true;
+  const before = requests.length;
+  const previousWarnings = warnings.mock.callCount();
+  const interrupted = await module.exports.default({
+    method: "GET",
+    path: "/api/stadtlandzahl/api/collections/slow/",
+    node: { req: { headers: {} }, res: downstream },
+  });
+  assert.equal(interrupted.status, 499);
+  assert.equal(requests.length, before + 1);
+  assert.equal(requests.at(-1)?.init.signal?.aborted, true);
+  assert.equal(warnings.mock.callCount(), previousWarnings);
+  assert.equal(downstream.listenerCount("close"), 0);
+  fixture = Response.json({ ok: true });
+  const completed = await module.exports.default({
+    method: "GET",
+    path: "/api/stadtlandzahl/api/collections/normal/",
+    node: { req: { headers: {} }, res: downstream },
+  });
+  assert.equal(completed.status, 200);
+  assert.equal(downstream.listenerCount("close"), 0);
+});
+
+test("server tile reuse coalesces cold requests, isolates variants and bypasses conditional and ranged reads", async () => {
+  const url = new URL("https://upstream.example/api/collections/wind-turbines/overview/tiles/6/33/21.pbf?snapshot=1");
+  assert.ok(mapTileCache.isMapTile(url.pathname));
+  assert.ok(mapTileCache.isMapTile("/api/collections/cycleway-infrastructure/maps/1234/tiles/10/22/23.pbf"));
+  assert.equal(mapTileCache.isMapTile("/api/collections/solar/items/"), false);
+  let calls = 0;
+  const transport: typeof fetch = async (_url, init) => {
+    assert.equal(new Headers(init?.headers).has("cookie"), false);
+    return new Response(String(++calls), {
+      headers: {
+        "content-type": "application/vnd.mapbox-vector-tile",
+        "cache-control": "public,max-age=3600",
+        vary: "Accept,Cookie,origin",
+      },
+    });
+  };
+  const read = async (headers: Record<string, string> = {}, target = url) =>
+    (await mapTileCache.fetchMapTile(target, { headers }, transport)).text();
+  assert.deepEqual(await Promise.all([read(), read(), read({ cookie: "session=other" })]), ["1", "1", "1"]);
+  assert.equal(await read(), "1");
+  assert.equal(await read({ authorization: "Bearer other" }), "2");
+  assert.equal(await read({ accept: "text/plain" }), "3");
+  assert.equal(await read({}, new URL("?snapshot=2", url)), "4");
+  assert.equal(await read({ range: "bytes=0-5" }), "5");
+  assert.equal(await read({ "if-none-match": '"x"' }), "6");
+  assert.equal(await read(), "1");
+});
+
+test("a shared tile waiter can time out before the owner finishes without starting another fetch", async () => {
+  const url = new URL("https://tiles.example.org/shared-deadline");
+  let finish!: (response: Response) => void;
+  const pending = new Promise<Response>((resolve) => {
+    finish = resolve;
+  });
+  let calls = 0;
+  const read = (signal?: AbortSignal) =>
+    mapTileCache.fetchMapTile(url, signal ? { signal } : {}, async () => {
+      calls++;
+      return pending;
+    });
+  const owner = read();
+  const controller = new AbortController();
+  const waiter = read(controller.signal);
+  const other = read();
+  const timeout = new DOMException("Deadline expired", "TimeoutError");
+  controller.abort(timeout);
+  try {
+    await assert.rejects(waiter, (reason: unknown) => reason === timeout);
+  } finally {
+    finish(
+      new Response("map", {
+        headers: {
+          "content-type": "application/x-protobuf",
+          "cache-control": "public, max-age=60",
+        },
+      }),
+    );
+  }
+  assert.equal(await (await owner).text(), "map");
+  assert.equal(await (await other).text(), "map");
+  await assert.rejects(read(AbortSignal.abort()), { name: "AbortError" });
+  assert.equal(calls, 1);
+});
+
+test("zero lifetime tiles require validation and are never served stale on upstream errors", async () => {
+  const url = new URL("https://tiles.example.org/validate");
+  let calls = 0;
+  const transport: typeof fetch = async (_url, init) => {
+    ++calls;
+    const tag = new Headers(init?.headers).get("if-none-match");
+    if (calls === 1) {
+      assert.equal(tag, null);
+      return new Response("bytes", {
+        headers: {
+          "content-type": "application/x-protobuf",
+          "cache-control": "public, no-cache, max-age=0, must-revalidate",
+          etag: 'W/"tile"',
+        },
+      });
+    }
+    assert.equal(tag, 'W/"tile"');
+    return new Response(null, { status: calls === 2 ? 304 : 503 });
+  };
+  const read = () => mapTileCache.fetchMapTile(url, {}, transport);
+  assert.equal(await (await read()).text(), "bytes");
+  assert.equal(await (await read()).text(), "bytes");
+  assert.equal((await read()).status, 503);
+  assert.equal(calls, 3);
+});
+
+test("tile responses with unsupported sharing or invalid representations never enter the cache", async () => {
+  const cases: Record<string, string>[] = [
+    { "cache-control": "public, no-store" },
+    { "cache-control": "private,max-age=3600" },
+    { "set-cookie": "fixture=1" },
+    { "content-type": "text/html" },
+    { "content-range": "bytes 1-3/7" },
+    { vary: "*" },
+    { "content-length": "3000000" },
+    { age: "100" },
+  ];
+  for (const [index, extra] of cases.entries()) {
+    const url = new URL("https://tiles.example.org/dark/" + index);
+    let count = 0;
+    const transport: typeof fetch = async () =>
+      new Response(String(++count), {
+        headers: { "content-type": "image/png", "cache-control": "public, max-age=60", ...extra },
+      });
+    const read = async () => (await mapTileCache.fetchMapTile(url, {}, transport)).text();
+    assert.equal(await read(), "1");
+    assert.equal(await read(), "2");
+  }
 });

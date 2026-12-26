@@ -1,0 +1,3 @@
+language: de-DE
+key: data.missing.unavailable
+value: "Für :area liegen zu dieser Kennzahl keine Daten vor."

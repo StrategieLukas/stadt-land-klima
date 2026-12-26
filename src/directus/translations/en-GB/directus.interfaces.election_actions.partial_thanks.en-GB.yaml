@@ -1,0 +1,3 @@
+language: en-GB
+key: directus.interfaces.election_actions.partial_thanks
+value: Only respondents with a confirmed invitation to their current email address are eligible.

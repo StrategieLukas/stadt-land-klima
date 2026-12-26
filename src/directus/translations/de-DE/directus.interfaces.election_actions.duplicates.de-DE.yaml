@@ -1,0 +1,3 @@
+language: de-DE
+key: directus.interfaces.election_actions.duplicates
+value: Versand gestoppt. Bitte korrigiere die mehrfach verwendeten E-Mail-Adressen und lass den Wahlcheck erneut freigeben. Es wurden keine E-Mails versendet.

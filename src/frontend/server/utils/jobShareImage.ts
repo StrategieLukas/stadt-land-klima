@@ -1,57 +1,11 @@
-import { Resvg, renderAsync, type ResvgRenderOptions } from "@resvg/resvg-js";
+import { wrapShareText as wrapJobShareText, xml, textMeasure, type ShareTextBox } from "./shareText";
+import { renderAsync, type ResvgRenderOptions } from "@resvg/resvg-js";
 import { JOB_SHARE_FORMATS, type JobShareContent, type JobShareFormat } from "../../shared/jobSharing";
 
-export const JOB_IMAGE_REVISION = "1";
+export { wrapJobShareText };
+export const JOB_IMAGE_REVISION = "2";
 const ink = "#16352d";
 const muted = "#456157";
-const xml = (value: string) =>
-  value.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" })[c] ?? c);
-const graphemes = (value: string) =>
-  Array.from(new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(value), (part) => part.segment);
-
-export type ShareTextBox = { text: string; x: number; y: number; width: number; height: number };
-
-/** Wrap using the actual bundled font; no browser canvas or system fonts. */
-export function wrapJobShareText(
-  text: string,
-  width: number,
-  maxLines: number,
-  measure: (text: string) => number,
-): string[] {
-  const lines: string[] = [];
-  let line = "";
-  const words = text.trim().split(/\s+/).filter(Boolean);
-  for (const word of words) {
-    const candidate = line ? `${line} ${word}` : word;
-    if (measure(candidate) <= width) {
-      line = candidate;
-      continue;
-    }
-    if (line) {
-      lines.push(line);
-      line = "";
-    }
-    if (measure(word) <= width) {
-      line = word;
-      continue;
-    }
-    for (const character of graphemes(word)) {
-      if (line && measure(line + character) > width) {
-        lines.push(line);
-        line = "";
-      }
-      line += character;
-    }
-  }
-  if (line) lines.push(line);
-  if (lines.length <= maxLines) return lines;
-  const result = lines.slice(0, maxLines);
-  let last = graphemes(result[maxLines - 1] ?? "");
-  while (last.length && measure(last.join("") + "…") > width) last = last.slice(0, -1);
-  result[maxLines - 1] = last.join("").trimEnd() + "…";
-  return result;
-}
-
 /** All assets are supplied as trusted/static or validated raster data URIs. */
 export function jobShareSvg(
   content: JobShareContent,
@@ -68,19 +22,7 @@ export function jobShareSvg(
   const font: ResvgRenderOptions = {
     font: { loadSystemFonts: false, fontFiles: [fontFile], defaultFontFamily: "Roboto Condensed" },
   };
-  const measured = new Map<string, number>();
-  function measure(value: string, size: number) {
-    const key = `${size}:${value}`;
-    const cached = measured.get(key);
-    if (cached !== undefined) return cached;
-    const bbox = new Resvg(
-      `<svg xmlns="http://www.w3.org/2000/svg" width="2400" height="300"><text x="2" y="${size + 2}" font-family="Roboto Condensed" font-size="${size}">${xml(value)}</text></svg>`,
-      font,
-    ).innerBBox();
-    const sizeValue = bbox ? bbox.width + Math.max(0, bbox.x - 2) + 4 : 0;
-    measured.set(key, sizeValue);
-    return sizeValue;
-  }
+  const measure = textMeasure(font);
   const nodes: string[] = [];
   const boxes: ShareTextBox[] = [];
   function text(value: string, tx: number, y: number, maxWidth: number, size: number, maxLines = 1, color = ink) {
@@ -99,9 +41,9 @@ export function jobShareSvg(
 
   const accent = content.family === "earlyCareer" ? "#f39200" : "#AFCA0B";
   nodes.push(`<rect x="${x}" y="${top}" width="${w}" height="8" fill="${accent}"/>`);
-  const logoWidth = landscape ? 156 : 204;
+  const logoWidth = landscape ? 184 : 204;
   nodes.push(
-    `<image x="${width - config.right - logoWidth}" y="${top + 22}" width="${logoWidth}" height="${landscape ? 55 : 72}" href="data:image/svg+xml;base64,${Buffer.from(brandSvg).toString("base64")}"/>`,
+    `<image x="${width - config.right - logoWidth}" y="${top + 22}" width="${logoWidth}" height="${landscape ? 65 : 72}" href="data:image/svg+xml;base64,${Buffer.from(brandSvg).toString("base64")}"/>`,
   );
   text(content.type, x, top + 26, w - logoWidth - 28, landscape ? 27 : 32, 2);
   let y = top + (landscape ? 87 : 118);
@@ -174,7 +116,7 @@ export function jobShareSvg(
   // Check content blocks against the anchored footer as well as the outer safe area.
   if (y > footerTop - 12) throw new Error("Job image content overlaps its footer");
   return {
-    svg: `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><rect width="${width}" height="${height}" fill="#f8faee"/><g font-family="Roboto Condensed">${nodes.join("")}</g></svg>`,
+    svg: `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><rect width="${width}" height="${height}" fill="${landscape ? "#ffffff" : "#f8faee"}"/><g font-family="Roboto Condensed">${nodes.join("")}</g></svg>`,
     boxes,
     font,
   };

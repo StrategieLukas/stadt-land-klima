@@ -9,33 +9,13 @@ import {
   updatePolicy,
 } from "@directus/sdk";
 import find from "lodash/find.js";
-import path from "path";
 import clearDirectusCache from "../shared/clearDirectusCache.ts";
 import createDirectusClient from "../shared/createDirectusClient.ts";
 import type { CliClient, NamedRecord, Permission, Policy, TaskOptions } from "../shared/models.ts";
-import { errorMessages, PolicySchema, requiredId } from "../shared/models.ts";
+import { errorMessages, PolicySchema, relationId, requiredId } from "../shared/models.ts";
 import readYamlFiles from "../shared/readYamlFiles.ts";
 import resolvePolicyByName from "../shared/resolvePolicyByName.ts";
-
-function assertUniquePolicyNames(policies: NamedRecord[]) {
-  const policiesByName = new Map<string, string[]>();
-
-  for (const policy of policies) {
-    if (!policy.name) continue;
-
-    const existing = policiesByName.get(policy.name) || [];
-    existing.push(policy.id);
-    policiesByName.set(policy.name, existing);
-  }
-
-  const duplicates = Array.from(policiesByName.entries()).filter(([, ids]) => ids.length > 1);
-
-  if (duplicates.length > 0) {
-    const details = duplicates.map(([name, ids]) => `"${name}" (${ids.join(", ")})`).join("; ");
-
-    throw new Error(`Duplicate Directus policy names found. Policy names must be unique for import: ${details}`);
-  }
-}
+import { assertUniqueNames, readAccess } from "../shared/roleAccess.ts";
 
 function getPermissionPayload(permission: Permission, policyId: string) {
   const { id, policy, role, ...payload } = permission;
@@ -105,7 +85,7 @@ async function createPermissionsForPolicy(
     await clearDirectusCache({ verbose: options.verbose });
 
     const refreshedPolicies = await client.request(readPolicies({ limit: -1 }));
-    assertUniquePolicyNames(refreshedPolicies);
+    assertUniqueNames("policy", refreshedPolicies);
     resolvedPolicy = await resolvePolicyByName(client, policyName, refreshedPolicies, options);
 
     if (!resolvedPolicy) {
@@ -129,6 +109,12 @@ async function createPermissionsForPolicy(
   }
 }
 
+export function readPolicyDefinitions(src: string) {
+  const policies = readYamlFiles(src, PolicySchema);
+  assertUniqueNames("policy", policies);
+  return policies;
+}
+
 /**
  * Import policies and permissions for Directus v11+
  *
@@ -145,16 +131,25 @@ async function createPermissionsForPolicy(
  * - app_access: Optional boolean
  * - permissions: Array of permission objects
  */
-async function importPolicies(src: string, options: TaskOptions = {}) {
+async function importPolicies(src: string, options: TaskOptions = {}, policies = readPolicyDefinitions(src)) {
   const client = createDirectusClient();
 
   try {
     // Get existing policies and permissions
     const existingPolicies = await client.request(readPolicies({ limit: -1 }));
-    assertUniquePolicyNames(existingPolicies);
+    assertUniqueNames("policy", existingPolicies);
 
-    // Read policy YAML files
-    const policies = readYamlFiles(path.join(src), PolicySchema);
+    // Deleting an untracked policy can also delete a user's personal grant.
+    // Check before replacing permissions and again just before orphan cleanup.
+    async function checkUnassigned(ids: Set<string>) {
+      if (ids.size && (await readAccess("users")).some((link) => ids.has(requiredId(relationId(link.policy))))) {
+        throw new Error("A policy missing from YAML is assigned directly to a user. Review it before removal.");
+      }
+    }
+    const retired = new Set(
+      existingPolicies.filter((p) => !p.admin_access && !policies.some(({ name }) => name === p.name)).map((p) => p.id),
+    );
+    if (options.remove) await checkUnassigned(retired);
 
     const policiesToCreate: Policy[] = [];
     const policiesToUpdate: Policy[] = [];
@@ -221,7 +216,7 @@ async function importPolicies(src: string, options: TaskOptions = {}) {
     // --- Refresh policies list to get all IDs ---
     await clearDirectusCache({ verbose: options.verbose });
     const updatedPolicies = await client.request(readPolicies({ limit: -1 }));
-    assertUniquePolicyNames(updatedPolicies);
+    assertUniqueNames("policy", updatedPolicies);
     const existingPermissions = await client.request(readPermissions({ limit: -1 }));
 
     // --- Replace permissions for each managed policy ---
@@ -246,21 +241,23 @@ async function importPolicies(src: string, options: TaskOptions = {}) {
 
       const policiesToDelete = allPolicies.filter((existingPolicy) => {
         // Don't delete admin policies
-        if (existingPolicy.admin_access === true) return false;
-        // Don't delete policies that are referenced by roles
+        if (existingPolicy.admin_access || !retired.has(existingPolicy.id)) return false;
         return !find(policies, ["name", existingPolicy.name]);
       });
+
+      const retiringIds = new Set(policiesToDelete.map((policy) => policy.id));
+      await checkUnassigned(retiringIds);
 
       const permissionsToDelete = allPermissions.filter((existingPermission) => {
         if (!existingPermission.id || !existingPermission.policy) return false;
 
         // Check if this permission belongs to a policy that still exists
         const policyStillExists = find(updatedPolicies, ["id", existingPermission.policy]);
-        if (!policyStillExists) return true;
+        if (!policyStillExists) return false;
 
         // Check if this permission is still in the YAML
         const policy = find(policies, ["name", policyStillExists.name]);
-        if (!policy) return true;
+        if (!policy) return retiringIds.has(policyStillExists.id);
 
         const policyPermissions = policyPermissionMap.get(policy.name) || [];
         return !find(policyPermissions, {

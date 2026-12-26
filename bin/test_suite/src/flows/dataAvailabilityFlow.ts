@@ -1,3 +1,4 @@
+import { visitPage } from "../lib/browserPacing.js";
 import { newContext } from "../lib/browser.js";
 import type { Browser } from "playwright";
 import { assert, assertIncludes, assertNotIncludes } from "../lib/assert.js";
@@ -35,7 +36,7 @@ export async function runDataAvailabilityFlow(
           page.on("request", (request) => {
             if (/\/api\/(stadtlandzahl|area-by-slug)/.test(request.url())) requests.push(request.url());
           });
-          const response = await page.goto(`${config.frontendUrl}/data`);
+          const response = await visitPage(page, `${config.frontendUrl}/data`);
           assert(response?.status() === 200, "The construction notice should be a usable page");
           assertIncludes(
             await page.locator(".data-construction-notice").innerText(),
@@ -69,7 +70,7 @@ export async function runDataAvailabilityFlow(
         try {
           await context.addInitScript((value) => localStorage.setItem("slk_theme_preference", value), theme);
           const page = await context.newPage();
-          await page.goto(`${config.frontendUrl}/data`);
+          await visitPage(page, `${config.frontendUrl}/data`);
           const notice = page.locator(".data-construction-notice");
           assertIncludes(await notice.innerText(), explanation, "Custom text should retain line breaks");
           assert(
