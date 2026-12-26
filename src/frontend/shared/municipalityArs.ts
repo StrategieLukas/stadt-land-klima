@@ -43,6 +43,7 @@ export async function resolveAreaIdentity(
   ars: string,
   search: (key: string) => Promise<SlzAreaKey[]>,
   source?: SlzAreaKey,
+  fallback: (key: string) => MunicipalityIdentity = legacyIdentity,
 ): Promise<MunicipalityIdentity> {
   const single = (rows: SlzAreaKey[], key: string) => {
     const exact = rows.filter((row) => row.ars === key);
@@ -58,11 +59,11 @@ export async function resolveAreaIdentity(
       const current = await search(former);
       if (current.some((row) => row.municipality_ars !== undefined)) return unpaired;
     }
-    return legacyIdentity(ars);
+    return fallback(ars);
   }
   const row = single(rows, ars);
-  if (!row) return rows.every((item) => item.municipality_ars === undefined) ? legacyIdentity(ars) : unpaired;
-  if (row.municipality_ars === undefined) return legacyIdentity(ars);
+  if (!row) return rows.every((item) => item.municipality_ars === undefined) ? fallback(ars) : unpaired;
+  if (row.municipality_ars === undefined) return fallback(ars);
   const municipality = row.municipality_ars;
   if (!municipality || municipality === row.ars || municipality === ars) return { area: row.ars, municipality };
   // A different area may actually own the suggested key. Ask SLZ which stored row wins.
