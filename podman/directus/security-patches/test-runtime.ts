@@ -1026,6 +1026,19 @@ await check("the replacement tar extracts a gzipped extension archive using the 
   }
 });
 
+await check("archiver-utils expands extension files and respects ignored directories with glob 15", () => {
+  const files = require("/directus/node_modules/.pnpm/archiver-utils@5.0.2/node_modules/archiver-utils/file.js");
+  const cwd = mkdtempSync(join(tmpdir(), "slk-archive-files-"));
+  try {
+    mkdirSync(join(cwd, "excluded"));
+    writeFileSync(join(cwd, "package.json"), "{}");
+    writeFileSync(join(cwd, "excluded", "package.json"), "{}");
+    assert.deepEqual(files.expand({ cwd, ignore: "excluded/**" }, "**/*.json"), ["package.json"]);
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
 await check("legacy glob retains the reviewed v7 ignore implementation", () => {
   const directory = "/directus/node_modules/.pnpm/glob@7.2.3/node_modules/glob";
   const hashes = {

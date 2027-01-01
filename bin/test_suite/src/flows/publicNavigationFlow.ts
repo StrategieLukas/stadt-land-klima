@@ -90,6 +90,21 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
       isCurrentFrontend: false,
       isCurrentBackend: false,
     });
+    const unscored = await create("measure_catalog", {
+      name: `${slug}-unscored`,
+      hidden: false,
+      isCurrentFrontend: false,
+      isCurrentBackend: false,
+    });
+    const unscoredTitle = `No social score ${config.runId}`;
+    await create("measures", {
+      slug: `${slug}-unscored`,
+      name: unscoredTitle,
+      measure_id: "EN-UNSCORED",
+      sector: "energy",
+      status: "published",
+      catalog_version: unscored.id,
+    });
     const measure = await create("measures", {
       slug,
       name: firstTitle,
@@ -941,6 +956,9 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
           "Wer organisiert",
           "Premature credit gets a hint",
         );
+        await practice.getByRole("button", { name: "Noch einmal üben" }).click();
+        assert(!(await answer("own", true).isChecked()), "Replay is available after a hint");
+        assert(await check.isDisabled(), "Replay requires a fresh answer");
         await answer("own", false).check();
         await answer("promote", false).check();
         await answer("link", true).check();
@@ -1160,6 +1178,41 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
         }
       },
     );
+
+    await runner.step("Public UI: switching to an unscored catalogue clears the social filter and sort", async () => {
+      const page = await context.newPage();
+      try {
+        await page.setViewportSize({ width: 375, height: 812 });
+        await visitPage(page, `${config.frontendUrl}/measures?v=${slug}-second`, { waitUntil: "domcontentloaded" });
+        await waitForHydration(page);
+        const toggle = page.locator('button[aria-controls="catalogue-filters"]');
+        await toggle.press("Enter");
+        assert((await toggle.getAttribute("aria-expanded")) === "true", "The mobile controls open from the keyboard");
+        const controls = page.locator("#catalogue-filters");
+        assert(
+          await controls.evaluate((panel) => panel.scrollWidth <= panel.clientWidth),
+          "Long catalogue and sector names wrap inside the mobile filter panel",
+        );
+        const filter = page.getByRole("button", { name: "Hohe soziale Wirkung", exact: true });
+        const sort = page.getByRole("button", { name: "↑ Soziale Wirkung", exact: true });
+        await filter.click();
+        await sort.click();
+        assert((await filter.getAttribute("aria-pressed")) === "true", "The social filter is active");
+        assert((await sort.getAttribute("aria-pressed")) === "true", "The social sort is active");
+        await page.getByText(`Second version ${config.runId}`, { exact: true }).first().waitFor();
+        await page.locator(`a[href="/measures?v=${slug}-unscored"]`).first().click();
+        await page.getByText(unscoredTitle, { exact: true }).first().waitFor();
+        assert((await filter.count()) === 0 && (await sort.count()) === 0, "Unscored catalogues hide both controls");
+        await page.locator("button.slk-filter-pill--active").filter({ hasText: "Nach ID" }).waitFor();
+        await page.locator(`a[href="/measures?v=${slug}"]`).first().click();
+        await page.getByText(firstTitle, { exact: true }).first().waitFor();
+        await page.getByText(secondTitle, { exact: true }).first().waitFor();
+        assert((await filter.getAttribute("aria-pressed")) === "false", "Zero is a score and the filter stays cleared");
+        assert((await sort.getAttribute("aria-pressed")) === "false", "The previous social sort stays cleared");
+      } finally {
+        await page.close();
+      }
+    });
 
     await runner.step("Public UI: PDF opens the full selected catalogue from a filtered view", async () => {
       const page = await context.newPage();

@@ -202,7 +202,7 @@ export const dependencyReplacements = [
     name: "js-yaml",
     original: "4.1.1",
     replacement: "slk-js-yaml-4",
-    version: "4.3.2",
+    version: "4.3.3",
   },
   {
     name: "liquidjs",
@@ -308,7 +308,7 @@ export const dependencyReplacements = [
     name: "tar",
     original: "7.5.13",
     replacement: "tar",
-    version: "8.1.2",
+    version: "8.2.4",
   },
   {
     name: "tedious",
@@ -338,13 +338,13 @@ export const dependencyReplacements = [
     name: "ws",
     original: "8.18.3",
     replacement: "slk-ws-8",
-    version: "8.23.1",
+    version: "8.23.4",
   },
   {
     name: "ws",
     original: "7.5.10",
     replacement: "slk-ws-7",
-    version: "7.5.14",
+    version: "7.5.16",
   },
   {
     name: "yaml",
@@ -395,10 +395,10 @@ export const dependencyReplacements = [
     version: "11.1.1",
   },
   { name: "fast-xml-parser", original: "5.7.2", replacement: "slk-fast-xml-parser-5", version: "5.12.1" },
-  { name: "minimatch", original: "10.2.5", replacement: "minimatch", version: "11.0.10" },
-  { name: "minimatch", original: "9.0.9", replacement: "minimatch", version: "11.0.10" },
+  { name: "minimatch", original: "10.2.5", replacement: "minimatch", version: "11.0.33" },
+  { name: "minimatch", original: "9.0.9", replacement: "minimatch", version: "11.0.33" },
   { name: "domutils", original: "3.2.2", replacement: "domutils", version: "4.1.2" },
   { name: "css-select", original: "5.2.2", replacement: "css-select", version: "7.0.0" },
   { name: "css-what", original: "6.2.2", replacement: "css-what", version: "8.1.0" },
-  { name: "glob", original: "10.5.0", replacement: "slk-glob-14", version: "14.0.6" },
+  { name: "glob", original: "10.5.0", replacement: "slk-glob-15", version: "15.0.21" },
 ] as const;

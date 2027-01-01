@@ -1,14 +1,10 @@
 #import "utils.typ" as util
 
 #let star_generator(num_of_stars) = {
-  if(num_of_stars != none){
-    let num = int(num_of_stars)
-    align(bottom,
-    for (i) in range(0, num) {
-      text([*★*], size: 1.3em)
-    }
-    )
-  }
+  if num_of_stars == none { return [–] }
+  let num = int(num_of_stars)
+  if num == 0 { return [0] }
+  text(size: 1.15em, "★" * num)
 }
 
 #let table_pin(rating) = table.cell(
@@ -57,15 +53,15 @@
   rating_table_data = rating_table_data.flatten().sorted(key: it => (it.sortable_rating, lower(it.measure.measure_id)))
 
   table(
-    columns: (0.5cm, 1.4cm, 100%-7.6cm, 1.9cm, 1.9cm, 1.9cm),
+    columns: (0.5cm, 1.4cm, 1fr, 1.8cm, 2.4cm, 2cm, 1.8cm),
     stroke: white + 1.4pt,
     inset: (x: 2pt, y: 1.6pt),
     align: horizon,
     table.header(
       table.cell(colspan: 3, inset: (y: 4pt), legend),
-      ..("impact", "politics", "invest").map(icon =>
+      ..("impact", "team", "politics", "invest").map(icon =>
         align(center + horizon, image("../slk_resources/icon_" + icon + ".svg", height: 23pt))),
-      [], [ID], [Maßnahme], [Impact], [Kontroverse], [Kosten],
+      [], [ID], [Maßnahme], [Klima], [Soziale Wirkung], [Kontroverse], [Kosten],
     ),
 
     ..for (rating, measure, applicable) in rating_table_data{
@@ -77,6 +73,7 @@
             measure.measure_id,
             measure.name,
             star_generator(measure.impact),
+            star_generator(measure.at("social_impact", default: none)),
             star_generator(measure.feasibility_political),
             star_generator(measure.feasibility_economical)
           ).map(cell => table.cell(fill: table_row_color)[

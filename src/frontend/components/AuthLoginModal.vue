@@ -179,6 +179,18 @@ const isFormValid = computed(() => {
   return email.value.length > 0 && password.value.length > 0 && (!requiresOtp.value || /^\d{6}$/.test(otp.value));
 });
 
+// Challenges and server notices belong to the attempted account.
+watch(email, (address) => {
+  errorMessage.value = "";
+  requiresAgreements.value = false;
+  requiresOtp.value = false;
+  otp.value = "";
+  if (!address) {
+    password.value = "";
+    showPassword.value = false;
+  }
+});
+
 watch(
   () => props.isOpen,
   (newValue) => {
@@ -230,7 +242,7 @@ async function handleSubmit() {
       otpInput.value?.focus();
       return;
     }
-    errorMessage.value = (err instanceof Error ? err.message : "") || $t("auth.login_failed");
+    errorMessage.value = $t("auth.login_failed");
   }
 }
 

@@ -20,6 +20,15 @@
       <p v-if="election" class="mt-4 text-sm text-mid-gray">
         <strong>{{ $t("elections.election") }}:</strong> {{ election.descriptor }}
       </p>
+      <p role="status" class="mt-4 text-sm font-medium text-(--slk-text-muted)">
+        {{
+          $t("elections.wahlcheck.summary.answer_count", {
+            ":answered": answeredCount,
+            ":total": questions.length,
+            ":weighted": doubleWeightedCount,
+          })
+        }}
+      </p>
     </div>
 
     <!-- Answers Summary - Clickable List View for Double Weighting -->
@@ -127,18 +136,7 @@
     </div>
 
     <!-- Navigation Buttons (Requirement 1) -->
-    <div
-      class="mt-8 flex flex-col gap-4 border-t border-solid-gray-10 pt-6 sm:flex-row sm:items-center sm:justify-between"
-    >
-      <div class="text-center text-xs text-mid-gray sm:text-left sm:text-sm">
-        {{
-          $t("elections.wahlcheck.summary.answer_count", {
-            ":answered": answeredCount,
-            ":total": questions.length,
-            ":weighted": doubleWeightedCount,
-          })
-        }}
-      </div>
+    <div class="mt-8 flex justify-end border-t border-solid-gray-10 pt-6">
       <div class="flex w-full items-center justify-between gap-3 sm:w-auto sm:justify-end">
         <CanonicalButton
           data-testid="wahlcheck-summary-prev"

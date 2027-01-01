@@ -2,6 +2,8 @@
 
 #let decimal(n) = str(calc.round(n, digits: 1)).replace(".", ",")
 
+#let indicator(value) = if value == none { "–" } else { str(value) }
+
 #let sector-page(name, sector, ratings) = {
   if ratings.len() == 0 { return }
   pagebreak()
@@ -39,10 +41,13 @@
     parbreak()
     [Über die verlinkten Maßnahmen gelangst du zu den Begründungen und Quellen.]
   }
+  parbreak()
+  text(size: 9pt, [Die Werte von 0 bis 5 beschreiben die Maßnahme. Ein Strich steht für eine fehlende Angabe.
+    Die Bewertung rechts zeigt, wie weit die Kommune die Maßnahme umgesetzt hat.])
   v(6pt)
   table(
     columns: (auto, 1fr, 24pt, 118pt),
-    align: horizon, inset: (x: 6pt, y: 6pt),
+    align: horizon, inset: (x: 6pt, y: 4pt),
     stroke: (x: none, top: none, bottom: 1.2pt + white),
     table.header(
       [*ID*], [*Maßnahme*], table.cell(colspan: 2)[*Bewertung*],
@@ -53,7 +58,15 @@
       let tint = colors.select_color_from_range(rating, factor: 100).lighten(81%)
       (
         row.measure.measure_id,
-        if url != none { link(url, underline(offset: 2pt, stroke: 0.4pt, row.measure.name)) } else { row.measure.name },
+        block(breakable: false, {
+          let measure = row.measure
+          if url != none { link(url, underline(offset: 2pt, stroke: 0.4pt, measure.name)) } else { measure.name }
+          linebreak()
+          text(size: 9pt, [
+            Klima #indicator(measure.impact) · Soziale Wirkung #indicator(measure.at("social_impact", default: none))
+            · Kontroverse #indicator(measure.feasibility_political) · Kosten #indicator(measure.feasibility_economical)
+          ])
+        }),
         image(colors.select_pin_from_range(rating), height: 14pt),
         if row.applicable and rating == none { "noch nicht bewertet" } else { colors.select_label_from_range(rating) },
       ).map(cell => table.cell(fill: tint, cell))

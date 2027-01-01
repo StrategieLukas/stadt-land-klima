@@ -1,3 +1,4 @@
+import { navigationDefaults } from "./navigationDefaults";
 import type { DynamicTranslator } from "./i18n";
 interface NavigationItem {
   label?: string | null | undefined;
@@ -8,7 +9,7 @@ interface NavigationItem {
   title?: string | null | undefined;
   description?: string | null | undefined;
 }
-export default function translatedNavigationLabel(
+export function translatedNavigationLabel(
   item: NavigationItem | null | undefined,
   translate: DynamicTranslator,
   field: "label" | "name" | "title" | "description" = "label",
@@ -17,12 +18,11 @@ export default function translatedNavigationLabel(
   const slug = item?.page_slug ?? item?.slug;
   const normalized = slug?.replace(/^\/+|\/+$/g, "").replace(/\//g, ".") ?? "";
   const suffix = field === "label" || field === "name" ? "" : `.${field}`;
-  const fallbackKey = field !== "description";
   const candidates = [
-    item?.translation_key,
-    normalized ? `navigation.${normalized}${suffix}` : null,
-    fallbackKey && fallback === "Karte" ? "navigation.map" : null,
-    fallbackKey && fallback === "Archiv" ? "navigation.archive" : null,
+    field !== "description" ? item?.translation_key : null,
+    navigationDefaults.get(fallback),
+    // map/archive also have historical slug keys. Only use those for their exact defaults.
+    normalized && normalized !== "map" && normalized !== "archive" ? `navigation.${normalized}${suffix}` : null,
   ];
   for (const key of candidates) {
     if (!key) continue;
@@ -31,3 +31,5 @@ export default function translatedNavigationLabel(
   }
   return fallback;
 }
+
+export default translatedNavigationLabel;

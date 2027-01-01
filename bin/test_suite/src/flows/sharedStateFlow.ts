@@ -1,3 +1,4 @@
+import { solveNativeAltcha } from "../lib/captcha.js";
 import { reloadPage, visitPage } from "../lib/browserPacing.js";
 import { deepEqual } from "node:assert/strict";
 import type { Browser } from "playwright";
@@ -116,6 +117,49 @@ export async function runSharedStateFlow(runner: TestRunner, frontendUrl: string
       );
     },
   );
+  await runner.step("Footer: clearing the address removes login and newsletter errors", async () => {
+    const context = await newContext(browser);
+    try {
+      const page = await context.newPage();
+      await page.route("**/api/editor/session/login", (route) =>
+        route.fulfill({ status: 401, json: { message: "Invalid user credentials" } }),
+      );
+      await page.route("**/api/math-challenge?purpose=newsletter", (route) =>
+        route.fulfill({ json: { num1: 12, num2: 3, token: "fixture" } }),
+      );
+      let submissions = 0;
+      await page.route("**/api/newsletter-subscribe", (route) => {
+        submissions++;
+        return route.abort();
+      });
+      await visitPage(page, frontendUrl + "/tools", { waitUntil: "domcontentloaded" });
+      await waitForHydration(page);
+      const form = page.locator("footer:visible").getByTestId("newsletter-form");
+      const address = form.locator('input[type="email"]');
+      await address.fill("test@example.invalid");
+      const answer = form.locator('input[inputmode="numeric"]');
+      await answer.fill("1");
+      // The widget's required checkbox must pass native validation before Vue sees the wrong answer.
+      await solveNativeAltcha(page);
+      await answer.press("Enter");
+      await form.getByRole("alert").filter({ hasText: "Die Antwort auf das CAPTCHA ist leider falsch." }).waitFor();
+      await address.fill("");
+      await form.locator("p[role=alert]").waitFor({ state: "hidden" });
+      assert((await answer.inputValue()) === "" && submissions === 0, "Clearing cannot submit the newsletter");
+      await page.getByRole("button", { name: "Interner Login" }).click();
+      const email = page.locator("#login-email");
+      const password = page.locator("#login-password");
+      await email.fill("test@example.invalid");
+      await password.fill("fixture");
+      await password.press("Enter");
+      await page.getByRole("alert").filter({ hasText: "Anmeldung fehlgeschlagen." }).waitFor();
+      await email.fill("");
+      await page.getByRole("dialog").filter({ has: email }).getByRole("alert").waitFor({ state: "hidden" });
+      assert((await password.inputValue()) === "", "Clearing the login address clears its password");
+    } finally {
+      await context.close();
+    }
+  });
   await runner.step("Onboarding calendar: lazy native iframe, translated title and closing on mobile", async () => {
     const context = await newContext(browser, { viewport: { width: 390, height: 844 } });
     try {

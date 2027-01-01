@@ -67,13 +67,6 @@
           <template v-if="hint">{{ $t(hint) }}</template>
           <template v-else-if="selected">{{ $t(selected.label) }} · {{ selected.id * 25 }} %</template>
         </p>
-        <CanonicalButton
-          :label="$t('practice.check')"
-          color="dark-green"
-          icon-slug="mdi:check"
-          :disabled="result.rating === null"
-          @click="check"
-        />
       </template>
       <template v-else>
         <div class="my-4 flex items-center gap-4">
@@ -81,22 +74,32 @@
           <p>{{ $t("practice.explanation") }}</p>
         </div>
         <p class="mb-4">{{ $t("practice.transfer") }}</p>
-        <div class="flex flex-wrap gap-3">
-          <CanonicalButton
-            :label="$t('practice.join')"
-            color="dark-green"
-            href="/register_localteam"
-            icon-slug="mdi:account-group-outline"
-          />
-          <CanonicalButton
-            :label="$t('practice.repeat')"
-            color="dark"
-            variant="outline"
-            icon-slug="mdi:replay"
-            @click="reset"
-          />
-        </div>
       </template>
+      <div class="flex flex-wrap gap-3">
+        <CanonicalButton
+          v-if="!complete"
+          :label="$t('practice.check')"
+          color="dark-green"
+          icon-slug="mdi:check"
+          :disabled="result.rating === null"
+          @click="check"
+        />
+        <CanonicalButton
+          v-else
+          :label="$t('practice.join')"
+          color="dark-green"
+          href="/register_localteam"
+          icon-slug="mdi:account-group-outline"
+        />
+        <CanonicalButton
+          v-if="answers[practiceTree.start] !== undefined"
+          :label="$t('practice.repeat')"
+          color="dark"
+          variant="outline"
+          icon-slug="mdi:replay"
+          @click="reset"
+        />
+      </div>
     </div>
   </section>
 </template>

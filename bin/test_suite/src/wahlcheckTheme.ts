@@ -1,5 +1,5 @@
 /** Browser regression with checked fixtures; no CMS writes. */
-import { visitPage } from "./lib/browserPacing.js";
+import { reloadPage, visitPage } from "./lib/browserPacing.js";
 import { mkdirSync } from "node:fs";
 import type { Page } from "playwright";
 import { resolve } from "node:path";
@@ -195,6 +195,8 @@ async function assertKeyboardAndRecovery(page: Page) {
   const first = page.locator(`input[name="question-${questionId}"]`).first();
   await first.waitFor();
   assertEqual(await page.locator("[data-wahlcheck-focus]:focus").count(), 0, "Opening a ballot preserves focus");
+  const count = page.locator(".elections-flow [role=status]");
+  await count.filter({ hasText: "These 1 von 2 · Beantwortet: 0" }).waitFor();
   await first.focus();
   await page.keyboard.press("ArrowRight");
   await page.waitForTimeout(450);
@@ -207,6 +209,7 @@ async function assertKeyboardAndRecovery(page: Page) {
   await page.getByTestId("wahlcheck-questions-next").focus();
   await page.keyboard.press("Enter");
   await page.locator(".question-content:focus").filter({ hasText: "Automated transport question" }).waitFor();
+  await count.filter({ hasText: "These 2 von 2 · Beantwortet: 1" }).waitFor();
   await page.keyboard.press("Tab");
   await page.locator(`input[name="question-${secondQuestionId}"]:focus`).waitFor();
   await page.keyboard.press("Space");
@@ -222,6 +225,7 @@ async function assertKeyboardAndRecovery(page: Page) {
   );
   await page.keyboard.press("Space");
   assert(await weight.isChecked(), "Space enables double weight");
+  await count.filter({ hasText: "2 / 2 Fragen beantwortet, 1 doppelt gewichtet" }).waitFor();
   await page.keyboard.press("Enter");
   assert(!(await weight.isChecked()), "Enter reverses double weight");
   await page.getByText("Automated question", { exact: true }).click();
@@ -474,6 +478,8 @@ try {
     await page.locator(`input[name="question-${secondQuestionId}"]`).first().waitFor();
     await page.getByTestId("wahlcheck-questions-prev").click();
     await page.locator(`input[name="question-${questionId}"]`).first().waitFor();
+    await page.getByRole("checkbox", { name: /Frage überspringen/ }).check();
+    await page.locator(".elections-flow [role=status]").filter({ hasText: "These 2 von 2 · Beantwortet: 1" }).waitFor();
     await page.evaluate(() => sessionStorage.clear());
     await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
     await visitPage(page, `${origin}/elections/wahlcheck?theme=localzero`, { waitUntil: "domcontentloaded" });
@@ -668,6 +674,14 @@ try {
         await page.getByTestId("wahlcheck-results-prev").click();
         await weight.waitFor();
         assert(await weight.isChecked(), "Legacy result links leave the personal summary and weights intact");
+        if (branded) {
+          await reloadPage(page, { waitUntil: "domcontentloaded" });
+          await page
+            .locator(".elections-flow [role=status]")
+            .filter({ hasText: "2 / 2 Fragen beantwortet, 1 doppelt gewichtet" })
+            .waitFor();
+          assert(await weight.isChecked(), "Reload restores the personal weight after a shared result");
+        }
         assertEqual(
           await page.getByTestId("wahlcheck-footer").count(),
           branded ? 1 : 0,
