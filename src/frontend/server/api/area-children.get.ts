@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { AreaSchema } from "~/shared/contracts/search";
+import { SlzAreaSchema } from "~/shared/contracts/search";
 import { parseCms } from "~/server/utils/parseCms";
 import { queryText, queryLimit, queryChoice } from "~/server/utils/publicQuery";
 
@@ -21,12 +21,15 @@ export default defineEventHandler(async (event) => {
         ...(prefix ? { ars: prefix } : {}),
       },
     });
-    const parsed = parseCms(z.union([z.array(AreaSchema), z.object({ results: z.array(AreaSchema) })]), result);
+    const parsed = parseCms(z.union([z.array(SlzAreaSchema), z.object({ results: z.array(SlzAreaSchema) })]), result);
     const areas = Array.isArray(parsed) ? parsed : parsed.results;
     return areas
-      .filter((area) => !prefix || area.ars.startsWith(prefix))
-      .map((area) => ({
+      .filter(
+        (area) => !prefix || area.ars.startsWith(prefix) || (prefix.length === 12 && area.municipality_ars === prefix),
+      )
+      .map(({ municipality_ars, ...area }) => ({
         ...area,
+        municipalityArs: municipality_ars,
         geo_center: undefined,
         geo_area: undefined,
         geoCenter: area.geoCenter ?? area.geo_center,

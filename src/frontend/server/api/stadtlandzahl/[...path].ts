@@ -1,4 +1,4 @@
-import { directoryArs } from "~/shared/municipalityArs";
+import { resolveMunicipality } from "~/server/utils/municipalityDirectory";
 import { fetchMapTile, isMapTile } from "../../utils/mapTileCache";
 import type { H3Event } from "h3";
 import { readUpstreamReason, upstreamFailure } from "../../utils/upstreamFailure";
@@ -101,11 +101,11 @@ export default defineEventHandler(async (event) => {
   // event.path consistently contains the path and query string.
   const requestPath = event.path ?? "/";
   const requestUrl = new URL(requestPath, "http://stadtlandzahl-proxy.local");
-  const upstreamPath = requestUrl.pathname.startsWith(proxyPrefix)
-    ? requestUrl.pathname
-        .slice(proxyPrefix.length)
-        .replace(/^\/api\/areas\/(\d{12})(?=\/|$)/, (_, ars: string) => `/api/areas/${directoryArs(ars)}`) || "/"
+  let upstreamPath = requestUrl.pathname.startsWith(proxyPrefix)
+    ? requestUrl.pathname.slice(proxyPrefix.length) || "/"
     : "/";
+  const code = /^\/api\/areas\/(\d{12})(?=\/|$)/.exec(upstreamPath)?.[1];
+  if (code) upstreamPath = upstreamPath.replace(code, (await resolveMunicipality(code)).area);
 
   if (!isUpstreamAllowed(upstreamPath)) {
     throw createError({ statusCode: 403, statusMessage: "Upstream route not allowed" });

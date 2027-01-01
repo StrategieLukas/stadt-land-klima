@@ -51,6 +51,10 @@ function load(path: string, dependencies: Record<string, unknown>, globals: Row 
           if (id === "~/server/utils/cmsValue") return load("server/utils/cmsValue.ts", {});
           if (id === "~/shared/contracts/navigation") return frontend("./shared/contracts/navigation.ts");
           if (id === "zod") return frontend("zod");
+          if (id.endsWith("/municipalityDirectory"))
+            return load("server/utils/municipalityDirectory.ts", {
+              "./stadtlandzahl": { fetchStadtlandzahl: async () => ({ results: [] }) },
+            });
           if (id === "~/shared/municipalityArs") return frontend("./shared/municipalityArs.ts");
           if (id === "~/shared/municipalityClassification") return { municipalitySize, municipalityType };
           if (id === "~/shared/municipality-score-publishing")
@@ -883,6 +887,7 @@ test("search, list and neighbouring area reads agree on Aachen and hide locked a
     const result = await read({ query: { ars: "053340002000", search: "Aachen" } });
     const municipality = result.municipalities[0];
     assert.equal(municipality.ars, "053340002000");
+    assert.equal(municipality.municipalityArs, "053340002002");
     assert.equal(municipality.image, null);
     assert.equal(municipality.image_credits, null);
   }

@@ -1,3 +1,4 @@
+import { resolveAreaId } from "~/server/utils/municipalityDirectory";
 import { queryText, queryLimit } from "~/server/utils/publicQuery";
 import { z } from "zod";
 import { AreaSchema } from "~/shared/contracts/search";
@@ -23,7 +24,7 @@ export default defineEventHandler(async (event) => {
   try {
     return parseCms(
       z.object({ areas: z.array(AreaSchema) }),
-      await fetchStadtlandzahl(`/api/areas/${encodeURIComponent(ars)}/nearby/`, {
+      await fetchStadtlandzahl(`/api/areas/${encodeURIComponent(await resolveAreaId(ars))}/nearby/`, {
         params: {
           radius_km: radiusKm,
           levels,

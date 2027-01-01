@@ -1,4 +1,9 @@
-import { directoryArs, municipalityKeys } from "~/shared/municipalityArs";
+import {
+  resolveMunicipality,
+  municipalityArs,
+  directoryArs,
+  municipalityKeys,
+} from "~/server/utils/municipalityDirectory";
 import { cmsRows } from "~/server/utils/cmsValue";
 import { z } from "zod";
 import { PublicMunicipalitySchema } from "~/shared/contracts/search";
@@ -38,6 +43,8 @@ export default defineEventHandler(async (event) => {
   if (!ars.length && !slugs.length && !arsPrefix) return { municipalities: [] };
   const catalogs = await readPublicCatalogs(event);
   const selectedCatalog = catalogForRequest(catalogs, query.v, false);
+  // Search results already hydrate the directory. A direct numeric lookup also works on a cold server.
+  if (ars.length === 1 && ars[0]) await resolveMunicipality(ars[0]);
   const identities = [
     ...(ars.length ? [{ ars: { _in: ars.flatMap(municipalityKeys) } }] : []),
     ...(slugs.length ? [{ slug: { _in: slugs } }] : []),
@@ -110,6 +117,7 @@ export default defineEventHandler(async (event) => {
       municipalities.map((row) => ({
         ...row,
         ars: directoryArs(row.ars),
+        municipalityArs: municipalityArs(row.ars),
         ...(!scoresByMunicipality.has(row.id) ? { image: null, image_credits: null } : {}),
         scores: (scoresByMunicipality.get(row.id) ?? [])
           .sort(

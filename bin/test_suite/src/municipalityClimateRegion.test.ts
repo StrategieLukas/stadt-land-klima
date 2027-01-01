@@ -201,7 +201,9 @@ test("ambiguous/non-rateable area names, invalid geometry IDs and malformed ARS 
 test("preserves existing values, rejects mismatched/oversized climate data and never logs provider secrets", async (t) => {
   const f = fixture([city({ ars })]);
   let response: unknown = climate("Wrong region", "012345678901");
-  t.mock.method(globalThis, "fetch", async () => Response.json(response));
+  t.mock.method(globalThis, "fetch", async (input: string | URL | Request) =>
+    Response.json(String(input).includes("/search/areas/") ? { results: [] } : response),
+  );
   await resolveMunicipalityById("city", f.context);
   assert.deepEqual(f.writes, []);
   response = climate("x".repeat(256));
@@ -240,7 +242,8 @@ test("late responses cannot overwrite edits made while the request was pending",
 test("concurrent row lookups share work; batches paginate and isolate failing records", async (t) => {
   const f = fixture([city({ ars })]);
   let requests = 0;
-  t.mock.method(globalThis, "fetch", async () => {
+  t.mock.method(globalThis, "fetch", async (input: string | URL | Request) => {
+    if (String(input).includes("/search/areas/")) return Response.json({ results: [] });
     requests++;
     await Promise.resolve();
     return Response.json(climate());
@@ -431,5 +434,33 @@ test("climate products keep the SLZ key while missing municipality codes use mat
   const separate = fixture([city({ name })]);
   await resolveMunicipalityById("city", separate.context);
   assert.equal(separate.rows[0]!.ars, area);
-  assert.equal(requests.length, 5);
+  assert.equal(requests.length, 6);
+});
+
+test("SLZ supplies new pairs and can explicitly withdraw a legacy municipality alias", async (t) => {
+  const area = "051660016000";
+  let municipality: string | null = "051660016099";
+  t.mock.method(globalThis, "fetch", async (input: string | URL | Request) => {
+    const url = new URL(String(input));
+    if (url.pathname === "/api/search/areas/") {
+      return Response.json({
+        results: [
+          { ars: area, name: "Nettetal", municipality_ars: municipality, is_reasonable_for_municipal_rating: true },
+        ],
+      });
+    }
+    assert.equal(url.searchParams.get("area"), area);
+    return Response.json(climate("Test", area));
+  });
+  for (const existing of [null, municipality]) {
+    const f = fixture([city({ name: "Nettetal", ars: existing })]);
+    await resolveMunicipalityById("city", f.context);
+    assert.equal(f.rows[0]!.ars, municipality);
+    assert.equal(f.rows[0]!.climate_region_type, "Test");
+  }
+  municipality = null;
+  const f = fixture([city({ name: "Nettetal" })]);
+  await resolveMunicipalityById("city", f.context);
+  assert.equal(f.rows[0]!.ars, area);
+  assert.equal(f.rows[0]!.climate_region_type, "Test");
 });

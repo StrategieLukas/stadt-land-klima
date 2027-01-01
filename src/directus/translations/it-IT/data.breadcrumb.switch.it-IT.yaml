@@ -1,0 +1,3 @@
+language: it-IT
+key: data.breadcrumb.switch
+value: "Cambia area per :name"

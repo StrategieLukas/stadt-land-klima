@@ -43,7 +43,10 @@ export default defineEventHandler(async (event) => {
 
   let registration: z.infer<typeof RegistrationResult>;
   try {
-    const { legacyName, registrationArs, matches } = await registrationMunicipalities(body.ars, body.municipalityName);
+    const { legacyName, registrationArs, keys, matches } = await registrationMunicipalities(
+      body.ars,
+      body.municipalityName,
+    );
     if (matches.filter((row) => row.localteam_id).length > 1)
       throw createError({ statusCode: 409, data: { code: "REGISTRATION_TEAM_CHANGED" } });
     registration = RegistrationResult.parse(
@@ -52,7 +55,7 @@ export default defineEventHandler(async (event) => {
         headers,
         redirect: "error",
         retry: 0,
-        body: { ...body, ars: registrationArs, legacyName, slug: createSlug(body.municipalityName) },
+        body: { ...body, ars: registrationArs, keys, legacyName, slug: createSlug(body.municipalityName) },
       }),
     );
   } catch (error) {

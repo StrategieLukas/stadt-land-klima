@@ -12,9 +12,11 @@ import {
   sendLocalteamInvitation,
 } from "./invitations.ts";
 
+const regionalKey = z.string().regex(/^(0[1-9]|1[0-6])\d{10}$/);
 const Registration = z.strictObject({
   mode: z.enum(["create", "join"]),
-  ars: z.string().regex(/^(0[1-9]|1[0-6])\d{10}$/),
+  ars: regionalKey,
+  keys: z.array(regionalKey).min(1).max(2).optional(),
   municipalityName: z
     .string()
     .trim()
@@ -64,7 +66,8 @@ export default {
       const actor = req.accountability;
       if (!actor?.user || !actor.admin) return res.status(403).json({ code: "FORBIDDEN" });
       const parsed = Registration.safeParse(req.body);
-      if (!parsed.success) return res.status(400).json({ code: "INVALID_REGISTRATION" });
+      if (!parsed.success || (parsed.data.keys && !parsed.data.keys.includes(parsed.data.ars)))
+        return res.status(400).json({ code: "INVALID_REGISTRATION" });
       const {
         mode,
         ars,
@@ -85,7 +88,7 @@ export default {
         const schema = await getSchema();
         const result = await database.transaction(async (knex) => {
           // Serialize both spellings even when no municipality row exists yet.
-          const keys = municipalityKeys(ars);
+          const keys = parsed.data.keys ?? municipalityKeys(ars);
           await knex.raw("SELECT pg_advisory_xact_lock(hashtext(?), hashtext(?))", ["localteam-registration", keys[0]]);
           const options = { schema, knex, accountability: actor } satisfies AbstractServiceOptions;
           // Prefer the ARS. Older municipality records can have the official name but no ARS.

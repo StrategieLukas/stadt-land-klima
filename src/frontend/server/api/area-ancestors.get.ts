@@ -1,3 +1,4 @@
+import { resolveAreaId } from "~/server/utils/municipalityDirectory";
 import { queryText } from "~/server/utils/publicQuery";
 import { z } from "zod";
 import { AreaSchema } from "~/shared/contracts/search";
@@ -19,7 +20,7 @@ export default defineEventHandler(async (event) => {
   try {
     return parseCms(
       z.object({ ancestors: z.array(AreaSchema) }),
-      await fetchStadtlandzahl(`/api/areas/${encodeURIComponent(ars)}/ancestors/`),
+      await fetchStadtlandzahl(`/api/areas/${encodeURIComponent(await resolveAreaId(ars))}/ancestors/`),
     );
   } catch {
     return { ancestors: [] };

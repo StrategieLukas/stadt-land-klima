@@ -1,0 +1,3 @@
+language: de-DE
+key: data.breadcrumb.switch
+value: "Gebiet wechseln für :name"

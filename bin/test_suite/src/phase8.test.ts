@@ -219,7 +219,8 @@ test("StadtLandZahl proxy forwards Node request bytes while replacing credential
       if (id === "../../utils/stadtlandzahlAvailability") return stadtlandzahlAvailability;
       if (id === "../../utils/mapTileCache") return mapTileCache;
       if (id === "../../utils/stadtlandzahlResponseCache") return stadtlandzahlResponseCache;
-      if (id === "~/shared/municipalityArs") return { directoryArs };
+      if (id.endsWith("/municipalityDirectory"))
+        return { resolveMunicipality: async (ars: string) => ({ area: directoryArs(ars) }) };
       assert.equal(id, "../../utils/rateLimit");
       return {
         rateLimit: async (_event: unknown, key: string) => {

@@ -22,6 +22,10 @@ export const PublicMunicipalitySchema = z.object({
   id: z.string(),
   name: z.string(),
   ars: z.string().nullish(),
+  municipalityArs: z
+    .string()
+    .regex(/^\d{12}$/)
+    .nullish(),
   slug: z.string().nullish(),
   localteam_id: z.string().nullish(),
   status: z.string().nullish(),
@@ -47,6 +51,10 @@ const AreaImageSchema = z
   .nullable()
   .optional();
 export const AreaSchema = z.object({
+  municipalityArs: z
+    .string()
+    .regex(/^\d{12}$/)
+    .nullish(),
   ars: z.string(),
   name: z.string(),
   prefix: z.string(),
@@ -98,6 +106,12 @@ export const AreaSchema = z.object({
       }),
     )
     .default([]),
+});
+export const SlzAreaSchema = AreaSchema.omit({ municipalityArs: true }).extend({
+  municipality_ars: z
+    .string()
+    .regex(/^\d{12}$/)
+    .nullish(),
 });
 export type Area = z.infer<typeof AreaSchema>;
 export type SearchMode = "normal" | "reasonable" | "all";

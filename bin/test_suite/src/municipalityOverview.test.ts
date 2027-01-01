@@ -16,6 +16,7 @@ import {
   histogramBinFromItem,
   municipalityProductRoute,
 } from "../../../src/frontend/utils/municipalityOverview.js";
+import { dataState, overviewScope, stateScope } from "../../../src/frontend/utils/dataRegions.js";
 import { navigationDestination, navigationDropdownLayout } from "../../../src/frontend/utils/navigationDropdown.js";
 import {
   histogramFixture,
@@ -184,4 +185,23 @@ test("navigation layout inference preserves explicit choices and refuses unsafe 
   for (const external_url of ["javascript:alert(1)", "https://user:password@example.test/", "data:text/html,evil"])
     assert.equal(navigationDestination({ id: 0, link_type: "external", external_url }).type, "none");
   assert.equal(navigationDestination({ id: 0, link_type: "page", page_slug: "data" }).href, "/data");
+});
+
+test("dashboard links expand only state identifiers and retain specific district scopes", () => {
+  const state = "080000000000";
+  assert.equal(stateScope("land_baden-wuerttemberg"), state);
+  assert.equal(dataState(state)?.code, "BW");
+  assert.equal(overviewScope(undefined, "08"), state);
+  assert.equal(overviewScope("DE", "08"), state);
+  assert.equal(overviewScope("08", undefined), state);
+  assert.equal(overviewScope("081110000000", "09"), "081110000000");
+  assert.equal(overviewScope(undefined, ["08", "09"]), "DE");
+  assert.equal(overviewScope(undefined, "99"), "DE");
+  assert.equal(stateScope("081110000000"), undefined);
+  assert.equal(
+    new Set(
+      Array.from({ length: 16 }, (_, index) => dataState(String(index + 1).padStart(2, "0"))?.code).filter(Boolean),
+    ).size,
+    16,
+  );
 });

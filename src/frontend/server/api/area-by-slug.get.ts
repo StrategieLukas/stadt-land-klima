@@ -1,5 +1,5 @@
-import { directoryAreaId, preciseMunicipalityArs } from "~/shared/municipalityArs";
-import { AreaSchema } from "~/shared/contracts/search";
+import { resolveAreaId, resolveMunicipality } from "~/server/utils/municipalityDirectory";
+import { SlzAreaSchema } from "~/shared/contracts/search";
 import { parseCms } from "~/server/utils/parseCms";
 import { queryText, queryChoice } from "~/server/utils/publicQuery";
 /**
@@ -12,8 +12,7 @@ import { queryText, queryChoice } from "~/server/utils/publicQuery";
  * Nearby map lookups also pass requireGeo=true so upstream and missing-geometry
  * failures are returned as errors instead of empty successful responses.
  *
- * The REST API accepts the same slugified prefix-name form directly, so a
- * single request replaces the old multi-step GraphQL search loop.
+ * Only numeric identifiers and disambiguating suffixes need key resolution.
  */
 
 export default defineEventHandler(async (event) => {
@@ -29,20 +28,25 @@ export default defineEventHandler(async (event) => {
   }
 
   try {
-    const data = parseCms(
-      AreaSchema,
-      await fetchStadtlandzahl(`/api/areas/${encodeURIComponent(directoryAreaId(slug))}/`, {
+    const id = await resolveAreaId(slug);
+    const { municipality_ars, ...data } = parseCms(
+      SlzAreaSchema,
+      await fetchStadtlandzahl(`/api/areas/${encodeURIComponent(id)}/`, {
         ...(geometryOnly ? { params: { geometry_only: "true" } } : {}),
       }),
     );
+    const code = /(?:^|--)(\d{12})$/.exec(id)?.[1];
+    if (code && code !== data.ars && code !== municipality_ars)
+      throw createError({ statusCode: 502, statusMessage: "Mismatched area identifier" });
     if (requireGeo && !data?.geo_area && !data?.geoArea) {
       throw createError({ statusCode: 502, statusMessage: `Geometry missing for area ${slug}` });
     }
+    const identity = await resolveMunicipality(data.ars, { ars: data.ars, municipality_ars });
     // The municipal key is for display. Products and geometry always use the SLZ area.
     return {
       ...data,
       ...(!includeGeo ? { geo_area: undefined, geoArea: undefined } : {}),
-      ...(municipal ? { municipalityArs: preciseMunicipalityArs(data.ars) } : {}),
+      ...(municipal ? { municipalityArs: identity.municipality } : {}),
     };
   } catch (error) {
     if (requireGeo) throw error;
