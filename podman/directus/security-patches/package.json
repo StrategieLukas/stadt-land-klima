@@ -13,11 +13,11 @@
     "css-what": "8.1.0",
     "domutils": "4.1.2",
     "liquidjs": "10.30.1",
-    "minimatch": "11.0.10",
+    "minimatch": "11.0.33",
     "proxy-addr": "2.0.8",
     "semver": "7.8.6",
     "simple-git": "4.0.2",
-    "tar": "8.1.2",
+    "tar": "8.2.4",
     "undici": "7.30.2",
     "slk-ai-sdk-provider-utils-4": "npm:@ai-sdk/provider-utils@4.0.66",
     "slk-hono-node-server-1": "npm:@hono/node-server@2.1.7",
@@ -50,7 +50,7 @@
     "slk-http-cache-semantics-4": "npm:http-cache-semantics@4.3.0",
     "slk-ip-address-10": "npm:ip-address@10.7.6",
     "slk-joi-18": "npm:joi@18.3.2",
-    "slk-js-yaml-4": "npm:js-yaml@4.3.2",
+    "slk-js-yaml-4": "npm:js-yaml@4.3.3",
     "slk-mysql2-3": "npm:mysql2@3.27.0",
     "slk-nanoid-5": "npm:nanoid@5.1.16",
     "slk-nanoid-3": "npm:nanoid@3.3.20",
@@ -71,12 +71,12 @@
     "slk-terser-5": "npm:terser@5.51.4",
     "slk-uuid-11": "npm:uuid@11.1.1",
     "slk-vite-8": "npm:vite@8.3.8",
-    "slk-ws-8": "npm:ws@8.23.1",
-    "slk-ws-7": "npm:ws@7.5.14",
+    "slk-ws-8": "npm:ws@8.23.4",
+    "slk-ws-7": "npm:ws@7.5.16",
     "slk-yaml-2": "npm:yaml@2.9.1",
     "slk-zod-4": "npm:zod@4.6.7",
     "slk-svgo-4": "npm:svgo@4.1.0",
     "slk-fast-xml-parser-5": "npm:fast-xml-parser@5.12.1",
-    "slk-glob-14": "npm:glob@14.0.6"
+    "slk-glob-15": "npm:glob@15.0.21"
   }
 }

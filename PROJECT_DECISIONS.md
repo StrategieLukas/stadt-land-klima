@@ -390,7 +390,7 @@ browser caches are outside the local stack boundary. A dry run has no side
 effects; mutating runs require existing application containers and attempt
 frontend recovery after failures. No new public administration endpoint is added.
 
-The frontend resolves Nitro's actual listener to upstream node-forge 1.4.4.
+The frontend resolves Nitro's actual listener to upstream node-forge 1.7.0.
 `scripts/check-node-forge.mts` verifies its version and RSA source hash without
 modifying installed dependencies. Signature-forgery regressions and local HTTPS
 certificate generation remain automated gates. The former 1.4.0 source backport
@@ -399,7 +399,7 @@ is retired; reassess the integrity guard when upgrading the fixed upstream relea
 `audit:directus-image` retains raw findings. The reviewed gate additionally checks
 production controls, vendor regressions and the exact package/version/advisory
 list in `bin/test_suite/src/lib/imageAdvisoryReview.ts`. **The review expires
-2026-12-28.** Unknown findings/versions and expired reviews fail. Current
+2027-01-08.** Unknown findings/versions and expired reviews fail. Current
 dispositions cover disabled Directus response caching, share-update checks,
 validated unspecified-IP fetching, bounded own-property stream-json handling,
 absent JSONC code and scoped esbuild/PM2 reachability. The image retains the source-verified deepmerge backport.
@@ -974,6 +974,34 @@ and URL handling with a slash-only base URL
 The runtime replacement uses `hono@4.13.28` for the Lambda adapter update
 ([GHSA-fchq-xxfc-3c5m](https://github.com/advisories/GHSA-fchq-xxfc-3c5m)).
 Directus stays at 11.17.4.
+
+### Dependency and image review (2027-01-01)
+
+The January audit found 34 version matches in the pinned Linux image. Updating
+the following dependencies removed 26 of them and cleared all seven project
+lockfile audits. Keep the unfiltered registry results in the check reports.
+
+- The frontend and runtime use `tar@8.2.4`, `glob@15.0.21`, `minimatch@11.0.33`,
+  `@isaacs/nonrecursive-glob-match@1.1.15` and `ws@8.23.4`. Keep `ws@7.5.16`
+  for image consumers of major 7. The image tests exercise the archive utility's
+  synchronous expansion and ignore rules, gzip extraction and the independently
+  pinned legacy glob source.
+- The extension workspace overrides the exact `js-yaml@4.3.2` dependency of
+  `@directus/utils` with 4.3.3, matching the runtime replacement.
+- The frontend pins `node-forge@1.7.0` for the Nitro listener. The verifier
+  source digest was checked against the integrity-verified registry tarball.
+  The source drift, signature verification and localhost HTTPS tests passed.
+
+Rechecked the eight remaining advisory IDs and their upstream fixes against the
+[image review table](#image-advisory-reassessment-2026-11-27). Directus fixes
+require 12.0.0 or 12.3.1, above the 11.17.4 cap. Keep the cache disabled and the
+share and address validation backports in place. Directus imports the 1.x
+`stream-json/streamers/StreamArray.js` API. Retain the tested 1.9.1 backports
+and JSONC absence check since upstream fixes require 3.5.0 or 3.6.0.
+Compose starts the Directus CLI directly. The PM2 monitoring command and the
+Windows esbuild development server are outside the Linux runtime path.
+All 24 rebuilt-image regressions and the effective configuration probe passed.
+The exact-version review expires on 8 January 2027.
 
 ### Linux-only advisory disposition
 
