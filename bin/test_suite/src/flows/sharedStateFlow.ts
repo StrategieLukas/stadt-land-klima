@@ -1,3 +1,4 @@
+import { solveNativeAltcha } from "../lib/captcha.js";
 import { reloadPage, visitPage } from "../lib/browserPacing.js";
 import { deepEqual } from "node:assert/strict";
 import type { Browser } from "playwright";
@@ -138,8 +139,10 @@ export async function runSharedStateFlow(runner: TestRunner, frontendUrl: string
       await address.fill("test@example.invalid");
       const answer = form.locator('input[inputmode="numeric"]');
       await answer.fill("1");
+      // The widget's required checkbox must pass native validation before Vue sees the wrong answer.
+      await solveNativeAltcha(page);
       await answer.press("Enter");
-      await form.locator("p[role=alert]").waitFor();
+      await form.getByRole("alert").filter({ hasText: "Die Antwort auf das CAPTCHA ist leider falsch." }).waitFor();
       await address.fill("");
       await form.locator("p[role=alert]").waitFor({ state: "hidden" });
       assert((await answer.inputValue()) === "" && submissions === 0, "Clearing cannot submit the newsletter");

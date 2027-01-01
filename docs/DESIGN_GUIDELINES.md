@@ -327,6 +327,8 @@ download with the catalogue name and XLSX. Offer the high social impact filter
 and descending sort only for catalogues with at least one social score. Never
 keep a hidden filter active. High impact includes scores 4 and 5. Low costs
 and low resistance include the two easiest grades. Sort missing values last.
+Let long version names, sector names and translated filter labels wrap within
+their pills so the whole label remains visible on narrow screens.
 The German report
 uses the SLK logo, a lime rule, linked contents and sector headings in the
 catalogue order. Keep short entries together and allow long criteria to flow

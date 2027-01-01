@@ -1,5 +1,5 @@
 /** Browser regression with checked fixtures; no CMS writes. */
-import { visitPage } from "./lib/browserPacing.js";
+import { reloadPage, visitPage } from "./lib/browserPacing.js";
 import { mkdirSync } from "node:fs";
 import type { Page } from "playwright";
 import { resolve } from "node:path";
@@ -478,6 +478,8 @@ try {
     await page.locator(`input[name="question-${secondQuestionId}"]`).first().waitFor();
     await page.getByTestId("wahlcheck-questions-prev").click();
     await page.locator(`input[name="question-${questionId}"]`).first().waitFor();
+    await page.getByRole("checkbox", { name: /Frage überspringen/ }).check();
+    await page.locator(".elections-flow [role=status]").filter({ hasText: "These 2 von 2 · Beantwortet: 1" }).waitFor();
     await page.evaluate(() => sessionStorage.clear());
     await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
     await visitPage(page, `${origin}/elections/wahlcheck?theme=localzero`, { waitUntil: "domcontentloaded" });
@@ -672,6 +674,14 @@ try {
         await page.getByTestId("wahlcheck-results-prev").click();
         await weight.waitFor();
         assert(await weight.isChecked(), "Legacy result links leave the personal summary and weights intact");
+        if (branded) {
+          await reloadPage(page, { waitUntil: "domcontentloaded" });
+          await page
+            .locator(".elections-flow [role=status]")
+            .filter({ hasText: "2 / 2 Fragen beantwortet, 1 doppelt gewichtet" })
+            .waitFor();
+          assert(await weight.isChecked(), "Reload restores the personal weight after a shared result");
+        }
         assertEqual(
           await page.getByTestId("wahlcheck-footer").count(),
           branded ? 1 : 0,

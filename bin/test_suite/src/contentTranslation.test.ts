@@ -261,6 +261,25 @@ test("nested block props and display options translate while source specificatio
   assert.equal(segments.find((segment) => segment.context === "block.richtext.content")?.format, "markdown");
 });
 
+test("English measure and project lists use prepared labels and keep only missing labels in German", async () => {
+  const store = memoryStore();
+  const read = createContentTranslator(store);
+  for (const [collection, field, label] of [
+    ["measures", "name", "Radwege ausbauen"],
+    ["articles", "title", "Neue Schulstraße"],
+  ] as const) {
+    const selection = policy(`/api/public/${collection}`);
+    const prepared = { slug: "first", [field]: label };
+    const missing = { slug: "second", [field]: "Stadtbäume pflanzen" };
+    await prepareContentTranslations({ [collection]: [prepared] }, "en-GB", selection, provider, store);
+    const before = calls.length;
+    const result = await read({ [collection]: [prepared, missing] }, "en-GB", selection);
+    assert.deepEqual(result.data, { [collection]: [{ ...prepared, [field]: `en-GB:${label}` }, missing] });
+    assert.equal(result.pending, true);
+    assert.equal(calls.length, before, "A missing label cannot trigger a provider call on page load");
+  }
+});
+
 test("navigation translates known source labels, including footer titles, without replacing custom wording", () => {
   const messages = new Map([
     ["navigation.default.about", "About us"],

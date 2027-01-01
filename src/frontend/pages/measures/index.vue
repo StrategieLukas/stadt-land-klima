@@ -52,6 +52,8 @@
       <!-- Collapsible toggle (only shown below xs breakpoint) -->
       <button
         class="slk-filter-panel-icon flex w-full items-center justify-between py-1 text-sm font-medium xs:hidden"
+        aria-controls="catalogue-filters"
+        :aria-expanded="filterOpen"
         @click="filterOpen = !filterOpen"
       >
         <span class="flex items-center gap-2">
@@ -82,7 +84,7 @@
       </button>
 
       <!-- Filter rows (always visible at xs+, collapsible below xs) -->
-      <div v-show="filterOpen" class="xs:block!">
+      <div v-show="filterOpen" id="catalogue-filters" class="xs:block!">
         <!-- Row 0: Catalog version + view toggle -->
         <div class="grid grid-cols-[1.5rem_1fr] items-center gap-x-2 py-1.5">
           <svg
@@ -536,3 +538,12 @@ const filteredMeasures = computed(() =>
   ),
 );
 </script>
+
+<style scoped>
+.slk-filter-pill {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+</style>

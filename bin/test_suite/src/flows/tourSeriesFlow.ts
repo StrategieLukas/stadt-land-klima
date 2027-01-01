@@ -1070,7 +1070,9 @@ export async function runTourSeriesFlow(runner: TestRunner, fixture: TestFixture
           "Map postcards should retain photo credits",
         );
         const reportAction = page.locator(".tour-collage:visible .tour-collage__primary");
+        // The style checks scroll to the footer, which can select a different stop.
         await assertCanonicalButtonStyles(page);
+        await stopLinks.first().click();
         assert(
           (await reportAction.evaluate((el) => getComputedStyle(el).backgroundColor)) === "rgb(175, 202, 11)",
           "Light-mode visit reports should retain brand lime green",
@@ -1145,6 +1147,7 @@ export async function runTourSeriesFlow(runner: TestRunner, fixture: TestFixture
           "Dark-mode icon dividers should use the soft gray-white theme content color",
         );
         await assertCanonicalButtonStyles(page);
+        await stopLinks.first().click();
         await page.evaluate(() => {
           document.documentElement.dataset.theme = "staedteChallemgeTheme";
         });
