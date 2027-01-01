@@ -410,6 +410,28 @@ watch(isOpen, (open) => {
   if (open && !sectors.value) void loadSectors();
 });
 
+// Only an arrow-selected area with a secondary action changes the header's normal Tab order.
+function handleEmbeddedTab(event: KeyboardEvent) {
+  if (!isVisible.value || event.altKey || event.ctrlKey || event.metaKey) return;
+  if (event.shiftKey) {
+    if (
+      event.target instanceof HTMLButtonElement &&
+      panelRef.value?.contains(event.target) &&
+      bridge.focusHeaderInput()
+    ) {
+      event.preventDefault();
+    }
+    return;
+  }
+  if (!(event.target instanceof HTMLInputElement && event.target.closest("[data-search-header]"))) return;
+  if (!selection.keyboardSelected.value || selection.selected.value?._type !== "area") return;
+  const action = panelRef.value?.querySelector<HTMLButtonElement>(
+    `[data-search-result-index="${focusedIndex.value}"] button`,
+  );
+  action?.focus();
+  if (action && document.activeElement === action) event.preventDefault();
+}
+
 // Global Cmd+K / Ctrl+K shortcut — always route to the embedded header search
 // (falls back to opening standalone palette when no header input is registered, e.g. mobile)
 function handleKeydown(e: KeyboardEvent) {
@@ -420,8 +442,17 @@ function handleKeydown(e: KeyboardEvent) {
     else if (!bridge.focusHeaderInput()) open();
   } else if (e.key === "Escape" && isOpen.value) {
     if (navigationDropdownOpen.value) navigationDropdownOpen.value = false;
-    else close();
-  } else if (e.key === "Tab" && isOpen.value && !embeddedInput.value) {
+    else {
+      // Focusing the header activates search, so restore focus before dismissing it.
+      if (embeddedInput.value && e.target instanceof Node && panelRef.value?.contains(e.target))
+        bridge.focusHeaderInput();
+      close();
+    }
+  } else if (e.key === "Tab" && isOpen.value) {
+    if (embeddedInput.value) {
+      handleEmbeddedTab(e);
+      return;
+    }
     const controls = Array.from(
       panelRef.value?.querySelectorAll<HTMLElement>('input, button, a[href], [tabindex="0"]') ?? [],
     ).filter((element) => element.checkVisibility() && !element.hasAttribute("disabled"));

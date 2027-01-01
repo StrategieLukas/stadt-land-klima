@@ -132,7 +132,7 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
       description: "**Test climate adaptation**",
       sort: 70,
     });
-    await create("measures", {
+    const secondVersion = await create("measures", {
       slug,
       name: `Second version ${config.runId}`,
       measure_id: "EN-PUBLIC",
@@ -609,6 +609,11 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
           (await json(`/api/public/measure-ratings?measureId=${measure.id}`)).ratings.length === 0,
           "Unpublished municipal assessment must not leak through comparisons",
         );
+        const history = await json(`/api/public/measure-ratings?measureId=${measure.id}&view=history`);
+        assert(
+          history.ratings.length === 0 && history.unratedMunicipalities.length === 0,
+          "Unpublished municipal assessments must be absent from ratings and history coverage",
+        );
         assert(
           (await json(`/api/public/ratings?localteamId=${fixture.localteam.id}&v=${slug}`)).ratings.length === 0,
           "Alternate ratings operation must also require a published score",
@@ -987,6 +992,12 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
           (await page.getByText(secondTitle, { exact: true }).count()) === 0,
           "Sector filtering must hide other sectors",
         );
+        const comparisonReads: string[] = [];
+        page.on("request", (request) => {
+          const url = new URL(request.url());
+          if (url.pathname === "/api/public/measure-ratings" || url.pathname.startsWith("/api/public/stats/"))
+            comparisonReads.push(url.searchParams.get("measureId") ?? url.pathname);
+        });
         await page.locator(`a[href^="/measures/${slug}?"]`).first().click();
         await page.getByRole("heading", { name: firstTitle, exact: true }).waitFor();
         const measureTitle = page.locator("main h1");
@@ -1024,7 +1035,18 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
             `#section-ratings a[href="/municipalities/${fixture.municipality.slug}?v=${slug}#measure-EN-PUBLIC"]`,
           )
           .waitFor();
-        await page.locator("#section-history svg rect").first().waitFor();
+        await page.locator("#section-history svg rect").first().click();
+        await page
+          .locator(
+            `#section-history a[href="/municipalities/${fixture.municipality.slug}?v=${slug}#measure-EN-PUBLIC"]`,
+          )
+          .waitFor();
+        assert(
+          comparisonReads.length === 2 &&
+            comparisonReads.includes(String(measure.id)) &&
+            comparisonReads.includes(String(secondVersion.id)),
+          "The rating bar and history must request each measure version once without loading full statistics",
+        );
         await page.locator(`a[href*="v=${slug}-second"]`).first().click();
         await page.getByRole("heading", { name: `Second version ${config.runId}`, exact: true }).waitFor();
         assert(
@@ -1155,6 +1177,31 @@ export async function runPublicNavigationFlow(runner: TestRunner, fixture: TestF
             await sector.locator('input[type="checkbox"]').first().isChecked(),
             "Sector hashes must open the matching accordion",
           );
+          const comparison = (url: URL) =>
+            url.pathname === "/api/public/measure-ratings" && url.searchParams.get("measureId") === String(measure.id);
+          let reads = 0;
+          await page.route(comparison, (route) => {
+            reads++;
+            return reads === 1 ? route.abort("failed") : route.fulfill({ json: { ratings: [] } });
+          });
+          const item = sector.locator('[name="measure-EN-PUBLIC"]');
+          const open = item.locator(':scope > input[type="checkbox"]');
+          await open.check();
+          const retry = item.getByRole("alert").getByRole("button", { name: "Erneut versuchen" });
+          await retry.waitFor();
+          const empty = item.getByText("Keine besseren Beispiele gefunden.", { exact: true });
+          assert((await empty.count()) === 0, "A failed comparison is distinct from an empty result");
+          await open.uncheck();
+          await retry.waitFor({ state: "hidden" });
+          await open.check();
+          await retry.press("Enter");
+          await empty.waitFor();
+          await open.uncheck();
+          await empty.waitFor({ state: "hidden" });
+          await open.check();
+          await empty.waitFor();
+          assert(reads === 2, "A failed comparison needs a single retry and a successful result survives reopening");
+          await page.unroute(comparison);
           await visitPage(page, `${config.frontendUrl}/stats?v=${slug}`, { waitUntil: "domcontentloaded" });
           await waitForHydration(page);
           const toggle = page.locator('.canonical-toggle-group[data-roundedness="medium"]').first();

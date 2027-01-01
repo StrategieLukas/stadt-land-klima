@@ -167,27 +167,35 @@ export const StatisticsSchema = z.object({
 });
 export type Statistics = z.output<typeof StatisticsSchema>;
 
+const comparisonPublication = z.object({
+  catalog_version: z.string(),
+  published: z.boolean(),
+  percentage_rated: NumericSchema,
+});
+const comparisonMunicipality = MunicipalitySchema.pick({
+  id: true,
+  name: true,
+  slug: true,
+  status: true,
+  state: true,
+  party_mayor: true,
+  population: true,
+  geolocation: true,
+});
+export const ComparisonScoreSchema = comparisonPublication.extend({
+  municipality: comparisonMunicipality.extend({ localteam_id: z.string().nullish() }).nullable(),
+});
 export const ComparisonRatingSchema = z.object({
   rating: NumericSchema,
   applicable: z.boolean().nullable(),
   localteam_id: z.object({
     id: z.string(),
     municipality_name: z.string().optional(),
-    municipality_id: z.array(
-      MunicipalitySchema.pick({
-        id: true,
-        name: true,
-        slug: true,
-        status: true,
-        state: true,
-        party_mayor: true,
-        population: true,
-        geolocation: true,
-      }).extend({
-        scores: z.array(
-          z.object({ catalog_version: z.string(), published: z.boolean(), percentage_rated: NumericSchema }),
-        ),
-      }),
-    ),
+    municipality_id: z.array(comparisonMunicipality.extend({ scores: z.array(comparisonPublication) })),
   }),
 });
+export const MeasureComparisonSchema = z.object({
+  ratings: z.array(ComparisonRatingSchema),
+  unratedMunicipalities: z.array(z.object({ localteam_id: z.string(), name: z.string(), slug: z.string() })).optional(),
+});
+export type MeasureComparison = z.output<typeof MeasureComparisonSchema>;

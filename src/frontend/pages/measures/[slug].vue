@@ -136,12 +136,12 @@
               :style="{ scrollMarginTop: headerHeight + 16 + 'px' }"
             />
             <MeasureRatingChart
-              v-if="measureRatings"
+              v-if="currentComparison"
               id="section-ratings"
               :style="{ scrollMarginTop: headerHeight + 16 + 'px' }"
-              :ratings="measureRatings"
+              :ratings="currentComparison.ratings"
               :measure-id-str="measure.measure_id"
-              :catalog-version-name="currentCatalogVersion.name"
+              :catalog-version-name="measureData?.catalogVersion.name ?? currentCatalogVersion.name"
             />
           </div>
         </article>
@@ -186,7 +186,13 @@
         <!-- Rating statistics Sankey -->
         <div id="section-history" :style="{ scrollMarginTop: headerHeight + 16 + 'px' }">
           <ClientOnly>
-            <MeasureRatingSankey v-if="measure?.id" :measure-slug="slug!" :measure-versions="measureVersions || []" />
+            <p v-if="ratingsStatus === 'error'" role="alert">
+              {{ $t("generic.error_try_again") }}
+              <button type="button" class="underline" @click="refreshRatings()">
+                {{ $t("data.dashboard.retry") }}
+              </button>
+            </p>
+            <MeasureRatingSankey v-else :current="currentComparison" :measure-versions="measureVersions" />
           </ClientOnly>
         </div>
       </div>
@@ -369,16 +375,20 @@ watch(navItems, () => {
   if (import.meta.client) setTimeout(initSectionObserver, 100);
 });
 
-// Fetch ratings for the current measure (for the rating bar chart)
+// The bar and history share the selected measure's comparison, including the SSR payload.
 const ratingsTask = useAsyncData(
   () => `measure-ratings-${measure.value?.id ?? "none"}`,
-  () => {
-    if (!measure.value?.id) return Promise.resolve([]);
-    return fetchContent("/api/public/measure-ratings", { query: { measureId: measure.value.id } }).then(
-      (result) => result.ratings,
-    );
+  async (_app, { signal }) => {
+    const measureId = measure.value?.id;
+    if (!measureId) return null;
+    const comparison = await fetchContent("/api/public/measure-ratings", {
+      query: { measureId, view: "history" },
+      signal,
+      retry: 0,
+    });
+    return { measureId, ...comparison };
   },
-  { watch: [measure] },
+  { timeout: 10_000 },
 );
 
 // Fetch all measures in the same sector + version for prev/next navigation
@@ -393,7 +403,11 @@ const siblingsTask = useAsyncData(
   { watch: [currentCatalogVersion, measure] },
 );
 
-const [{ data: measureRatings }, { data: siblingMeasuresRaw }] = await Promise.all([ratingsTask, siblingsTask]);
+const [{ data: comparison, status: ratingsStatus, refresh: refreshRatings }, { data: siblingMeasuresRaw }] =
+  await Promise.all([ratingsTask, siblingsTask]);
+const currentComparison = computed(() =>
+  comparison.value?.measureId === measure.value?.id ? (comparison.value ?? null) : null,
+);
 const siblingMeasures = computed(() => siblingMeasuresRaw.value?.measures ?? []);
 const siblingIndex = computed(() => siblingMeasures.value.findIndex((m) => m.slug === route.params.slug));
 const prevMeasure = computed(() => (siblingIndex.value > 0 ? siblingMeasures.value[siblingIndex.value - 1] : null));

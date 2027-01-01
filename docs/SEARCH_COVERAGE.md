@@ -103,20 +103,21 @@ The development metadata inventory on 18 December 2026 contains **96 collections
 
 ## Nuxt routes
 
-The shared `src/frontend/shared/publicRoutes.ts` catalogue contributes **18 canonical public landing pages**, with a German title and searchable title/description text from German, English and Italian YAML translations. Route paths are searchable too. Search extraction, static-hit visibility and the sitemap use this catalogue. It replaces the old separate search/sitemap lists; it does not crawl page files or render protected pages.
+The shared [public route catalogue](../src/frontend/shared/publicRoutes.ts) contributes **22 canonical public landing pages**, with a German title and searchable title/description text from German, English and Italian YAML translations. Route paths are searchable too. Search extraction, static-hit visibility and the sitemap use this catalogue. The explicit catalogue keeps private routes out of static search.
 
-| Route files or paths                                                                                                                                                                                                                                      | Search disposition                                                                                                                                                                                          |
-| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `/`, `/municipalities`, `/map`, `/stats`, `/measures`, `/projects`, `/contact`, `/register_localteam`, `/news`, `/jobs`, `/organisation`, `/events`, `/data`, `/tools`, `/spenden`, `/elections/wahlcheck`, `/municipalities/updates`, `/projects/submit` | Indexed public landing pages. Form entries contain only their public introduction, never submissions or prefilled query parameters.                                                                         |
-| `[slug].vue`                                                                                                                                                                                                                                              | Published Directus pages/blocks; page-level extraction currently requires legacy HTML contents.                                                                                                             |
-| `events/[slug].vue`, `jobs/[slug].vue`, `news/[slug].vue`, `projects/[slug].vue`, `measures/[slug].vue`                                                                                                                                                   | Published record documents; measures additionally require the current visible catalogue.                                                                                                                    |
-| `events/series/[slug].vue`, `projects/tours/[tourSlug]/index.vue`, `projects/tours/[tourSlug]/[stopSlug].vue`, `elections/wahlcheck/[municipalitySlug].vue`                                                                                               | Dedicated documents with the publication and eligibility rules listed above.                                                                                                                                |
-| `municipalities/[slug].vue`, `data/[slug]/index.vue`, `data/[slug]/[collection].vue`, `regions/[ars].vue`, `stats/[ars].vue`                                                                                                                              | Municipality/geographic search and external data navigation; not duplicated as every possible route/filter combination in local Meilisearch. Individual data-product names are not local content documents. |
-| `elections/[slug].vue`                                                                                                                                                                                                                                    | Alternate municipality assessment view; no additional search document. The canonical municipality result comes from the separate provider.                                                                  |
-| `backend.vue`, `elections/thesen/[[access_token]].vue`                                                                                                                                                                                                    | Excluded CMS redirect and token editing workflow. Never discover/index token-bearing routes.                                                                                                                |
-| `embed/wahlcheck/[municipalitySlug].vue`                                                                                                                                                                                                                  | Excluded duplicate embed; link to the canonical public Wahlcheck instead.                                                                                                                                   |
-| `feedback/index.vue`, `spenden-statt-schenken.vue`, `measures/sectors/[sector].vue`                                                                                                                                                                       | Redirects; use `/contact`, `/spenden` and `/measures` respectively.                                                                                                                                         |
-| `measures/sectors/index.vue`                                                                                                                                                                                                                              | Empty placeholder; excluded.                                                                                                                                                                                |
+| Route files or paths                                                                                                                                                                                                                          | Search disposition                                                                                                                                                                                          |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/`, `/municipalities`, `/map`, `/stats`, `/measures`, `/projects`, `/contact`, `/register_localteam`, `/news`, `/jobs`, `/organisation`, `/events`, `/data`, `/tools`, `/elections/wahlcheck`, `/municipalities/updates`, `/projects/submit` | Indexed public landing pages. Form entries contain only their public introduction, never submissions or prefilled query parameters.                                                                         |
+| `/job-market`, `/werkstudis`, `/praktikum`, `/ehrenamt`, `/abschlussarbeiten`                                                                                                                                                                 | Indexed public job listings and thesis topics.                                                                                                                                                              |
+| `[slug].vue`, including `/spenden`                                                                                                                                                                                                            | Published Directus pages and blocks. Page documents use Markdown or legacy HTML. Blökkli contributes searchable blocks.                                                                                     |
+| `events/[slug].vue`, `jobs/[slug].vue`, `news/[slug].vue`, `projects/[slug].vue`, `measures/[slug].vue`                                                                                                                                       | Published record documents; measures additionally require the current visible catalogue.                                                                                                                    |
+| `events/series/[slug].vue`, `projects/tours/[tourSlug]/index.vue`, `projects/tours/[tourSlug]/[stopSlug].vue`, `elections/wahlcheck/[municipalitySlug].vue`                                                                                   | Dedicated documents with the publication and eligibility rules listed above.                                                                                                                                |
+| `municipalities/[slug].vue`, `data/[slug]/index.vue`, `data/[slug]/[collection].vue`, `regions/[ars].vue`, `stats/[ars].vue`                                                                                                                  | Municipality/geographic search and external data navigation; not duplicated as every possible route/filter combination in local Meilisearch. Individual data-product names are not local content documents. |
+| `elections/[slug].vue`                                                                                                                                                                                                                        | Alternate municipality assessment view; no additional search document. The canonical municipality result comes from the separate provider.                                                                  |
+| `backend.vue`, `elections/thesen/[[access_token]].vue`                                                                                                                                                                                        | Excluded CMS redirect and token editing workflow. Never discover/index token-bearing routes.                                                                                                                |
+| `embed/wahlcheck/[municipalitySlug].vue`                                                                                                                                                                                                      | Excluded duplicate embed; link to the canonical public Wahlcheck instead.                                                                                                                                   |
+| `feedback/index.vue`, `spenden-statt-schenken.vue`, `measures/sectors/[sector].vue`                                                                                                                                                           | Redirects; use `/contact`, `/spenden` and `/measures` respectively.                                                                                                                                         |
+| `measures/sectors/index.vue`                                                                                                                                                                                                                  | Empty placeholder; excluded.                                                                                                                                                                                |
 
 `/ki` is a server-rendered information route retained separately in the sitemap, not a Nuxt page-file entry.
 
@@ -149,7 +150,55 @@ Counts describe this development dataset, not deployed content or a guarantee th
 
 ## Regression coverage
 
-Existing targeted automation in `bin/test_suite/src/searchReconciliation.test.ts` covers shared reconciliation, publication, orphan blocks, live visibility, stale URLs and opted-in users. `phase6.test.ts` covers the live search API, type-filter validation and sanitised highlights. The new route catalogue, job extraction/live filtering, and this collection inventory have **no dedicated automated regression coverage**. Existing test harness imports were kept compatible. Tests, browser checks, full readiness checks and container builds were skipped at the user's request; native and deployed acceptance remain pending.
+Run the focused checks from the repository root with the test dependencies installed.
+The isolated cases run without a CMS or search server.
+
+```bash
+(cd bin/test_suite && node_modules/.bin/tsx --test src/searchReconciliation.test.ts src/uiFixes.test.ts)
+```
+
+[Search reconciliation](../bin/test_suite/src/searchReconciliation.test.ts) exercises
+the production extractors and visibility checks with synthetic SDK replies.
+The suite covers reconciliation, publication, orphan blocks, stale URLs and opted-in users.
+It verifies the generated search text for every configured landing page in all
+three languages, the five job routes, job field selection and stale job hits.
+It also covers report withdrawal while a tour stop stays public, a renamed stop,
+an unpublished parent tour and the transition between two Wahlchecks sharing a URL.
+The latest public election requires an answered candidate before it appears in search.
+[Search state](../bin/test_suite/src/uiFixes.test.ts) checks that unavailable or
+malformed team data leaves the result neutral and a late reply cannot replace
+a successful retry. [API tests](../bin/test_suite/src/phase6.test.ts) exercise
+type-filter validation, search readiness and sanitized highlights.
+
+The browser step needs a running local Nuxt site with current translations
+(default `http://localhost:8080`, override with `SLK_TEST_FRONTEND_URL`). On the
+development VM run it through the shared build guard.
+
+```bash
+~/.local/bin/with-build-budget npm --prefix bin/test_suite run test:search-ratings:browser
+```
+
+Both development profiles run the same [rating actions](../bin/test_suite/src/lib/searchRatings.ts)
+through [the search flow](../bin/test_suite/src/flows/searchInteractionFlow.ts).
+Chromium mounts the real palette, contact page and registration page. It uses
+controlled provider replies and blocks non-read requests. The five cases run in
+German (360 and 1440 px, light), English (768 px light and 390 px dark) and Italian (1440 px,
+dark). They check localized labels, published and older scores, delayed team
+lookup, links for regions and administrative areas, and local-team actions.
+The update and contact actions must change the localized draft without
+remounting the form. Registration must preselect the requested municipality.
+No form is submitted.
+
+For embedded search, start at the header input and select a municipality with
+the arrow keys. Tab reaches the selected action, Shift+Tab returns to the input,
+and Escape from the action restores input focus while dismissing the results.
+The browser step activates update and contact with Enter and registration with
+Space. It also checks ordinary Tab with no selection or no action, ignores a
+composing key event and follows the standalone palette's native tab order to
+the update action.
+
+Live index freshness, CMS permissions, physical devices, rendered badge
+contrast and drift of the collection inventory require separate verification.
 
 ## Dependency review
 

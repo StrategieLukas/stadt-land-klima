@@ -102,6 +102,13 @@ References: [theme tokens and rules](../src/frontend/assets/css/main.css),
   dropdown interactive above the backdrop, and restore the result panel when
   navigation closes or input resumes. Preserve coordinated fade/scale/position
   transitions, Escape priority and reduced-motion behavior.
+- In embedded search, the arrow keys select a result and Enter opens its primary
+  link. If the selected municipality has an update, contact or registration
+  button, Tab moves focus to that button. Enter and Space activate it. Shift+Tab
+  returns to the input with search open. Escape from the button restores input
+  focus and dismisses the results while keeping the query. Leave ordinary header
+  tabbing intact after pointer hover, without a selection or without an action.
+  Keep the standalone palette's own focus loop.
 - Embedded search tint begins below the measured header. Administrative-area
   suggestions sit above page content but below the fixed header/navigation
   (`z-40` below `z-50`); do not restore the former `z-99999`. Keep result links
@@ -112,6 +119,7 @@ References: [theme tokens and rules](../src/frontend/assets/css/main.css),
 References: [header](../src/frontend/components/TheHeaderDesktop.vue),
 [navigation strip](../src/frontend/components/TheNavigationStripDesktop.vue),
 [search palette](../src/frontend/components/TheSearchCommandPalette.vue),
+[keyboard action checks](../bin/test_suite/src/lib/searchRatings.ts),
 [area search](../src/frontend/components/AdministrativeAreaSearchBar.vue).
 
 ## News and event timelines

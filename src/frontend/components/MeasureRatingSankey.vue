@@ -5,7 +5,11 @@
       {{ $t("measure_rating.history.description") }}
     </p>
 
-    <div v-if="loading" class="py-8 text-center text-sm text-gray-400">{{ $t("generic.loading") }}</div>
+    <p v-if="failed" role="alert">
+      {{ $t("generic.error_try_again") }}
+      <button type="button" class="underline" @click="retry++">{{ $t("data.dashboard.retry") }}</button>
+    </p>
+    <div v-else-if="!history" class="py-8 text-center text-sm text-gray-400">{{ $t("generic.loading") }}</div>
     <div v-else-if="!hasData" class="py-4 text-sm text-gray-500">{{ $t("measure_rating.history.no_data") }}</div>
 
     <template v-else>
@@ -112,7 +116,7 @@
             style="font-size: 12px; font-weight: 700"
             fill="#6b7280"
           >
-            {{ leftVersion.label }}
+            {{ leftVersion.catalog_version.name }}
           </text>
           <text
             v-if="twoVersions && rightVersion"
@@ -122,7 +126,7 @@
             style="font-size: 12px; font-weight: 700"
             fill="#6b7280"
           >
-            {{ rightVersion.label }}
+            {{ rightVersion.catalog_version.name }}
           </text>
         </svg>
       </div>
@@ -133,7 +137,7 @@
           <div v-if="hoveredMuniData" class="flex flex-wrap items-center gap-2 text-sm">
             <NuxtLink
               v-if="hoveredMuniData.slug"
-              :to="`/municipalities/${hoveredMuniData.slug}`"
+              :to="muniLink(hoveredMuniData, 'right')"
               class="font-semibold text-gray-800 hover:underline"
               >{{ hoveredMuniData.name }}</NuxtLink
             >
@@ -146,7 +150,7 @@
                   backgroundColor: ratingColorMap[hoveredMuniData.leftRating] || '#999',
                   color: ratingChipTextColor(hoveredMuniData.leftRating),
                 }"
-                >{{ leftVersion?.label }}: {{ ratingLabelMap[hoveredMuniData.leftRating] }}</span
+                >{{ leftVersion?.catalog_version.name }}: {{ ratingLabelMap[hoveredMuniData.leftRating] }}</span
               >
               <span class="font-bold" :style="{ color: hoveredMuniData.changeColor }">{{
                 changeArrow(hoveredMuniData)
@@ -157,7 +161,7 @@
                   backgroundColor: ratingColorMap[hoveredMuniData.rightRating] || '#999',
                   color: ratingChipTextColor(hoveredMuniData.rightRating),
                 }"
-                >{{ rightVersion?.label }}: {{ ratingLabelMap[hoveredMuniData.rightRating] }}</span
+                >{{ rightVersion?.catalog_version.name }}: {{ ratingLabelMap[hoveredMuniData.rightRating] }}</span
               >
             </template>
             <template v-else-if="hoveredMuniData.leftRating !== null">
@@ -209,7 +213,9 @@
             </span>
             <span class="text-xs text-gray-400"
               >({{ $t("measure_catalog.singular") }}:
-              {{ selectedNode.side === "left" ? leftVersion?.label : rightVersion?.label }})</span
+              {{
+                selectedNode.side === "left" ? leftVersion?.catalog_version.name : rightVersion?.catalog_version.name
+              }})</span
             >
             <button class="ml-auto text-sm leading-none text-gray-400 hover:text-gray-600" @click="selectedNode = null">
               ✕
@@ -235,30 +241,20 @@
 </template>
 
 <script setup lang="ts">
-import type { ComparisonRating, Municipality } from "~/types/components/municipality";
-import type { Catalog } from "~/shared/contracts/search";
-import type { PropType } from "vue";
-
-import { isMunicipalityScoreComplete } from "~/shared/municipality-score-publishing";
-import { ref, computed, watch } from "vue";
+import type { MeasureComparison } from "~/shared/contracts/municipality";
+import {
+  historyVersions,
+  measureHistoryRows,
+  type MeasureVersion,
+  type SankeyMunicipality,
+} from "~/shared/measureHistory";
+import { ref, shallowRef, computed, watch } from "vue";
 const fetchContent = useContentFetch();
 
-type SankeyMunicipality = {
-  key: string;
-  name: string;
-  slug: string;
-  leftRating: string | null;
-  rightRating: string | null;
-};
-type CoverageMunicipality = Pick<Municipality, "id" | "name" | "slug"> & {
-  localteam_id: string | { id: string } | null;
-};
-type MeasureVersion = { id: string; measure_id?: string | undefined; catalog_version: Catalog };
-
-const props = defineProps({
-  measureSlug: { type: String, required: true },
-  measureVersions: { type: Array as PropType<MeasureVersion[] | undefined>, default: () => [] }, // [{ catalog_version: { id, name } }]
-});
+const props = defineProps<{
+  current: (MeasureComparison & { measureId: string }) | null;
+  measureVersions: MeasureVersion[];
+}>();
 
 const { $t } = useNuxtApp();
 const router = useRouter();
@@ -295,142 +291,54 @@ function ratingChipTextColor(ratingKey: string | null) {
   return ratingKey === "0" ? "#ffffff" : "#000000";
 }
 
-function getVersionColor(name: string) {
-  if (name === "v1.0") return "#AFCA0B";
-  if (name === "beta") return "#16BAE7";
-  return "#9e9e9e";
-}
-
-// ── State ─────────────────────────────────────────────────────────────────────
-const loading = ref(true);
-// munis: [{ key: localteamId, name, slug, leftRating, rightRating }]
-const munis = ref<SankeyMunicipality[]>([]);
+// Commit rows and link targets together. A delayed request from an earlier
+// selection must never replace the visible chart or change its links.
+const history = shallowRef<{ versions: MeasureVersion[]; rows: SankeyMunicipality[] }>();
+const munis = computed(() => history.value?.rows ?? []);
+const leftVersion = computed(() => history.value?.versions[0]);
+const rightVersion = computed(() => history.value?.versions[1]);
+const twoVersions = computed(() => Boolean(rightVersion.value));
 const hoveredKey = ref<string | null>(null);
-const measureShortId = ref<string | null>(null); // e.g. 'EN-1', used for hash navigation
-// { side: 'left'|'right', ratingKey: `${keyof typeof RATING_CFG}` } | null
 const selectedNode = ref<{ side: "left" | "right"; ratingKey: `${keyof typeof RATING_CFG}` } | null>(null);
+const failed = ref(false);
+const retry = ref(0);
 
-// ── Versions ──────────────────────────────────────────────────────────────────
-const orderedVersions = computed(() => {
-  const seen = new Set();
-  return (props.measureVersions || [])
-    .map((mv) => mv.catalog_version)
-    .filter((cv) => cv && !seen.has(cv.id) && seen.add(cv.id))
-    .map((cv) => ({ id: cv.id, label: cv.name, color: getVersionColor(cv.name) }))
-    .sort((a, b) => a.label.localeCompare(b.label)); // beta < v1.0 alphabetically
-});
-
-const twoVersions = computed(() => orderedVersions.value.length >= 2);
-const leftVersion = computed(() => orderedVersions.value[0] ?? null);
-const rightVersion = computed(() => orderedVersions.value[1] ?? orderedVersions.value[0] ?? null);
-
-// ── Data fetch ────────────────────────────────────────────────────────────────
-async function fetchAll() {
-  if (!orderedVersions.value.length) return;
-  loading.value = true;
-  try {
-    // 1. Resolve measure UUID for each catalog version
-    const measureRows = props.measureVersions;
-    // Store the short measure_id (e.g. 'EN-1') for hash navigation
-    if (measureRows?.length) measureShortId.value = measureRows[0]?.measure_id ?? null;
-    const vIdToMeasureId: Record<string, string> = {};
-    for (const row of measureRows || []) {
-      const vId = typeof row.catalog_version === "string" ? row.catalog_version : row.catalog_version?.id;
-      if (vId) vIdToMeasureId[vId] = row.id;
-    }
-
-    // 2. Fetch ratings AND coverage (all municipalities in the catalog version) in parallel
-    async function fetchRatings(versionId: string) {
-      const measureId = vIdToMeasureId[versionId];
-      if (!measureId) return [];
-      const result = await fetchContent("/api/public/measure-ratings", { query: { measureId } });
-      return result.ratings;
-    }
-
-    const coverageMunicipalities = new Map<string, CoverageMunicipality>();
-    async function fetchCoverageIds(versionId: string) {
-      const version = orderedVersions.value.find((version) => version.id === versionId);
-      const { scores } = await fetchContent(`/api/public/stats/${encodeURIComponent(version?.label ?? "")}`);
-      const ids = new Set<string>();
-      for (const score of scores.filter(isMunicipalityScoreComplete)) {
-        const municipality = score.municipality;
-        if (municipality?.localteam_id) {
-          ids.add(
-            typeof municipality.localteam_id === "string" ? municipality.localteam_id : municipality.localteam_id.id,
-          );
-          coverageMunicipalities.set(
-            typeof municipality.localteam_id === "string" ? municipality.localteam_id : municipality.localteam_id.id,
-            municipality,
-          );
-        }
+watch(
+  [() => props.measureVersions, () => props.current, retry],
+  async ([measures, current], _previous, onCleanup) => {
+    failed.value = false;
+    if (!current) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    onCleanup(() => {
+      controller.abort();
+    });
+    const versions = historyVersions(measures, current.measureId);
+    try {
+      const [left, right] = await Promise.all(
+        versions.map(({ id: measureId }) =>
+          measureId === current.measureId
+            ? Promise.resolve(current)
+            : fetchContent("/api/public/measure-ratings", {
+                query: { measureId, view: "history" },
+                signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
+                retry: 0,
+              }),
+        ),
+      );
+      if (signal.aborted) return;
+      history.value = { versions, rows: measureHistoryRows(left, right) };
+      hoveredKey.value = null;
+      selectedNode.value = null;
+    } catch {
+      if (!signal.aborted) {
+        history.value = undefined;
+        failed.value = true;
       }
-      return ids;
     }
-
-    const leftId = leftVersion.value?.id;
-    const rightId = twoVersions.value ? rightVersion.value?.id : null;
-
-    const [leftRaw, rightRaw, leftCoverage, rightCoverage] = await Promise.all([
-      leftId ? fetchRatings(leftId) : Promise.resolve([]),
-      rightId ? fetchRatings(rightId) : Promise.resolve([]),
-      leftId ? fetchCoverageIds(leftId) : Promise.resolve(new Set<string>()),
-      rightId ? fetchCoverageIds(rightId) : Promise.resolve(new Set<string>()),
-    ]);
-
-    // 3. Build per-localteam rating maps (dedup: first published entry wins)
-    function toRatingMap(rows: ComparisonRating[]) {
-      const map: Record<string, string> = {};
-      for (const r of rows || []) {
-        const ltId = typeof r.localteam_id === "string" ? r.localteam_id : r.localteam_id?.id;
-        if (!ltId || map[ltId] !== undefined) continue;
-        const rk = r.applicable === false ? "na" : (r.rating ?? null);
-        if (rk !== null) map[ltId] = String(rk);
-      }
-      return map;
-    }
-    const leftMap = toRatingMap(leftRaw);
-    const rightMap = toRatingMap(rightRaw);
-
-    // Mark municipalities in the catalog but without a rating entry as 'unrated'
-    for (const ltId of leftCoverage) {
-      if (leftMap[ltId] === undefined) leftMap[ltId] = "unrated";
-    }
-    for (const ltId of rightCoverage) {
-      if (rightMap[ltId] === undefined) rightMap[ltId] = "unrated";
-    }
-
-    // 4. Collect all unique localteam IDs
-    const publishedLtIds = new Set([...leftCoverage, ...rightCoverage]);
-    const allLtIds = [...new Set([...Object.keys(leftMap), ...Object.keys(rightMap)])].filter((ltId) =>
-      publishedLtIds.has(ltId),
-    );
-
-    // 5. Batch-fetch municipality slugs + names
-    const muniRows = allLtIds.map((id) => coverageMunicipalities.get(id)).filter((item) => item != null);
-    const ltToMuni: Record<string, { slug: string; name: string }> = {};
-    for (const m of muniRows || []) {
-      const ltId = typeof m.localteam_id === "string" ? m.localteam_id : m.localteam_id?.id;
-      if (ltId) ltToMuni[ltId] = { slug: m.slug, name: m.name };
-    }
-
-    // 6. Assemble municipality list — only include localteams with a published score row
-    munis.value = allLtIds
-      .filter((ltId) => ltToMuni[ltId])
-      .map((ltId) => ({
-        key: ltId,
-        name: ltToMuni[ltId]!.name,
-        slug: ltToMuni[ltId]!.slug,
-        leftRating: leftMap[ltId] ?? null,
-        rightRating: rightMap[ltId] ?? null,
-      }))
-      .filter((m) => m.leftRating !== null || m.rightRating !== null)
-      .sort((a, b) => a.name.localeCompare(b.name, "de"));
-  } finally {
-    loading.value = false;
-  }
-}
-
-watch(() => props.measureSlug + "|" + orderedVersions.value.map((v) => v.id).join(","), fetchAll, { immediate: true });
+  },
+  { immediate: true },
+);
 
 // ── Change helpers ─────────────────────────────────────────────────────────────
 function changeType(m: SankeyMunicipality) {
@@ -612,18 +520,13 @@ const selectedNodeMunis = computed(() => {
 
 function muniLink(m: SankeyMunicipality, side: "left" | "right") {
   const version = side === "left" ? leftVersion.value : rightVersion.value;
-  const vParam = version?.label ? `?v=${encodeURIComponent(version?.label ?? "")}` : "";
-  const hash = measureShortId.value ? `#measure-${measureShortId.value}` : "";
+  const vParam = version ? `?v=${encodeURIComponent(version.catalog_version.name)}` : "";
+  const hash = version?.measure_id ? `#measure-${encodeURIComponent(version.measure_id)}` : "";
   return `/municipalities/${m.slug}${vParam}${hash}`;
 }
 
 function navigateToMuni(ribbon: SankeyMunicipality) {
-  if (!ribbon.slug) return;
-  // Use the right (newer) version when available, otherwise the left version
-  const versionLabel = (twoVersions.value ? rightVersion.value?.label : leftVersion.value?.label) ?? "";
-  const vParam = versionLabel ? `?v=${encodeURIComponent(versionLabel)}` : "";
-  const hash = measureShortId.value ? `#measure-${measureShortId.value}` : "";
-  void router.push(`/municipalities/${ribbon.slug}${vParam}${hash}`);
+  if (ribbon.slug) void router.push(muniLink(ribbon, "right"));
 }
 </script>
 

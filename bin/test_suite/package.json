@@ -47,6 +47,7 @@
     "sample:content-translation": "tsx src/contentTranslationSample.ts",
     "test:content-translation:reader": "SLK_TRANSLATION_READER_TEST=1 tsx --test src/contentTranslationReader.test.ts",
     "test:ui-feedback": "tsx src/uiFeedbackSmoke.ts",
+    "test:search-ratings:browser": "tsx src/searchRatings.browser.ts",
     "test:header-navigation:browser": "tsx src/headerNavigation.browser.ts",
     "test:regions:browser": "tsx src/regionNavigation.browser.ts",
     "test:data-dashboard:browser": "tsx src/municipalityDashboard.browser.ts",

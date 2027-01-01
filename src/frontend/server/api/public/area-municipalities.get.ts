@@ -3,7 +3,7 @@ import { cmsRows } from "~/server/utils/cmsValue";
 import { z } from "zod";
 import { PublicMunicipalitySchema } from "~/shared/contracts/search";
 import { parseCms } from "~/server/utils/parseCms";
-import { readItems } from "@directus/sdk";
+import { publicReadCommand } from "~/server/utils/publicReadCommand";
 import { createError, defineEventHandler, getQuery, setResponseHeader } from "h3";
 import { createDirectusServerClient } from "../../utils/directusServerClient";
 import { readPublicCatalogs, catalogForRequest } from "../../utils/municipalityPageData";
@@ -44,7 +44,7 @@ export default defineEventHandler(async (event) => {
   ];
   const municipalities = await client
     .request(
-      readItems("municipalities", {
+      publicReadCommand("municipalities", {
         filter: {
           status: { _eq: "published" },
           ...(identities.length ? { _or: identities } : {}),
@@ -67,7 +67,7 @@ export default defineEventHandler(async (event) => {
     const teams = parseCms(
       z.array(z.object({ ars: z.string().regex(/^\d{12}$/) })).max(400),
       await client.request(
-        readItems("municipalities", {
+        publicReadCommand("municipalities", {
           filter: {
             ars: { _in: [...requested].flatMap(municipalityKeys) },
             status: { _eq: "draft" },
@@ -86,7 +86,7 @@ export default defineEventHandler(async (event) => {
   const scores = municipalities.length
     ? await client
         .request(
-          readItems("municipality_scores", {
+          publicReadCommand("municipality_scores", {
             filter: {
               municipality: { _in: municipalities.map((row) => row.id) },
               catalog_version: { _in: catalogs.map((catalog) => catalog.id) },
