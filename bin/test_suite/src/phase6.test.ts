@@ -1852,3 +1852,131 @@ test("stored keys win over aliases, ambiguous claims are refused and simultaneou
     municipality: null,
   });
 });
+
+test("late SLZ numeric responses cannot rejoin a withdrawn pair from either direction", async () => {
+  const area = "051660016000";
+  const town = "051660016016";
+  for (const [requested, updated] of [
+    [town, area],
+    [area, town],
+  ]) {
+    let release!: () => void;
+    const delayed = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const directory = load("server/utils/municipalityDirectory.ts", {
+      "./stadtlandzahl": {
+        fetchStadtlandzahl: async () => {
+          await delayed;
+          return { results: [{ ars: area, municipality_ars: town }] };
+        },
+      },
+    });
+    const previous = directory.resolveMunicipality(requested);
+    await directory.resolveMunicipality(updated, { ars: updated, municipality_ars: null });
+    release();
+    assert.deepEqual(plain(await previous), { area: requested, municipality: null });
+    for (const key of [area, town]) {
+      assert.deepEqual(plain(directory.municipalityKeys(key)), [key]);
+      assert.equal(directory.directoryArs(key), key);
+    }
+  }
+});
+
+test("a changed SLZ alias starts its own verification while identical claims share the request", async () => {
+  const ars = "051660016000";
+  const former = "051660016016";
+  const current = "051660016099";
+  let release!: () => void;
+  const delayed = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const calls: string[] = [];
+  const directory = load("server/utils/municipalityDirectory.ts", {
+    "./stadtlandzahl": {
+      fetchStadtlandzahl: async (_path: string, { params }: Row) => {
+        calls.push(params.q);
+        if (params.q === former) await delayed;
+        return { results: [{ ars, municipality_ars: params.q }] };
+      },
+    },
+  });
+  const verify = (municipality_ars: string) => directory.resolveMunicipality(ars, { ars, municipality_ars });
+  const previous = verify(former);
+  const changed = [verify(current), verify(current)];
+  assert.deepEqual(calls, [former, current]);
+  for (const result of await Promise.all(changed)) assert.equal(result.municipality, current);
+  release();
+  assert.equal((await previous).municipality, current);
+  assert.deepEqual(plain(directory.municipalityKeys(former)), [former]);
+  assert.deepEqual(plain(directory.municipalityKeys(ars)), [ars, current]);
+});
+
+test("legacy SLZ responses cannot undo an explicit withdrawal through the other key", async () => {
+  const ars = "051660016000";
+  const former = "051660016016";
+  const directory = load("server/utils/municipalityDirectory.ts", {
+    "./stadtlandzahl": { fetchStadtlandzahl: async () => ({ results: [{ ars }] }) },
+  });
+  await directory.resolveMunicipality(ars, { ars, municipality_ars: null });
+  assert.deepEqual(plain(await directory.resolveMunicipality(former)), { area: former, municipality: null });
+  assert.deepEqual(plain(directory.municipalityKeys(ars)), [ars]);
+});
+
+test("failed reverse checks retire the previous team key and fresh claims can recover", async () => {
+  const ars = "051660016000";
+  const former = "051660016016";
+  const next = "051660016099";
+  let offline = false;
+  const directory = load("server/utils/municipalityDirectory.ts", {
+    "./stadtlandzahl": {
+      fetchStadtlandzahl: async (_path: string, { params }: Row) => {
+        if (offline) throw new Error("offline");
+        return { results: [{ ars, municipality_ars: params.q }] };
+      },
+    },
+  });
+  const register = load("server/utils/registrationMunicipality.ts", {
+    "./municipalityDirectory": directory,
+    "@directus/sdk": { readItems: (_collection: string, query: Row) => query },
+    "./directusServerClient": {
+      createDirectusServerClient: () => ({ request: async () => [] }),
+    },
+    "./stadtlandzahl": {},
+  });
+  await directory.resolveMunicipality(ars, { ars, municipality_ars: former });
+  offline = true;
+  await directory.resolveMunicipality(ars, { ars, municipality_ars: next });
+  assert.deepEqual(plain((await register.registrationMunicipalities(ars)).keys), [ars]);
+  assert.deepEqual(plain(directory.municipalityKeys(former)), [former]);
+  offline = false;
+  await directory.resolveMunicipality(ars, { ars, municipality_ars: next });
+  assert.deepEqual(plain((await register.registrationMunicipalities(ars)).keys), [ars, next]);
+});
+
+test("replaced SLZ requests count toward the concurrency limit until settled", async () => {
+  const ars = "051660016000";
+  let release!: () => void;
+  const delayed = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let calls = 0;
+  const directory = load("server/utils/municipalityDirectory.ts", {
+    "./stadtlandzahl": {
+      fetchStadtlandzahl: async (_path: string, { params }: Row) => {
+        calls++;
+        await delayed;
+        return { results: [{ ars, municipality_ars: params.q }] };
+      },
+    },
+  });
+  const verify = (n: number) =>
+    directory.resolveMunicipality(ars, { ars, municipality_ars: String(51660016100 + n).padStart(12, "0") });
+  const requests = Array.from({ length: 33 }, (_, i) => verify(i));
+  assert.equal(calls, 32);
+  release();
+  await Promise.all(requests);
+  assert.deepEqual(plain(directory.municipalityKeys(ars)), [ars]);
+  assert.equal((await verify(32)).municipality, "051660016132");
+  assert.equal(calls, 33);
+});
