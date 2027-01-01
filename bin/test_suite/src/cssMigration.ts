@@ -27,24 +27,53 @@ async function assertFilterControls(page: Page) {
     '.slk-filter-pill:visible, .canonical-toggle-group[data-padding="compact"] button:visible',
   );
   await controls.first().waitFor();
+  assert(
+    await panel.evaluate((element) => element.scrollWidth <= element.clientWidth),
+    "Filter controls must fit inside the panel even when the page clips overflow",
+  );
   const geometry = await controls.evaluateAll((elements) =>
     elements.map((element) => {
       const style = getComputedStyle(element);
+      // Only catalogue pills allow wrapping. Count actual text lines independently
+      // of the control height, excluding the adjacent SVG or sector image.
+      const lines = new Set<number>();
+      if (element.matches("#catalogue-filters .slk-filter-pill")) {
+        const range = document.createRange();
+        for (const child of element.childNodes) {
+          if (child.nodeType !== Node.TEXT_NODE || !child.textContent?.trim()) continue;
+          range.selectNodeContents(child);
+          for (const rect of range.getClientRects()) lines.add(Math.round(rect.top));
+        }
+      }
+      const insets = [style.paddingTop, style.paddingBottom, style.borderTopWidth, style.borderBottomWidth].reduce(
+        (sum, value) => sum + parseFloat(value),
+        0,
+      );
       return {
+        label: element.textContent?.trim(),
+        fits: element.scrollWidth <= element.clientWidth && element.scrollHeight <= element.clientHeight,
+        wrappedHeight: lines.size > 1 ? lines.size * parseFloat(style.lineHeight) + insets : null,
         height: element.getBoundingClientRect().height,
-        fontSize: style.fontSize,
-        lineHeight: style.lineHeight,
-        weight: style.fontWeight,
-        padding: style.padding,
-        radius: style.borderRadius,
-        border: style.borderWidth,
+        style: {
+          fontSize: style.fontSize,
+          lineHeight: style.lineHeight,
+          weight: style.fontWeight,
+          padding: style.padding,
+          radius: style.borderRadius,
+          border: style.borderWidth,
+        },
       };
     }),
   );
   assert(geometry.length > 1, "Exercise real filter controls");
-  assert(geometry[0]!.height >= 40, "Compact filter controls retain a usable touch target");
-  for (const control of geometry)
-    assert.deepEqual(control, geometry[0], "Pills, links and view toggles share geometry");
+  const singleLine = geometry.find((control) => control.wrappedHeight === null);
+  assert(singleLine, "A single-line filter establishes the shared control geometry");
+  assert.equal(singleLine.height, 40, "Compact filter controls retain a 40px touch target");
+  for (const { label, fits, wrappedHeight, height, style } of geometry) {
+    assert(fits, `Filter label must fit inside its control: ${label}`);
+    assert.equal(height, wrappedHeight ?? singleLine.height, `Filter height matches its label: ${label}`);
+    assert.deepEqual(style, singleLine.style, "Pills, links and view toggles share typography, padding and borders");
+  }
   if (new URL(page.url()).pathname === "/municipalities") {
     const rows = await panel.locator(".slk-filter-row").evaluateAll((elements) =>
       elements.map((element) => {
