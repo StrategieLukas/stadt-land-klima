@@ -1,7 +1,39 @@
 /** Portable allowlisted log records. Never pass request/error/domain objects to a log sink. */
 export type LogLevel = "info" | "warn" | "error";
 export type ActorType = "user" | "candidate" | "anonymous" | "system" | "unknown";
+export const CLIENT_OPERATIONS = [
+  "map_import",
+  "map_features",
+  "map_create",
+  "map_load",
+  "map_runtime",
+  "map_component",
+  "chart_component",
+  "cms_page",
+  "landing_page",
+  "navigation",
+  "hydration",
+  "mounted",
+  "setup",
+  "render",
+  "async",
+  "runtime",
+  "application",
+] as const;
+export type ClientOperation = (typeof CLIENT_OPERATIONS)[number];
+export const CSP_SOURCES = [
+  "inline",
+  "eval",
+  "wasm-eval",
+  "data",
+  "blob",
+  "same_origin",
+  "external",
+  "extension",
+  "unknown",
+] as const;
 export type LogDetails = {
+  operation?: ClientOperation | (typeof CSP_SOURCES)[number] | undefined;
   userId?: unknown;
   failureKind?: "application" | "validation" | "network" | "timeout" | "configuration" | "upstream" | "unknown";
   actorType?: ActorType;
@@ -119,6 +151,8 @@ export function securityRecord(event: string, details: LogDetails = {}) {
     const id = logId(details[key]);
     if (id !== null) record[key] = id;
   }
+  if (details.operation && [...CLIENT_OPERATIONS, ...CSP_SOURCES].includes(details.operation))
+    record.operation = details.operation;
   if (details.failureKind) record.failureKind = details.failureKind;
   if (details.outcome) record.outcome = details.outcome;
   if (details.userAgent !== undefined) record.userAgent = userAgentInfo(details.userAgent);
@@ -137,6 +171,7 @@ export const CLIENT_FAILURE_CATEGORIES = [
   "chunk",
   "timeout",
   "abort",
+  "navigation_cancelled",
   "validation",
   "network",
   "http_4xx",
@@ -187,14 +222,37 @@ export function clientFailureCategory(error: unknown, message?: string): ClientF
   return "other";
 }
 
-type ClientReporter = (event: string, category?: ClientFailureCategory) => void;
+export function vueOperation(name: unknown, info?: string): ClientOperation {
+  switch (name) {
+    case "MapLibreRenderElement":
+      return "map_component";
+    case "VegaChart":
+    case "CollectionVegaChart":
+      return "chart_component";
+    case "CmsPage":
+      return "cms_page";
+    case "BlokkliLandingPage":
+    case "LandingPage":
+      return "landing_page";
+  }
+  if (info === "setup function" || info === "https://vuejs.org/error-reference/#runtime-0") return "setup";
+  if (info === "mounted hook" || info === "https://vuejs.org/error-reference/#runtime-m") return "mounted";
+  return "render";
+}
+
+type ClientReporter = (event: string, category?: ClientFailureCategory, operation?: ClientOperation) => void;
 let clientReporter: ClientReporter | undefined;
 export function configureClientDiagnostics(report: ClientReporter): void {
   clientReporter = report;
 }
 
 /** Client console diagnostics contain fixed codes only, never error payloads or application data. */
-export function clientDiagnostic(event: string, level: LogLevel = "warn", category?: ClientFailureCategory): void {
+export function clientDiagnostic(
+  event: string,
+  level: LogLevel = "warn",
+  category?: ClientFailureCategory,
+  operation?: ClientOperation,
+): void {
   // Universal Vue/composable code also runs during SSR; use the active server request there.
   if (!("window" in globalThis) && serverReporter) {
     serverReporter(event, level);
@@ -205,7 +263,7 @@ export function clientDiagnostic(event: string, level: LogLevel = "warn", catego
     userAgent: typeof navigator === "undefined" ? "" : navigator.userAgent,
   });
   record.severity = level;
-  clientReporter?.(String(record.event), category);
+  clientReporter?.(String(record.event), category, operation);
   if (level === "error") console.error(record);
   else if (level === "warn") console.warn(record);
   else console.info(record);

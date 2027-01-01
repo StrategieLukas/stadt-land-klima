@@ -1,0 +1,6 @@
+name: Compliance-Reviewer
+icon: gavel
+description: Designated privacy and notice reviewers with MFA.
+parent: MinimalUser
+policies:
+  - Compliance-Reviewer

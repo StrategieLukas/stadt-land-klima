@@ -87,3 +87,24 @@ export function checkedWahlcheckState(input: unknown, electionId: string, questi
     return null;
   return parsed.data;
 }
+
+// Session-only navigation is deliberately excluded from the share-link contract.
+const WahlcheckSessionSchema = SharedWahlcheckSchema.extend({
+  step: z.union([z.literal(1), z.literal(2), z.literal(3)]).default(1),
+  questionId: z.uuid().optional(),
+  skipped: z.array(z.uuid()).max(100).default([]),
+  questions: z.array(z.uuid()).max(100).optional(),
+});
+
+export function checkedWahlcheckSession(input: unknown, electionId: string, questionIds: readonly string[]) {
+  const parsed = WahlcheckSessionSchema.safeParse(input);
+  if (!parsed.success) return null;
+  const { step, questionId, skipped, questions, ...state } = parsed.data;
+  if (!checkedWahlcheckState(state, electionId, questionIds)) return null;
+  const ids = new Set(questionIds);
+  if (questions && (new Set(questions).size !== ids.size || questions.some((id) => !ids.has(id)))) return null;
+  if (skipped.some((id) => !ids.has(id) || state.answers[id] !== undefined)) return null;
+  const questionIndex = questionId ? questionIds.indexOf(questionId) : 0;
+  if (questionIndex < 0 || (step !== 1 && !Object.values(state.answers).some((value) => value !== null))) return null;
+  return { ...state, step, questionIndex, skipped };
+}

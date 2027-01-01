@@ -1,3 +1,4 @@
+import { visitPage } from "../lib/browserPacing.js";
 import { rejects } from "node:assert/strict";
 import type { Browser } from "playwright";
 import { ThesisTopicsResponseSchema } from "../../../../src/frontend/shared/contracts/thesisTopics.js";
@@ -88,7 +89,7 @@ export async function runThesisTopicsFlow(runner: TestRunner, fixture: TestFixtu
         try {
           await context.addInitScript((mode) => localStorage.setItem("slk_theme_preference", mode), theme);
           const page = await context.newPage();
-          const response = await page.goto(`${config.frontendUrl}${path}`, { waitUntil: "domcontentloaded" });
+          const response = await visitPage(page, `${config.frontendUrl}${path}`, { waitUntil: "domcontentloaded" });
           assert(response !== null && response.ok(), "Thesis landing page should return 200");
           assertNotIncludes(await response.text(), "abschlussarbeiten@stadt-land-klima.de", "Mailbox is server-side");
           await waitForHydration(page);

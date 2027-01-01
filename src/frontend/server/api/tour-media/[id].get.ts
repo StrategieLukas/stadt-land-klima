@@ -20,7 +20,7 @@ export default defineEventHandler(async (event) => {
   if (typeof previewToken === "string") {
     const permissions = await $fetch<{ data: Record<string, Record<string, { access: string }>> }>(
       `${base}/permissions/me`,
-      { headers },
+      { headers, retry: 0, redirect: "error" },
     );
     const access = permissions.data.success_project_tour_stops?.update?.access;
     if (!access || access === "none")
@@ -28,6 +28,8 @@ export default defineEventHandler(async (event) => {
   }
   const reports = await $fetch<{ data: { id: string }[] }>(`${base}/items/success_project_tour_stops`, {
     headers,
+    retry: 0,
+    redirect: "error",
     query: {
       fields: "id",
       limit: 1,
@@ -56,8 +58,12 @@ export default defineEventHandler(async (event) => {
     headers: { ...headers, ...(range ? { Range: range } : {}) },
     redirect: "error",
   });
-  if (!upstream.ok)
-    throw createError({ statusCode: upstream.status === 416 ? 416 : 502, statusMessage: "Media unavailable" });
+  if (!upstream.ok) {
+    await upstream.body?.cancel().catch(() => undefined);
+    // Keep availability, transformation and range failures distinct. Never relay private CMS data.
+    const statusCode = [400, 404, 416, 429, 503, 504].includes(upstream.status) ? upstream.status : 502;
+    throw createError({ statusCode, statusMessage: "Media unavailable" });
+  }
   const responseHeaders = new Headers({ "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" });
   for (const name of ["Content-Type", "Content-Length", "Content-Range", "Accept-Ranges"]) {
     const value = upstream.headers.get(name);

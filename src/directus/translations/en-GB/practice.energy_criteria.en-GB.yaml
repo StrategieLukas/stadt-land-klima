@@ -1,0 +1,3 @@
+language: en-GB
+key: practice.energy_criteria
+value: "<ul><li>Red – No advice services are available.</li><li>Orange – The municipality links to climate neutrality advice services on its website.</li><li>Light green – The municipality both promotes and subsidises climate neutrality advice services.</li><li>Dark green – The municipality organises advice sessions at the town hall or other accessible local venues. External providers such as chambers of commerce, chambers of crafts, a network agency or the municipal economic development office may run the sessions.</li></ul>"

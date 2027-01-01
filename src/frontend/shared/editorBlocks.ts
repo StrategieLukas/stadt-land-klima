@@ -2,6 +2,11 @@ import type { FieldListItem } from "#blokkli/types";
 
 /** Kept in sync with defineProps, adapter field config and Blökkli bundle names. */
 export const BLOCK_DEFINITIONS = {
+  campaign_story: { text: [], nested: ["chapters"] },
+  campaign_chapter: { text: ["title", "imageId"], nested: ["blocks"] },
+  campaign_map: { text: ["caption"], nested: [] },
+  campaign_chart: { text: ["title"], nested: [] },
+  campaign_action: { text: ["label"], nested: [] },
   text: { text: ["content"], nested: [] },
   richtext: { text: ["content"], nested: [] },
   heading: { text: ["text"], nested: [] },

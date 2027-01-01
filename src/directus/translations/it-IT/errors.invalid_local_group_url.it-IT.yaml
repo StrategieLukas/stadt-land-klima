@@ -1,0 +1,3 @@
+language: it-IT
+key: errors.invalid_local_group_url
+value: "Inserisci un link HTTP o HTTPS valido senza credenziali."

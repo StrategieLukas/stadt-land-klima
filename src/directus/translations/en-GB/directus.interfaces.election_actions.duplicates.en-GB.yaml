@@ -1,0 +1,3 @@
+language: en-GB
+key: directus.interfaces.election_actions.duplicates
+value: Sending stopped. Correct the duplicate email addresses and request approval again. No emails were sent.

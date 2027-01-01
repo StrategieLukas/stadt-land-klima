@@ -1,0 +1,3 @@
+language: de-DE
+key: feedback.screenshot.invalid
+value: "Das Bild konnte nicht verarbeitet werden. Wähle eine kleinere Bilddatei oder entferne sie."

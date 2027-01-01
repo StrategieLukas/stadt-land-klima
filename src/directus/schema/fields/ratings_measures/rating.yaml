@@ -523,7 +523,7 @@ meta:
         value: "null"
   field: rating
   group: null
-  hidden: false
+  hidden: true
   interface: icon-radio
   note: null
   options: null

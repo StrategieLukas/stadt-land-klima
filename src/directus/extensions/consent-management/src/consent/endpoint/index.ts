@@ -1,363 +1,132 @@
+import { consumeAccountQuota, maxWindow, pruneAccountQuotas } from "./quota.ts";
+import { registerNewsletter } from "./newsletter.ts";
 import { extensionDiagnostic } from "../../../../shared/securityLogger.ts";
 import type { Request, Router } from "express";
-import type { Accountability, SchemaOverview, ApiExtensionContext } from "@directus/types";
+import type { Accountability, ApiExtensionContext } from "@directus/types";
+import { z } from "zod";
+import { agreementHash, currentAgreements, ConfigurationError, requiredTypes } from "../agreements.ts";
+import { renderReview } from "./review.ts";
 
 interface ConsentRequest extends Request {
   accountability?: Accountability;
-  schema?: SchemaOverview;
 }
 
-type Services = ApiExtensionContext["services"];
+const receipt = z.strictObject({ id: z.uuid(), hash: z.string().regex(/^[a-f0-9]{64}$/) });
+const confirmation = z
+  .strictObject({
+    account: z.uuid(),
+    terms_of_service: receipt.optional(),
+    data_protection: receipt.optional(),
+  })
+  .refine((value) => requiredTypes.some((type) => value[type]));
 
-// ─── Types ────────────────────────────────────────────────────────────────────
+function registerConsent(
+  router: Router,
+  context: Pick<ApiExtensionContext, "services" | "getSchema" | "database" | "env" | "logger">,
+) {
+  const { database } = context;
+  registerNewsletter(router, context);
 
-interface AgreementVersion {
-  id: string;
-  type: "terms_of_service" | "data_protection" | "newsletter";
-  version: string;
-  isCurrentVersion: boolean;
-  legal_text: string;
-}
-
-interface UserConsent {
-  id: string;
-  user_id: string;
-  consent_target: string;
-  created_at?: string;
-}
-
-interface ConsentStatusResponse {
-  hasAccepted: boolean;
-  newsletterSubscribed: boolean;
-  agbVersion: string | null;
-  dataProtectionVersion: string | null;
-  newsletterVersion: string | null;
-}
-
-// ─── Helpers ──────────────────────────────────────────────────────────────────
-
-/**
- * Fetch all current agreement versions in a single query and return them as a
- * typed map keyed by agreement type. Avoids the in-memory find() fan-out that
- * the original /status handler used.
- */
-async function getCurrentVersionsByType(
-  versionsService: InstanceType<Services["ItemsService"]>,
-): Promise<Partial<Record<AgreementVersion["type"], AgreementVersion>>> {
-  const versions = (await versionsService.readByQuery({
-    filter: { isCurrentVersion: { _eq: true } },
-    fields: ["id", "type", "version"],
-    limit: -1,
-  })) as AgreementVersion[];
-
-  return Object.fromEntries(versions.map((v) => [v.type, v])) as Partial<
-    Record<AgreementVersion["type"], AgreementVersion>
-  >;
-}
-
-// ─── Router ───────────────────────────────────────────────────────────────────
-
-export default (router: Router, { services, getSchema }: Pick<ApiExtensionContext, "services" | "getSchema">) => {
-  const { ItemsService } = services;
-
-  // ── GET /consent/status ────────────────────────────────────────────────────
-  //
-  // Returns whether the authenticated user has accepted required agreements and
-  // whether they are subscribed to the newsletter.
-  //
-  router.get("/consent/status", async (req: ConsentRequest, res) => {
-    try {
-      const { accountability } = req;
-      const userId = accountability?.user;
-
-      if (!userId) {
-        return res.status(401).json({ error: "Unauthorized" });
-      }
-
-      const schema = req.schema ?? (await getSchema());
-
-      const consentsService = new ItemsService("user_consent", {
-        accountability: null,
-        schema,
-      });
-
-      const versionsService = new ItemsService("agreement_versions", {
-        accountability: null,
-        schema,
-      });
-
-      // Single query for all current versions, returned as a type-keyed map.
-      const versionsByType = await getCurrentVersionsByType(versionsService);
-      const agbVersion = versionsByType["terms_of_service"];
-      const dataProtectionVersion = versionsByType["data_protection"];
-      const newsletterVersion = versionsByType["newsletter"];
-
-      // Collect only the IDs we actually care about to keep the consent query
-      // selective instead of fetching every consent record for the user.
-      const relevantVersionIds = [agbVersion?.id, dataProtectionVersion?.id, newsletterVersion?.id].filter(
-        (id): id is string => Boolean(id),
-      );
-
-      const userConsents =
-        relevantVersionIds.length > 0
-          ? ((await consentsService.readByQuery({
-              filter: {
-                user_id: { _eq: userId },
-                consent_target: { _in: relevantVersionIds },
-              },
-              fields: ["consent_target"],
-              limit: -1,
-            })) as Pick<UserConsent, "consent_target">[])
-          : [];
-
-      const acceptedIds = new Set(userConsents.map((c) => c.consent_target));
-
-      const body: ConsentStatusResponse = {
-        hasAccepted:
-          Boolean(agbVersion && acceptedIds.has(agbVersion.id)) &&
-          Boolean(dataProtectionVersion && acceptedIds.has(dataProtectionVersion.id)),
-        newsletterSubscribed: Boolean(newsletterVersion && acceptedIds.has(newsletterVersion.id)),
-        agbVersion: agbVersion?.version ?? null,
-        dataProtectionVersion: dataProtectionVersion?.version ?? null,
-        newsletterVersion: newsletterVersion?.version ?? null,
-      };
-
-      return res.json(body);
-    } catch {
-      extensionDiagnostic("error", "app.consent-management.consent.endpoint.index.failed");
-      return res.status(500).json({ error: "Internal server error" });
-    }
-  });
-
-  // ── POST /consent/newsletter/optin ─────────────────────────────────────────
-  //
-  // Subscribes the authenticated user to the newsletter by creating a consent
-  // record for the current newsletter agreement version.
-  //
-  // This endpoint was missing from the original codebase — the Vue module
-  // created newsletter consents directly via /items/user_consent, bypassing
-  // any server-side logic. Centralising it here keeps all consent mutations in
-  // one place and makes future auditing straightforward.
-  //
-  router.post("/consent/newsletter/optin", async (req: ConsentRequest, res) => {
-    try {
-      const { accountability } = req;
-      const userId = accountability?.user;
-
-      if (!userId) {
-        return res.status(401).json({ error: "Unauthorized" });
-      }
-
-      const schema = req.schema ?? (await getSchema());
-
-      const consentsService = new ItemsService("user_consent", {
-        accountability: null,
-        schema,
-      });
-
-      const versionsService = new ItemsService("agreement_versions", {
-        accountability: null,
-        schema,
-      });
-
-      const currentVersions = (await versionsService.readByQuery({
-        filter: {
-          isCurrentVersion: { _eq: true },
-          type: { _eq: "newsletter" },
-        },
-        fields: ["id"],
-        limit: 1,
-      })) as Pick<AgreementVersion, "id">[];
-
-      if (currentVersions.length === 0) {
-        return res.status(404).json({ error: "No newsletter agreement version found" });
-      }
-
-      const newsletterVersionId = currentVersions[0].id;
-
-      // Idempotent: skip creation if a consent record already exists.
-      const existing = (await consentsService.readByQuery({
-        filter: {
-          user_id: { _eq: userId },
-          consent_target: { _eq: newsletterVersionId },
-        },
-        fields: ["id"],
-        limit: 1,
-      })) as Pick<UserConsent, "id">[];
-
-      if (existing.length > 0) {
-        return res.json({ success: true, message: "Already subscribed" });
-      }
-
-      await consentsService.createOne({
-        user_id: userId,
-        consent_target: newsletterVersionId,
-      });
-
-      return res.status(201).json({ success: true, message: "Newsletter subscription created" });
-    } catch {
-      extensionDiagnostic("error", "app.consent-management.consent.endpoint.index.failed");
-      return res.status(500).json({ error: "Internal server error" });
-    }
-  });
-
-  // ── DELETE /consent/newsletter/optout ──────────────────────────────────────
-  //
-  // Unsubscribes the authenticated user from the newsletter by removing their
-  // consent record for the current newsletter agreement version.
-  //
-  // Changed from GET to DELETE — a GET must be safe and idempotent per HTTP
-  // semantics; deleting data violates that contract. Some email clients
-  // pre-fetch GET links, which would silently opt users out.
-  //
-  router.delete("/consent/newsletter/optout", async (req: ConsentRequest, res) => {
-    try {
-      const { accountability } = req;
-      const userId = accountability?.user;
-
-      if (!userId) {
-        return res.status(401).json({ error: "Unauthorized" });
-      }
-
-      const schema = req.schema ?? (await getSchema());
-
-      const consentsService = new ItemsService("user_consent", {
-        accountability: null,
-        schema,
-      });
-
-      const versionsService = new ItemsService("agreement_versions", {
-        accountability: null,
-        schema,
-      });
-
-      const currentVersions = (await versionsService.readByQuery({
-        filter: {
-          isCurrentVersion: { _eq: true },
-          type: { _eq: "newsletter" },
-        },
-        fields: ["id"],
-        limit: 1,
-      })) as Pick<AgreementVersion, "id">[];
-
-      if (currentVersions.length === 0) {
-        return res.status(404).json({ error: "No newsletter agreement version found" });
-      }
-
-      const newsletterVersionId = currentVersions[0].id;
-
-      // Verify the user actually has a newsletter consent before deleting.
-      // Without this check a 404 would bubble up from deleteOne, giving a
-      // confusing error rather than a clear "not subscribed" message.
-      const existingConsents = (await consentsService.readByQuery({
-        filter: {
-          user_id: { _eq: userId },
-          consent_target: { _eq: newsletterVersionId },
-        },
-        fields: ["id"],
-        limit: 1,
-      })) as Pick<UserConsent, "id">[];
-
-      if (existingConsents.length === 0) {
-        // Idempotent: opt-out of something you're not subscribed to is fine.
-        return res.json({ success: true, message: "Not subscribed" });
-      }
-
-      await consentsService.deleteOne(existingConsents[0].id);
-
-      return res.json({ success: true, message: "Newsletter subscription removed" });
-    } catch {
-      extensionDiagnostic("error", "app.consent-management.consent.endpoint.index.failed");
-      return res.status(500).json({ error: "Internal server error" });
-    }
-  });
-
-  // ── POST /consent/accept ───────────────────────────────────────────────────
-  //
-  // Accepts the required agreements (AGB + data protection) and optionally
-  // subscribes to the newsletter in a single atomic call.
-  //
-  // This endpoint was also missing: the Vue module was posting directly to
-  // /items/user_consent for each consent record individually. Moving acceptance
-  // here lets us validate required fields server-side, run all inserts in
-  // parallel, and make the frontend logic trivial.
-  //
-  router.post("/consent/accept", async (req: ConsentRequest, res) => {
-    try {
-      const { accountability } = req;
-      const userId = accountability?.user;
-
-      if (!userId) {
-        return res.status(401).json({ error: "Unauthorized" });
-      }
-
-      const schema = req.schema ?? (await getSchema());
-
-      const { subscribeNewsletter } = (req.body ?? {}) as { subscribeNewsletter?: boolean };
-
-      const consentsService = new ItemsService("user_consent", {
-        accountability: null,
-        schema,
-      });
-
-      const versionsService = new ItemsService("agreement_versions", {
-        accountability: null,
-        schema,
-      });
-
-      const versionsByType = await getCurrentVersionsByType(versionsService);
-      const agbVersion = versionsByType["terms_of_service"];
-      const dataProtectionVersion = versionsByType["data_protection"];
-      const newsletterVersion = versionsByType["newsletter"];
-
-      if (!agbVersion || !dataProtectionVersion) {
-        return res.status(500).json({
-          message: "Required agreement versions (AGB / data protection) are not configured",
-          error: "Required agreement versions (AGB / data protection) are not configured",
+  for (const path of ["/status", "/review"]) {
+    router.get(path, async (req: ConsentRequest, res) => {
+      const user = req.accountability?.user;
+      if (!user || req.accountability?.share) return res.status(401).json({ error: "Unauthorized" });
+      res.setHeader("Cache-Control", "private, no-store");
+      try {
+        if (path === "/review") {
+          res.setHeader("Referrer-Policy", "no-referrer");
+          res.setHeader(
+            "Content-Security-Policy",
+            "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'",
+          );
+          const versions = await currentAgreements(database, user, true).catch((error: unknown) => {
+            if (error instanceof ConfigurationError) return null;
+            throw error;
+          });
+          // Caddy replaces upstream 503 pages with the site-wide maintenance screen.
+          return res
+            .status(versions ? 200 : 409)
+            .type("html")
+            .send(await renderReview(database, user, versions, req.query.changed === "1"));
+        }
+        const versions = await currentAgreements(database, user, true);
+        const documents = versions.map(({ id, type, version, language, legal_text, accepted }) => ({
+          id,
+          type,
+          version,
+          language,
+          legal_text,
+          accepted,
+          hash: agreementHash(legal_text),
+        }));
+        return res.json({
+          hasAccepted: documents.every((v) => v.accepted),
+          terms: documents.find((v) => v.type === "terms_of_service") ?? null,
+          privacy: documents.find((v) => v.type === "data_protection") ?? null,
         });
+      } catch (error) {
+        extensionDiagnostic("error", "app.consent-management.consent.endpoint.index.failed");
+        return res.status(error instanceof ConfigurationError ? 503 : 500).json({ code: "agreement_unavailable" });
       }
+    });
+  }
 
-      // Check which consents already exist so this call is idempotent.
-      const existingTargetIds = new Set(
-        (
-          (await consentsService.readByQuery({
-            filter: {
-              user_id: { _eq: userId },
-              consent_target: {
-                _in: [agbVersion.id, dataProtectionVersion.id, ...(newsletterVersion ? [newsletterVersion.id] : [])],
-              },
-            },
-            fields: ["consent_target"],
-            limit: -1,
-          })) as Pick<UserConsent, "consent_target">[]
-        ).map((c) => c.consent_target),
-      );
-
-      const toCreate: { user_id: string; consent_target: string }[] = [];
-
-      if (!existingTargetIds.has(agbVersion.id)) {
-        toCreate.push({ user_id: userId, consent_target: agbVersion.id });
-      }
-
-      if (!existingTargetIds.has(dataProtectionVersion.id)) {
-        toCreate.push({ user_id: userId, consent_target: dataProtectionVersion.id });
-      }
-
-      if (subscribeNewsletter && newsletterVersion && !existingTargetIds.has(newsletterVersion.id)) {
-        toCreate.push({ user_id: userId, consent_target: newsletterVersion.id });
-      }
-
-      if (toCreate.length > 0) {
-        await Promise.all(toCreate.map((record) => consentsService.createOne(record)));
-      }
-
-      return res.status(toCreate.length > 0 ? 201 : 200).json({
-        success: true,
-        created: toCreate.length,
+  router.post("/accept", async (req: ConsentRequest, res) => {
+    const user = req.accountability?.user;
+    if (!user || req.accountability?.share) return res.status(401).json({ error: "Unauthorized" });
+    const parsed = confirmation.safeParse(req.body);
+    if (!req.is("application/json") || !parsed.success) return res.status(400).json({ code: "agreement_required" });
+    const body = parsed.data;
+    // The browser may have switched accounts in another tab since rendering.
+    if (body.account !== user) return res.status(409).json({ code: "agreement_changed" });
+    try {
+      // Charge retries and stale versions before taking the agreement and account locks.
+      const allowed = await database.transaction(async (trx) => {
+        await trx.raw("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", ["slk-consent:" + user]);
+        const accepted = await consumeAccountQuota(trx, user, ["consent-accept"]);
+        if (accepted) await pruneAccountQuotas(trx);
+        return accepted;
       });
+      if (!allowed) {
+        res.setHeader("Retry-After", String(maxWindow));
+        return res.status(429).json({ code: "consent_rate_limited" });
+      }
+      const result = await database.transaction(async (trx) => {
+        await trx.raw("LOCK TABLE agreement_versions IN SHARE MODE");
+        const account = await trx("directus_users").where({ id: user, status: "active" }).forUpdate().first("id");
+        if (!account) return "inactive";
+        const versions = await currentAgreements(trx, user, true);
+        for (const type of requiredTypes) {
+          const version = versions.find((v) => v.type === type);
+          const sent = body[type];
+          if (
+            sent
+              ? !version || version.id !== sent.id || agreementHash(version.legal_text) !== sent.hash
+              : version && !version.accepted
+          )
+            return "stale";
+        }
+        const entries = versions
+          .filter((v) => !v.accepted)
+          .map((v) => ({
+            user_id: user,
+            consent_target: v.id,
+            date_created: trx.fn.now(),
+            accepted_language: v.language || "de-DE",
+            accepted_text_hash: agreementHash(v.legal_text),
+          }));
+        if (!entries.length) return "accepted";
+        await trx("user_consent").insert(entries);
+        return "created";
+      });
+      if (result === "stale") return res.status(409).json({ code: "agreement_changed" });
+      if (result === "inactive") return res.status(401).json({ error: "Unauthorized" });
+      return res.status(result === "created" ? 201 : 200).json({ success: true });
     } catch {
       extensionDiagnostic("error", "app.consent-management.consent.endpoint.index.failed");
       return res.status(500).json({ error: "Internal server error" });
     }
   });
-};
+}
+
+export default { id: "consent", handler: registerConsent };

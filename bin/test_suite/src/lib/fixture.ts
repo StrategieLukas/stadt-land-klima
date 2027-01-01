@@ -103,7 +103,8 @@ export class TestFixture {
     });
     this.roles = new Map(roles.map((role) => [role.name, role]));
 
-    for (const roleName of ["LokalteamAdmin", "LokalteamMitglied", "WahlcheckAdmin"]) {
+    assert(!this.roles.has("LokalteamAdmin"), "The retired administrator role must be absent");
+    for (const roleName of ["LokalteamMitglied", "WahlcheckAdmin"]) {
       assert(this.roles.has(roleName), `Required role is missing: ${roleName}`);
     }
   }
@@ -140,7 +141,7 @@ export class TestFixture {
     this.localteamAdmin = await this.createUser(
       `automated-localteam-admin-${this.config.runId}@stadt-land-klima.de`,
       this.adminPassword,
-      "LokalteamAdmin",
+      "LokalteamMitglied",
       false,
     );
     this.localteamMember = await this.createUser(
@@ -201,10 +202,51 @@ export class TestFixture {
     return client;
   }
 
-  private async addUserToLocalteam(userId: string): Promise<void> {
+  async createMemberForTeam(
+    teamId: string,
+    label: string,
+    roleName: "LokalteamMitglied" | "ErfolgsprojekteRedaktion" = "LokalteamMitglied",
+  ): Promise<FixtureUser> {
+    const member = await this.createUser(
+      `automated-localteam-${label}-${this.config.runId}@stadt-land-klima.de`,
+      this.memberPassword,
+      roleName,
+      false,
+    );
+    await this.addUserToLocalteam(member.id, teamId);
+    await this.acceptCurrentAgreements([member.id]);
+    member.client = await this.authenticatedClient(member.email, member.password);
+    return member;
+  }
+
+  // Exercise the same nested policy links as the Directus profile. Never
+  // replace the full list, even for disposable accounts.
+  async grantProfilePolicy(user: FixtureUser, name: string) {
+    const matches = await this.admin.request<{ id: string }[]>("GET", "/policies", {
+      query: { fields: "id", filter: JSON.stringify({ name: { _eq: name } }) },
+    });
+    const policy = matches[0]?.id;
+    assert(policy && matches.length === 1, "Missing or ambiguous policy " + name);
+    const change = { policies: { create: [{ policy }] } };
+    await this.admin.updateUser(user.id, change);
+    const profile = await this.admin.request<{ role: { name: string }; policies: { id: string; policy: string }[] }>(
+      "GET",
+      "/users/" + user.id,
+      {
+        query: { fields: "role.name,policies.id,policies.policy" },
+      },
+    );
+    assert(profile.role.name === user.roleName, "A personal policy must preserve the primary role");
+    const links = profile.policies.filter((link) => link.policy === policy);
+    const id = links[0]?.id;
+    assert(id && links.length === 1, "Expected one personal grant for " + name);
+    return () => this.admin.updateUser(user.id, { policies: { delete: [id] } });
+  }
+
+  private async addUserToLocalteam(userId: string, teamId = this.localteam.id): Promise<void> {
     await this.admin.createItem("junction_directus_users_localteams", {
       directus_users_id: userId,
-      localteam_id: this.localteam.id,
+      localteam_id: teamId,
     });
   }
 
@@ -585,6 +627,15 @@ export class TestFixture {
     }
 
     if (userIds.length > 0) {
+      const invitationRows = await this.admin.readItems<{ id: string }>("role_invitation_requests", {
+        filter: { subject: { _in: userIds.map((id) => "role-invitation:" + id) } },
+        fields: ["id"],
+        limit: -1,
+      });
+      if (invitationRows.length)
+        await ignore("invitation quotas", () =>
+          this.admin.request("DELETE", "/items/role_invitation_requests", { body: invitationRows.map(({ id }) => id) }),
+        );
       const consentRows = await this.admin
         .readItems<{ id: number }>("user_consent", {
           filter: { user_id: { _in: userIds } },

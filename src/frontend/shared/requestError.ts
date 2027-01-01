@@ -1,5 +1,6 @@
 export function newsletterErrorKey(error: unknown) {
   const status = requestErrorStatus(error);
+  if (status === 503) return "newsletter.unavailable";
   return status === 400 || status === 422 ? "newsletter.check_input" : "newsletter.subscribe_failed";
 }
 

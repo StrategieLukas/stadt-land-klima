@@ -1,0 +1,3 @@
+language: en-GB
+key: elections.wahlcheck.questions.progress
+value: "Statement :current of :total · Answered: :answered"

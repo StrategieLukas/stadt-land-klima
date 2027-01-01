@@ -1,5 +1,6 @@
 import { directusUrl } from "./createDirectusClient.ts";
-import { AccessResponseSchema, relationId, requiredId } from "./models.ts";
+import { relationId, requiredId } from "./models.ts";
+import { readAccess } from "./roleAccess.ts";
 
 export default async function syncRolePolicies(
   roleId: string | null,
@@ -11,14 +12,7 @@ export default async function syncRolePolicies(
     Authorization: `Bearer ${process.env.CLI_DIRECTUS_STATIC_TOKEN}`,
     "Content-Type": "application/json",
   };
-  const params = new URLSearchParams({
-    limit: "-1",
-    fields: "id,policy",
-    [roleId === null ? "filter[role][_null]" : "filter[role][_eq]"]: roleId ?? "true",
-  });
-  const response = await fetch(`${directusUrl}/access?${params}`, { headers });
-  if (!response.ok) throw new Error(`Reading policy attachments for ${roleName} failed: HTTP ${response.status}`);
-  const existing = AccessResponseSchema.parse(await response.json()).data;
+  const existing = await readAccess("roles", roleId);
   const ids = new Set(existing.map((entry) => requiredId(relationId(entry.policy))));
   // Add first: a failed addition must not discard the previously working assignments.
   for (const policy of new Set(policyIds)) {

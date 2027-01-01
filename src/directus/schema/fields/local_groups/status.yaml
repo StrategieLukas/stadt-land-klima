@@ -10,14 +10,14 @@ meta:
   group: null
   hidden: false
   interface: select-dropdown
-  note: null
+  note: $t:local_groups.status_note
   options:
     choices:
-    - text: Entwurf
+    - text: $t:draft
       value: draft
-    - text: Veröffentlicht
+    - text: $t:published
       value: published
-    - text: Archiviert
+    - text: $t:archived
       value: archived
   readonly: false
   required: true

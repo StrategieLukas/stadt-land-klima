@@ -24,32 +24,31 @@ async function buildWahlcheckResponse(
   municipality: { slug: string; name: string },
   election: PublicWahlcheckElection,
 ) {
-  // Load questions
-  const questions = await client
-    .request(
-      readItems("questions", {
-        filter: {
-          election: { _eq: election.id },
-          status: { _eq: "published" },
-        },
-        fields: questionPublicFields,
-        sort: ["date_created"],
-        limit: 100,
-      }),
-    )
-    .then(cmsRows);
-
-  // Load candidates
-  const candidates = await client
-    .request(
-      readItems("candidate", {
-        filter: { election: { _eq: election.id } },
-        fields: candidatePublicFields,
-        sort: ["name"],
-        limit: 200,
-      }),
-    )
-    .then(cmsRows);
+  const [questions, candidates] = await Promise.all([
+    client
+      .request(
+        readItems("questions", {
+          filter: {
+            election: { _eq: election.id },
+            status: { _eq: "published" },
+          },
+          fields: questionPublicFields,
+          sort: ["date_created"],
+          limit: 100,
+        }),
+      )
+      .then(cmsRows),
+    client
+      .request(
+        readItems("candidate", {
+          filter: { election: { _eq: election.id } },
+          fields: candidatePublicFields,
+          sort: ["name"],
+          limit: 200,
+        }),
+      )
+      .then(cmsRows),
+  ]);
 
   // Load answers for all candidates
   const candidateIds = candidates.map((c) => c.id);

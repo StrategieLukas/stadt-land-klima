@@ -1,0 +1,401 @@
+[
+  {
+    "measure": "EN_02",
+    "catalogue": "v1.0",
+    "version": 1,
+    "start": "external",
+    "questions": {
+      "external": {
+        "label": "criteria.en_02.external",
+        "yes": "middle",
+        "no": "domestic"
+      },
+      "domestic": {
+        "label": "criteria.en_02.domestic",
+        "yes": "middle",
+        "no": "red"
+      },
+      "middle": {
+        "label": "criteria.en_02.middle",
+        "yes": "high",
+        "no": "low"
+      },
+      "high": {
+        "label": "criteria.en_02.high",
+        "yes": "green",
+        "no": "lime"
+      },
+      "low": {
+        "label": "criteria.en_02.low",
+        "yes": "yellow",
+        "no": "orange"
+      }
+    },
+    "outcomes": {
+      "red": {
+        "rating": "0"
+      },
+      "green": {
+        "rating": "1"
+      },
+      "lime": {
+        "rating": "0.75"
+      },
+      "yellow": {
+        "rating": "0.5"
+      },
+      "orange": {
+        "rating": "0.25"
+      }
+    }
+  },
+  {
+    "measure": "EN_05",
+    "catalogue": "v1.0",
+    "version": 1,
+    "start": "funded",
+    "questions": {
+      "funded": {
+        "label": "criteria.en_05.funded",
+        "yes": "tenants",
+        "no": "decision"
+      },
+      "decision": {
+        "label": "criteria.en_05.decision",
+        "yes": "orange",
+        "no": "red"
+      },
+      "tenants": {
+        "label": "criteria.en_05.tenants",
+        "yes": "amount",
+        "no": "amount",
+        "points": 1
+      },
+      "amount": {
+        "label": "criteria.en_05.amount",
+        "yes": "score",
+        "no": "score",
+        "points": 1
+      }
+    },
+    "outcomes": {
+      "orange": {
+        "rating": "0.25"
+      },
+      "red": {
+        "rating": "0"
+      },
+      "green": {
+        "rating": "1"
+      },
+      "lime": {
+        "rating": "0.75"
+      },
+      "review": {
+        "review": "measure_rating.dialogue.review_gap",
+        "allowManual": true
+      },
+      "score": {
+        "bands": [
+          {
+            "min": 2,
+            "next": "green"
+          },
+          {
+            "min": 1,
+            "next": "lime"
+          },
+          {
+            "min": 0,
+            "next": "review"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "measure": "EN_06",
+    "catalogue": "v1.0",
+    "version": 1,
+    "start": "gas",
+    "questions": {
+      "gas": {
+        "label": "criteria.en_06.gas",
+        "yes": "marketing",
+        "no": "green"
+      },
+      "marketing": {
+        "label": "criteria.en_06.marketing",
+        "yes": "red",
+        "no": "warning"
+      },
+      "warning": {
+        "label": "criteria.en_06.warning",
+        "yes": "green",
+        "no": "support"
+      },
+      "support": {
+        "label": "criteria.en_06.support",
+        "yes": "lime",
+        "no": "orange"
+      }
+    },
+    "outcomes": {
+      "green": {
+        "rating": "1"
+      },
+      "red": {
+        "rating": "0"
+      },
+      "lime": {
+        "rating": "0.75"
+      },
+      "orange": {
+        "rating": "0.25"
+      }
+    }
+  },
+  {
+    "measure": "EN_07",
+    "catalogue": "v1.0",
+    "version": 2,
+    "start": "monitor",
+    "questions": {
+      "monitor": {
+        "label": "criteria.en_07.monitor",
+        "yes": "share",
+        "no": "red"
+      },
+      "share": {
+        "label": "criteria.en_07.share",
+        "number": {
+          "min": 0,
+          "max": 100,
+          "bands": [
+            {
+              "min": 100,
+              "next": "green"
+            },
+            {
+              "min": 70,
+              "next": "lime"
+            },
+            {
+              "min": 33,
+              "next": "orange"
+            }
+          ],
+          "otherwise": "review"
+        }
+      }
+    },
+    "outcomes": {
+      "red": {
+        "rating": "0"
+      },
+      "green": {
+        "rating": "1"
+      },
+      "lime": {
+        "rating": "0.75"
+      },
+      "orange": {
+        "rating": "0.25"
+      },
+      "review": {
+        "review": "measure_rating.dialogue.review_gap",
+        "allowManual": true
+      }
+    }
+  },
+  {
+    "measure": "EN_09",
+    "catalogue": "v1.0",
+    "version": 2,
+    "start": "membership",
+    "questions": {
+      "membership": {
+        "label": "criteria.en_09.membership",
+        "options": [
+          {
+            "value": "gas",
+            "label": "criteria.en_09.gas",
+            "next": "red"
+          },
+          {
+            "value": "renewables",
+            "label": "criteria.en_09.renewables",
+            "next": "green"
+          },
+          {
+            "value": "both",
+            "label": "criteria.en_09.both",
+            "next": "orange"
+          },
+          {
+            "value": "neither",
+            "label": "criteria.en_09.neither",
+            "next": "orange"
+          }
+        ]
+      }
+    },
+    "outcomes": {
+      "orange": {
+        "rating": "0.25"
+      },
+      "red": {
+        "rating": "0"
+      },
+      "green": {
+        "rating": "1"
+      }
+    }
+  },
+  {
+    "measure": "EN_10",
+    "catalogue": "v1.0",
+    "version": 1,
+    "start": "contract",
+    "questions": {
+      "contract": {
+        "label": "criteria.en_10.contract",
+        "yes": "exclusive",
+        "no": "red"
+      },
+      "exclusive": {
+        "label": "criteria.en_10.exclusive",
+        "yes": "certified",
+        "no": "orange"
+      },
+      "certified": {
+        "label": "criteria.en_10.certified",
+        "yes": "green",
+        "no": "lime"
+      }
+    },
+    "outcomes": {
+      "red": {
+        "rating": "0"
+      },
+      "orange": {
+        "rating": "0.25"
+      },
+      "green": {
+        "rating": "1"
+      },
+      "lime": {
+        "rating": "0.75"
+      }
+    }
+  },
+  {
+    "measure": "EN_11",
+    "catalogue": "v1.0",
+    "version": 1,
+    "start": "eeg",
+    "questions": {
+      "eeg": {
+        "label": "criteria.en_11.eeg",
+        "yes": "base",
+        "no": "half"
+      },
+      "base": {
+        "label": "criteria.en_11.base",
+        "yes": "adjusted",
+        "no": "review"
+      },
+      "adjusted": {
+        "label": "criteria.en_11.adjusted",
+        "yes": "upper",
+        "no": "lower"
+      },
+      "half": {
+        "label": "criteria.en_11.half",
+        "yes": "upper",
+        "no": "lower"
+      },
+      "upper": {
+        "label": "criteria.en_11.upper",
+        "yes": "full",
+        "no": "yellow"
+      },
+      "full": {
+        "label": "criteria.en_11.full",
+        "yes": "green",
+        "no": "lime"
+      },
+      "lower": {
+        "label": "criteria.en_11.lower",
+        "yes": "orange",
+        "no": "red"
+      }
+    },
+    "outcomes": {
+      "review": {
+        "review": "measure_rating.dialogue.review_gap",
+        "allowManual": true
+      },
+      "yellow": {
+        "rating": "0.5"
+      },
+      "green": {
+        "rating": "1"
+      },
+      "lime": {
+        "rating": "0.75"
+      },
+      "orange": {
+        "rating": "0.25"
+      },
+      "red": {
+        "rating": "0"
+      }
+    }
+  },
+  {
+    "measure": "EN_13",
+    "catalogue": "v1.0",
+    "version": 1,
+    "start": "exists",
+    "questions": {
+      "exists": {
+        "label": "criteria.en_13.exists",
+        "yes": "project",
+        "no": "support"
+      },
+      "support": {
+        "label": "criteria.en_13.support",
+        "yes": "orange",
+        "no": "red"
+      },
+      "project": {
+        "label": "criteria.en_13.project",
+        "yes": "active",
+        "no": "yellow"
+      },
+      "active": {
+        "label": "criteria.en_13.active",
+        "yes": "green",
+        "no": "lime"
+      }
+    },
+    "outcomes": {
+      "orange": {
+        "rating": "0.25"
+      },
+      "red": {
+        "rating": "0"
+      },
+      "yellow": {
+        "rating": "0.5"
+      },
+      "green": {
+        "rating": "1"
+      },
+      "lime": {
+        "rating": "0.75"
+      }
+    }
+  }
+]

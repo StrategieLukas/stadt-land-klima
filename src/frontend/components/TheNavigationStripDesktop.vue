@@ -182,6 +182,7 @@
 </template>
 
 <script setup lang="ts">
+import { cmsImageUrl } from "~/shared/webImage";
 import { Icon } from "@iconify/vue";
 import NavigationLabel from "~/components/NavigationLabel.vue";
 import { computed, nextTick, onMounted, onUnmounted, ref, useId, watch } from "vue";
@@ -230,7 +231,7 @@ function navDescription(item: NavigationItem) {
 }
 function imageUrl(item: NavigationItem) {
   return item.image_id && /^[a-f0-9-]{36}$/i.test(item.image_id)
-    ? `${config.public.clientDirectusUrl}/assets/${item.image_id}?width=720&quality=80`
+    ? cmsImageUrl(config.public.clientDirectusUrl, item.image_id, 720)
     : undefined;
 }
 function isActive(item: NavigationItem) {

@@ -1,0 +1,3 @@
+language: de-DE
+key: data.map.export_failed
+value: "Die Kartendaten konnten nicht vollständig heruntergeladen werden."

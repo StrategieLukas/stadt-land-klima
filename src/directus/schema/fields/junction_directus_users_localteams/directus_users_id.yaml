@@ -4,20 +4,31 @@ type: uuid
 meta:
   collection: junction_directus_users_localteams
   conditions: null
-  display: null
-  display_options: null
+  display: related-values
+  display_options:
+    template: "{{first_name}} {{last_name}} ({{id}})"
   field: directus_users_id
   group: null
-  hidden: true
-  interface: null
+  hidden: false
+  interface: select-dropdown-m2o
   note: null
-  options: null
-  readonly: false
+  options:
+    enableCreate: false
+    enableSelect: false
+    template: "{{first_name}} {{last_name}} ({{id}})"
+  readonly: true
   required: false
   searchable: true
   sort: 2
-  special: null
-  translations: null
+  special:
+    - m2o
+  translations:
+    - language: de-DE
+      translation: Benutzerkonto
+    - language: en-GB
+      translation: User account
+    - language: it-IT
+      translation: Account utente
   validation: null
   validation_message: null
   width: full
@@ -29,7 +40,7 @@ schema:
   max_length: null
   numeric_precision: null
   numeric_scale: null
-  is_nullable: true
+  is_nullable: false
   is_unique: false
   is_indexed: false
   is_primary_key: false

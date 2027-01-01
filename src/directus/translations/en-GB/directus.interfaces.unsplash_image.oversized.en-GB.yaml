@@ -1,0 +1,3 @@
+language: en-GB
+key: directus.interfaces.unsplash_image.oversized
+value: The image is too large for previews. Resize the longest side to 6,000 pixels or less and upload it again.

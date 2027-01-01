@@ -4,19 +4,20 @@
     <div v-if="props.value" class="preview-wrapper" :class="{ letterbox: props.letterbox }">
       <img :src="previewUrl ?? undefined" alt="" class="preview-img" />
       <div class="preview-actions">
-        <button class="action-btn danger" :disabled="props.disabled" @click="removeImage">Remove</button>
+        <button class="action-btn danger" :disabled="props.disabled || checking" @click="removeImage">Remove</button>
         <a :href="previewUrl ?? undefined" target="_blank" rel="noopener" class="action-btn secondary"> View </a>
       </div>
     </div>
 
     <!-- Upload / search buttons -->
     <div v-if="!props.disabled" class="button-row">
-      <button class="action-btn primary" @click="triggerFileUpload">Upload file</button>
-      <button class="action-btn secondary" @click="openLibrary">Select from library</button>
-      <button class="action-btn secondary" @click="openUnsplash">Search Unsplash</button>
+      <button class="action-btn primary" :disabled="checking" @click="triggerFileUpload">Upload file</button>
+      <button class="action-btn secondary" :disabled="checking" @click="openLibrary">Select from library</button>
+      <button class="action-btn secondary" :disabled="checking" @click="openUnsplash">Search Unsplash</button>
       <input ref="fileInputRef" type="file" accept="image/*" style="display: none" @change="onFileChosen" />
     </div>
 
+    <div v-if="imageWarning" role="status" class="error-msg">{{ $t(imageWarning) }}</div>
     <div v-if="uploadError" class="error-msg">{{ uploadError }}</div>
 
     <div v-if="pendingCredits" class="credits-pending-note">
@@ -157,6 +158,7 @@
 <script setup lang="ts">
 import { ref, computed, inject, watch, type Ref } from "vue";
 import type { DirectusFile, UnsplashPhoto, UnsplashSearchResponse } from "../types";
+import { imageIssue, inspectImage } from "./imageCheck";
 import { directusUrl } from "../directus-url";
 
 const MAX_FILE_SIZE_MB = 10;
@@ -220,12 +222,15 @@ function assetUrl(fileId: string, query?: string): string {
 }
 
 function removeImage(): void {
+  imageWarning.value = null;
   emit("input", null);
 }
 
 // ─── Local file upload ────────────────────────────────────────────────────────
 
 const fileInputRef: Ref<HTMLInputElement | null> = ref(null);
+const imageWarning = ref<string | null>(null);
+const checking = ref(false);
 const uploadError: Ref<string | null> = ref(null);
 
 function triggerFileUpload(): void {
@@ -236,7 +241,8 @@ function triggerFileUpload(): void {
 async function onFileChosen(event: Event): Promise<void> {
   const input = event.target as HTMLInputElement;
   const file = input.files?.[0];
-  if (!file) return;
+  if (!file || checking.value) return;
+  imageWarning.value = null;
 
   // Reset so re-selecting the same file still fires
   input.value = "";
@@ -252,7 +258,10 @@ async function onFileChosen(event: Event): Promise<void> {
     return;
   }
 
+  checking.value = true;
   try {
+    imageWarning.value = await inspectImage(file);
+    if (imageWarning.value || props.disabled) return;
     const formData = new FormData();
     if (props.folder) formData.append("folder", props.folder);
     formData.append("file", file);
@@ -264,6 +273,8 @@ async function onFileChosen(event: Event): Promise<void> {
     const apiMessage = (err as { response?: { data?: { errors?: { message?: string }[] } } })?.response?.data
       ?.errors?.[0]?.message;
     uploadError.value = "Upload failed: " + (apiMessage ?? (err as Error).message ?? "Unknown error");
+  } finally {
+    checking.value = false;
   }
 }
 
@@ -299,7 +310,7 @@ async function loadLibraryPage(page: number): Promise<void> {
     const params: Record<string, unknown> = {
       limit: libraryPageSize,
       offset: (page - 1) * libraryPageSize,
-      fields: ["id", "title", "filename_download", "type"],
+      fields: ["id", "title", "filename_download", "type", "width", "height"],
       sort: ["-uploaded_on"],
       "filter[type][_starts_with]": "image/",
       meta: "filter_count",
@@ -323,6 +334,7 @@ async function loadLibraryPage(page: number): Promise<void> {
 }
 
 function selectLibraryFile(file: DirectusFile): void {
+  imageWarning.value = file.width && file.height ? imageIssue(file.type, file.width, file.height) : null;
   emit("input", file.id);
   closeLibrary();
 }
@@ -385,6 +397,7 @@ async function selectPhoto(photo: UnsplashPhoto): Promise<void> {
   // Ignore clicks while another import is in-flight
   if (importingId.value) return;
 
+  imageWarning.value = null;
   importingId.value = photo.id;
   uploadError.value = null;
 

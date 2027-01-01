@@ -16,6 +16,7 @@
 </template>
 <script setup lang="ts">
 import { computed, onMounted, onBeforeUnmount, watch, ref, type PropType } from "vue";
+import { polarScore, polarColor, polarRadius } from "~/shared/polarScores";
 import type { MeasureSector } from "~/shared/contracts/sectors";
 import type { SubScores } from "~/types/components/municipality";
 
@@ -82,11 +83,11 @@ onBeforeUnmount(() => resizeObserver?.disconnect());
 const subScoresArray = computed(() =>
   props.sectors.map(({ id }) => {
     const score = Number(props.subScores[id] ?? 0);
-    return Number.isFinite(score) ? Math.min(100, Math.max(0, Math.round(score * 10) / 10)) : 0;
+    return polarScore(score);
   }),
 );
-const colorsArray = computed(() => createColorArray(subScoresArray.value));
-const subScoresArrayScaled = computed(() => scaleToArea(subScoresArray.value));
+const colorsArray = computed(() => subScoresArray.value.map(polarColor));
+const subScoresArrayScaled = computed(() => subScoresArray.value.map((value) => polarRadius(value) * 100));
 const chartData = computed(() => ({
   labels: props.sectors.map(sectorLabel),
   datasets: [
@@ -145,26 +146,5 @@ const chartOptions: ChartOptions<"polarArea"> = {
     },
   },
 };
-
-function scaleToArea(scoresArray: number[]) {
-  return scoresArray.map((value) => Math.sqrt(value / 100) * 100);
-}
-function createColorArray(subScoresArray: number[]) {
-  const tempColorsArray: string[] = [];
-  subScoresArray.forEach(function (score, _index) {
-    if (score < 20) {
-      tempColorsArray.push("#D9000D");
-    } else if (score < 40) {
-      tempColorsArray.push("#F27C00");
-    } else if (score < 60) {
-      tempColorsArray.push("#FFD400");
-    } else if (score < 80) {
-      tempColorsArray.push("#AFCA0B");
-    } else {
-      tempColorsArray.push("#1DA64A");
-    }
-  });
-  return tempColorsArray;
-}
 </script>
 <style scoped></style>

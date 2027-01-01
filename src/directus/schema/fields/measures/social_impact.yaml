@@ -38,7 +38,9 @@ meta:
     - language: it-IT
       translation: Impatto sociale
   validation:
-    _and:
+    _or:
+      - social_impact:
+          _null: true
       - social_impact:
           _in: [0, 1, 2, 3, 4, 5]
   validation_message: null

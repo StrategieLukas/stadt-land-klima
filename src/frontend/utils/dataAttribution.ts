@@ -27,6 +27,20 @@ function attributionUrl(value: string | null | undefined): string | null {
   }
 }
 
+/** Municipality photo credits use "author · source URL · license · license URL · notes". */
+export function imageCreditParts(credit: string | null | undefined) {
+  const parts: { label: string; href: string | null }[] = [];
+  for (const field of credit?.split("·") ?? []) {
+    const label = field.trim();
+    if (!label) continue;
+    const previous = parts.at(-1);
+    const href = /^https?:\/\/\S+$/i.test(label) ? attributionUrl(label) : null;
+    if (href && previous && !previous.href) previous.href = href;
+    else parts.push({ label, href });
+  }
+  return parts;
+}
+
 /** Prefer published summary sources, then registry metadata, then legacy aggregate credits. */
 export function resolveDataAttribution(
   context: DataAttributionContext,
@@ -60,7 +74,7 @@ export function resolveDataAttribution(
     const items = resolve(sources);
     if (items.length) return items;
   }
-  const metadata = context.summary?.aggregate.metadata;
+  const metadata = context.summary?.aggregate?.metadata;
   const aggregateItems = resolve([
     {
       attribution: metadata?.attribution,

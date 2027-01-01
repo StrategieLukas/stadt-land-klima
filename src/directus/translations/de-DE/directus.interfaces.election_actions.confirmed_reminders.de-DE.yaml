@@ -1,0 +1,3 @@
+language: de-DE
+key: directus.interfaces.election_actions.confirmed_reminders
+value: "Nur an Personen oder Parteien ohne Antwort und mit bestätigter Einladung an die aktuelle Adresse."

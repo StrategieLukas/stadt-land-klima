@@ -16,7 +16,12 @@ export function useBlockHashNavigation() {
 
     const el = document.getElementById(id);
     if (!el) return;
-    el.scrollIntoView({ behavior: "smooth", block: "center" });
+    const chapter = el.classList.contains("campaign-chapter");
+    el.scrollIntoView({
+      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
+      block: chapter ? "start" : "center",
+    });
+    if (chapter) el.focus({ preventScroll: true });
     if (el.matches('[class*="blokkli-block-"]')) {
       el.classList.add("block-anchor-highlight");
       setTimeout(() => {

@@ -152,16 +152,15 @@ usePageSeo({ title: $t("organisation") });
 const FALLBACK_COLOR = "#16bae7";
 
 // ── Data ──────────────────────────────────────────────────────────────────────
-const { data: members } = await useAsyncData("org-members", () => fetchContent("/api/org-members"));
-const {
-  data: cmsTeams,
-  error: teamError,
-  status: teamStatus,
-  refresh: refreshTeams,
-} = await useAsyncData("org-teams", () => fetchContent("/api/public/organisation-teams"));
-const { data: localteamLocations } = await useAsyncData("org-localteam-locations", () =>
-  fetchContent("/api/public/localteam-locations"),
-);
+const [
+  { data: members },
+  { data: cmsTeams, error: teamError, status: teamStatus, refresh: refreshTeams },
+  { data: localteamLocations },
+] = await Promise.all([
+  useAsyncData("org-members", () => fetchContent("/api/org-members")),
+  useAsyncData("org-teams", () => fetchContent("/api/public/organisation-teams")),
+  useAsyncData("org-localteam-locations", () => fetchContent("/api/public/localteam-locations")),
+]);
 
 function retryTeams() {
   void refreshTeams().then(() => {

@@ -11,14 +11,24 @@ export const releaseRemoteOptions = {
   },
 } as const;
 
-export type RemoteOptions = { host?: string | undefined; directory?: string | undefined; config?: string | undefined };
+export type RemoteOptions = {
+  recoverFrom?: string | undefined;
+  host?: string | undefined;
+  directory?: string | undefined;
+  config?: string | undefined;
+};
 export const DEFAULT_STAGING_ALIAS = "staging";
 const revisionPattern = /^[a-f0-9]{40}$/;
 
 // OpenSSH passes a command string to the deployment user's shell.
 const shellArgument = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
 
-const useDeployAccount = `case "$(id -un)" in
+const gatewayDigest = `if [ -r /etc/caddy/application.caddy ]; then
+  digest=$(sha256sum /etc/caddy/application.caddy)
+  export SLK_CADDY_INSTALLED_SHA256=\${digest%% *}
+fi`;
+const useDeployAccount = `${gatewayDigest}
+case "$(id -un)" in
   deploy) exec "$@" ;;
   root) exec runuser -u deploy -- env -u XDG_RUNTIME_DIR -u DBUS_SESSION_BUS_ADDRESS "$@" ;;
   *) printf '%s\\n' 'The SSH alias must log in as deploy or root.' >&2; exit 1 ;;
@@ -30,6 +40,14 @@ exec env PATH="/usr/local/lib/slk:$PATH" ./bin/slk release update --env producti
 
 // Staging provides Node only in the deploy login environment, so always enter it through a login shell.
 const useStagingDeployLogin = `script=$1
+if [ "$3" = update ]; then
+  ${gatewayDigest}
+  case "$SLK_CADDY_INSTALLED_SHA256" in
+    *[!0-9a-f]*|"") ;;
+    *) script="export SLK_CADDY_INSTALLED_SHA256=$SLK_CADDY_INSTALLED_SHA256
+$script" ;;
+  esac
+fi
 shift
 case "$(id -un)" in
   deploy) exec /bin/sh -lc "$script" "$@" ;;
@@ -43,6 +61,9 @@ cd "\${directory:-$HOME/stadt-land-klima}" || exit 1
 config=\${config:-$HOME/.config/slk/staging.env}
 case "$action" in
   update)
+    if [ -n "$5" ]; then
+      exec ./bin/slk release update "$config" --env production --target staging --prebuilt "$revision" --recover-from "$5"
+    fi
     if [ -n "$revision" ]; then
       exec ./bin/slk release update "$config" --env production --target staging --prebuilt "$revision"
     fi
@@ -114,6 +135,7 @@ export function stagingCommand(action: StagingAction, remote: RemoteOptions, rev
     remote.directory ?? "",
     remote.config ?? "",
     revision ?? "",
+    action === "update" ? (remote.recoverFrom ?? "") : "",
   ];
 }
 
@@ -128,10 +150,11 @@ export async function runReleaseUpdate(
   directory?: string,
   target: ReleaseTarget = "production",
   prebuilt?: string,
+  recoverFrom?: string,
 ) {
   if (host === undefined && directory === undefined) {
     const { releaseUpdate } = await import("./release-update.ts");
-    await releaseUpdate(config, target, prebuilt);
+    await releaseUpdate(config, target, prebuilt, recoverFrom);
     return;
   }
   if (prebuilt !== undefined) throw new Error("Use slk deploy staging --local-build for remote prebuilt releases");

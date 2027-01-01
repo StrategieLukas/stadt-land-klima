@@ -21,6 +21,33 @@ select one explicitly:
 ./bin/slk release update /home/deploy/.config/slk/future.env --env production
 ```
 
+## Reviewer policy rollout
+
+Before promoting the first release that imports `Compliance-Reviewer`, deploy a
+separately reviewed update of the Directus startup guard on the current main
+branch **without importing the new policy**. Verify that release and keep its
+images for rollback. The older guard rejects reviewer access after import.
+Application rollback retains imported permissions.
+
+During staging of a production release the updater checks that the previous
+Directus image accepts the restricted reviewer reads and updates and rejects
+missing MFA, unfiltered reads and unrestricted updates. Guard-only releases
+must also recognise any reviewed personal grants retained after import. Keep
+the rollout separate from importing policy or role changes.
+
+Before downtime the incoming image checks localteam memberships and leaders
+together. Resolve reported conflicts with the data owner as described in
+[Multiple roles](MULTIPLE_ROLES.md). The importer repeats the check under
+lock. Verify the effective transport mode against the intended production
+setting. Production also requires [consent readiness](COMPLIANCE_IMPLEMENTATION.md)
+before downtime and after import. Staging may report pending consent after
+import. Repeat the readiness check after enabling the approved components
+and documents, then test contributor access and newsletter signup before
+sign-off. The updater checks the
+imported permissions again before starting the website. Rehearse import,
+cold restart and rollback on an isolated production-configured copy. Never
+disable the guard to get past a failed check.
+
 ## Start the update over SSH
 
 Run the same command from a workstation or from the server with an SSH alias
@@ -133,7 +160,7 @@ update.
    default; `SLK_FRONTEND_BUILD_MEMORY_LIMIT` and `SLK_FRONTEND_BUILD_SWAP_LIMIT`
    configure its resource limits independently of the serving frontend.
 7. Activate through the existing release coordinator: maintenance, saved previous
-   output, application container replacement, YAML import, translation-worker
+   output, application container replacement, read-only team preflight, YAML import, translation-worker
    provisioning, output switch and runtime audit. PostgreSQL, Redis and
    Meilisearch containers remain running.
 8. Check real CMS-backed public JSON APIs through both loopback and the configured public HTTPS origin, plus both running revision labels. Application
@@ -142,7 +169,30 @@ update.
    operator-led database recovery; application rollback does not reverse arbitrary
    schema migrations.
 
-An already deployed main revision is a no-op apart from selecting main. Runtime
+Before switching revisions, the updater compares the active and incoming
+`Frontend-Server.yaml` read fields. To retire a read, first remove its consumers
+and list the exact `collection.field` in [retired-reads.json](../podman/release/retired-reads.json)
+while retaining the grant. Deploy this compatible version to each environment
+before removing the grant and the list entry. A literal `collection.*` matches
+only a previous wildcard grant. The list never grants access. Review changes to
+filters, field types and relations separately. Import also checks legacy team
+merges and memberships before schema writes and rechecks during migration.
+
+The updater compares the installed `/etc/caddy/application.caddy` digest with
+the selected revision. A warning indicates drift or unreadable configuration.
+Verify the host file and running configuration separately. This check never
+installs configuration or reloads Caddy. Complete [production Caddy acceptance](#production-caddy-acceptance) for each release.
+
+The five reads check layout pages, catalogues, Wahlcheck, organisation teams
+and organisation members. Layout, catalogue and team lists must be populated.
+Temporary network failures, selected HTTP failures and missing entries get
+at most three attempts per route. Invalid JSON, incompatible shapes and
+permission failures fail immediately. A rollback must pass the same loopback
+reads before maintenance stops. If these fail, the frontend stops, maintenance
+stays available and the operator must review schema and policy compatibility
+before restoring service. No permissions are automatically broadened.
+
+An already deployed main revision still selects main and checks public reads. Runtime
 dotenv edits still use `slk stack restart frontend directus --env production`
 under the selected host environment; they do not require a Git release.
 
@@ -164,3 +214,130 @@ automatic check.
 After changing runtime pins or root-owned backup code, update the reviewed host
 installation as required. The updater does not grant itself new host privileges,
 upgrade datastores, change gateway policy, or rewrite root-owned host services.
+
+## Interrupted staging activation
+
+Use this only for an authorised staging recovery after the fix has merged.
+Confirm the failed tag and the prior active image labels, running maintenance,
+absent frontend, original output volume and private homepage and block snapshots.
+A completed activation, successful rollback or pending homepage rollback
+requires separate investigation. Keep the original checkpoint intact.
+
+The staging host must already recognise `--recover-from`. For an older updater,
+as `deploy` in the clean staging checkout, set `REVIEWED_SHA` to the verified
+full staging revision and run this one-time bootstrap under the update lock
+for the configured project (shown here for the standard staging host).
+
+```bash
+(
+  set -eu
+  exec 9>"/run/user/$(id -u)/slk-podman/slk-podman-staging.update.lock"
+  flock --nonblock 9
+  test "$(git branch --show-current)" = staging
+  test -z "$(git status --porcelain)"
+  git fetch origin main staging
+  test "$(git rev-parse origin/staging)" = "${REVIEWED_SHA:?}"
+  git merge-base --is-ancestor origin/main origin/staging
+  git merge --ff-only --no-overwrite-ignore origin/staging
+  test "$(git rev-parse HEAD)" = "$REVIEWED_SHA"
+  npm ci --prefix bin --ignore-scripts --no-audit --no-fund
+)
+```
+
+From the workstation, use the reviewed staging checkout and substitute the
+actual failed tag. The new revision must descend from the failed revision.
+
+```bash
+~/.local/bin/with-build-budget ./bin/slk deploy staging --local-build --recover-from release-8257b0026158
+~/.local/bin/with-build-budget ./bin/slk check release --target staging --output brief
+```
+
+The updater verifies the checkpoint again after staging and copies the original
+rollback material to a new release record. It cannot repair the old image if
+that image already fails to start against the database. Leave maintenance
+in place if recovery fails. Verify both running image labels, the five public
+reads, the gateway digest and the release checks before promotion.
+Recovery never installs gateway configuration.
+
+## Production Caddy acceptance
+
+The application updater runs as `deploy`. Keep privileged gateway changes separate.
+Before accepting a release, record the following checks in its pull request.
+
+1. Confirm the application revision matches the approved `origin/main` commit.
+   Compare `git show HEAD:caddy/application.caddy | sha256sum` from the
+   verified checkout with `sha256sum /etc/caddy/application.caddy` on production.
+   Review the full diff if the digests differ. Resolve unreadable files, unexpected
+   host changes or missing authorization before replacing anything. A matching
+   digest still requires a live check. If the correct configuration is already
+   active, go directly to step 4.
+2. For an explicitly requested gateway change, back up the installed import
+   with its ownership and permissions outside the import directory. Stage the
+   reviewed file from that same commit beside the live import. Preserve the
+   production entrypoint, TLS, ACME and GeoIP configuration. Validate a temporary
+   copy of the entrypoint that imports the candidate. As the service user run
+   `caddy validate --config "$candidate_entrypoint" --adapter caddyfile`
+   with `candidate_entrypoint` set to the temporary copy’s absolute path.
+3. Recheck that the installed files have not changed. Atomically replace only
+   the approved import, preserving ownership and permissions. Validate
+   `/etc/caddy/Caddyfile` as the service user, run `systemctl reload caddy` and
+   check the service and installed digest.
+4. Over public HTTPS, select a substantial current `/_nuxt/` JavaScript bundle
+   and stylesheet from the page. Request each separately with
+   `Accept-Encoding` set to `identity`, `gzip` and `zstd`. Check the selected
+   encoding, `Vary: Accept-Encoding` on compressed responses, immutable caching
+   and byte equality after decoding. Confirm the rule leaves HTML and
+   `/api/public/wahlcheck` unchanged. Run the read-only
+   [release checks](CHECKS.md#profiles) with
+   `./bin/slk check release --target production` on an authorized production target.
+5. If validation, reload or live checks fail after replacement, restore the
+   saved import atomically, validate the restored entrypoint, reload and verify
+   recovery. Keep acceptance open until the release passes. Application rollback
+   does not restore the host gateway.
+
+## Existing image migration
+
+This optional task runs separately before activating the new frontend. It is
+never part of the automatic schema import. Use a built, verified Directus image
+of the intended release and the target's existing database and uploads volume.
+The previous running image may lack the task. As the deployment user in the
+matching checkout, set `NEXT_TAG` to that built image's release tag and
+`HOST_ENV` to the target's absolute private host environment path.
+
+```bash
+run_image_migration() {
+  SLK_PODMAN_TAG="${NEXT_TAG:?}" node bin/cli/host-environment.ts "${HOST_ENV:?}" \
+    ./bin/slk stack compose --env production -- run --rm --no-deps -T \
+    --entrypoint /usr/local/bin/slk-env directus \
+    /directus/cli/node_modules/.bin/tsx /directus/cli/migrateWebImages.ts "$1"
+}
+run_image_migration --dry-run
+```
+
+The dry run decodes local JPEG, PNG and WebP files one by one. Review the
+counts and any failed UUIDs. Missing files, nonlocal storage, malformed data,
+format mismatches and unsupported images require operator review. Failures
+produce a nonzero exit. Other formats are untouched.
+
+Before applying, verify a matched off-host database and uploads backup, stop
+writers and prevent concurrent deployments. Run the following in the same shell
+during an authorized maintenance window.
+
+```bash
+run_image_migration --apply
+run_image_migration --dry-run
+```
+
+Require zero failures and no remaining changes before activation. Repairs retain
+file UUIDs, names, links, folder permissions and references. Through 5,000,000
+bytes originals remain intact. Very wide or tall images get a bounded
+`__slk_web` source. Larger inputs are replaced at the same path with an image
+in the same format, at most 5,000,000 bytes and 2,560 pixels on the longest
+edge. A replacement can require renewed approval for election artwork. The
+task removes cached Directus derivatives for changed files.
+
+Each file commits separately. After an interruption inspect the affected file
+and any `.slk-*.previous` recovery copy, then rerun the dry run. Application
+rollback cannot recover replaced originals. Restore the paired backup if needed.
+After activation check direct downloads, sized WebP requests and restricted
+file access with representative IDs.

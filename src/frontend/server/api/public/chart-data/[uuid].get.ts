@@ -1,5 +1,6 @@
 import { cmsRecord, cmsString, cmsRows } from "~/server/utils/cmsValue";
 import { readItems } from "@directus/sdk";
+import { publicReadCommand } from "~/server/utils/publicReadCommand";
 import { createError, defineEventHandler, getRouterParam, getQuery, setResponseHeader } from "h3";
 import { z } from "zod";
 import { defaultVegaQuery } from "../../../../shared/vegaQuery";
@@ -137,6 +138,7 @@ export default defineEventHandler(async (event) => {
     ratings_measures: {
       status: { _eq: "published" },
       approved: { _eq: true },
+      measure_published: { _eq: true },
       measure_id: { status: { _eq: "published" }, catalog_version: catalog },
       localteam_id: {
         municipality_id: {
@@ -149,6 +151,7 @@ export default defineEventHandler(async (event) => {
     },
     municipality_scores: {
       published: { _eq: true },
+      percentage_rated: { _gte: 100 },
       municipality: { status: { _eq: "published" } },
       catalog_version: catalog,
     },
@@ -189,7 +192,7 @@ export default defineEventHandler(async (event) => {
   const filter = { _and: [query.filter ?? {}, publicFilters[collection]] };
   const rows =
     query.limit && query.limit > 0
-      ? await client.request(readItems(collection, { ...query, filter })).then(cmsRows)
+      ? await client.request(publicReadCommand(collection, { ...query, filter })).then(cmsRows)
       : await readPublicItems(collection, { ...query, filter });
   setResponseHeader(event, "Cache-Control", "public, max-age=60");
   return rows;

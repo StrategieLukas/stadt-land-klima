@@ -1,8 +1,10 @@
+import { reloadPage, visitPage } from "../lib/browserPacing.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { expect } from "@playwright/test";
 import type { Browser, Page } from "playwright";
 import { newContext, waitForHydration } from "../lib/browser.js";
+import { assertSearchRatingActions } from "../lib/searchRatings.js";
 import type { TestRunner } from "../lib/runner.js";
 import type { TestFixture } from "../lib/fixture.js";
 
@@ -28,6 +30,7 @@ export async function runSearchInteractionFlow(
         page.on("pageerror", (error) => errors.push(error.message));
         let contentMode: "results" | "empty" | "error" = "results";
         let areaMode: "empty" | "region" | "municipality" = "empty";
+        const areaArs = "110000000000";
         let areaGate: Promise<void> = Promise.resolve();
         function holdAreas() {
           areaGate = new Promise<void>((resolve) => {
@@ -98,7 +101,7 @@ export async function runSearchInteractionFlow(
                     ? []
                     : [
                         {
-                          ars: "110000000000",
+                          ars: areaArs,
                           name: `Search area ${term}`,
                           prefix: mode === "region" ? "Land" : "Gemeinde",
                           level: mode === "region" ? 2 : 5,
@@ -111,7 +114,7 @@ export async function runSearchInteractionFlow(
           },
         );
         const goto = async (path: string) => {
-          await page.goto(`${origin}${path}`, { waitUntil: "domcontentloaded" });
+          await visitPage(page, `${origin}${path}`, { waitUntil: "domcontentloaded" });
           await waitForHydration(page);
         };
         const header = page.locator("[data-search-header] input");
@@ -270,7 +273,7 @@ export async function runSearchInteractionFlow(
         await page.keyboard.press("Meta+k");
         await expect(standalone).toBeFocused();
         await close();
-        await page.reload({ waitUntil: "domcontentloaded" });
+        await reloadPage(page, { waitUntil: "domcontentloaded" });
         await waitForHydration(page);
         await page.keyboard.press("Control+k");
         await expect(standalone).toBeFocused();
@@ -374,17 +377,29 @@ export async function runSearchInteractionFlow(
         await filterArea.press("Escape");
         // A focusable native result must survive the input's blur until click activation.
         await goto(searchPath);
+        // A missing area intentionally skips catalogue selection. Resolve the same
+        // synthetic area on the detail page even when the external provider is offline.
+        await page.route(
+          (url) => url.pathname === "/api/area-by-slug" && url.searchParams.get("slug") === "110000000000",
+          (route) =>
+            route.fulfill({ json: { ars: "110000000000", name: "Search area pointer", prefix: "Gemeinde", level: 5 } }),
+        );
         await area.fill("pointer");
         const areaLink = page.locator(".slk-area-search-result").first();
         await expect(areaLink).toContainText("pointer");
         const areaTarget = await areaLink.getAttribute("href");
-        assert(areaTarget);
-        await areaLink.click();
-        await expect(page).toHaveURL(`${origin}${areaTarget}`);
+        assert.equal(areaTarget, `/municipalities/${areaArs}`);
+        // Resolve the same area as the search fixture even when the regional provider is offline.
+        await page.route(
+          (url) => url.pathname === "/api/area-by-slug" && url.searchParams.get("slug") === areaArs,
+          (route) => route.fulfill({ json: { ars: areaArs, name: "Berlin", prefix: "Gemeinde", level: 5 } }),
+        );
+        await Promise.all([page.waitForURL(`${origin}${areaTarget}`), areaLink.click()]);
         // The municipality adds the catalogue version on mount. That navigation closes the palette.
         await expect(page).toHaveURL(
           (url) => url.origin + url.pathname === origin + areaTarget && !!url.searchParams.get("v"),
         );
+        await expect(page.getByRole("heading", { name: "Berlin", level: 1 })).toBeVisible();
         await header.click();
         await header.fill("after-area-click");
         await expect(first).toContainText("after-area-click");
@@ -398,6 +413,9 @@ export async function runSearchInteractionFlow(
         if (filterPageId) await fixture.admin.deleteItem("pages", filterPageId);
       }
     },
+  );
+  await runner.step("Search ratings: localized scores, team contact, updates and registration", () =>
+    assertSearchRatingActions(browser, origin),
   );
 }
 
@@ -419,7 +437,7 @@ async function touchSearch(browser: Browser, searchPageUrl: string) {
           })),
         }),
     );
-    await page.goto(searchPageUrl, { waitUntil: "domcontentloaded" });
+    await visitPage(page, searchPageUrl, { waitUntil: "domcontentloaded" });
     await waitForHydration(page);
     const input = page.locator("[data-area-search-input]").first();
     await input.fill("touch");

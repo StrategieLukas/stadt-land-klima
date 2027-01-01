@@ -3,9 +3,10 @@
     :to="to"
     class="group card block overflow-hidden rounded-none bg-white shadow-xl transition-shadow duration-200 hover:shadow-2xl"
   >
-    <div class="relative flex h-40 items-center justify-center bg-gray-200">
+    <div ref="frame" class="relative flex h-40 items-center justify-center bg-gray-200">
       <SmartImg
-        v-if="image_id"
+        v-if="image_id && active"
+        :key="image_id"
         :asset-id="image_id"
         :is-raster="true"
         :alt="name"
@@ -14,6 +15,7 @@
         fit="cover"
         sizes="(max-width: 768px) 312px, 400px"
         img-class="object-cover w-full h-full"
+        @error="failed"
       />
       <div v-else class="flex h-full w-full items-center justify-center bg-gray/5">
         <img v-if="sectorIcon(sector)" :src="sectorIcon(sector)" class="h-12 w-12 opacity-20" alt="" />
@@ -28,7 +30,7 @@
       </div>
       <!-- Image credits overlay on hover -->
       <div
-        v-if="image_credits && image_id"
+        v-if="image_credits && image_id && active"
         class="absolute inset-x-0 bottom-0 truncate bg-black/50 px-2 py-1 text-[10px] text-white opacity-0 transition-opacity duration-200 group-hover:opacity-100"
       >
         {{ image_credits }}
@@ -51,7 +53,7 @@ import type { MeasureSector } from "~/shared/contracts/sectors";
 
 const { sectorLabel, sectorIcon } = useSectorPresentation();
 
-const _props = defineProps({
+const props = defineProps({
   to: { type: String, required: true },
   measure_id: { type: String as PropType<string | undefined>, default: "" },
   name: { type: String as PropType<string | undefined>, default: "" },
@@ -60,4 +62,6 @@ const _props = defineProps({
   image_id: { type: String as PropType<string | null | undefined>, default: null },
   image_credits: { type: String as PropType<string | null | undefined>, default: null },
 });
+const frame = ref<HTMLElement | null>(null);
+const { active, failed } = useMeasureCardImage(frame, () => props.image_id);
 </script>

@@ -1,9 +1,12 @@
 <template>
   <img
-    v-if="src"
-    :src="src"
+    v-if="image"
+    :src="image.src"
+    :srcset="image.srcset"
+    :sizes="image.srcset ? sizes : undefined"
     :alt="alt || ''"
-    loading="lazy"
+    :loading="priority ? 'eager' : 'lazy'"
+    :fetchpriority="priority ? 'high' : undefined"
     :class="imgClass"
     :width="width || undefined"
     :height="height || undefined"
@@ -13,12 +16,12 @@
 <script setup lang="ts">
 import type { PropType } from "vue";
 
-// Smarter version of an image, which checks if it is scalable and asks for fitting dimensions if possible to avoid sending very large files
-
-import { inject, ref, watchEffect } from "vue";
+import { computed, inject } from "vue";
+import { webImageUrl } from "~/shared/webImage";
 import { TOUR_REPORT_MEDIA } from "~/shared/successProjectTour";
 
 const props = defineProps({
+  priority: { type: Boolean, default: false },
   assetId: { type: String as PropType<string | null | undefined>, required: false, default: null },
   isRaster: { type: Boolean as PropType<boolean | undefined>, required: false, default: true },
   alt: { type: String as PropType<string | undefined>, default: "" },
@@ -29,37 +32,31 @@ const props = defineProps({
   // Transform options
   width: { type: Number as PropType<number | null | undefined>, default: null },
   height: { type: Number as PropType<number | null | undefined>, default: null },
-  // Quality for uploads is already reduced to 70 on upload, this would further decrease it
-  quality: { type: Number as PropType<number | undefined>, default: 100 },
-  fit: { type: String as PropType<string | undefined>, default: "cover" },
-
-  // Optional responsive srcset
-  // responsiveWidths: { type: Array, default: () => [] }, // e.g. [400, 800, 1200]
-  // sizes: { type: String, default: '' } // e.g. "(max-width: 640px) 400px, 800px"
+  quality: { type: Number, default: 80 },
+  fit: { type: String, default: "cover" },
+  sizes: { type: String, default: "100vw" },
 });
 
-const runtime = useRuntimeConfig();
-const directusUrl = runtime.public.clientDirectusUrl;
+const directusUrl = useRuntimeConfig().public.clientDirectusUrl;
 const reportMedia = inject(TOUR_REPORT_MEDIA, null);
 
-const src = ref<string | null>(null);
-const srcset = ref<string | null>(null);
+const image = computed(() => {
+  if (!props.assetId) return null;
+  const report = reportMedia?.value;
+  const owned = report?.fileIds.has(props.assetId);
+  const editor = props.editorPreview || (owned && report?.editorPreview);
+  const base = editor
+    ? "/api/editor/cms/assets"
+    : props.assetBaseUrl || (owned ? "/api/tour-media" : `${directusUrl}/assets`);
+  const asset = `${base}/${encodeURIComponent(props.assetId)}`;
+  if (!props.isRaster || base === "/api/public/local-group-logos") return { src: asset };
 
-watchEffect(() => {
-  src.value = null;
-  srcset.value = null;
-  if (!props.assetId) return;
-
-  const ownedReportMedia = reportMedia?.value.fileIds.has(props.assetId);
-  const editorPreview = props.editorPreview || (ownedReportMedia && reportMedia?.value.editorPreview);
-  const assetUrl = `${editorPreview ? "/api/editor/cms/assets" : props.assetBaseUrl || (ownedReportMedia ? "/api/tour-media" : `${directusUrl}/assets`)}/${props.assetId}`;
-
-  const p = new URLSearchParams();
-  if (props.isRaster && props.width) p.set("width", String(props.width));
-  if (props.isRaster && props.height) p.set("height", String(props.height));
-  if (props.quality && props.quality !== 100) p.set("quality", String(props.quality));
-  if (props.isRaster && props.fit) p.set("fit", props.fit);
-
-  src.value = p.toString() ? `${assetUrl}?${p.toString()}` : assetUrl;
+  const width = props.width ?? (props.height ? null : 1200);
+  const src = webImageUrl(asset, width, props);
+  // Fixed crops must keep their aspect ratio and focal point at every viewport.
+  if (!width || props.height || width <= 480) return { src };
+  const widths = [480, 768, 960, 1440].filter((candidate) => candidate < width);
+  const srcset = [...widths, width].map((w) => `${webImageUrl(asset, w, props)} ${w}w`).join(", ");
+  return { src, srcset };
 });
 </script>

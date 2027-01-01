@@ -63,7 +63,7 @@ export async function runMailWebhookSecurityFlow(runner: TestRunner, fixture: Te
     ["anonymous", new DirectusClient(fixture.config.backendUrl)],
     ["Frontend", new DirectusClient(fixture.config.backendUrl, frontendToken)],
     ["LokalteamMitglied", fixture.localteamMember.client],
-    ["LokalteamAdmin", fixture.localteamAdmin.client],
+    ["designated-admin", fixture.localteamAdmin.client],
   ] as const;
 
   for (const flow of flows) {
@@ -152,7 +152,7 @@ export async function runMailWebhookSecurityFlow(runner: TestRunner, fixture: Te
         }
         if (captureEnabled) {
           assertEqual(steps[1].status, "resolve", "Mail must reach the test SMTP server");
-          const mail = await capturedMail(marker, "webhook-security@example.invalid");
+          const mail = await capturedMail(fixture.config.env, marker);
           assert(
             mail.HTML.includes(
               flow.name === "sendWelcomeNewLocalteam"

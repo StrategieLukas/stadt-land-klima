@@ -1,0 +1,3 @@
+language: it-IT
+key: feedback.notice.received
+value: "La tua segnalazione è stata ricevuta. Conserva questo numero di riferimento: :reference"

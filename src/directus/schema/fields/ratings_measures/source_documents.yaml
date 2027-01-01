@@ -1,0 +1,39 @@
+collection: ratings_measures
+field: source_documents
+type: alias
+meta:
+  collection: ratings_measures
+  conditions:
+    - name: Attach references to applicable ratings
+      hidden: true
+      rule:
+        _or:
+          - applicable:
+              _eq: false
+          - rating:
+              _null: true
+  display: null
+  display_options: null
+  field: source_documents
+  group: null
+  hidden: false
+  interface: rating-documents
+  note: null
+  options: null
+  readonly: false
+  required: false
+  searchable: false
+  sort: 17
+  special:
+    - alias
+    - no-data
+  translations:
+    - language: de-DE
+      translation: Interne PDF-Quellen
+    - language: en-GB
+      translation: Private PDF sources
+    - language: it-IT
+      translation: Fonti PDF interne
+  validation: null
+  validation_message: null
+  width: full

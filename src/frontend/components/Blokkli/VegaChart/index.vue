@@ -141,6 +141,7 @@ const isEditing = import.meta.blokkliEditing;
 
 const { options, uuid } = defineBlokkli({
   bundle: "vega_chart",
+  chunkName: "charts",
   propsFieldMapping: {
     spec: { name: "spec", type: "editable" },
     query: { name: "query", type: "editable" },
@@ -293,7 +294,7 @@ const errorMessage = ref("");
 const loading = ref(false);
 const debugData = ref<VisualizationData | null>(null);
 
-const { $stadtlandzahlAPI, $apollo } = useNuxtApp();
+const { $stadtlandzahlAPI, $getGraphql } = useNuxtApp();
 const { getAuthenticatedClient } = useAuth();
 const config = useRuntimeConfig();
 
@@ -428,8 +429,8 @@ async function fetchQueryData(input: unknown, source: string): Promise<Visualiza
 
     // 2. { "query": "query { ... }", "variables": {...}, "dataPath": "..." }
     if (typeof queryConfig.query === "string") {
-      const { default: gql } = await import("graphql-tag");
-      const result = await $apollo.query({
+      const { apolloClient, gql } = await $getGraphql();
+      const result = await apolloClient.query({
         query: gql(queryConfig.query),
         variables: queryConfig.variables || {},
       });

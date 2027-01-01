@@ -8,13 +8,13 @@ meta:
   display_options: null
   field: source_seen_at
   group: null
-  hidden: false
+  hidden: true
   interface: datetime
   note: null
   options: null
   readonly: true
   required: false
-  searchable: true
+  searchable: false
   sort: 9
   special: null
   translations:

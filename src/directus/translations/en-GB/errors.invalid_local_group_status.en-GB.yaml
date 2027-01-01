@@ -1,0 +1,3 @@
+language: en-GB
+key: errors.invalid_local_group_status
+value: "Choose Draft, Published or Archived."

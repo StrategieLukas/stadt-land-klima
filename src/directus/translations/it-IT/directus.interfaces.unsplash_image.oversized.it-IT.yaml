@@ -1,0 +1,3 @@
+language: it-IT
+key: directus.interfaces.unsplash_image.oversized
+value: L’immagine è troppo grande per l’anteprima. Riduci il lato più lungo a un massimo di 6.000 pixel e caricala di nuovo.

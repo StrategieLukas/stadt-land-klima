@@ -78,6 +78,7 @@ const props = withDefaults(
     collectionId: string;
     snapshot?: string | undefined;
     chartHeight?: number;
+    lazy?: boolean;
   }>(),
   { chartHeight: 240 },
 );
@@ -128,7 +129,7 @@ const {
     bindHistogramData(element.vegalite_spec, element.data_url, response);
     return { key, response, stale: false };
   },
-  { dedupe: "cancel" },
+  { dedupe: "cancel", lazy: props.lazy },
 );
 const response = computed(() => (feed.value?.key === feedKey.value ? feed.value.response : null));
 const loading = computed(() => status.value === "pending");

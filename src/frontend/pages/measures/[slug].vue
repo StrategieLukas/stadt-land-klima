@@ -109,14 +109,18 @@
         <article v-if="measure" class="mb-8">
           <div class="mb-4 flex flex-wrap items-center gap-3">
             <span class="shrink-0 rounded-lg bg-gray px-2 py-1 font-mono text-base-100">{{ measure.measure_id }}</span>
-            <h1 class="font-heading text-h1 font-bold text-gray">{{ measure.name }}</h1>
+            <h1 class="min-w-0 font-heading text-4xl font-black wrap-break-word hyphens-auto text-gray sm:text-6xl">
+              {{ measure.name }}
+            </h1>
           </div>
 
           <div v-if="measureImageId" class="mb-2 overflow-hidden rounded-xl">
-            <img
-              :src="`${directusUrl}/assets/${encodeURIComponent(measureImageId)}?width=900&quality=80`"
+            <SmartImg
+              priority
+              :asset-id="measureImageId"
+              :width="900"
               :alt="measure.name"
-              class="block h-auto w-full"
+              img-class="block h-auto w-full"
             />
           </div>
           <p v-if="measureImageCredits" class="mb-6 text-center text-xs text-gray-500 italic">
@@ -132,12 +136,12 @@
               :style="{ scrollMarginTop: headerHeight + 16 + 'px' }"
             />
             <MeasureRatingChart
-              v-if="measureRatings"
+              v-if="currentComparison"
               id="section-ratings"
               :style="{ scrollMarginTop: headerHeight + 16 + 'px' }"
-              :ratings="measureRatings"
+              :ratings="currentComparison.ratings"
               :measure-id-str="measure.measure_id"
-              :catalog-version-name="currentCatalogVersion.name"
+              :catalog-version-name="measureData?.catalogVersion.name ?? currentCatalogVersion.name"
             />
           </div>
         </article>
@@ -182,7 +186,13 @@
         <!-- Rating statistics Sankey -->
         <div id="section-history" :style="{ scrollMarginTop: headerHeight + 16 + 'px' }">
           <ClientOnly>
-            <MeasureRatingSankey v-if="measure?.id" :measure-slug="slug!" :measure-versions="measureVersions || []" />
+            <p v-if="ratingsStatus === 'error'" role="alert">
+              {{ $t("generic.error_try_again") }}
+              <button type="button" class="underline" @click="refreshRatings()">
+                {{ $t("data.dashboard.retry") }}
+              </button>
+            </p>
+            <MeasureRatingSankey v-else :current="currentComparison" :measure-versions="measureVersions" />
           </ClientOnly>
         </div>
       </div>
@@ -204,8 +214,6 @@ const route = useRoute();
 const slug = routeSlug(route.params.slug);
 if (!slug) throw createError({ statusCode: 404, statusMessage: "Measure not found" });
 const router = useRouter();
-const config = useRuntimeConfig();
-const directusUrl = config.public.clientDirectusUrl;
 const detailSector = computed(() => {
   return typeof route.query.sector === "string" && route.query.sector
     ? route.query.sector
@@ -367,20 +375,24 @@ watch(navItems, () => {
   if (import.meta.client) setTimeout(initSectionObserver, 100);
 });
 
-// Fetch ratings for the current measure (for the rating bar chart)
-const { data: measureRatings } = await useAsyncData(
+// The bar and history share the selected measure's comparison, including the SSR payload.
+const ratingsTask = useAsyncData(
   () => `measure-ratings-${measure.value?.id ?? "none"}`,
-  () => {
-    if (!measure.value?.id) return Promise.resolve([]);
-    return fetchContent("/api/public/measure-ratings", { query: { measureId: measure.value.id } }).then(
-      (result) => result.ratings,
-    );
+  async (_app, { signal }) => {
+    const measureId = measure.value?.id;
+    if (!measureId) return null;
+    const comparison = await fetchContent("/api/public/measure-ratings", {
+      query: { measureId, view: "history" },
+      signal,
+      retry: 0,
+    });
+    return { measureId, ...comparison };
   },
-  { watch: [measure] },
+  { timeout: 10_000 },
 );
 
 // Fetch all measures in the same sector + version for prev/next navigation
-const { data: siblingMeasuresRaw } = await useAsyncData(
+const siblingsTask = useAsyncData(
   () => `measure-siblings-${slug}-${currentCatalogVersion.value.id}`,
   async () => {
     const result = await fetchContent("/api/public/measures", {
@@ -391,6 +403,11 @@ const { data: siblingMeasuresRaw } = await useAsyncData(
   { watch: [currentCatalogVersion, measure] },
 );
 
+const [{ data: comparison, status: ratingsStatus, refresh: refreshRatings }, { data: siblingMeasuresRaw }] =
+  await Promise.all([ratingsTask, siblingsTask]);
+const currentComparison = computed(() =>
+  comparison.value?.measureId === measure.value?.id ? (comparison.value ?? null) : null,
+);
 const siblingMeasures = computed(() => siblingMeasuresRaw.value?.measures ?? []);
 const siblingIndex = computed(() => siblingMeasures.value.findIndex((m) => m.slug === route.params.slug));
 const prevMeasure = computed(() => (siblingIndex.value > 0 ? siblingMeasures.value[siblingIndex.value - 1] : null));
@@ -425,7 +442,7 @@ function handleArrowKey(e: KeyboardEvent) {
 watch(
   () => route.query.v,
   async (newV, oldV) => {
-    if (newV === oldV) return;
+    if (newV === oldV || newV === currentCatalogVersion.value.name) return;
     const newVersion = await getCatalogVersion(route, true);
     currentCatalogVersion.value = newVersion;
   },
@@ -436,6 +453,6 @@ const title = computed(() => measure.value?.name);
 usePageSeo({
   title,
   description: () => measure.value?.description || measure.value?.description_about,
-  image: () => measure.value?.image,
+  catalogue: () => currentCatalogVersion.value.name,
 });
 </script>

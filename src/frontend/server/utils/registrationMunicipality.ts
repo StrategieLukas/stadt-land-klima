@@ -1,3 +1,4 @@
+import { municipalityKeys, preciseMunicipalityArs } from "../../shared/municipalityArs";
 import { readItems } from "@directus/sdk";
 import { z } from "zod";
 import { createDirectusServerClient } from "./directusServerClient";
@@ -17,11 +18,14 @@ const Municipality = z.object({
 
 export async function registrationMunicipalities(ars: string, name?: string) {
   const client = createDirectusServerClient();
+  // Check both keys so teams registered under the broader key remain joinable.
+  const keys = municipalityKeys(ars);
+  const precise = preciseMunicipalityArs(ars);
   const matches = Municipality.array().parse(
     await client.request(
       readItems("municipalities", {
         filter: {
-          _or: [{ ars: { _eq: ars } }, ...(name ? [{ ars: { _null: true }, name: { _eq: name } }] : [])],
+          _or: [{ ars: { _in: keys } }, ...(name ? [{ ars: { _null: true }, name: { _eq: name } }] : [])],
         },
         fields: ["ars", "slug", "localteam_id", { scores: ["catalog_version", "published", "percentage_rated"] }],
         limit: -1,
@@ -34,10 +38,12 @@ export async function registrationMunicipalities(ars: string, name?: string) {
   if (name && matches.some((item) => item.ars === null)) {
     const official = z
       .object({ ars: z.string(), name: z.string() })
-      .parse(await fetchStadtlandzahl(`/api/areas/${ars}/`, { params: { format: "json" } }));
-    if (official.ars === ars && official.name === name) legacyName = name;
+      .parse(await fetchStadtlandzahl(`/api/areas/${keys[0]}/`, { params: { format: "json" } }));
+    if (official.ars === keys[0] && official.name === name) legacyName = name;
   }
-  return { matches: matches.filter((item) => item.ars !== null || legacyName), legacyName };
+  const eligible = matches.filter((item) => item.ars !== null || legacyName);
+  const existing = eligible.find((item) => item.localteam_id);
+  return { matches: eligible, legacyName, registrationArs: existing?.ars ?? precise };
 }
 
 export async function registrationRating(municipality: z.infer<typeof Municipality>) {

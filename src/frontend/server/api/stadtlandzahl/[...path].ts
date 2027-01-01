@@ -1,3 +1,5 @@
+import { directoryArs } from "~/shared/municipalityArs";
+import { fetchMapTile, isMapTile } from "../../utils/mapTileCache";
 import type { H3Event } from "h3";
 import { readUpstreamReason, upstreamFailure } from "../../utils/upstreamFailure";
 import { requestLog } from "../../utils/securityLogging";
@@ -28,6 +30,7 @@ const REQUEST_HEADERS_TO_REMOVE = [
 ];
 
 const RESPONSE_HEADERS = [
+  "age",
   "cache-control",
   "content-type",
   "content-language",
@@ -99,7 +102,9 @@ export default defineEventHandler(async (event) => {
   const requestPath = event.path ?? "/";
   const requestUrl = new URL(requestPath, "http://stadtlandzahl-proxy.local");
   const upstreamPath = requestUrl.pathname.startsWith(proxyPrefix)
-    ? requestUrl.pathname.slice(proxyPrefix.length) || "/"
+    ? requestUrl.pathname
+        .slice(proxyPrefix.length)
+        .replace(/^\/api\/areas\/(\d{12})(?=\/|$)/, (_, ars: string) => `/api/areas/${directoryArs(ars)}`) || "/"
     : "/";
 
   if (!isUpstreamAllowed(upstreamPath)) {
@@ -150,7 +155,12 @@ export default defineEventHandler(async (event) => {
     const key = method === "GET" ? stadtlandzahlCacheKey(upstreamPath, target, requestHeaders) : undefined;
     return { target, key };
   });
-  const deadline = performance.now() + 10_000;
+  // Cold detail tiles can build a disposable spatial index once per published municipality.
+  const detailTile =
+    /^\/api\/collections\/(?:cycleway-infrastructure|public-transport-scores)\/maps\/[^/]+\/tiles\/\d+\/\d+\/\d+\.pbf$/.test(
+      upstreamPath,
+    );
+  const deadline = performance.now() + (detailTile ? 30_000 : 10_000);
   let upstreamResponse: Response | undefined;
   let upstreamText: string | undefined;
   let responseCacheKey: string | undefined;
@@ -170,15 +180,26 @@ export default defineEventHandler(async (event) => {
       else if (modified) upstreamHeaders.set("if-modified-since", modified);
     }
     const started = performance.now();
-    const signal = AbortSignal.timeout(Math.max(1, Math.floor(remaining / (origins.length - index))));
+    // A request can finish sending long before its response. Only an unfinished
+    // response closing means the caller has gone away.
+    const downstream = event.node.res;
+    if (downstream?.destroyed) return new Response(null, { status: 499 });
+    const disconnect = new AbortController();
+    const onClose = () => {
+      if (!downstream.writableFinished) disconnect.abort();
+    };
+    downstream?.once("close", onClose);
+    const timeout = AbortSignal.timeout(Math.max(1, Math.floor(remaining / (origins.length - index))));
     try {
-      let response = await fetch(target, {
+      const requestTile = isMapTile(upstreamPath);
+      const options = {
         method,
         headers: upstreamHeaders,
         ...(body ? { body: Uint8Array.from(body) } : {}),
         redirect: "manual",
-        signal,
-      });
+        signal: AbortSignal.any([timeout, disconnect.signal]),
+      } satisfies RequestInit;
+      let response = requestTile ? await fetchMapTile(target, options, fetch) : await fetch(target, options);
       if (cached && response.status === 304) response = revalidatedStadtlandzahlResponse(response, cached);
 
       if (response.status >= 400) {
@@ -217,13 +238,16 @@ export default defineEventHandler(async (event) => {
       }
       break;
     } catch {
-      upstreamTimedOut ||= signal.aborted;
+      if (disconnect.signal.aborted) return new Response(null, { status: 499 });
+      upstreamTimedOut ||= timeout.aborted;
       if (retryable) stale ??= staleStadtlandzahlResponse(cached);
       requestLog(event, "warn", "nuxt.stadtlandzahl.upstream_failed", {
         resource,
         durationMs: performance.now() - started,
-        failureKind: signal.aborted ? "timeout" : "network",
+        failureKind: timeout.aborted ? "timeout" : "network",
       });
+    } finally {
+      downstream?.off("close", onClose);
     }
   }
 

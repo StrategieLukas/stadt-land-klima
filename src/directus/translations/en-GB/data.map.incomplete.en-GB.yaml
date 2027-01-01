@@ -1,0 +1,3 @@
+language: en-GB
+key: data.map.incomplete
+value: "The map could not be loaded in full."

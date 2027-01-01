@@ -1,3 +1,4 @@
+import { reloadPage, visitPage } from "../lib/browserPacing.js";
 import { type Browser } from "@playwright/test";
 import { assert } from "../lib/assert.js";
 import { newContext, loginWebsite, waitForHydration } from "../lib/browser.js";
@@ -56,14 +57,14 @@ export async function runEditorSessionFlow(runner: TestRunner, fixture: TestFixt
       await page.addInitScript(() =>
         localStorage.setItem("slk_auth", JSON.stringify({ access_token: "retired-token" })),
       );
-      await page.goto(base, { waitUntil: "domcontentloaded" });
+      await visitPage(page, base, { waitUntil: "domcontentloaded" });
       await waitForHydration(page);
       await page.waitForFunction(() => localStorage.getItem("slk_auth") === null);
       assert(
         !(await page.evaluate(() => document.cookie.includes("slk-editor"))),
         "Script cannot read the editor session cookie",
       );
-      await page.reload({ waitUntil: "domcontentloaded" });
+      await reloadPage(page, { waitUntil: "domcontentloaded" });
       assert((await context.request.get(base + "/api/editor/session")).ok(), "Cookie survives page reload");
       await page.close();
     });

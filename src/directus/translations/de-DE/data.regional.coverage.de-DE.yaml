@@ -1,0 +1,3 @@
+language: de-DE
+key: data.regional.coverage
+value: "Für :valid von :total Verbindungen liegt eine Reisezeit vor. Für :missing fehlen Daten."

@@ -1,3 +1,4 @@
+import { translatedNavigationLabel } from "../../../src/frontend/shared/translatedNavigationLabel.js";
 import { CONTENT_TRANSLATION_SOURCE_FIELDS } from "../../../src/directus/cli/shared/contentTranslationSources.js";
 import { requestErrorStatus } from "../../../src/frontend/shared/requestError.js";
 import assert from "node:assert/strict";
@@ -260,6 +261,65 @@ test("nested block props and display options translate while source specificatio
   assert.equal(segments.find((segment) => segment.context === "block.richtext.content")?.format, "markdown");
 });
 
+test("English measure and project lists use prepared labels and keep only missing labels in German", async () => {
+  const store = memoryStore();
+  const read = createContentTranslator(store);
+  for (const [collection, field, label] of [
+    ["measures", "name", "Radwege ausbauen"],
+    ["articles", "title", "Neue Schulstraße"],
+  ] as const) {
+    const selection = policy(`/api/public/${collection}`);
+    const prepared = { slug: "first", [field]: label };
+    const missing = { slug: "second", [field]: "Stadtbäume pflanzen" };
+    await prepareContentTranslations({ [collection]: [prepared] }, "en-GB", selection, provider, store);
+    const before = calls.length;
+    const result = await read({ [collection]: [prepared, missing] }, "en-GB", selection);
+    assert.deepEqual(result.data, { [collection]: [{ ...prepared, [field]: `en-GB:${label}` }, missing] });
+    assert.equal(result.pending, true);
+    assert.equal(calls.length, before, "A missing label cannot trigger a provider call on page load");
+  }
+});
+
+test("navigation translates known source labels, including footer titles, without replacing custom wording", () => {
+  const messages = new Map([
+    ["navigation.default.about", "About us"],
+    ["navigation.default.municipalities", "Municipalities and assessments"],
+    ["navigation.default.press_description", "Press area"],
+    ["navigation.default.feedback", "Contact and feedback"],
+    ["feedback.nav_label", "Contact"],
+    ["custom.link", "My link"],
+    ["navigation.map", "Map"],
+  ]);
+  const translate = (key: string) => messages.get(key) ?? key;
+  const label = { label: "Über uns", page_slug: "ueber-uns" };
+  assert.equal(translatedNavigationLabel({ label: "Karte", page_slug: "map" }, translate), "Map");
+  assert.equal(translatedNavigationLabel({ label: "City explorer", page_slug: "map" }, translate), "City explorer");
+  assert.equal(translatedNavigationLabel(label, translate), "About us");
+  assert.equal(translatedNavigationLabel({ ...label, label: "Our story" }, translate), "Our story");
+  assert.equal(translatedNavigationLabel({ ...label, translation_key: "custom.link" }, translate), "My link");
+  assert.equal(
+    translatedNavigationLabel({ title: "Kommunen & Bewertung" }, translate, "title"),
+    "Municipalities and assessments",
+  );
+  assert.equal(translatedNavigationLabel({ label: "Kontakt", page_slug: "contact" }, translate), "Contact");
+  assert.equal(
+    translatedNavigationLabel({ label: "Kontakt und Feedback", page_slug: "contact" }, translate),
+    "Contact and feedback",
+  );
+  assert.equal(
+    translatedNavigationLabel(
+      { description: "Pressebereich", translation_key: "custom.link" },
+      translate,
+      "description",
+    ),
+    "Press area",
+  );
+  assert.equal(
+    translatedNavigationLabel(label, (key) => key),
+    label.label,
+  );
+});
+
 test("navigation respects translation keys and recursively translates fallback labels without changing destinations", async () => {
   const original = {
     pages: [],
@@ -316,6 +376,7 @@ test("all registered public response families select their actual DTO shape", as
     "/api/public/events": { events: [{ title: "Text" }] },
     "/api/public/events/slug": { eventProjects: [{ title: "Text" }] },
     "/api/public/event-series/slug": { series: { introduction: "Text" }, events: [{ description: "Text" }] },
+    "/api/public/landing-page": { projects: [{ title: "Text" }], news: [{ title: "Text" }] },
     "/api/public/news": { news: [{ teaser: "Text" }], visitReports: [{ report_title: "Text" }] },
     "/api/public/news/slug": { item: { title: "Text" } },
     "/api/public/measures": { measures: [{ name: "Text" }] },
@@ -487,17 +548,23 @@ function load(path: string, dependencies: Record<string, unknown>, globals: Reco
   return module.exports;
 }
 
-test("catalog reads share only the current SSR render and discard failures", async () => {
+test("catalog reads share only the current SSR render, reuse hydration state and discard failures", async () => {
   let ssrContext: object | undefined = {};
+  let isHydrating = false;
+  let snapshot: { value?: { id: string }[] } = {};
   let calls = 0;
   const { getAllCatalogVersions } = load(
     "composables/getAllCatalogVersions.ts",
     {
-      "#app": { tryUseNuxtApp: () => ({ ssrContext }) },
+      "#app": { tryUseNuxtApp: () => ({ ssrContext, isHydrating }) },
       zod: frontend("zod"),
       "~/shared/contracts/search": { CatalogSchema: frontend("zod").z.object({ id: frontend("zod").z.string() }) },
     },
     {
+      useState(key: string) {
+        assert.equal(key, "public-catalogs");
+        return snapshot;
+      },
       $fetch: async (url: string, options: { retry: number }) => {
         assert.equal(url, "/api/public/catalogs");
         assert.equal(options.retry, 0);
@@ -511,9 +578,17 @@ test("catalog reads share only the current SSR render and discard failures", asy
   assert.equal(b[0].id, "1");
   assert.equal((await getAllCatalogVersions())[0].id, "1");
   ssrContext = {};
+  snapshot = {};
   await assert.rejects(getAllCatalogVersions(), /offline/);
   assert.equal((await getAllCatalogVersions())[0].id, "3");
   ssrContext = undefined;
+  isHydrating = true;
+  const hydrated = await getAllCatalogVersions();
+  assert.equal(hydrated[0].id, "3");
+  hydrated[0].id = "changed";
+  assert.equal((await getAllCatalogVersions())[0].id, "3");
+  assert.equal(calls, 3);
+  isHydrating = false;
   await getAllCatalogVersions();
   await getAllCatalogVersions();
   assert.equal(calls, 5);
@@ -553,6 +628,10 @@ test("typed frontend fetch captures SSR/client locale, preserves query/options a
     hook({ request: "/api/public/news", options: local });
     assert.equal(local.retry, 0);
     assert.equal(local.context._platform.parentRequestId, "render-id");
+    app.ssrContext.event.node = { req: { headers: { "x-real-ip": "192.0.2.1", cookie: "private" } } };
+    const landing = { headers: new Headers() };
+    hook({ request: "/api/public/landing-page", options: landing });
+    assert.deepEqual([...landing.headers], [["x-real-ip", "192.0.2.1"]]);
     delete app.ssrContext;
     useContentFetch();
     for (const path of [

@@ -1,0 +1,3 @@
+language: de-DE
+key: data.missing.prompt
+value: "Du vermutest einen Fehler? Bitte melde uns fehlende Daten."

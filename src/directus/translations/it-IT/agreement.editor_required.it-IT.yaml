@@ -1,0 +1,3 @@
+language: it-IT
+key: agreement.editor_required
+value: "Prima conferma i documenti attuali in Directus. Poi accedi di nuovo qui."

@@ -1,0 +1,3 @@
+language: en-GB
+key: auth.draft_login
+value: "Sign in with the account you used to create the draft."

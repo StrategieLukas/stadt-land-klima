@@ -4,7 +4,12 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { checkoutBuildSource, frontendBuildArguments, PREBUILT_IMAGE_IMPORT_DISK_GIB } from "./release-prebuilt.ts";
+import {
+  checkoutBuildSource,
+  frontendBuildArguments,
+  localBuildEnvironment,
+  PREBUILT_IMAGE_IMPORT_DISK_GIB,
+} from "./release-prebuilt.ts";
 import { assertReleaseDisk } from "./release-update.ts";
 
 const builder = {
@@ -19,6 +24,18 @@ const builder = {
   tmpfs: ["/tmp:rw,nosuid,nodev,noexec,size=256m,mode=1777"],
   volumes: ["frontend-output:/release:U"],
 };
+
+test("local staging builds allow native bundler memory and preserve explicit operator limits", () => {
+  const inherited = { PATH: "/usr/bin" };
+  assert.deepEqual(localBuildEnvironment(inherited), { ...inherited, SLK_FRONTEND_BUILD_MEMORY_LIMIT: "6G" });
+  assert.deepEqual(inherited, { PATH: "/usr/bin" });
+  for (const limits of [
+    { SLK_FRONTEND_BUILD_MEMORY_LIMIT: "4G" },
+    { SLK_FRONTEND_BUILD_SWAP_LIMIT: "5G" },
+    { SLK_FRONTEND_BUILD_MEMORY_LIMIT: "5G", SLK_FRONTEND_BUILD_SWAP_LIMIT: "7G" },
+  ])
+    assert.deepEqual(localBuildEnvironment(limits), limits);
+});
 
 test("the local frontend build mirrors the rendered Compose builder with hardened, private-config-free settings", () => {
   const args = frontendBuildArguments(builder, "slk-prebuild_frontend-output_aaaaaaaaaaaa");

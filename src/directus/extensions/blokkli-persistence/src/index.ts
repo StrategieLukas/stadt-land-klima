@@ -1,5 +1,5 @@
 import { extensionLog } from "../../shared/securityLogger.ts";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { Request, Response, Router } from "express";
 import type { Accountability, ApiExtensionContext, SchemaOverview, AbstractService } from "@directus/types";
 
@@ -41,6 +41,14 @@ interface PublishBody {
   fieldName?: unknown;
   baseRevision?: unknown;
   blocks?: unknown;
+  editStateId?: unknown;
+  draftRevision?: unknown;
+  saveId?: unknown;
+  action?: unknown;
+  ownerName?: unknown;
+  entityBundle?: unknown;
+  mutations?: unknown;
+  currentIndex?: unknown;
 }
 
 interface AuthenticatedRequest extends Request {
@@ -216,6 +224,33 @@ async function canPublish(database: Database, accountability?: Accountability, e
   );
 }
 
+// Opening an editor or preview never reserves the page. Serialize the first
+// autosave, explicit transfers, discard and publish on the same entity lock.
+async function lockDraft(trx: Database, scope: ReturnType<typeof parseScope>, body: PublishBody, user: string) {
+  await trx.raw("SELECT pg_advisory_xact_lock(hashtext(?), hashtext(?))", [
+    scope.entityType,
+    `${scope.entityUuid}:${scope.fieldName}`,
+  ]);
+  const row = (await trx("edit_states")
+    .where({ entity_type: scope.entityType, entity_uuid: scope.entityUuid })
+    .forUpdate()
+    .first()) as
+    | { id: number; owner: string | null; draft_revision: string | null; draft_blocks: unknown; mutations: unknown }
+    | undefined;
+  const empty =
+    row?.draft_blocks == null && (row?.mutations == null || (Array.isArray(row.mutations) && !row.mutations.length));
+  if (
+    (row?.id ?? null) !== (body.editStateId ?? null) ||
+    // A transfer deliberately reads the latest draft. All other writes must
+    // match that exact revision, even if ownership has since returned to A.
+    (body.action !== "claim" &&
+      ((row?.draft_revision ?? null) !== (body.draftRevision ?? null) || (row && !empty && row.owner !== user)))
+  ) {
+    throw new HttpError(409, "The editing state has changed. Reload before continuing.");
+  }
+  return row;
+}
+
 export default {
   id: "blokkli-persistence",
   handler: (router: Router, { database, emitter, getSchema, services, logger }: ExtensionContext) => {
@@ -259,6 +294,79 @@ export default {
       }
     });
 
+    router.post("/draft", async (req: AuthenticatedRequest, res: Response) => {
+      try {
+        const scope = parseScope((req.body ?? {}) as Record<string, unknown>);
+        const user = req.accountability?.user;
+        if (!user || !(await canPublish(database, req.accountability, scope.entityType))) {
+          throw new HttpError(403, "Blökkli editor permission is required.");
+        }
+        const { action, ownerName, entityBundle, mutations, currentIndex, baseRevision } = req.body;
+        if (
+          typeof ownerName !== "string" ||
+          typeof entityBundle !== "string" ||
+          !["claim", "save", "discard"].includes(String(action))
+        )
+          throw new HttpError(400, "Invalid draft action.");
+        if (Buffer.byteLength(JSON.stringify(req.body)) > MAX_PAYLOAD_BYTES)
+          throw new HttpError(413, "Draft too large.");
+        const schema = await getSchema();
+        const result = await database.transaction(async (trx) => {
+          const row = await lockDraft(trx, scope, req.body, user);
+          const options = { schema, accountability: req.accountability, knex: trx };
+          if (TOUR_ENTITY_TYPES.has(scope.entityType)) {
+            await new services.ItemsService(scope.entityType, options).readOne(scope.entityUuid, { fields: ["id"] });
+          }
+          const drafts = new services.ItemsService("edit_states", options);
+          if (action === "discard") {
+            if (row) await drafts.deleteOne(row.id);
+            return { id: null };
+          }
+          const owner = { owner: user, owner_name: ownerName, draft_revision: randomUUID() };
+          if (action === "claim") {
+            if (!row) throw new HttpError(409, "The draft no longer exists.");
+            // Transfer the latest persisted draft, including its original revision.
+            await drafts.updateOne(row.id, { ...owner, draft_save_id: null });
+            return drafts.readOne(row.id);
+          }
+          if (
+            !Array.isArray(req.body.blocks) ||
+            !Array.isArray(mutations) ||
+            typeof currentIndex !== "number" ||
+            !Number.isInteger(currentIndex) ||
+            currentIndex < -1 ||
+            currentIndex >= mutations.length ||
+            typeof baseRevision !== "string"
+          )
+            throw new HttpError(400, "Invalid draft.");
+          const saveId = req.body.saveId;
+          if (saveId != null && (typeof saveId !== "string" || !UUID_PATTERN.test(saveId)))
+            throw new HttpError(400, "Invalid draft save ID.");
+          const data = {
+            ...owner,
+            // Correlation only. The server-generated revision remains the write precondition.
+            draft_save_id: saveId ?? null,
+            current_index: currentIndex,
+            mutations,
+            draft_blocks: req.body.blocks,
+            base_revision: baseRevision,
+          };
+          const id = row
+            ? await drafts.updateOne(row.id, data)
+            : await drafts.createOne({
+                entity_type: scope.entityType,
+                entity_uuid: scope.entityUuid,
+                entity_bundle: entityBundle,
+                ...data,
+              });
+          return { id, draft_revision: owner.draft_revision };
+        });
+        return res.json(result);
+      } catch (error) {
+        return sendError(res, error, logger);
+      }
+    });
+
     router.post("/publish", async (req: AuthenticatedRequest, res: Response) => {
       try {
         const scope = parseScope((req.body ?? {}) as Record<string, unknown>);
@@ -282,11 +390,12 @@ export default {
           updatedIds: number[];
         } = { createdUuids: [], updatedIds: [] };
         const result = await database.transaction(async (trx) => {
-          // Serialise publishes for the same entity, including pages without blocks.
-          await trx.raw("SELECT pg_advisory_xact_lock(hashtext(?), hashtext(?))", [
-            scope.entityType,
-            `${scope.entityUuid}:${scope.fieldName}`,
-          ]);
+          const draft = await lockDraft(
+            trx,
+            scope,
+            { editStateId: req.body.editStateId, draftRevision: req.body.draftRevision },
+            req.accountability?.user ?? "",
+          );
 
           if (TOUR_ENTITY_TYPES.has(scope.entityType)) {
             const reportsService = new services.ItemsService(scope.entityType, {
@@ -418,6 +527,13 @@ export default {
             .whereNot("status", "archived")
             .orderBy("sort_order")) as BlockRow[];
 
+          if (draft) {
+            await new services.ItemsService("edit_states", {
+              schema,
+              accountability: req.accountability,
+              knex: trx,
+            }).deleteOne(draft.id);
+          }
           committedBlockChanges.createdUuids = createPayloads.map((payload) => String(payload.uuid));
           committedBlockChanges.updatedIds = [...updatePayloads.map((payload) => Number(payload.id)), ...staleIds];
 

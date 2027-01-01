@@ -1,0 +1,32 @@
+collection: localteams
+field: roster
+type: alias
+meta:
+  collection: localteams
+  conditions: null
+  display: null
+  display_options: null
+  field: roster
+  group: null
+  hidden: false
+  interface: localteam-roster
+  note: null
+  options: null
+  readonly: true
+  required: false
+  searchable: false
+  sort: 13
+  special:
+    - alias
+    - no-data
+  translations:
+    - language: de-DE
+      translation: Teammitglieder
+    - language: en-GB
+      translation: Team members
+    - language: it-IT
+      translation: Componenti del gruppo
+  validation: null
+  validation_message: null
+  width: full
+schema: null

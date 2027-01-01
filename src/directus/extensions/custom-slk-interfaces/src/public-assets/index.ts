@@ -5,16 +5,16 @@ type Database = ApiExtensionContext["database"];
 
 const PUBLIC_FOLDER_NAME = "public";
 
-async function moveToPublicFolder(fileId: string, database: Database, logError: (message: string) => void) {
+async function moveToPublicFolder(fileId: string, database: Database, logError: () => void) {
   const folder = await database("directus_folders").select("id").where({ name: PUBLIC_FOLDER_NAME }).first();
 
   if (!folder?.id) {
-    logError(`[public-assets] Directus folder "${PUBLIC_FOLDER_NAME}" was not found.`);
+    logError();
     return;
   }
 
-  await database("directus_files").where({ id: fileId }).update({ folder: folder.id });
-  return true;
+  // An explicit folder on the stored file takes precedence, including during replacement.
+  return database("directus_files").where({ id: fileId }).whereNull("folder").update({ folder: folder.id });
 }
 
 const publicAssetsHook: HookConfig = ({ action }, { logger }) => {

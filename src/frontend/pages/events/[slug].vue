@@ -17,6 +17,7 @@
     </header>
     <figure v-if="cover" class="event-detail__cover mb-8">
       <SmartImg
+        priority
         :asset-base-url="undefined"
         :asset-id="relationId(cover)"
         :is-raster="isRaster(typeof cover === 'string' ? 'image/jpeg' : cover.type || 'image/jpeg')"
@@ -91,7 +92,7 @@ const sanitizedDescription = computed(() => sanitizeHtml(event.value?.descriptio
 function eventTypeLabel(type?: string | null) {
   return type ? $translateDynamic(`events.type.${type}`) : "";
 }
-usePageSeo({ title: () => event.value?.title, description: () => event.value?.description, image: cover });
+usePageSeo({ title: () => event.value?.title, description: () => event.value?.description });
 </script>
 <style scoped>
 .event-detail {

@@ -1,0 +1,3 @@
+language: it-IT
+key: directus.interfaces.election_actions.reconciled
+value: "Tutti gli inviti erano già confermati. Lo stato è stato corretto senza inviare altre email."

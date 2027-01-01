@@ -4,14 +4,16 @@
       <div ref="containerRef" class="h-full w-full" />
       <div
         v-if="canExport"
-        class="pointer-events-none absolute bottom-2 left-2 z-20 flex items-center gap-1 rounded-full border border-gray-300 bg-white/95 p-1 opacity-0 shadow-md transition-opacity group-hover/maplibre:pointer-events-auto group-hover/maplibre:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100 dark:border-slate-600 dark:bg-slate-800/95"
+        class="slk-map-export pointer-events-none absolute bottom-2 left-2 z-20 flex items-center gap-1 rounded-full border border-gray-300 bg-white/95 p-1 opacity-0 shadow-md transition-opacity group-hover/maplibre:pointer-events-auto group-hover/maplibre:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100 dark:border-slate-600 dark:bg-slate-800/95"
       >
         <button
           v-if="resolvedFeatureApiUrl"
+          :disabled="downloading"
+          :aria-busy="downloading"
           type="button"
           class="btn h-7 min-h-0 w-7 btn-ghost px-0 btn-xs"
-          title="Kartendaten herunterladen"
-          aria-label="Kartendaten herunterladen"
+          :title="$t('data.map.download_data')"
+          :aria-label="$t('data.map.download_data')"
           @click.stop="downloadData"
         >
           <Icon icon="mdi:database-arrow-down-outline" class="h-4 w-4" />
@@ -19,8 +21,8 @@
         <button
           type="button"
           class="btn h-7 min-h-0 w-7 btn-ghost px-0 btn-xs"
-          title="Karte als PNG herunterladen"
-          aria-label="Karte als PNG herunterladen"
+          :title="$t('data.map.download_image')"
+          :aria-label="$t('data.map.download_image')"
           @click.stop="downloadPng"
         >
           <Icon icon="mdi:file-image-outline" class="h-4 w-4" />
@@ -29,8 +31,8 @@
           v-if="resolvedFeatureApiUrl"
           type="button"
           class="btn h-7 min-h-0 w-7 btn-ghost px-0 btn-xs"
-          title="API-Aufruf kopieren"
-          aria-label="API-Aufruf kopieren"
+          :title="$t('data.map.copy_api')"
+          :aria-label="$t('data.map.copy_api')"
           @click.stop="copyApiCall"
         >
           <Icon icon="mdi:content-copy" class="h-4 w-4" />
@@ -40,19 +42,25 @@
         <SlkFlowerSpinner :size="24" />
       </div>
       <div
-        v-if="error"
-        class="absolute inset-0 flex items-center justify-center text-sm text-gray-400 dark:text-slate-400"
+        v-if="error || downloadFailed"
+        role="alert"
+        class="absolute inset-x-2 top-14 flex flex-wrap items-center justify-center gap-2 rounded-sm bg-(--slk-surface) p-2 text-sm text-(--slk-text) shadow-md"
       >
-        Karte konnte nicht geladen werden.
+        {{ $t(error ? "data.map.incomplete" : "data.map.export_failed") }}
+        <button type="button" class="btn btn-sm" @click="error ? renderMap() : downloadData()">
+          {{ $t("generic.try_again") }}
+        </button>
       </div>
     </div>
   </VisualizationFullscreen>
 </template>
 
 <script setup lang="ts">
+import "maplibre-gl/dist/maplibre-gl.css";
+import { detailTileRequest, loadDetailTile, preferredMapSpec, tileMapBounds } from "~/utils/collectionMapTiles";
 import { fetchCollectionItems, isCollectionItemsUrl, type CollectionItems } from "~/utils/collectionItems";
 import mapLibreWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
-import { clientDiagnostic } from "~/shared/securityLog";
+import { clientDiagnostic, clientFailureCategory, type ClientOperation } from "~/shared/securityLog";
 
 import { checkedMapStyle, visualizationUrl } from "~/shared/visualizationSafety";
 import { asRecord } from "~/shared/visualization";
@@ -90,6 +98,9 @@ const containerRef = ref<HTMLElement | null>(null);
 const { $t } = useNuxtApp();
 const loading = ref(true);
 const error = ref(false);
+const downloadFailed = ref(false);
+const downloading = ref(false);
+let downloadController: AbortController | null = null;
 const mapReady = ref(false);
 const { isDark } = useTheme();
 
@@ -106,8 +117,8 @@ let didFitInitialBounds = false;
 let cleanupLayerListeners: Array<() => void> = [];
 
 const spec = computed<MapLibreRenderSpec | null>(() => {
-  const candidate = props.element.maplibre_spec ?? props.element.maplibreSpec ?? null;
-  if (!candidate || candidate.renderer !== "maplibre" || candidate.version !== 1) return null;
+  const candidate = preferredMapSpec(props.element);
+  if (!candidate) return null;
   return withAreaInSourceUrls(candidate, props.ars);
 });
 
@@ -138,6 +149,7 @@ async function renderMap() {
   error.value = false;
   destroyMap();
 
+  let stage: ClientOperation = "map_import";
   try {
     const module = await import("maplibre-gl");
     // Register the emitted asset; the library's relative URL is lost when bundled.
@@ -145,6 +157,7 @@ async function renderMap() {
     maplibregl = module;
     didFitInitialBounds = false;
 
+    stage = "map_features";
     const mapSpec = structuredCloneSafe(spec.value);
     const source = mapSpec.sources?.features;
     if (source && typeof source.data === "string" && isCollectionItemsUrl(source.data)) {
@@ -156,19 +169,25 @@ async function renderMap() {
       source.data = data;
     }
 
+    stage = "map_create";
+    const initialBounds = mapSpec.version === 2 ? tileMapBounds(mapSpec) : null;
+    if (initialBounds) module.addProtocol("slz-detail", loadDetailTile);
+    const minimumZoom = initialBounds && typeof source?.minzoom === "number" ? source.minzoom : 0;
     map = new maplibregl.Map({
       container: containerRef.value,
       // MapLibre validates the complete style; component transformations retain opaque expression fields.
       style: checkedMapStyle(buildStyle(mapSpec)),
-      transformRequest: (url: string) => ({
-        url: visualizationUrl(cartoBasemapProxyUrl(url), window.location.origin),
-        credentials: "same-origin",
-      }),
+      transformRequest: (url: string) => {
+        const safeUrl = visualizationUrl(cartoBasemapProxyUrl(url), window.location.origin);
+        return { url: initialBounds ? detailTileRequest(safeUrl) : safeUrl, credentials: "same-origin" };
+      },
       attributionControl: {},
       cooperativeGestures: false,
       canvasContextAttributes: { preserveDrawingBuffer: true },
       center: [10.4, 51.2],
-      zoom: 4.8,
+      zoom: Math.max(4.8, minimumZoom),
+      minZoom: minimumZoom,
+      ...(initialBounds ? { bounds: initialBounds, fitBoundsOptions: { padding: 28, maxZoom: 14 } } : {}),
     });
 
     map.addControl(new maplibregl.NavigationControl({ visualizePitch: false }), "top-right");
@@ -179,31 +198,63 @@ async function renderMap() {
       resizeMapAndRefreshHeatmaps();
     });
 
+    const renderingMap = map;
     map.once("load", () => {
       void (async () => {
         resizeMapAndRefreshHeatmaps();
         attachTooltipHandlers();
         await fitToFeatureData();
+        if (map !== renderingMap) return;
         await loadDensitySource();
+        if (map !== renderingMap) return;
         map?.on("moveend", scheduleDensityLoad);
         resizeMapAndRefreshHeatmaps();
         mapReady.value = true;
         loading.value = false;
-      })();
+      })().catch((cause: unknown) => {
+        if (map !== renderingMap || clientFailureCategory(cause) === "abort") return;
+        clientDiagnostic(
+          "app.components.MapLibreRenderElement.renderMap.degraded",
+          "warn",
+          clientFailureCategory(cause),
+          "map_load",
+        );
+        error.value = true;
+        loading.value = false;
+      });
     });
 
-    map.on("error", (_event) => {
-      clientDiagnostic("app.components.MapLibreRenderElement.renderMap.degraded", "warn");
+    map.on("error", (event) => {
+      if (map !== renderingMap || clientFailureCategory(event.error) === "abort") return;
+      if (initialBounds || ("sourceId" in event && event.sourceId === "features")) {
+        error.value = true;
+        loading.value = false;
+      }
+      clientDiagnostic(
+        "app.components.MapLibreRenderElement.renderMap.degraded",
+        "warn",
+        clientFailureCategory(event.error),
+        mapReady.value ? "map_runtime" : "map_load",
+      );
     });
   } catch (cause) {
     if (cause instanceof Error && cause.name === "AbortError") return;
-    clientDiagnostic("app.components.MapLibreRenderElement.renderMap.degraded", "warn");
+    clientDiagnostic(
+      "app.components.MapLibreRenderElement.renderMap.degraded",
+      "warn",
+      clientFailureCategory(cause),
+      stage,
+    );
     error.value = true;
     loading.value = false;
   }
 }
 
 function destroyMap() {
+  downloadController?.abort();
+  downloadController = null;
+  downloading.value = false;
+  downloadFailed.value = false;
   mapReady.value = false;
   loadedFeatureCollection = null;
   if (densityTimer) clearTimeout(densityTimer);
@@ -240,7 +291,8 @@ function observeTheme() {
 }
 
 async function downloadPng() {
-  if (!map) return;
+  if (!map || !canExport.value) return;
+  const exporting = map;
   try {
     if (typeof document !== "undefined" && document.fonts) {
       await document.fonts.ready;
@@ -254,6 +306,7 @@ async function downloadPng() {
       footer: pngFooterLines.value,
     });
     const blob = await canvasToBlob(exportCanvas);
+    if (map !== exporting || !canExport.value) return;
     downloadBlob(blob, "image/png", `${baseFilename.value}.png`);
   } catch {
     clientDiagnostic("app.components.MapLibreRenderElement.downloadPng.degraded", "warn");
@@ -262,22 +315,35 @@ async function downloadPng() {
 
 async function downloadData() {
   const url = resolvedFeatureApiUrl.value;
-  if (!url) return;
+  if (!url || downloading.value) return;
+  const controller = new AbortController();
+  downloadController = controller;
+  downloading.value = true;
+  downloadFailed.value = false;
   try {
-    if (loadedFeatureCollection) {
-      downloadBlob(
-        JSON.stringify(loadedFeatureCollection),
-        "application/geo+json;charset=utf-8",
-        `${baseFilename.value}-data.geojson`,
-      );
-      return;
+    let data: unknown = loadedFeatureCollection;
+    if (!data && isCollectionItemsUrl(url)) data = await fetchCollectionItems(url, controller.signal);
+    if (!data) {
+      const response = await fetch(visualizationUrl(url, window.location.origin), {
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(60000)]),
+        credentials: "omit",
+        redirect: "error",
+      });
+      if (!response.ok) throw new Error("Map data unavailable");
+      data = parseGeoData(await response.json());
+      if (!data) throw new Error("Invalid map data");
     }
-    const response = await fetch(url);
-    const text = await response.text();
-    const contentType = response.headers.get("content-type") || "application/geo+json;charset=utf-8";
-    downloadBlob(text, contentType, `${baseFilename.value}-data.geojson`);
+    if (!controller.signal.aborted)
+      downloadBlob(JSON.stringify(data), "application/geo+json;charset=utf-8", `${baseFilename.value}-data.geojson`);
   } catch {
+    if (controller.signal.aborted) return;
+    downloadFailed.value = true;
     clientDiagnostic("app.components.MapLibreRenderElement.downloadData.degraded", "warn");
+  } finally {
+    if (downloadController === controller) {
+      downloading.value = false;
+      downloadController = null;
+    }
   }
 }
 
@@ -369,6 +435,10 @@ function buildSources(mapSpec: MapLibreRenderSpec, externalBasemapSourceIds: Set
 
     const cleanSource = themeStyleUrls(omitSourcePrivateFields(source)) as Record<string, unknown>;
 
+    if (sourceId === "features" && cleanSource.type === "vector") {
+      sources[sourceId] = cleanSource;
+      continue;
+    }
     if (sourceId === "features") {
       sources[sourceId] = {
         type: "geojson",
@@ -460,6 +530,20 @@ function themeLayer(layer: Record<string, unknown> | null) {
   cloned.paint = themePaint(
     cloned.type === "background" ? themeBackgroundPaint(asRecord(cloned.paint) ?? {}) : (asRecord(cloned.paint) ?? {}),
   );
+  // Older regional specs coalesce null to the best travel-time band.
+  // Leave the numeric scale (including zero) and newer null-aware styles intact.
+  if (cloned.id === "map-regional-travel-times") {
+    const paint = asRecord(cloned.paint);
+    const color = paint?.["line-color"];
+    if (paint && Array.isArray(color) && color[0] === "step") {
+      paint["line-color"] = [
+        "case",
+        ["==", ["typeof", ["get", "mean_travel_time_minutes"]], "number"],
+        color,
+        "#9ca3af",
+      ];
+    }
+  }
   return cloned;
 }
 
@@ -618,8 +702,11 @@ const tooltipFields = computed(() => {
 
 const canExport = computed(() => mapReady.value && !loading.value && !error.value);
 const resolvedFeatureApiUrl = computed(() => {
-  const url = spec.value?.sources?.features?.data;
-  return typeof url === "string" ? resolveUrl(url) : "";
+  const original = props.element.maplibre_spec ?? props.element.maplibreSpec;
+  const url = spec.value?.sources?.features?.data ?? original?.sources?.features?.data;
+  // Vector tiles use the original GeoJSON source for downloads and API links.
+  if (typeof url !== "string") return "";
+  return scopedDataUrl(url, props.ars);
 });
 const exportTitle = computed(() => props.exportTitle || localizedLabel(props.element.title, "Karte"));
 const exportSubtitle = computed(() => props.exportSubtitle || props.exportCollectionName || "");
@@ -655,7 +742,11 @@ function renderTooltipHtml(properties: Record<string, unknown>, fields: Array<{ 
   return `<div class="space-y-1 text-xs">${fields
     .map(({ field, label }) => {
       const value = properties[field];
-      if (value === undefined || value === null || value === "") return "";
+      if (value === undefined || value === null || value === "") {
+        if (field === "mean_travel_time_minutes")
+          return `<div><span class="font-semibold">${escapeHtml(label)}:</span> —</div>`;
+        return "";
+      }
       return `<div><span class="font-semibold">${escapeHtml(label)}:</span> ${escapeHtml(formatValue(value))}</div>`;
     })
     .filter(Boolean)
@@ -664,10 +755,23 @@ function renderTooltipHtml(properties: Record<string, unknown>, fields: Array<{ 
 
 async function fitToFeatureData() {
   if (didFitInitialBounds || !map) return;
+  if (spec.value?.version === 2 && tileMapBounds(spec.value)) {
+    didFitInitialBounds = true;
+    return; // Constructor bounds avoid fetching a full feature list just to frame vector tiles.
+  }
   const data = await featureDataForBounds();
   const boundarySources = spec.value?.sources;
-  const destinations = boundarySources?.["connexion-target-boundaries"]?.data;
-  const origin = boundarySources?.["administrative-boundary"]?.data;
+  const resolveOutline = async (value: unknown) => {
+    if (typeof value !== "string") return value;
+    const signal = featureBoundsAbortController?.signal;
+    const response = await fetch(resolveUrl(value), signal ? { signal } : {});
+    if (!response.ok) return null;
+    return response.json() as Promise<unknown>;
+  };
+  const [destinations, origin] = await Promise.all([
+    resolveOutline(boundarySources?.["connexion-target-boundaries"]?.data),
+    resolveOutline(boundarySources?.["administrative-boundary"]?.data),
+  ]);
   // The regional links end at centers; their administrative polygons may
   // extend beyond those endpoints. Other map products keep their framing.
   const bounds = destinations ? combinedGeoJsonBounds([data, origin, destinations]) : geoJsonBounds(data);
@@ -1040,12 +1144,20 @@ function withAreaInSourceUrls(mapSpec: MapLibreRenderSpec, ars?: string | null):
 
   for (const source of Object.values(cloned.sources ?? {})) {
     if (!source || typeof source !== "object") continue;
-    if (typeof source.data === "string") source.data = appendAreaParam(source.data, ars);
+    if (typeof source.data === "string") source.data = scopedDataUrl(source.data, ars);
     if (typeof source.url_template === "string") source.url_template = appendAreaParam(source.url_template, ars);
     if (typeof source.urlTemplate === "string") source.urlTemplate = appendAreaParam(source.urlTemplate, ars);
   }
 
   return cloned;
+}
+
+function scopedDataUrl(url: string, ars?: string | null) {
+  const resolved = resolveUrl(url);
+  if (!ars || typeof window === "undefined") return resolved;
+  const scoped = new URL(resolved);
+  scoped.searchParams.set("area", ars);
+  return scoped.href;
 }
 
 function appendAreaParam(url: string, ars: string) {
@@ -1209,5 +1321,15 @@ function escapeHtml(value: string) {
 
 :global(html[data-theme="staedteChallengeDark"] .slk-maplibre-render .maplibregl-ctrl-attrib a) {
   color: rgb(173 195 212);
+}
+@media (hover: none), (pointer: coarse) {
+  .slk-map-export {
+    pointer-events: auto;
+    opacity: 1;
+  }
+  .slk-map-export button {
+    min-height: 44px;
+    min-width: 44px;
+  }
 }
 </style>

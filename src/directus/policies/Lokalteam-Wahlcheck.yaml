@@ -196,6 +196,7 @@ permissions:
     validation: null
     presets: null
     fields:
+      - has_been_public
       - id
       - is_localzero
       - is_party_election

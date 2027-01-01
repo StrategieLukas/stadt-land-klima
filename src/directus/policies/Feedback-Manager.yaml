@@ -7,14 +7,18 @@ app_access: false
 permissions:
   - collection: feedback
     action: read
-    permissions: null
+    permissions:
+      type:
+        _nin: [illegal_content, privacy_request]
     validation: null
     presets: null
     fields:
       - "*"
   - collection: feedback
     action: update
-    permissions: null
+    permissions:
+      type:
+        _nin: [illegal_content, privacy_request]
     validation: null
     presets: null
     fields:

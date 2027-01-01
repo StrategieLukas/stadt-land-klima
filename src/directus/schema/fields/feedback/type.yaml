@@ -11,6 +11,14 @@ meta:
         icon: gavel
         text: $t:feedback.type.legal
         value: legal
+      - color: "#9141AC"
+        icon: flag
+        text: $t:feedback.type.illegal_content
+        value: illegal_content
+      - color: "#9141AC"
+        icon: privacy_tip
+        text: $t:feedback.type.privacy_request
+        value: privacy_request
       - color: "#E65100"
         icon: bug_report
         text: $t:feedback.type.bug
@@ -33,12 +41,8 @@ meta:
         value: press
       - color: "#AFCA0B"
         icon: groups
-        text: $t:feedback.type.onboarding
-        value: onboarding
-      - color: "#AFCA0B"
-        icon: group_add
-        text: $t:localteam.join
-        value: localteam_join
+        text: $t:feedback.type.localteam
+        value: localteam
       - color: "#2196F3"
         icon: school
         text: $t:feedback.type.thesis
@@ -56,6 +60,10 @@ meta:
     choices:
       - text: $t:feedback.type.legal
         value: legal
+      - text: $t:feedback.type.illegal_content
+        value: illegal_content
+      - text: $t:feedback.type.privacy_request
+        value: privacy_request
       - text: $t:feedback.type.bug
         value: bug
       - text: $t:feedback.type.inaccuracy
@@ -66,10 +74,8 @@ meta:
         value: cooperation
       - text: $t:feedback.type.press
         value: press
-      - text: $t:feedback.type.onboarding
-        value: onboarding
-      - text: $t:localteam.join
-        value: localteam_join
+      - text: $t:feedback.type.localteam
+        value: localteam
       - text: $t:feedback.type.thesis
         value: thesis
       - text: $t:feedback.type.other

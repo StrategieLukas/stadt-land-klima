@@ -1,0 +1,3 @@
+language: de-DE
+key: agreement.editor_required
+value: "Bestätige zuerst die aktuellen Dokumente in Directus. Melde dich anschließend hier erneut an."

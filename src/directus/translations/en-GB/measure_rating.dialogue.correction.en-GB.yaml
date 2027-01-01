@@ -1,0 +1,3 @@
+language: en-GB
+key: measure_rating.dialogue.correction
+value: "Rating correction (exclude this change from the timeline)"

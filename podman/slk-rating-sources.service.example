@@ -1,0 +1,13 @@
+[Unit]
+Description=Check published municipal rating sources
+After=slk.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/stadt-land-klima
+Environment=SLK_PODMAN_PROJECT=slk-podman-production
+StateDirectory=slk-rating-sources
+StateDirectoryMode=0700
+UMask=0077
+ExecStart=/usr/bin/node bin/cli/rating-source-report.ts
+TimeoutStartSec=36h

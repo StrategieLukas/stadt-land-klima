@@ -1,9 +1,18 @@
+import { visitPage } from "./lib/browserPacing.js";
 import assert from "node:assert/strict";
 import { launchBrowser, waitForHydration } from "./lib/browser.js";
 import { ProjectListSchema, NewsListSchema, EventSchema } from "../../../src/frontend/shared/contracts/content.js";
 import { SiteLayoutSchema } from "../../../src/frontend/shared/contracts/navigation.js";
-import { MeasureSchema, StatisticsSchema } from "../../../src/frontend/shared/contracts/municipality.js";
+import {
+  MeasureSchema,
+  MunicipalitySchema,
+  TeamIdentitySchema,
+  StatisticsSchema,
+} from "../../../src/frontend/shared/contracts/municipality.js";
 import { CatalogSchema } from "../../../src/frontend/shared/contracts/search.js";
+import { fixedPreviewPaths, staticImagePath } from "../../../src/frontend/shared/socialPreview.js";
+import { locales } from "../../../src/frontend/shared/i18n.js";
+import { isPageSlug, pagePath } from "../../../src/frontend/shared/pageRouting.js";
 import { routeSlug } from "../../../src/frontend/shared/routeValues.js";
 
 /** Read-only acceptance against the actual Nuxt server, including JS-disabled crawler requests. */
@@ -19,6 +28,18 @@ const crawler = await browser.newContext({
 });
 try {
   const page = await crawler.newPage();
+  for (const locale of locales) {
+    for (const path of fixedPreviewPaths) {
+      const url = staticImagePath(path, locale);
+      const response = await crawler.request.get(base + url);
+      assert.equal(response.status(), 200, url);
+      assert.match(response.headers()["content-type"] ?? "", /^image\/png/);
+      const image = await response.body();
+      assert.equal(image.readUInt32BE(16), 1200, url);
+      assert.equal(image.readUInt32BE(20), 630, url);
+      await response.dispose();
+    }
+  }
   const paths = ["/", "/news", "/measures", "/projects", "/spenden"];
   const projectResponse: { articles?: unknown } = await (
     await crawler.request.get(`${base}/api/public/articles?limit=100`)
@@ -38,7 +59,7 @@ try {
   const event = EventSchema.array().parse(eventsResponse.events)[0];
   if (event) paths.push(`/events/${event.slug}`);
   for (const path of paths) {
-    const response = await page.goto(`${base}${path}?utm_source=telegram`, { waitUntil: "domcontentloaded" });
+    const response = await visitPage(page, `${base}${path}?utm_source=telegram`, { waitUntil: "domcontentloaded" });
     assert.equal(response?.status(), 200, `${path}: public SSR`);
     const html = await response!.text();
     assert.ok(html.indexOf('property="og:title"') < 8192, `${path}: preview tags precede large styles/preloads`);
@@ -61,12 +82,19 @@ try {
     assert.equal(await read("og:url"), canonical);
     const image = await read("og:image");
     assert.ok(image && /^https?:/.test(image));
+    assert.equal(await read("twitter:card"), "summary_large_image");
+    assert.equal(await read("twitter:image"), image);
+    assert.equal(await read("og:image:width"), "1200");
+    assert.equal(await read("og:image:height"), "630");
     const imageResponse = await crawler.request.get(image);
     assert.equal(imageResponse.status(), 200, `${path}: anonymous preview image`);
-    assert.match(imageResponse.headers()["content-type"] ?? "", /^image\//);
+    assert.equal(imageResponse.headers()["content-type"], "image/png");
+    const png = await imageResponse.body();
+    assert.equal(png.readUInt32BE(16), 1200);
+    assert.equal(png.readUInt32BE(20), 630);
     console.log(`PASS crawler SSR: ${path}`);
   }
-  const preview = await page.goto(`${base}/?blokkliPreview=1&preview_token=seo-test-sentinel`, {
+  const preview = await visitPage(page, `${base}/?blokkliPreview=1&preview_token=seo-test-sentinel`, {
     waitUntil: "domcontentloaded",
   });
   assert.equal(preview?.status(), 200);
@@ -74,7 +102,7 @@ try {
   assert.equal(await page.locator('head link[rel="canonical"],head meta[property="og:url"]').count(), 0);
   assert.ok(!(await page.locator("head").innerHTML()).includes("seo-test-sentinel"));
 
-  const missing = await page.goto(`${base}/seo-missing-page-issue-123`, { waitUntil: "domcontentloaded" });
+  const missing = await visitPage(page, `${base}/seo-missing-page-issue-123`, { waitUntil: "domcontentloaded" });
   assert.equal(missing?.status(), 404);
   assert.match((await page.locator('head meta[name="robots"]').getAttribute("content")) ?? "", /noindex/);
   const sitemap = await crawler.request.get(`${base}/sitemap.xml`);
@@ -92,17 +120,28 @@ try {
   const sitemapOrigin = urls[0]!.origin;
   const layout = SiteLayoutSchema.parse(await (await crawler.request.get(`${base}/api/public/site-layout`)).json());
   for (const item of layout.pages) {
-    if (item.slug && item.slug !== "index")
-      assert.ok(urls.some((url) => url.pathname === `/${encodeURIComponent(item.slug)}`));
+    if (item.slug && isPageSlug(item.slug)) {
+      const path = pagePath(item.slug);
+      assert.ok(
+        urls.some((url) => url.pathname === path),
+        path,
+      );
+    }
+  }
+  for (const redirect of ["/feedback", "/spenden-statt-schenken", "/wahlcheck"]) {
+    assert.ok(!urls.some((url) => url.pathname === redirect), redirect);
   }
   const { measures: rawMeasures, catalogVersion: rawCatalog }: { measures: unknown; catalogVersion: unknown } = await (
     await crawler.request.get(`${base}/api/public/measures`)
   ).json();
   const measures = MeasureSchema.array().parse(rawMeasures);
   const catalog = CatalogSchema.parse(rawCatalog);
-  const { scores } = StatisticsSchema.parse(
-    await (await crawler.request.get(`${base}/api/public/stats/${encodeURIComponent(catalog.name)}`)).json(),
-  );
+  // The endpoint has already projected Directus team IDs to { id } in its public response.
+  const municipality = MunicipalitySchema.extend({ localteam_id: TeamIdentitySchema.pick({ id: true }).nullable() });
+  const { scores } = StatisticsSchema.extend({
+    municipalities: municipality.array(),
+    scores: StatisticsSchema.shape.scores.element.extend({ municipality }).array(),
+  }).parse(await (await crawler.request.get(`${base}/api/public/stats/${encodeURIComponent(catalog.name)}`)).json());
   const detailPaths = urls
     .map((url) => url.pathname)
     .filter((path) => /^\/(?:measures|municipalities)\//.test(path))
@@ -124,9 +163,15 @@ try {
   assert.equal(robots.status(), 200);
   assert.ok((await robots.text()).includes(`Sitemap: ${sitemapOrigin}/sitemap.xml`));
   for (const path of ["/api/ai-register", "/ki"]) {
-    const profile = await page.goto(`${base}${path}`, { waitUntil: "domcontentloaded" });
+    const profile = await visitPage(page, `${base}${path}`, { waitUntil: "domcontentloaded" });
     assert.equal(profile?.status(), 200, `${path}: anonymous profile`);
     assert.equal(await page.locator('head link[rel="canonical"]').getAttribute("href"), `${sitemapOrigin}/ki`);
+    for (const selector of ['meta[property="og:image"]', 'meta[name="twitter:image"]']) {
+      assert.equal(
+        await page.locator(selector).getAttribute("content"),
+        sitemapOrigin + staticImagePath("/ki", "de-DE"),
+      );
+    }
     assert.equal(await page.locator("h1").textContent(), "Kommunaler Klimaschutzcheck und Ranking");
     const sitemapLink = page.locator("#quellen").getByRole("link", { name: "Sitemap (XML)", exact: true });
     assert.equal(await sitemapLink.getAttribute("href"), `${sitemapOrigin}/sitemap.xml`);
@@ -142,7 +187,7 @@ try {
   }
   for (const slug of ["presse", "ueber-uns"]) {
     if (!layout.pages.some((item) => item.slug === slug)) continue;
-    const response = await page.goto(`${base}/${slug}`, { waitUntil: "domcontentloaded" });
+    const response = await visitPage(page, `${base}/${slug}`, { waitUntil: "domcontentloaded" });
     assert.equal(response?.status(), 200);
     assert.equal(await page.locator('article a[href="/ki"][hreflang="de"]').count(), 1);
   }
@@ -150,13 +195,13 @@ try {
 
   const context = await browser.newContext({ locale: "de-DE", serviceWorkers: "block" });
   const interactive = await context.newPage();
-  await interactive.goto(`${base}/`);
+  await visitPage(interactive, `${base}/`);
   await waitForHydration(interactive);
   const homepageLinks = await interactive.locator('a[href="/projects"]').count();
   // The minimal development CMS has no homepage navigation. The two
   // catalogue landing pages link to each other even on that installation.
   if (!homepageLinks) {
-    await interactive.goto(`${base}/measures`);
+    await visitPage(interactive, `${base}/measures`);
     await waitForHydration(interactive);
   }
   for (const path of homepageLinks ? ["/projects", "/municipalities"] : ["/municipalities", "/measures"]) {

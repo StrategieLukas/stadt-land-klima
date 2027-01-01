@@ -1,0 +1,3 @@
+language: en-GB
+key: measure_rating.documents.limit
+value: "This rating already has five PDFs."

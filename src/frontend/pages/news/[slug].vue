@@ -36,10 +36,12 @@
             <!-- Header: image, title, teaser -->
             <div v-if="item.image" class="not-prose mb-6 overflow-hidden rounded-xl">
               <SmartImg
+                priority
                 :asset-id="item.image.id"
                 :is-raster="isRaster(item.image.type)"
                 :alt="item.title"
                 :width="900"
+                sizes="(min-width: 768px) 768px, 100vw"
                 img-class="w-full h-auto block"
               />
             </div>
@@ -362,7 +364,6 @@ async function saveMetadata() {
 usePageSeo({
   title: () => item.value?.title || $t("news.type.news"),
   description: () => item.value?.teaser,
-  image: () => item.value?.image,
   type: "article",
 });
 </script>

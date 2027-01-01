@@ -1,0 +1,3 @@
+language: de-DE
+key: elections.wahlcheck.questions.progress
+value: "These :current von :total · Beantwortet: :answered"

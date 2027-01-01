@@ -1,0 +1,3 @@
+language: de-DE
+key: packaging_tax.unknown
+value: "Das Bundesland ist nicht eindeutig. Prüfe zuerst die Angaben zur Kommune."

@@ -8,7 +8,7 @@
     </header>
     <section
       v-if="underConstruction"
-      class="mx-auto w-full max-w-(--breakpoint-xl) rounded-lg border-2 border-(--slk-border) bg-(--slk-surface-subdued) p-6 sm:p-8"
+      class="data-construction-notice mx-auto w-full max-w-(--breakpoint-xl) rounded-lg border-2 border-(--slk-border) bg-(--slk-surface-subdued) p-6 sm:p-8"
       aria-labelledby="data-construction-title"
     >
       <h2 id="data-construction-title" class="font-heading text-3xl font-bold text-stats-dark">
@@ -32,11 +32,13 @@
             id="data-collections"
             class="data-dashboard-products data-dashboard-panel min-w-0 scroll-mt-28"
             aria-labelledby="data-products-title"
+            :aria-busy="manifestLoading"
           >
             <h2 id="data-products-title" class="mb-3 font-heading text-xl font-bold">
               {{ $t("data.dashboard.choose_product") }}
             </h2>
             <button
+              v-if="manifestLoading || visibleCollections.length"
               type="button"
               class="btn mb-3 w-full justify-between btn-outline text-left md:hidden"
               :aria-expanded="chooserOpen"
@@ -51,11 +53,20 @@
             </button>
             <div
               id="data-product-picker"
-              :class="chooserOpen ? '' : 'hidden md:block'"
+              :class="chooserOpen || (!manifestLoading && !visibleCollections.length) ? '' : 'hidden md:block'"
               role="group"
               :aria-label="$t('data.dashboard.choose_product')"
             >
-              <DataProductMatrix v-if="visibleCollections.length" :count="visibleCollections.length">
+              <DataProductMatrix v-if="visibleCollections.length || manifestLoading" :count="pickerCount">
+                <template v-if="!visibleCollections.length">
+                  <span class="sr-only" role="status">{{ $t("generic.loading") }}</span>
+                  <div
+                    v-for="index in pickerCount"
+                    :key="index"
+                    class="h-[104px] animate-pulse rounded-lg bg-gray-200 motion-reduce:animate-none"
+                    aria-hidden="true"
+                  />
+                </template>
                 <DataProductsOverviewGridCard
                   v-for="collection in visibleCollections"
                   :key="collection.id"
@@ -67,11 +78,15 @@
                   :expanded="selectedCollection?.id === collection.id"
                   @select="selectProduct(collection.id)"
                 />
-                <DataProductsComingSoonTile compact :collection-count="visibleCollections.length" />
+                <DataProductsComingSoonTile compact :collection-count="pickerCount" />
               </DataProductMatrix>
-              <p v-else role="status">
-                {{ $t(manifestError ? "generic.loading_error" : "data.overview.unavailable") }}
+              <p v-else-if="manifestError" role="alert">
+                {{ $t("generic.loading_error") }}
+                <button type="button" class="underline" @click="refreshManifest()">
+                  {{ $t("data.dashboard.retry") }}
+                </button>
               </p>
+              <p v-else role="status">{{ $t("data.overview.unavailable") }}</p>
             </div>
           </section>
           <div v-if="loading || context" class="data-dashboard-histogram data-dashboard-panel min-w-0">
@@ -79,6 +94,7 @@
             <template v-if="context && metric">
               <HistogramRenderElement
                 :key="context.snapshot_id"
+                lazy
                 :element="context.histogram"
                 :collection-id="context.collection"
                 :snapshot="context.snapshot_id"
@@ -128,9 +144,17 @@
                     class="select mt-1 w-full select-sm"
                     :aria-label="$t('data.dashboard.state')"
                     :value="stateArs"
-                    :disabled="regionsLoading || regionsFailed"
+                    :disabled="statesLoading || statesFailed"
+                    :aria-busy="statesLoading"
                     @change="changeState"
                   >
+                    <option v-if="stateArs && (statesLoading || statesFailed)" :value="stateArs">
+                      {{
+                        context.scope.ars === stateArs
+                          ? context.scope.name
+                          : $t(statesFailed ? "generic.loading_error" : "generic.loading")
+                      }}
+                    </option>
                     <option value="">{{ $t("data.dashboard.germany") }}</option>
                     <option v-for="region in states" :key="region.ars" :value="region.ars">{{ region.name }}</option>
                   </select>
@@ -141,15 +165,21 @@
                     class="select mt-1 w-full select-sm"
                     :aria-label="$t('data.dashboard.district')"
                     :value="districtArs"
-                    :disabled="!stateArs || regionsLoading || regionsFailed"
+                    :disabled="!stateArs || districtsLoading || districtsFailed"
+                    :aria-busy="districtsLoading"
                     @change="changeDistrict"
                   >
+                    <option v-if="districtArs && (districtsLoading || districtsFailed)" :value="districtArs">
+                      {{ context.scope.name }}
+                    </option>
                     <option value="">{{ $t("data.dashboard.all_districts") }}</option>
                     <option v-for="region in districts" :key="region.ars" :value="region.ars">{{ region.name }}</option>
                   </select>
                 </label>
               </div>
-              <p v-if="regionsFailed" class="text-sm" role="alert">{{ $t("data.dashboard.regions_unavailable") }}</p>
+              <p v-if="statesFailed || districtsFailed" class="text-sm" role="alert">
+                {{ $t("data.dashboard.regions_unavailable") }}
+              </p>
 
               <MunicipalityOverviewSearch
                 :collection-id="context.collection"
@@ -246,7 +276,7 @@
       <section
         class="data-dashboard-information data-dashboard-panel mx-auto w-full max-w-(--breakpoint-xl) min-w-0 space-y-4"
         aria-labelledby="data-explorer-title"
-        :aria-busy="metadataStatus === 'pending'"
+        :aria-busy="manifestLoading || metadataStatus === 'pending'"
       >
         <h2 id="data-explorer-title" class="font-heading text-2xl font-bold text-stats-dark">{{ productTitle }}</h2>
         <p v-if="metadataError" class="text-sm" role="alert">
@@ -254,7 +284,7 @@
           <button type="button" class="underline" @click="refreshMetadata()">{{ $t("data.dashboard.retry") }}</button>
         </p>
         <div
-          v-if="metadataStatus === 'pending'"
+          v-if="manifestLoading || metadataStatus === 'pending'"
           class="h-32 animate-pulse rounded-lg bg-gray-200 motion-reduce:animate-none"
           aria-hidden="true"
         />
@@ -325,7 +355,9 @@
           </footer>
         </template>
         <div v-if="!context && !loading" class="mt-6 space-y-4">
-          <p role="status">{{ $t(failed ? "data.dashboard.unavailable" : "data.dashboard.no_comparison") }}</p>
+          <p v-if="!manifestError" role="status">
+            {{ $t(failed ? "data.dashboard.unavailable" : "data.dashboard.no_comparison") }}
+          </p>
           <button v-if="failed" type="button" class="btn btn-outline btn-sm" @click="load()">
             {{ $t("data.dashboard.retry") }}
           </button>
@@ -340,16 +372,14 @@
   </div>
 </template>
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
 import { CollectionSchema, CollectionsResponseSchema } from "~/shared/contracts/slz";
 import { formatDataAttribution, resolveDataAttribution } from "~/utils/dataAttribution";
 import {
   MunicipalityOverviewSchema,
-  OverviewRegionsSchema,
   OverviewScopeSchema,
   type MunicipalityOverview,
   type OverviewColorMode,
-  type OverviewRegion,
 } from "~/shared/contracts/municipalityOverview";
 import {
   checkedOverviewUrl,
@@ -358,6 +388,7 @@ import {
   overviewEndpoint,
 } from "~/utils/municipalityOverview";
 import { singleRouteValue } from "~/shared/routeValues";
+import { requestErrorData, requestErrorStatus } from "~/shared/requestError";
 import { areaToSlug } from "~/composables/useAreaBySlug";
 import type { AreaResult } from "~/types/components/navigation";
 import { isCollectionVisible } from "~/utils/dataPageVisibility";
@@ -368,29 +399,32 @@ const { t } = useSlzLocale();
 const route = useRoute();
 const router = useRouter();
 const baseUrl = useRuntimeConfig().public.stadtlandzahlBaseUrl;
-const { data: dataPageConfig } = await useDataPageConfig();
+const { data: dataPageConfig, error: configError } = await useDataPageConfig();
+throwContentPageFetchError(configError.value);
 const underConstruction = computed(() => dataPageConfig.value.under_construction);
-const manifestError = ref(false);
-const { data: collections } = await useAsyncData(
+// Keep the CMS gate in SSR. All SLZ work begins after the frame is available.
+const {
+  data: collections,
+  status: manifestStatus,
+  error: manifestError,
+  refresh: refreshManifest,
+} = useLazyAsyncData(
   "data-overview-collections",
-  async () => {
+  async (_app, { signal }) => {
     if (underConstruction.value) return [];
-    try {
-      const manifest = CollectionsResponseSchema.parse(
-        await $fetch(`${baseUrl}/api/manifests/collections-index`, { timeout: 8000 }),
-      );
-      manifestError.value = false;
-      return manifest.collections.map(normalizeCollection);
-    } catch {
-      manifestError.value = true;
-      return [];
-    }
+    const manifest = CollectionsResponseSchema.parse(
+      await $fetch(`${baseUrl}/api/manifests/collections-index`, { signal, timeout: 8000, retry: 0 }),
+    );
+    return manifest.collections.map(normalizeCollection);
   },
-  { default: () => [], watch: [underConstruction] },
+  { server: false, default: () => [], watch: [underConstruction] },
 );
+const manifestLoading = computed(() => manifestStatus.value === "idle" || manifestStatus.value === "pending");
 const visibleCollections = computed(() =>
   collections.value.filter((collection) => isCollectionVisible(collection.id, dataPageConfig.value)),
 );
+// Reserve the current public grid footprint until SLZ supplies the actual count.
+const pickerCount = computed(() => visibleCollections.value.length || 12);
 const selectedCollection = computed(
   () =>
     visibleCollections.value.find((collection) => collection.id === singleRouteValue(route.query.product)) ??
@@ -404,7 +438,12 @@ const metadataKey = computed(
   () =>
     `data-product-metadata:${JSON.stringify([underConstruction.value ? null : selectedCollection.value?.id, $locale])}`,
 );
-const metadataTask = useAsyncData(
+const {
+  data: metadata,
+  status: metadataStatus,
+  error: metadataError,
+  refresh: refreshMetadata,
+} = useLazyAsyncData(
   metadataKey,
   async (_app, { signal }) => {
     const id = underConstruction.value ? undefined : selectedCollection.value?.id;
@@ -420,7 +459,7 @@ const metadataTask = useAsyncData(
     if (collection.id !== id) throw new Error("Mismatched product metadata");
     return { collectionId: id, collection: normalizeCollection(collection) };
   },
-  { dedupe: "cancel" },
+  { server: false, dedupe: "cancel" },
 );
 const chooserOpen = ref(false);
 const selectedBin = ref<number | null>(null);
@@ -444,39 +483,37 @@ let canonicalHandoff: OverviewResult | undefined;
 interface OverviewResult {
   requestKey: string;
   context: MunicipalityOverview | null;
-  states: OverviewRegion[];
-  districts: OverviewRegion[];
-  regionsFailed: boolean;
-  regionsStale: boolean;
 }
-const overviewTask = useAsyncData(
+let refreshedSnapshot = "";
+const {
+  data: overview,
+  status,
+  error,
+  refresh: load,
+} = useLazyAsyncData(
   overviewKey,
   async (_app, { signal }): Promise<OverviewResult> => {
     const requestKey = overviewKey.value;
     const params = { ...request.value };
     const defaultMetric = selectedCollection.value?.municipality_overview?.default_metric_id;
     const collection = params.collection;
-    const empty: OverviewResult = {
-      requestKey,
-      context: null,
-      states: [],
-      districts: [],
-      regionsFailed: false,
-      regionsStale: false,
-    };
+    const empty: OverviewResult = { requestKey, context: null };
     if (!collection) return empty;
-    let raw: unknown;
-    try {
-      raw = await $fetch(overviewEndpoint(collection), {
+    // A snapshot conflict must revalidate even if the browser has a fresh cached overview.
+    const fetchOverview = () =>
+      $fetch(overviewEndpoint(collection), {
         query: { metric: params.metric, scope: params.scope, lang: params.lang },
+        cache: refreshedSnapshot ? "no-cache" : "default",
         signal,
         timeout: 10000,
         retry: 0,
       });
+    let raw: unknown;
+    try {
+      raw = await fetchOverview();
     } catch (failure) {
-      const reason = (failure as { data?: { code?: string } }).data?.code;
-      const code =
-        (failure as { statusCode?: number; status?: number }).statusCode ?? (failure as { status?: number }).status;
+      const reason = requestErrorData(failure).code;
+      const code = requestErrorStatus(failure);
       if (
         (code === 503 && reason === "projection_unavailable") ||
         (code === 404 && reason === "overview_not_configured")
@@ -485,12 +522,7 @@ const overviewTask = useAsyncData(
       if (code !== 400) throw failure;
       params.metric = defaultMetric;
       params.scope = "DE";
-      raw = await $fetch(overviewEndpoint(collection), {
-        query: { metric: params.metric, scope: params.scope, lang: params.lang },
-        signal,
-        timeout: 10000,
-        retry: 0,
-      });
+      raw = await fetchOverview();
     }
     const context = MunicipalityOverviewSchema.parse(raw);
     if (context.collection !== collection || context.metric_id !== params.metric || context.scope.ars !== params.scope)
@@ -498,38 +530,13 @@ const overviewTask = useAsyncData(
     checkedOverviewUrl(context.map.tile_url, collection, "tiles", context.snapshot_id);
     checkedOverviewUrl(context.histogram.data_url ?? "", collection, "histogram", context.snapshot_id);
     checkedOverviewUrl(context.links.municipalities, collection, "municipalities", context.snapshot_id);
-    const regionsUrl = checkedOverviewUrl(context.links.regions, collection, "regions", context.snapshot_id);
-    const result: OverviewResult = { ...empty, context };
-    try {
-      const pages = await Promise.all([
-        $fetch(regionsUrl, { query: { level: "state" }, signal, timeout: 10000, retry: 0 }),
-        context.scope.state_ars
-          ? $fetch(regionsUrl, {
-              query: { level: "district", parent_ars: context.scope.state_ars },
-              signal,
-              timeout: 10000,
-              retry: 0,
-            })
-          : Promise.resolve({ snapshot_id: context.snapshot_id, results: [] }),
-      ]);
-      const [states, districts] = pages.map((page) => OverviewRegionsSchema.parse(page));
-      if (states!.snapshot_id !== context.snapshot_id || districts!.snapshot_id !== context.snapshot_id)
-        throw new Error("Mismatched region context");
-      result.states = states!.results;
-      result.districts = districts!.results;
-    } catch (failure) {
-      if (signal.aborted) throw failure;
-      result.regionsFailed = true;
-      result.regionsStale =
-        (failure as { statusCode?: number; status?: number }).statusCode === 409 ||
-        (failure as { status?: number }).status === 409;
-    }
-    return result;
+    checkedOverviewUrl(context.links.regions, collection, "regions", context.snapshot_id);
+    return { requestKey, context };
   },
   {
+    server: false,
     dedupe: "cancel",
-    getCachedData: (key, app) => {
-      if (app.isHydrating) return app.payload.data[key] as OverviewResult | undefined;
+    getCachedData: (key) => {
       if (canonicalHandoff?.requestKey === key) {
         const result = canonicalHandoff;
         canonicalHandoff = undefined;
@@ -539,13 +546,8 @@ const overviewTask = useAsyncData(
     },
   },
 );
-const [overviewState, metadataState] = await Promise.all([overviewTask, metadataTask]);
-const { data: overview, status, error, refresh: load } = overviewState;
-const { data: metadata, status: metadataStatus, error: metadataError, refresh: refreshMetadata } = metadataState;
 const productMetadata = computed(() =>
-  !underConstruction.value &&
-  metadataStatus.value !== "pending" &&
-  metadata.value?.collectionId === selectedCollection.value?.id
+  !underConstruction.value && metadata.value?.collectionId === selectedCollection.value?.id
     ? metadata.value?.collection
     : null,
 );
@@ -556,12 +558,18 @@ const currentOverview = computed(() =>
   status.value !== "pending" && overview.value?.requestKey === overviewKey.value ? overview.value : null,
 );
 const context = computed(() => currentOverview.value?.context ?? null);
-const loading = computed(() => status.value === "pending");
+const loading = computed(() => manifestLoading.value || status.value === "pending");
 const failed = computed(() => !!error.value);
-const states = computed(() => currentOverview.value?.states ?? []);
-const districts = computed(() => currentOverview.value?.districts ?? []);
-const regionsFailed = computed(() => currentOverview.value?.regionsFailed ?? false);
-const regionsLoading = loading;
+const {
+  options: states,
+  loading: statesLoading,
+  failed: statesFailed,
+} = useOverviewRegions(context, "state", refreshSnapshot);
+const {
+  options: districts,
+  loading: districtsLoading,
+  failed: districtsFailed,
+} = useOverviewRegions(context, "district", refreshSnapshot);
 const metric = computed(() => context.value?.metrics.find((item) => item.id === context.value?.metric_id) ?? null);
 const exportAttribution = computed(() =>
   formatDataAttribution(
@@ -639,8 +647,6 @@ const coverage = computed(() =>
       ] as const)
     : [],
 );
-let refreshing = false;
-let refreshedSnapshot = "";
 function updateQuery(values: Record<string, string | undefined>, replace = false) {
   return router[replace ? "replace" : "push"]({ query: { ...route.query, ...values } });
 }
@@ -675,23 +681,20 @@ function fallbackRoute(area: AreaResult) {
 }
 async function refreshSnapshot() {
   const snapshot = context.value?.snapshot_id;
-  if (!snapshot || refreshing || refreshedSnapshot === snapshot) return;
-  refreshing = true;
+  if (!snapshot || refreshedSnapshot === snapshot) return;
+  const key = overviewKey.value;
   selectedBin.value = null;
   refreshedSnapshot = snapshot;
-  try {
-    canonicalHandoff = undefined;
-    await load();
-    if (context.value) announcement.value = "data.dashboard.snapshot_updated";
-  } finally {
-    refreshing = false;
-  }
+  canonicalHandoff = undefined;
+  await load();
+  if (key === overviewKey.value && context.value) announcement.value = "data.dashboard.snapshot_updated";
 }
 watch(
   overviewKey,
   () => {
     selectedBin.value = null;
     announcement.value = "";
+    refreshedSnapshot = "";
   },
   { flush: "sync" },
 );
@@ -712,16 +715,7 @@ function normalizeQuery() {
     void updateQuery(values, true);
   }
 }
-onMounted(() => {
-  normalizeQuery();
-  if (currentOverview.value?.regionsStale) void refreshSnapshot();
-});
-watch([context, colorMode], () => {
-  if (import.meta.client) {
-    normalizeQuery();
-    if (currentOverview.value?.regionsStale) void refreshSnapshot();
-  }
-});
+watch([context, colorMode], normalizeQuery);
 usePageSeo(() => ({
   title: $t("data.overview.title"),
   description: underConstruction.value

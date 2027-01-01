@@ -25,6 +25,7 @@
 </template>
 
 <script setup lang="ts">
+import { cmsImageUrl } from "~/shared/webImage";
 import { useWebsiteSettings } from "~/composables/useWebsiteSettings";
 import defaultLogo from "~/assets/images/Stadt-Land-Klima-Logo.svg";
 import defaultLogoDark from "~/assets/images/Stadt-Land-Klima-Logo-dark.svg";
@@ -37,7 +38,7 @@ const { clientDirectusUrl } = useRuntimeConfig().public;
 const failedLight = ref<string | null>();
 const failedDark = ref<string | null>();
 function source(id: string | null | undefined, failed: string | null | undefined) {
-  return id && id !== failed ? `${clientDirectusUrl}/assets/${id}` : null;
+  return id && id !== failed ? cmsImageUrl(clientDirectusUrl, id, 480) : null;
 }
 const light = computed(() => source(settings?.value?.logo, failedLight.value));
 const dark = computed(() => source(settings?.value?.logo_dark, failedDark.value));

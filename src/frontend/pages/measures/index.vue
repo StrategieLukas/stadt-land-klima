@@ -18,14 +18,42 @@
           color="gray"
           text-color="white"
         />
+        <CanonicalButton
+          :label="$t(practiceOpen ? 'practice.close' : 'practice.start')"
+          :expanded="practiceOpen"
+          controls="rating-practice"
+          icon-slug="mdi:school-outline"
+          color="gray"
+          text-color="white"
+          @click="practiceOpen = !practiceOpen"
+        />
+        <PdfExportForm
+          v-if="measuresData?.catalogVersion.id === currentCatalogVersion.id && measureList.length"
+          action="/api/pdf/measure-catalog"
+          :public-query="{ catalogId: currentCatalogVersion.id }"
+          class="min-w-0"
+        >
+          <CanonicalButton
+            type="submit"
+            :label="$t('measure_catalog.pdf', { ':version': currentCatalogVersion.name })"
+            icon-slug="mdi:file-pdf-box"
+            color="gray"
+            text-color="white"
+          />
+        </PdfExportForm>
       </div>
     </header>
+    <div id="rating-practice">
+      <RatingPractice v-if="practiceOpen" :key="currentCatalogVersion.id" :catalogue="measuresData" />
+    </div>
 
     <!-- Filter + Sort bar -->
     <div class="slk-filter-panel slk-filter-theme-neutral mb-6 flex flex-col gap-0 p-3 shadow-md">
       <!-- Collapsible toggle (only shown below xs breakpoint) -->
       <button
         class="slk-filter-panel-icon flex w-full items-center justify-between py-1 text-sm font-medium xs:hidden"
+        aria-controls="catalogue-filters"
+        :aria-expanded="filterOpen"
         @click="filterOpen = !filterOpen"
       >
         <span class="flex items-center gap-2">
@@ -56,7 +84,7 @@
       </button>
 
       <!-- Filter rows (always visible at xs+, collapsible below xs) -->
-      <div v-show="filterOpen" class="xs:block!">
+      <div v-show="filterOpen" id="catalogue-filters" class="xs:block!">
         <!-- Row 0: Catalog version + view toggle -->
         <div class="grid grid-cols-[1.5rem_1fr] items-center gap-x-2 py-1.5">
           <svg
@@ -160,6 +188,7 @@
               type="button"
               class="slk-filter-pill"
               :class="filterHighImpact ? 'slk-filter-pill--active' : ''"
+              :aria-pressed="filterHighImpact"
               @click="filterHighImpact = !filterHighImpact"
             >
               <svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
@@ -168,9 +197,21 @@
               {{ $t("measures.filters.high_impact") }}
             </button>
             <button
+              v-if="hasSocialImpact"
+              type="button"
+              class="slk-filter-pill"
+              :class="filterHighSocialImpact ? 'slk-filter-pill--active' : ''"
+              :aria-pressed="filterHighSocialImpact"
+              @click="filterHighSocialImpact = !filterHighSocialImpact"
+            >
+              <Icon icon="mdi:account-group-outline" class="h-4 w-4" :ariaHidden="true" />
+              {{ $t("measures.filters.high_social_impact") }}
+            </button>
+            <button
               type="button"
               class="slk-filter-pill"
               :class="filterLowCost ? 'slk-filter-pill--active' : ''"
+              :aria-pressed="filterLowCost"
               @click="filterLowCost = !filterLowCost"
             >
               <svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
@@ -186,6 +227,7 @@
               type="button"
               class="slk-filter-pill"
               :class="filterLowControversy ? 'slk-filter-pill--active' : ''"
+              :aria-pressed="filterLowControversy"
               @click="filterLowControversy = !filterLowControversy"
             >
               <svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
@@ -240,6 +282,16 @@
                 {{ $t("measures.sort.impact_desc") }}
               </button>
               <button
+                v-if="hasSocialImpact"
+                type="button"
+                class="slk-filter-pill"
+                :class="sortOrder === 'social' ? 'slk-filter-pill--active' : ''"
+                :aria-pressed="sortOrder === 'social'"
+                @click="sortOrder = 'social'"
+              >
+                {{ $t("measures.sort.social_impact_desc") }}
+              </button>
+              <button
                 type="button"
                 class="slk-filter-pill"
                 :class="sortOrder === 'economical' ? 'slk-filter-pill--active' : ''"
@@ -273,7 +325,7 @@
 
     <!-- Result count (list / cards only) -->
     <p v-if="viewMode === 'list' || viewMode === 'cards'" class="mb-4 text-sm text-gray-500">
-      {{ filteredMeasures.length }} Maßnahmen
+      {{ $t("measures.count", { ":count": filteredMeasures.length }) }}
     </p>
 
     <!-- Treemap view -->
@@ -333,19 +385,10 @@
       </NuxtLink>
     </div>
 
-    <!-- Link to the measure catalog -->
-    <div class="mt-12 flex justify-center">
+    <div v-if="spreadsheetUrl" class="mt-12 flex justify-center">
       <CanonicalButton
-        v-if="currentCatalogVersion.name === 'v1.0'"
-        :href="measureCatalogDownloadUrl('ac1df0cd-8a57-4082-bdd3-432f43e4a374.xslx')"
-        :label="`${$t('measure_catalog.download')} (${currentCatalogVersion.name})`"
-        color="gray"
-        icon-slug="mdi:download"
-      />
-      <CanonicalButton
-        v-if="currentCatalogVersion.name === 'beta'"
-        :href="measureCatalogDownloadUrl('9c270dd0-52dc-449b-9c2e-bbd5d5b829.xslx')"
-        :label="`${$t('measure_catalog.download')} (${currentCatalogVersion.name})`"
+        :href="spreadsheetUrl"
+        :label="`${$t('measure_catalog.download')} (${currentCatalogVersion.name}, XLSX)`"
         color="gray"
         icon-slug="mdi:download"
       />
@@ -354,25 +397,30 @@
 </template>
 
 <script setup lang="ts">
+import { Icon } from "@iconify/vue";
 import { ref, computed, watch } from "vue";
+import { catalogueRows, catalogueSpreadsheets, type MeasureSort } from "~/shared/measureCatalogue";
 import { sectorsForMeasures } from "~/shared/contracts/sectors";
 import MarkdownIt from "markdown-it";
 
 import { singleRouteValue } from "~/shared/routeValues";
 const fetchContent = useContentFetch();
 
-const { $t } = useNuxtApp();
+const { $t, $locale } = useNuxtApp();
+const practiceOpen = ref(false);
 const { sectorIcon, sectorLabel, sectorMarkdown } = useSectorPresentation();
 const markdown = new MarkdownIt({ html: false, breaks: true, linkify: true });
 const config = useRuntimeConfig();
 const route = useRoute();
 const router = useRouter();
-const measureCatalogDownloadUrl = (fileName: string) => {
-  const directusUrl = config.public.clientDirectusUrl || "http://127.0.0.1:8081";
-  return `${directusUrl.replace(/\/+$/, "")}/assets/${encodeURIComponent(fileName)}`;
-};
-const selectedCatalogVersion = await getCatalogVersion(route, true);
+const versions = await getAllCatalogVersions();
+const selectedCatalogVersion = selectCatalogVersion(versions, route, true);
 const currentCatalogVersion = ref(selectedCatalogVersion);
+const spreadsheetUrl = computed(() => {
+  const file = catalogueSpreadsheets.get(currentCatalogVersion.value.name);
+  const directusUrl = config.public.clientDirectusUrl || "http://127.0.0.1:8081";
+  return file ? `${directusUrl.replace(/\/+$/, "")}/assets/${file}` : null;
+});
 
 onMounted(() => {
   void setCatalogVersionUrl(route, router, selectedCatalogVersion);
@@ -382,9 +430,7 @@ const title = ref($t("measures.nav_label"));
 usePageSeo({ title });
 
 // Public contracts work during SSR and subsequent client navigation.
-const { data: allVersions } = await useAsyncData("measure-catalog-versions", async () =>
-  (await fetchContent("/api/public/catalogs")).slice().sort((a, b) => b.name.localeCompare(a.name)),
-);
+const allVersions = versions.slice().sort((a, b) => b.name.localeCompare(a.name));
 const { data: measuresData } = await useAsyncData(
   () => `measures-index-${currentCatalogVersion.value.name}`,
   () => fetchContent("/api/public/measures", { query: { v: currentCatalogVersion.value.name } }),
@@ -393,7 +439,7 @@ const measureList = computed(() => measuresData.value?.measures ?? []);
 watch(
   () => route.query.v,
   async (newV, oldV) => {
-    if (newV === oldV) return;
+    if (newV === oldV || newV === currentCatalogVersion.value.name) return;
     currentCatalogVersion.value = await getCatalogVersion(route, true);
   },
 );
@@ -413,17 +459,27 @@ watch(
     selectedSector.value = singleRouteValue(sector) ?? null;
   },
 );
-const viewMode = ref(route.query.view === "treemap" ? "treemap" : route.query.view === "cards" ? "cards" : "list");
+const viewMode = ref(route.query.view === "treemap" ? "treemap" : route.query.view === "list" ? "list" : "cards");
 const filterHighImpact = ref(false);
+const filterHighSocialImpact = ref(false);
+const hasSocialImpact = computed(() => measureList.value.some((measure) => measure.social_impact != null));
 const filterLowCost = ref(false);
 const filterLowControversy = ref(false);
-const sortOrder = ref("id"); // 'id' | 'name' | 'impact' | 'economical' | 'political'
+const sortOrder = ref<MeasureSort>("id");
+
+watch(measuresData, (data) => {
+  // A catalogue without scores must never keep an invisible filter or sort.
+  if (!data || hasSocialImpact.value) return;
+  filterHighSocialImpact.value = false;
+  if (sortOrder.value === "social") sortOrder.value = "id";
+});
 
 const filterOpen = ref(false);
 const activeFilterCount = computed(() => {
   let count = 0;
   if (selectedSector.value) count++;
   if (filterHighImpact.value) count++;
+  if (filterHighSocialImpact.value) count++;
   if (filterLowCost.value) count++;
   if (filterLowControversy.value) count++;
   return count;
@@ -467,27 +523,27 @@ function truncateHtml(html: string | null, maxLen = 130) {
 }
 
 // ── Filtered + sorted list ───────────────────────────────────────────────────
-const filteredMeasures = computed(() => {
-  if (!measureList.value) return [];
-
-  let list = measureList.value;
-  if (selectedSector.value) list = list.filter((m) => m.sector === selectedSector.value);
-  if (filterHighImpact.value) list = list.filter((m) => (m.impact ?? 0) >= 4);
-  if (filterLowCost.value) list = list.filter((m) => (m.feasibility_economical ?? 0) >= 4);
-  if (filterLowControversy.value) list = list.filter((m) => (m.feasibility_political ?? 0) >= 4);
-
-  const sorted = [...list];
-  if (sortOrder.value === "name") {
-    sorted.sort((a, b) => a.name.localeCompare(b.name, "de"));
-  } else if (sortOrder.value === "impact") {
-    sorted.sort((a, b) => (b.impact ?? 0) - (a.impact ?? 0));
-  } else if (sortOrder.value === "economical") {
-    sorted.sort((a, b) => (b.feasibility_economical ?? 0) - (a.feasibility_economical ?? 0));
-  } else if (sortOrder.value === "political") {
-    sorted.sort((a, b) => (b.feasibility_political ?? 0) - (a.feasibility_political ?? 0));
-  }
-  // 'id' keeps server sort: measure_id
-
-  return sorted;
-});
+const filteredMeasures = computed(() =>
+  catalogueRows(
+    measureList.value,
+    {
+      sector: selectedSector.value,
+      highImpact: filterHighImpact.value,
+      highSocialImpact: filterHighSocialImpact.value,
+      lowCost: filterLowCost.value,
+      lowControversy: filterLowControversy.value,
+    },
+    sortOrder.value,
+    $locale,
+  ),
+);
 </script>
+
+<style scoped>
+.slk-filter-pill {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+</style>

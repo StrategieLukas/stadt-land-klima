@@ -1,0 +1,24 @@
+collection: newsletter_requests
+meta:
+  accountability: null
+  archive_app_filter: true
+  archive_field: null
+  archive_value: null
+  collapse: closed
+  collection: newsletter_requests
+  color: null
+  display_template: null
+  group: admin_tools
+  hidden: true
+  icon: mail
+  item_duplication_fields: null
+  note: Private newsletter request limits. No addresses or subscription records.
+  preview_url: null
+  singleton: false
+  sort: null
+  sort_field: null
+  translations: null
+  unarchive_value: null
+  versioning: false
+schema:
+  name: newsletter_requests

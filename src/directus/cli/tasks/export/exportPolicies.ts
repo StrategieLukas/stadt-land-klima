@@ -5,6 +5,7 @@ import path from "path";
 import slugify from "slugify";
 import { stringify } from "yaml";
 import createDirectusClient from "../shared/createDirectusClient.ts";
+import { assertUniqueNames } from "../shared/roleAccess.ts";
 import type { TaskOptions } from "../shared/models.ts";
 
 /**
@@ -24,6 +25,8 @@ async function exportPolicies(dest: string, options: TaskOptions = {}) {
         fields: ["*"],
       }),
     );
+
+    assertUniqueNames("policy", policies);
 
     // Get all permissions to find those attached to policies
     const allPermissions = await client.request(readPermissions({ limit: -1 }));

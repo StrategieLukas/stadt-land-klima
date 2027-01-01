@@ -1,5 +1,6 @@
 import { parseDocument, DomUtils } from "htmlparser2";
 import render from "dom-serializer";
+import { webImageUrl } from "../shared/webImage";
 import { sanitizeHtml } from "./sanitizeHtml";
 
 /** Preserve authored legacy content without restoring arbitrary inline layout CSS. */
@@ -7,6 +8,7 @@ export function legacyCmsHtml(raw: string | null | undefined, cmsBase: string): 
   if (!raw) return "";
   const document = parseDocument(raw);
   const base = cmsBase.replace(/\/+$/, "");
+  const assetPrefix = `${base}/assets/`;
   const elements = DomUtils.getElementsByTagName("*", document.children, true);
   for (const element of elements) {
     for (const attribute of ["src", "href", "poster"]) {
@@ -18,6 +20,16 @@ export function legacyCmsHtml(raw: string | null | undefined, cmsBase: string): 
         /^https:\/\/future\.stadt-land-klima\.de\/backend\/(.*)$/.exec(value);
       const suffix = relative?.[1] ?? absolute?.[1];
       if (suffix !== undefined) element.attribs[attribute] = `${base}/${suffix}`;
+      // Respect explicit crops, foreign images, download links and video sources.
+      const source = element.attribs[attribute];
+      if (
+        element.name === "img" &&
+        attribute === "src" &&
+        source?.startsWith(assetPrefix) &&
+        /^[a-f0-9-]{36}$/i.test(source.slice(assetPrefix.length))
+      ) {
+        element.attribs.src = webImageUrl(source, 1200);
+      }
     }
     if (
       element.name === "img" &&

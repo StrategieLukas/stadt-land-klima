@@ -58,7 +58,7 @@ export default defineEventHandler(async (event) => {
           "location",
           "event_type",
           "event_category",
-          "image",
+          { image: ["id", "type"] },
           "image_credits",
         ],
         sort: ["start_date"],

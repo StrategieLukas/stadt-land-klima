@@ -20,7 +20,11 @@ meta:
   special: null
   translations:
     - language: de-DE
-      translation: Maßnahmeninfos
+      translation: Bewertung
+    - language: en-GB
+      translation: Assessment
+    - language: it-IT
+      translation: Valutazione
   validation: null
   validation_message: null
   width: full

@@ -31,7 +31,7 @@ function mergeList(a: unknown, b: unknown) {
   return [...items.values()];
 }
 
-async function mergeTeam(db: pg.Client, source: Team, target: Team) {
+function mergedTeam(source: Team, target: Team): Team {
   if (source.description && target.description && source.description !== target.description)
     throw new Error(
       `Conflicting description on ${source.team_key} and ${target.team_key}. Reconcile before importing.`,
@@ -62,13 +62,56 @@ async function mergeTeam(db: pg.Client, source: Team, target: Team) {
   }
   if (contacts && contacts.length > 20)
     throw new Error("Merged team exceeds the 20 public contact limit. Reconcile before importing.");
+  return {
+    ...target,
+    email: target.email || source.email,
+    description: target.description || source.description,
+    tasks,
+    contacts,
+  };
+}
+
+/** Simulate the same ordered merges on the old schema before any import can change access. */
+export async function preflightOrganisationTeams(db: pg.Client) {
+  const keys = new Set(organisationTeamSeeds().keys());
+  const exists = await db.query(
+    "SELECT to_regclass(format('%I.organisation_teams', current_schema())) IS NOT NULL AS present",
+  );
+  if (exists.rows[0].present) {
+    // Older installations do not yet have all the target columns.
+    const { rows } = await db.query<Team>("SELECT * FROM organisation_teams");
+    const teams = new Map(rows.map((row) => [row.team_key, row]));
+    for (const [legacy, key] of Object.entries(LEGACY_TEAM_KEY_ALIASES)) {
+      const source = teams.get(legacy);
+      if (!source) continue;
+      const target = teams.get(key);
+      teams.set(key, target ? mergedTeam(source, target) : { ...source, team_key: key });
+      teams.delete(legacy);
+    }
+    for (const key of teams.keys()) keys.add(key);
+  }
+  const legacy = await db.query(
+    "SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='directus_users' AND column_name='slk_team'",
+  );
+  if (legacy.rowCount) {
+    const { rows } = await db.query<{ slk_team: unknown }>(
+      "SELECT slk_team FROM directus_users WHERE slk_team IS NOT NULL",
+    );
+    for (const row of rows)
+      if (legacyMembershipKeys(row.slk_team).some((key) => !keys.has(key)))
+        throw new Error("Unmapped legacy team assignment. Reconcile slk_team before importing.");
+  }
+}
+
+async function mergeTeam(db: pg.Client, source: Team, target: Team) {
+  const merged = mergedTeam(source, target);
   // The target keeps its identity and offices. Former officers remain ordinary members.
   await db.query("UPDATE organisation_teams SET email=$2, description=$3, tasks=$4, contacts=$5 WHERE id=$1", [
     target.id,
-    target.email || source.email,
-    target.description || source.description,
-    tasks && JSON.stringify(tasks),
-    contacts && JSON.stringify(contacts),
+    merged.email,
+    merged.description,
+    merged.tasks == null ? null : JSON.stringify(merged.tasks),
+    merged.contacts == null ? null : JSON.stringify(merged.contacts),
   ]);
   await db.query(
     `INSERT INTO ${members} (directus_users_id,organisation_teams_id)
@@ -219,9 +262,15 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   });
   await db.connect();
   try {
-    await migrateOrganisationTeams(db);
-    await clearDirectusCache();
-    console.info("Organisation teams and membership links verified.");
+    if (process.argv[2] === "--preflight") {
+      await db.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
+      await preflightOrganisationTeams(db);
+      await db.query("COMMIT");
+    } else {
+      await migrateOrganisationTeams(db);
+      await clearDirectusCache();
+      console.info("Organisation teams and membership links verified.");
+    }
   } finally {
     await db.end();
   }

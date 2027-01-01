@@ -6,7 +6,7 @@ The [registration specification](../../../docs/LOCALTEAM_REGISTRATION.md) descri
 
 1. Open `/register_localteam` and choose a municipality through the search. Use a disposable ARS and mock Stadt.Land.Zahl details.
 2. Open **Lokalteam gründen** and enter first name, last name, email and optional international phone. Solve the challenges and submit.
-3. Check the activation confirmation and the exact `LokalteamAdmin` role. Verify the registrar is the sole initial member and the designated admin.
+3. Check the activation confirmation and the exact `LokalteamMitglied` role. Verify the registrar is the sole initial member and the designated admin.
 4. Verify the draft team and municipality, selected ARS and preview token. Verify that the Directus preview link uses `FRONTEND_BASE_URL`.
 5. Submit two founding requests concurrently for the same ARS. The winning request creates the only team, municipality and account.
 

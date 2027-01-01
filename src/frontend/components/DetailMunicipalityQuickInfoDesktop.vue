@@ -6,6 +6,7 @@
         v-if="municipality?.description"
         type="checkbox"
         name="municipality-description"
+        :aria-label="$t('municipality.municipality_info')"
         autocomplete="off"
         :checked="true"
       />
@@ -41,10 +42,41 @@
       <div v-if="municipality?.description" class="collapse-content px-6 pb-4">
         <div
           class="has-long-links prose prose-sm max-w-none"
-          v-html="sanitizeHtml(renderMarkdown(municipality.description))"
+          v-html="
+            sanitizeHtml(renderMarkdown(municipality.description), { allowedAttributes: markdownAllowedAttributes })
+          "
         ></div>
       </div>
     </div>
+
+    <figure v-if="teaser" class="municipality-teaser relative mx-6 mb-4 overflow-hidden rounded-xs">
+      <img
+        :key="teaser"
+        :src="teaser"
+        alt=""
+        loading="lazy"
+        class="aspect-video w-full object-cover"
+        @error="failedTeaser = ($event.target as HTMLImageElement).getAttribute('src')"
+      />
+      <figcaption
+        v-if="credits.length"
+        :tabindex="credits.some((part) => part.href) ? undefined : 0"
+        class="absolute inset-x-0 bottom-0 max-h-full overflow-y-auto bg-black/80 px-2 py-1 text-xs wrap-anywhere text-white focus-visible:outline-2 focus-visible:-outline-offset-2 motion-safe:transition-opacity"
+      >
+        <template v-for="(part, index) in credits" :key="index">
+          <template v-if="index"> · </template>
+          <a
+            v-if="part.href"
+            :href="part.href"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-1"
+            >{{ part.label }}</a
+          >
+          <template v-else>{{ part.label }}</template>
+        </template>
+      </figcaption>
+    </figure>
 
     <!-- Info grid (always visible, outside collapse) -->
     <!-- Berlin and Hamburg are the only states which have one municipality (Bremen has Bremen and Bremerhaven) -->
@@ -70,6 +102,19 @@
         }}</span>
       </div>
 
+      <div v-if="municipality.size_class" class="flex items-center justify-between gap-4">
+        <div class="flex items-center gap-2">
+          <span
+            aria-hidden="true"
+            class="h-5 w-5 shrink-0 bg-current mask-[url(/icons/municipalities-mask.svg)] mask-contain mask-no-repeat opacity-60"
+          />
+          <span class="text-sm text-gray-700">{{ $t("municipality.size_class") }}</span>
+        </div>
+        <span data-testid="municipality-size" class="text-right text-sm font-bold text-gray-900">{{
+          $t(`municipality.municipality_type.${municipality.size_class}`)
+        }}</span>
+      </div>
+
       <div v-if="municipality?.mayor" class="flex items-center justify-between">
         <div class="flex items-center gap-2">
           <img
@@ -90,7 +135,10 @@
         <span v-else class="text-right text-sm font-bold text-gray-900">{{ municipality.party_mayor }}</span>
       </div>
 
-      <div v-if="municipalityTypeLabel || municipality.municipality_type" class="flex items-center justify-between">
+      <div
+        v-if="municipalityTypeLabel || (!municipality.size_class && municipality.municipality_type)"
+        class="flex items-center justify-between"
+      >
         <div class="flex items-center gap-2">
           <!-- eslint-disable vue/no-v-html -- SVG is imported from checked-in assets. -->
           <div class="h-5 w-5 opacity-60" v-html="MunicipalitySvg" />
@@ -161,6 +209,8 @@
 <script setup lang="ts">
 import type { Municipality, MunicipalityScore } from "~/types/components/municipality";
 
+import { cmsImageUrl } from "~/shared/webImage";
+import { imageCreditParts } from "~/utils/dataAttribution";
 import majorCity from "~/assets/images/major-city-dark.svg?raw";
 import minorCity from "~/assets/images/minor-city-dark.svg?raw";
 import MarkdownIt from "markdown-it";
@@ -192,9 +242,7 @@ const markdownAllowedAttributes = {
 };
 
 function renderMarkdown(value: string | null | undefined) {
-  return sanitizeHtml(md.render(value || ""), {
-    allowedAttributes: markdownAllowedAttributes,
-  });
+  return md.render((value || "").replace(/<br\s*\/?>/gi, "\n"));
 }
 
 const props = defineProps<{
@@ -204,6 +252,15 @@ const props = defineProps<{
 }>();
 
 const municipality = computed(() => props.municipality);
+const credits = computed(() => imageCreditParts(municipality.value.image_credits));
+const { clientDirectusUrl } = useRuntimeConfig().public;
+const failedTeaser = ref<string | null>(null);
+const teaser = computed(() => {
+  const id = municipality.value.image;
+  if (!id) return null;
+  const url = cmsImageUrl(clientDirectusUrl, id, 800);
+  return url === failedTeaser.value ? null : url;
+});
 
 onMounted(async () => {
   MunicipalitySvg.value = await overwriteSvgStyles(
@@ -215,3 +272,12 @@ onMounted(async () => {
   );
 });
 </script>
+
+<style scoped>
+@media (hover: hover) {
+  .municipality-teaser:not(:hover):not(:focus-within) figcaption {
+    opacity: 0;
+    pointer-events: none;
+  }
+}
+</style>

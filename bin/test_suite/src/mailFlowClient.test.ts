@@ -2,6 +2,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { once } from "node:events";
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { capturedMail } from "./lib/mail.js";
 import { sendDirectusMailFlow } from "../../../src/frontend/server/utils/sendDirectusMailFlow.js";
 
 const triggerPath = "/flows/trigger/11111111-1111-4111-8111-111111111111";
@@ -119,6 +120,48 @@ test("mail caller does not follow redirects or silently accept mail failures", a
         /HTTP 503/,
       );
       assert.deepEqual(paths, [triggerPath, triggerPath]);
+    },
+  );
+});
+
+test("local capture matches messages by content inside the attached original", async () => {
+  const subject = "Team notice";
+  const sink = "staging+preview@example.net";
+  await withServer(
+    (req, res) => {
+      if (req.url?.startsWith("/api/v1/messages?")) {
+        const messages = ["first", "second"].map((ID) => ({ ID, Subject: subject, Created: new Date().toISOString() }));
+        return res.end(JSON.stringify({ messages }));
+      }
+      const id = req.url?.split("/")[4];
+      res.end(
+        [
+          `To: ${sink}`,
+          `Subject: ${subject}`,
+          "MIME-Version: 1.0",
+          "Content-Type: multipart/mixed; boundary=example",
+          "",
+          "--example",
+          "Content-Type: text/plain",
+          "",
+          "Staging",
+          "--example",
+          "Content-Type: message/rfc822",
+          "Content-Disposition: attachment; filename=original.eml",
+          "",
+          "To: member@example.org",
+          `Subject: ${subject}`,
+          "Content-Type: text/html; charset=utf-8",
+          "",
+          `<p>${id}</p>`,
+          "--example--",
+          "",
+        ].join("\r\n"),
+      );
+    },
+    async (origin) => {
+      const result = await capturedMail({ SMTP_SIMULATED_MAIL_ADDRESS: sink }, subject, "second", origin);
+      assert.equal(result.HTML.trim(), "<p>second</p>");
     },
   );
 });

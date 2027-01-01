@@ -135,7 +135,7 @@
 
                     <!-- Inhalte result -->
                     <template v-else-if="result._type === 'content'">
-                      <div class="flex w-full items-start gap-3">
+                      <div class="flex w-full flex-wrap items-start gap-3">
                         <svg
                           xmlns="http://www.w3.org/2000/svg"
                           class="mt-0.5 h-4 w-4 shrink-0 text-gray-400"
@@ -152,7 +152,7 @@
                         </svg>
                         <NuxtLink
                           :to="result.url"
-                          class="min-w-0 flex-1 after:absolute after:inset-0"
+                          class="min-w-0 flex-[1_1_12rem] wrap-anywhere after:absolute after:inset-0"
                           @click="onResultClick"
                         >
                           <div class="leading-tight font-semibold text-gray-900" v-html="sanitizeHtml(result.title)" />
@@ -163,7 +163,7 @@
                           />
                         </NuxtLink>
                         <span
-                          class="slk-badge ml-2 inline-flex shrink-0 items-center gap-1 self-center rounded-full px-2 py-0.5 text-xs whitespace-nowrap"
+                          class="slk-badge ml-auto inline-flex max-w-full flex-wrap items-center gap-1 self-center rounded-xl px-2 py-0.5 text-xs wrap-anywhere"
                         >
                           {{ contentTypeLabel(result.type) }}
                           <template v-if="result.meta">
@@ -224,6 +224,7 @@
 </template>
 
 <script setup lang="ts">
+import { localteamContactHref } from "~/utils/localteamContact";
 import type { MeasureSector } from "~/shared/contracts/sectors";
 import { sanitizeHtml } from "~/utils/sanitizeHtml";
 import type { AreaChipAction } from "~/types/components/navigation";
@@ -251,9 +252,14 @@ let opener: HTMLElement | null = null;
 
 // Current frontend catalog version — used to distinguish outdated vs current ratings
 
-const { data: currentCatalog } = useAsyncData("current-frontend-catalog", () =>
-  getCurrentFrontendCatalogVersion().catch(() => null),
+const { data: currentCatalog, execute: loadCatalog } = useAsyncData(
+  "current-frontend-catalog",
+  getCurrentFrontendCatalogVersion,
+  { server: false, immediate: false, dedupe: "defer" },
 );
+watch(isOpen, (open) => {
+  if (open && !currentCatalog.value) void loadCatalog();
+});
 const catalogVersionName = computed(() => currentCatalog.value?.name ?? null);
 
 // Unified search: Directus municipalities + StadtLandZahl areas + Meilisearch content
@@ -350,15 +356,7 @@ function onChipAction({ action, ars, result }: AreaChipAction) {
     void router.push({ path: "/register_localteam", query: { ars, name: result.name } });
     return;
   }
-  const name = { ":name": result.name };
-  void router.push({
-    path: "/contact",
-    query: {
-      type: "cooperation",
-      title: $t(action === "update" ? "search.rating.update_contact_title" : "localteam.contact_title", name),
-      content: $t(action === "update" ? "search.rating.update_contact_content" : "localteam.contact_content", name),
-    },
-  });
+  void router.push(localteamContactHref(result.name, action === "update" ? "update" : "contact"));
 }
 
 function moveFocus(dir: number) {
@@ -412,6 +410,28 @@ watch(isOpen, (open) => {
   if (open && !sectors.value) void loadSectors();
 });
 
+// Only an arrow-selected area with a secondary action changes the header's normal Tab order.
+function handleEmbeddedTab(event: KeyboardEvent) {
+  if (!isVisible.value || event.altKey || event.ctrlKey || event.metaKey) return;
+  if (event.shiftKey) {
+    if (
+      event.target instanceof HTMLButtonElement &&
+      panelRef.value?.contains(event.target) &&
+      bridge.focusHeaderInput()
+    ) {
+      event.preventDefault();
+    }
+    return;
+  }
+  if (!(event.target instanceof HTMLInputElement && event.target.closest("[data-search-header]"))) return;
+  if (!selection.keyboardSelected.value || selection.selected.value?._type !== "area") return;
+  const action = panelRef.value?.querySelector<HTMLButtonElement>(
+    `[data-search-result-index="${focusedIndex.value}"] button`,
+  );
+  action?.focus();
+  if (action && document.activeElement === action) event.preventDefault();
+}
+
 // Global Cmd+K / Ctrl+K shortcut — always route to the embedded header search
 // (falls back to opening standalone palette when no header input is registered, e.g. mobile)
 function handleKeydown(e: KeyboardEvent) {
@@ -422,8 +442,17 @@ function handleKeydown(e: KeyboardEvent) {
     else if (!bridge.focusHeaderInput()) open();
   } else if (e.key === "Escape" && isOpen.value) {
     if (navigationDropdownOpen.value) navigationDropdownOpen.value = false;
-    else close();
-  } else if (e.key === "Tab" && isOpen.value && !embeddedInput.value) {
+    else {
+      // Focusing the header activates search, so restore focus before dismissing it.
+      if (embeddedInput.value && e.target instanceof Node && panelRef.value?.contains(e.target))
+        bridge.focusHeaderInput();
+      close();
+    }
+  } else if (e.key === "Tab" && isOpen.value) {
+    if (embeddedInput.value) {
+      handleEmbeddedTab(e);
+      return;
+    }
     const controls = Array.from(
       panelRef.value?.querySelectorAll<HTMLElement>('input, button, a[href], [tabindex="0"]') ?? [],
     ).filter((element) => element.checkVisibility() && !element.hasAttribute("disabled"));

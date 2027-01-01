@@ -93,6 +93,7 @@
     "postcss": "^8.5.32",
     "redis": "^6.3.1",
     "sanitize-html": "^2.18.2",
+    "sharp": "0.35.6",
     "slugify": "^1.6.9",
     "tailwindcss": "4.3.5",
     "vega": "^6.4.0",
@@ -107,15 +108,15 @@
   },
   "overrides": {
     "@mapbox/node-pre-gyp": {
-      "tar": "8.1.2"
+      "tar": "8.2.4"
     },
     "@vercel/nft": {
-      "glob": "14.0.6"
+      "glob": "15.0.21"
     },
-    "minimatch": "11.0.10",
+    "minimatch": "11.0.33",
     "postcss-selector-parser": "^7.2.0",
     "listhen": {
-      "node-forge": "1.4.4"
+      "node-forge": "1.7.0"
     }
   }
 }

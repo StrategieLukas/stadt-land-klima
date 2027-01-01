@@ -1,3 +1,4 @@
+import { visitPage } from "../lib/browserPacing.js";
 import { randomUUID } from "node:crypto";
 import assert from "node:assert/strict";
 import type { Browser } from "playwright";
@@ -88,7 +89,7 @@ export async function assertPageComposition(admin: DirectusClient, config: TestC
     try {
       const page = await context.newPage();
       const errors = collectPublicPageErrors(page);
-      await page.goto(config.frontendUrl + "/" + slug, { waitUntil: "domcontentloaded" });
+      await visitPage(page, config.frontendUrl + "/" + slug, { waitUntil: "domcontentloaded" });
       await waitForHydration(page);
       assert.equal(await page.locator("main h1").count(), 0);
       assert.equal(await page.locator("main strong").textContent(), "md-" + marker);

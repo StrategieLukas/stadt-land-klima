@@ -1,3 +1,7 @@
+import { assertStructuredRatings } from "./structuredRatings.js";
+import { assertRatingDocuments } from "./ratingDocuments.js";
+import { rejects } from "node:assert/strict";
+import { reloadPage, visitPage } from "../lib/browserPacing.js";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
 import { assert, assertEqual, assertIncludes, assertNear, assertNotIncludes } from "../lib/assert.js";
 import { gotoDirectusContent, loginDirectus, newContext, visibleText, waitForHydration } from "../lib/browser.js";
@@ -51,6 +55,7 @@ interface Election {
   is_approved?: boolean | null;
   is_party_election?: boolean | null;
   is_public?: boolean | null;
+  has_been_public?: boolean;
   wahlcheck_completion_count?: number | null;
 }
 
@@ -176,7 +181,7 @@ async function waitForCurrentScore(
 }
 
 async function openFrontendPage(page: Page, url: string): Promise<string> {
-  await page.goto(url, { waitUntil: "domcontentloaded" });
+  await visitPage(page, url, { waitUntil: "domcontentloaded" });
   await waitForHydration(page);
   await page.waitForLoadState("networkidle").catch(() => undefined);
   return visibleText(page);
@@ -269,18 +274,42 @@ async function assertPdfButtonGeneratesValidPdf(
   assert(fixture.municipality.slug, "Fixture municipality must have a slug before PDF generation");
   const responsePromise = page.context().waitForEvent("response", {
     predicate: (response) =>
-      response.request().method() === "POST" &&
-      response.url().includes(`/api/pdf/municipality/${fixture.municipality.slug}`),
+      response.request().method() === "GET" &&
+      new URL(response.url()).pathname === `/api/pdf/municipality/${fixture.municipality.slug}`,
     timeout: 90_000,
   });
 
   const pdfButton = page.getByRole("button", { name: /^PDF$/ }).filter({ visible: true }).first();
   await pdfButton.waitFor({ state: "visible", timeout: 20_000 });
+  const sectors = page
+    .getByTestId("municipality-assessment-summary")
+    .filter({ visible: true })
+    .getByRole("checkbox", { name: "Sektorseiten im PDF ergänzen" });
+  assertEqual(await sectors.isChecked(), false, "Sector pages are optional");
+  const [toggle, button] = await Promise.all([sectors.boundingBox(), pdfButton.boundingBox()]);
+  assert(
+    toggle &&
+      button &&
+      Math.abs(toggle.y + toggle.height / 2 - button.y - button.height / 2) < 3 &&
+      toggle.x >= button.x + button.width &&
+      toggle.x - button.x - button.width <= 20,
+    "Sector checkbox sits directly beside the PDF button",
+  );
+  const includeSectors = (page.viewportSize()?.width ?? 0) < 640;
+  if (includeSectors) {
+    await sectors.focus();
+    await sectors.press("Space");
+    assert(await sectors.isChecked(), "The sector option must be keyboard accessible");
+  }
   const viewerPromise = page.context().waitForEvent("page");
   await pdfButton.click();
   const viewer = await viewerPromise;
 
   const response = await responsePromise;
+  const options = new URL(response.url()).searchParams;
+  assertEqual(options.size, 2, "Only public report options belong in a PDF URL");
+  assertEqual(options.get("includeSectors"), String(includeSectors), "PDF form must submit the selected variant");
+  assertEqual(options.get("catalogVersion"), catalogVersion, "Export uses the selected catalogue");
   const disposition = response.headers()["content-disposition"] ?? "";
   assert(
     disposition.startsWith('inline; filename="StadtLandKlima-Bewertung_'),
@@ -305,10 +334,8 @@ async function assertPdfButtonGeneratesValidPdf(
   );
   await viewer.close();
 
-  // Re-fetch the PDF via the same server route to validate the binary content
-  const pdfResponse = await page.request.post(response.url(), {
-    data: { slug: fixture.municipality.slug, catalogVersion },
-  });
+  // A copied URL must return a PDF without the original form body.
+  const pdfResponse = await page.request.get(response.url());
   const body = await pdfResponse.body();
   const apiContentType = pdfResponse.headers()["content-type"] ?? "";
   assert(
@@ -441,6 +468,7 @@ async function readElection(fixture: TestFixture, electionId: string): Promise<E
     "review_requested",
     "is_approved",
     "is_public",
+    "has_been_public",
     "wahlcheck_completion_count",
   ]);
 }
@@ -513,7 +541,7 @@ async function submitCandidateAnswers(
       data: { answers: [{ question: questions[0]!.id, response: responseValue }] },
     });
     assertEqual(blocked.status(), 403, "A cookie without CSRF cannot authorize answers");
-    await page.reload({ waitUntil: "domcontentloaded" });
+    await reloadPage(page, { waitUntil: "domcontentloaded" });
     await page.getByText(candidate.name).waitFor({ state: "visible", timeout: 30000 });
 
     for (const question of questions) {
@@ -560,22 +588,14 @@ async function completePublicWahlcheck(
   const context = await newContext(browser);
   const page = await context.newPage();
   try {
-    const wahlcheckDataResponsePromise = page.waitForResponse(
-      (response) => {
-        const url = new URL(response.url());
-        return (
-          response.request().method() === "GET" &&
-          url.pathname.startsWith("/api/public/wahlcheck/") &&
-          !url.pathname.endsWith(".js")
-        );
-      },
-      { timeout: 30_000 },
-    );
     await openFrontendPage(page, `${fixture.config.frontendUrl}/elections/wahlcheck/${fixture.municipality.slug}`);
     await page.getByText("Klimawahlcheck").first().waitFor({ state: "visible", timeout: 30_000 });
     await assertWahlcheckLogoLayout(page, "Question step", customLogoId);
 
-    const wahlcheckDataResponse = await wahlcheckDataResponsePromise;
+    // Nuxt can hydrate the server-rendered election without a second browser request.
+    const wahlcheckDataResponse = await context.request.get(
+      `${fixture.config.frontendUrl}/api/public/wahlcheck/${fixture.municipality.slug}`,
+    );
     assert(
       wahlcheckDataResponse.ok(),
       `Wahlcheck data request must succeed. Got HTTP ${wahlcheckDataResponse.status()}.`,
@@ -606,6 +626,10 @@ async function completePublicWahlcheck(
     for (const question of displayedQuestions) {
       const radio = page.locator(`input[name="question-${question.id}"]`).first();
       await radio.waitFor({ state: "visible", timeout: 30_000 });
+      if (question === displayedQuestions[1]) {
+        await reloadPage(page, { waitUntil: "domcontentloaded" });
+        await radio.waitFor({ state: "visible" });
+      }
       await radio.click();
     }
 
@@ -613,12 +637,18 @@ async function completePublicWahlcheck(
     await weightCheckbox.waitFor({ state: "visible", timeout: 30_000 });
     await assertWahlcheckLogoLayout(page, "Summary step", customLogoId);
     await weightCheckbox.check();
+    await reloadPage(page, { waitUntil: "domcontentloaded" });
+    await weightCheckbox.waitFor();
+    assert(await weightCheckbox.isChecked(), "Reload restores the summary and weighting");
     await page.getByTestId("wahlcheck-summary-next").click();
 
     for (const name of candidateNames) {
       await page.getByText(name).first().waitFor({ state: "visible", timeout: 30_000 });
     }
     await assertWahlcheckLogoLayout(page, "Results step", customLogoId);
+    await reloadPage(page, { waitUntil: "domcontentloaded" });
+    await page.getByTestId("wahlcheck-results-overview").waitFor();
+    assert(!page.url().includes("share="), "Restoring results keeps answers out of the URL");
     assertEqual(
       await page.getByTestId("wahlcheck-results-overview").count(),
       1,
@@ -881,10 +911,21 @@ async function completePublicWahlcheck(
     );
     assertEqual(sharepicPng.readUInt32BE(16), 1080, "The personal sharepic download must use Instagram Story width");
     assertEqual(sharepicPng.readUInt32BE(20), 1920, "The personal sharepic download must use Instagram Story height");
-    await waitFor("public Wahlcheck share URL generated", async () => page.url().includes("share="), {
-      timeoutMs: 10_000,
-      intervalMs: 500,
+    const resultUrl = new URL(page.url());
+    assert(
+      !resultUrl.searchParams.has("share") && !resultUrl.hash.includes("share="),
+      "Ordinary result URLs contain no profile",
+    );
+    await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: resultUrl.origin });
+    await page.getByTestId("wahlcheck-share-link-copy").click();
+    const copied = await waitFor("explicit profile link in clipboard", async () => {
+      const value = await page.evaluate(() => navigator.clipboard.readText());
+      return value || false;
     });
+    const copiedUrl = new URL(copied);
+    assert(new URLSearchParams(copiedUrl.hash.slice(1)).has("share"), "Explicit share links use a fragment");
+    assert(!copiedUrl.searchParams.has("share"), "Copying never puts a profile in the HTTP query");
+    assertEqual(page.url(), resultUrl.href, "Copying keeps the browser URL clear");
 
     await waitFor(
       "public Wahlcheck completion tracked",
@@ -1046,7 +1087,21 @@ export async function runRatingWahlcheckFlow(
               source: `https://stadt-land-klima.de/automated-test/${fixture.config.runId}/${i + 1}`,
               status: "published",
             };
+      if (i === 0) {
+        body.assessment_edited_at = "2001-01-01T00:00:00Z";
+        body.rating_cleared_at = "2001-01-01T00:00:00Z";
+      }
       await fixture.localteamMember.client.updateItem("ratings_measures", rating.id, body);
+      if (i === 0) {
+        const dates = await fixture.admin.readItem<{ assessment_edited_at: string; rating_cleared_at: string }>(
+          "ratings_measures",
+          rating.id,
+          ["assessment_edited_at", "rating_cleared_at"],
+        );
+        for (const date of [dates.assessment_edited_at, dates.rating_cleared_at]) {
+          assert(Math.abs(Date.parse(date) - Date.now()) < 120_000, "The scoring hook must replace client timestamps");
+        }
+      }
     }
 
     const updated = await waitForCurrentScore(
@@ -1060,6 +1115,23 @@ export async function runRatingWahlcheckFlow(
       1,
       "All applicable automated green ratings should produce a full score",
     );
+  });
+
+  await runner.step("Ratings: private PDF evidence, owner download and explicit citation", async () => {
+    const [row] = await fixture.localteamMember.client.readItems<{ id: string }>("ratings_measures", {
+      fields: ["id"],
+      filter: {
+        applicable: { _eq: true },
+        source: { _starts_with: "https://stadt-land-klima.de/automated-test/" + fixture.config.runId + "/" },
+      },
+      limit: 1,
+    });
+    assert(row, "The test must use a rating owned by this disposable team");
+    await assertRatingDocuments(browser, fixture, row.id);
+  });
+
+  await runner.step("Ratings: category and numeric answers persist in private Studio drafts", async () => {
+    await assertStructuredRatings(browser, fixture);
   });
 
   await runner.step("Ratings: preview is token-protected and not part of the public ranking", async () => {
@@ -1079,7 +1151,7 @@ export async function runRatingWahlcheckFlow(
       );
       assertIncludes(
         lockedText,
-        "Diese Gemeinde wird aktuell durch ein Lokalteam eingerichtet",
+        "Bewertung läuft",
         "Unverified unpublished municipality must be locked without preview token",
       );
 
@@ -1171,16 +1243,12 @@ export async function runRatingWahlcheckFlow(
       try {
         const url = `${fixture.config.frontendUrl}/municipalities/${fixture.municipality.slug}?v=${encodeURIComponent(currentCatalogName)}`;
         const lockedText = await openFrontendPage(page, url);
-        assertIncludes(
-          lockedText,
-          "Bewertung noch in Bearbeitung",
-          "Published incomplete score must show the locked view",
-        );
+        assertIncludes(lockedText, "Bewertung läuft", "Published incomplete score must show the locked view");
         const previewText = await openFrontendPage(page, `${url}&preview=true`);
         assertIncludes(
           previewText,
           "Lokalteam unterstützen",
-          "Published incomplete score must keep its in-progress preview",
+          "A bare preview flag must retain the locked support action",
         );
         assertIncludes(previewText, fixture.municipalityName, "In-progress preview must show the municipality");
       } finally {
@@ -1193,6 +1261,7 @@ export async function runRatingWahlcheckFlow(
   });
 
   await runner.step("Ratings: municipality detail page sector cards and PDF work on desktop and mobile", async () => {
+    await fixture.admin.updateItem("municipalities", fixture.municipality.id, { population: 50000 });
     await assertMunicipalityDetailPageFeatures(browser, fixture, currentCatalogName, "Desktop municipality detail", {
       viewport: { width: 1440, height: 1000 },
     });
@@ -1675,6 +1744,31 @@ export async function runRatingWahlcheckFlow(
     );
   });
 
+  await runner.step("Wahlcheck: first publication permanently blocks all mail except thank-yous", async () => {
+    election = await fixture.localteamMember.client.updateItem<Election>("elections", election.id, {
+      is_public: true,
+    });
+    assertEqual(election.is_public, true, "Localteam member must be able to publish an approved Wahlcheck");
+
+    const expectBlocked = async (endpoint: string) => {
+      await rejects(
+        fixture.localteamMember.client.request("POST", `/election-actions/${endpoint}`, {
+          body: { election_id: election.id },
+        }),
+        /failed with 422: Nach der Veröffentlichung/,
+      );
+    };
+    for (const endpoint of ["send-mails", "send-reminders", "test-mail", "request-review"])
+      await expectBlocked(endpoint);
+
+    await fixture.localteamMember.client.updateItem("elections", election.id, { is_public: false });
+    const hidden = await readElection(fixture, election.id);
+    assertEqual(hidden.is_public, false, "Hiding the election must remain possible");
+    assertEqual(hidden.has_been_public, true, "Publication history must survive hiding the election");
+    await expectBlocked("test-mail");
+    await fixture.localteamMember.client.updateItem("elections", election.id, { is_public: true });
+  });
+
   await runner.step("Wahlcheck: send one-time thank-you emails to candidates who answered", async () => {
     const context = await newContext(browser);
     const page = await context.newPage();
@@ -1687,6 +1781,18 @@ export async function runRatingWahlcheckFlow(
         fixture.localteamMember.password,
       );
       await gotoDirectusContent(page, fixture.config.backendUrl, "elections", election.id);
+      const actions = page.locator(".election-actions");
+      await actions.locator(".published-mail-lock").waitFor({ state: "visible", timeout: 30_000 });
+      const actionText = await actions.innerText();
+      assertIncludes(actionText, "Du kannst nur noch Dankes-E-Mails", "Publication restriction must be visible");
+      for (const label of [
+        "Test-E-Mail senden",
+        "Reminder-E-Mails",
+        "Personalisierte E-Mails",
+        "Review der Thesen anfragen",
+      ]) {
+        assertNotIncludes(actionText, label, "Locked mail actions must be hidden");
+      }
       await clickDirectusAction(page, "Dankes-E-Mails versenden");
       await page.getByText("Versandübersicht").waitFor({ state: "visible", timeout: 60_000 });
       const summaryText = await page.locator(".mail-summary-dialog").innerText();
@@ -1705,11 +1811,13 @@ export async function runRatingWahlcheckFlow(
     }
 
     election = await readElection(fixture, election.id);
-    if (!election.already_sent_thank_you_mails) {
-      election = await fixture.admin.updateItem<Election>("elections", election.id, {
-        already_sent_thank_you_mails: true,
-      });
-    }
+    assertEqual(election.already_sent_thank_you_mails, true, "Thank-you delivery must still work after publication");
+    await rejects(
+      fixture.localteamMember.client.request("POST", "/election-actions/send-thank-you-mails", {
+        body: { election_id: election.id },
+      }),
+      /failed with 422: .*wurde bereits versendet/,
+    );
 
     runner.addManualCheck(
       "rating_wahlcheck_flow",
@@ -1718,11 +1826,6 @@ export async function runRatingWahlcheckFlow(
   });
 
   await runner.step("Wahlcheck: public election appears and public wizard produces ranked results", async () => {
-    election = await fixture.localteamMember.client.updateItem<Election>("elections", election.id, {
-      is_public: true,
-    });
-    assertEqual(election.is_public, true, "Localteam member must be able to publish an approved Wahlcheck");
-
     const context = await newContext(browser);
     const page = await context.newPage();
     try {

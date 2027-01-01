@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { areaSearchPresentation } from "../../../src/frontend/shared/areaSearchPresentation.js";
 import { municipalityAssessmentHref } from "../../../src/frontend/shared/municipalityLinks.js";
-import { municipalityType } from "../../../src/frontend/shared/municipalityClassification.js";
+import { municipalitySize, municipalityType } from "../../../src/frontend/shared/municipalityClassification.js";
 import { createHeaderScrollTracker } from "../../../src/frontend/utils/headerScroll.js";
 
 test("header reveal accumulates tiny trackpad movement and ignores brief direction reversals", () => {
@@ -40,6 +40,24 @@ test("municipality links preserve catalogues and prefer measure anchors over sec
     "/municipalities/koeln?v=beta#measure-EN_01",
   );
   assert.equal(municipalityAssessmentHref("koeln", "v1.0"), "/municipalities/koeln?v=v1.0");
+});
+
+test("four municipality sizes retain the two ranking groups at every population boundary", () => {
+  for (const [population, size, group] of [
+    [1, "rural_town", "small_city"],
+    [4_999, "rural_town", "small_city"],
+    [5_000, "small_town", "small_city"],
+    [19_999, "small_town", "small_city"],
+    [20_000, "medium_city", "small_city"],
+    [99_999, "medium_city", "small_city"],
+    [100_000, "major_city", "big_city"],
+    [100_001, "major_city", "big_city"],
+  ] as const) {
+    assert.equal(municipalitySize(population), size);
+    assert.equal(municipalityType({ population }), group);
+  }
+  for (const population of [undefined, null, 0, -1, 0.5, NaN, Infinity])
+    assert.equal(municipalitySize(population), null);
 });
 
 test("population determines PDF and website municipality categories, including Cologne and the 100000 boundary", () => {
@@ -104,7 +122,7 @@ test("PDF forms preserve the native response and only accept checked JSON or a s
   );
 });
 
-test("unified search shows content before slow areas, aborts replaced queries and refuses stale responses", async () => {
+function unifiedSearchHarness() {
   const requests: Array<{
     url: string;
     signal: AbortSignal;
@@ -120,7 +138,7 @@ test("unified search shows content before slow areas, aborts replaced queries an
   const { useUnifiedSearch } = load(
     "composables/useUnifiedSearch.ts",
     {
-      lodash: { debounce: immediate },
+      "lodash/debounce.js": immediate,
       "~/shared/contracts/search": contracts,
       "~/shared/areaSearchPresentation": { areaSearchPresentation },
       "~/shared/utils": { getStateFromArs: () => null, getScorePercentageColor: () => "" },
@@ -128,7 +146,11 @@ test("unified search shows content before slow areas, aborts replaced queries an
     },
     { useContentFetch: () => fetch, useNuxtApp: () => ({ $t: (key: string) => key }), $fetch: fetch },
   );
-  const search = useUnifiedSearch();
+  return { search: useUnifiedSearch(), requests };
+}
+
+test("unified search shows content before slow areas, aborts replaced queries and refuses stale responses", async () => {
+  const { search, requests } = unifiedSearchHarness();
   search.search("first");
   const hit = { id: "page_first", type: "page", title: "First", url: "/first" };
   requests[0]!.resolve({ hits: [hit] });
@@ -149,6 +171,53 @@ test("unified search shows content before slow areas, aborts replaced queries an
   assert.equal(search.isLoading.value, false);
   search.clear();
   assert.equal(search.flatResults.value.length, 0);
+});
+
+test("unified search keeps unknown teams neutral, recovers and ignores late team replies", async () => {
+  const { search, requests } = unifiedSearchHarness();
+  const ars = "110000000000";
+  async function beginLookup(name: string) {
+    search.search(name);
+    requests.find(({ url }) => url.startsWith("/api/content-search?"))!.resolve({ hits: [] });
+    requests.find(({ url }) => url === "/api/public/municipalities")!.resolve({ municipalities: [] });
+    requests
+      .find(({ url }) => url === "/api/area-search")!
+      .resolve([{ ars, name, prefix: "Stadt", isReasonableForMunicipalRating: true }]);
+    await tick();
+    const lookup = requests.splice(0).find(({ url }) => url === "/api/public/area-municipalities");
+    assert.ok(lookup);
+    assert.equal(search.flatResults.value[0]?.name, name);
+    assert.equal(search.flatResults.value[0]?.ctaType, "area", "The pending lookup cannot invite registration");
+    return lookup;
+  }
+
+  const offline = await beginLookup("offline");
+  offline.reject(Error("Team service unavailable"));
+  await tick();
+  assert.equal(search.isLoading.value, false);
+  assert.equal(search.flatResults.value[0]?.ctaType, "area");
+
+  const malformed = await beginLookup("malformed");
+  malformed.resolve({ municipalities: [], teamAreas: ["not-an-ars"] });
+  await tick();
+  assert.equal(search.flatResults.value[0]?.ctaType, "area");
+
+  const late = await beginLookup("late");
+  const recovered = await beginLookup("recovered");
+  assert.ok(late.signal.aborted);
+  recovered.resolve({ municipalities: [], teamAreas: [ars] });
+  await tick();
+  assert.equal(search.flatResults.value[0]?.ctaType, "in-progress");
+  assert.equal(search.flatResults.value[0]?.scoreDisplay, null);
+  late.resolve({ municipalities: [], teamAreas: [] });
+  await tick();
+  assert.equal(search.flatResults.value[0]?.name, "recovered");
+  assert.equal(search.flatResults.value[0]?.ctaType, "in-progress");
+
+  const absent = await beginLookup("confirmed absent");
+  absent.resolve({ municipalities: [], teamAreas: [] });
+  await tick();
+  assert.equal(search.flatResults.value[0]?.ctaType, "none", "Offer registration only after a successful lookup");
 });
 
 test("search area eligibility separates regions, rateable city-states and unsuitable administrative areas", () => {
@@ -304,17 +373,24 @@ test("search selection follows identity across provider insertion and resets on 
   const scope = vue.effectScope();
   const selection = scope.run(() => useSearchSelection(results, (result: { id: string }) => result.id));
   assert.equal(selection.selected.value, undefined);
+  assert.equal(selection.keyboardSelected.value, false);
   selection.move(1);
   assert.equal(selection.selected.value.id, "content:1");
   results.value = [{ id: "area:1" }, ...results.value];
   assert.equal(selection.index.value, 1);
+  assert.equal(selection.keyboardSelected.value, true);
   assert.equal(selection.selected.value.id, "content:1");
   results.value = [{ id: "area:1" }, { id: "content:2" }];
   assert.equal(selection.selected.value, undefined);
   results.value = [{ id: "content:1" }];
   assert.equal(selection.selected.value, undefined, "A removed selection must not silently return");
+  assert.equal(selection.keyboardSelected.value, false);
+  selection.move(1);
+  selection.select(results.value[0]);
+  assert.equal(selection.keyboardSelected.value, false, "Pointer hover must preserve the normal Tab order");
   selection.move(1);
   selection.clear();
+  assert.equal(selection.keyboardSelected.value, false);
   assert.equal(selection.selected.value, undefined);
   scope.stop();
 });
@@ -332,7 +408,7 @@ test("area search immediately retires old suggestions and invalidates responses 
   const { useAreaSearch } = load(
     "composables/useAreaSearch.ts",
     {
-      lodash: { debounce: immediate },
+      "lodash/debounce.js": immediate,
       "~/shared/contracts/search": {},
       "~/shared/utils": { getStateFromArs: () => null },
       "~/shared/municipality-score-publishing": {},

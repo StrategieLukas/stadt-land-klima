@@ -1,0 +1,3 @@
+language: en-GB
+key: agreement.editor_required
+value: "Confirm the current documents in Directus first. Then sign in here again."

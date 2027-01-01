@@ -1,0 +1,3 @@
+language: it-IT
+key: local_groups.url_note
+value: "Inserisci il sito del gruppo. Aggiungiamo https:// agli indirizzi come esempio.it."

@@ -2,7 +2,7 @@ import { extensionLog } from "../../shared/securityLogger.ts";
 import { createError } from "@directus/errors";
 import type { ApiExtensionContext, Accountability } from "@directus/types";
 import { randomBytes } from "node:crypto";
-import { ratingCompletesMeasure } from "./calculateScores.ts";
+import { publishedRatingFilter, ratingCompletesMeasure } from "./calculateScores.ts";
 
 type Id = string | number;
 type Relation = Id | { id: Id } | null;
@@ -97,12 +97,7 @@ export async function enforcePublication(
     const completed = new Set<Id>();
     for (let offset = 0; ;) {
       const page = await ratings.readByQuery({
-        filter: {
-          localteam_id: { _eq: teamId },
-          approved: { _eq: true },
-          measure_published: { _eq: true },
-          measure_id: { catalog_version: { _eq: catalogId }, status: { _eq: "published" } },
-        },
+        filter: publishedRatingFilter(teamId, catalogId),
         fields: ["measure_id", "rating", "applicable"],
         sort: ["id"],
         limit: 100,

@@ -1,0 +1,3 @@
+language: it-IT
+key: data.map.download_image
+value: "Scarica la mappa in PNG"

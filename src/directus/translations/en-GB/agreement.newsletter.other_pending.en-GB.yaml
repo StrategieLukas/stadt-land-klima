@@ -1,0 +1,3 @@
+language: en-GB
+key: agreement.newsletter.other_pending
+value: "Another list is awaiting confirmation. Resolve that request first to avoid confirming multiple lists at once."

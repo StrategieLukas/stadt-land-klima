@@ -1,0 +1,44 @@
+collection: ratings_measures
+field: assessment_draft
+type: json
+meta:
+  collection: ratings_measures
+  conditions: null
+  display: null
+  display_options: null
+  field: assessment_draft
+  group: null
+  hidden: true
+  interface: input-code
+  note: Private working copy of the assessment and decision path
+  options:
+    language: json
+  readonly: false
+  required: false
+  searchable: false
+  sort: 23
+  special:
+    - cast-json
+  translations:
+    - language: de-DE
+      translation: Bewertungsentwurf
+  validation: null
+  validation_message: null
+  width: full
+schema:
+  name: assessment_draft
+  table: ratings_measures
+  data_type: json
+  default_value: null
+  max_length: null
+  numeric_precision: null
+  numeric_scale: null
+  is_nullable: true
+  is_unique: false
+  is_indexed: false
+  is_primary_key: false
+  is_generated: false
+  generation_expression: null
+  has_auto_increment: false
+  foreign_key_table: null
+  foreign_key_column: null

@@ -10,13 +10,14 @@ import {
 const community = "community@stadt-land-klima.de";
 const defaults = {
   legal: "legal@stadt-land-klima.de",
+  illegal_content: "legal@stadt-land-klima.de",
+  privacy_request: "legal@stadt-land-klima.de",
   inaccuracy: "legal@stadt-land-klima.de",
   bug: "info@stadt-land-klima.de",
   suggestion: "info@stadt-land-klima.de",
   cooperation: "kooperationen@stadt-land-klima.de",
   press: "presse@stadt-land-klima.de",
-  onboarding: community,
-  localteam_join: community,
+  localteam: community,
   localteam_registration: community,
   thesis: "abschlussarbeiten@stadt-land-klima.de",
   other: "info@stadt-land-klima.de",
@@ -51,7 +52,10 @@ export function readMailGroup(config: MailConfig, id: string) {
 }
 
 export async function resolveMailRecipient(config: MailConfig, route: MailRoute, fallback = defaults[route]) {
-  const recipient = parseConfigMap(config.mailRecipients ?? "", "mail recipients").get(route);
+  const routes = parseConfigMap(config.mailRecipients ?? "", "mail recipients");
+  const recipient =
+    routes.get(route) ??
+    (route === "localteam" ? (routes.get("localteam_join") ?? routes.get("onboarding")) : undefined);
   if (!recipient || recipient.includes("@")) return parseMailAddress(recipient ?? fallback);
 
   const group = parseAuthentikMailGroups(config.authentikMailGroups ?? "").get(recipient);

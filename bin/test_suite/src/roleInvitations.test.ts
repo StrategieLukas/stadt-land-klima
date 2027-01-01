@@ -13,6 +13,7 @@ import {
   sendRoleInvitation,
   type InvitationContext,
 } from "../../../src/directus/extensions/erfolgsprojekte-user-manager/src/shared/invitations.js";
+import { reserveInvitations } from "../../../src/directus/extensions/shared/invitationQuota.js";
 import { INVITABLE_ROLES } from "../../../src/directus/extensions/erfolgsprojekte-user-manager/src/shared/roles.js";
 
 const admin = { user: randomUUID(), admin: true } as Parameters<typeof listInvitationRoles>[1];
@@ -22,6 +23,8 @@ type User = { id: string; email: string; first_name: string; last_name: string; 
 function fixture() {
   const state = {
     users: [] as User[],
+    reservations: [] as { subject: string; created_at: Date }[],
+    now: new Date("2026-12-01T10:00:00Z"),
     mails: [] as Record<string, any>[],
     inviteArguments: [] as unknown[][],
     failMail: false,
@@ -32,9 +35,26 @@ function fixture() {
   const database = Object.assign(
     (table: string) => {
       let criteria: Record<string, unknown> = {};
+      let cutoff = new Date(0);
+      let offset = 0;
       const query = {
-        where(value: Record<string, unknown>) {
-          criteria = value;
+        where(value: Record<string, unknown> | string, operator?: string, date?: Date) {
+          if (typeof value === "string") {
+            assert.equal(value, "created_at");
+            assert.ok(date && (operator === "<=" || operator === ">"));
+            cutoff = date;
+          } else criteria = value;
+          return query;
+        },
+        async delete() {
+          state.reservations = state.reservations.filter((row) => row.created_at > cutoff);
+        },
+        orderBy(column: string, order: string) {
+          assert.deepEqual([column, order], ["created_at", "desc"]);
+          return query;
+        },
+        offset(n: number) {
+          offset = n;
           return query;
         },
         select() {
@@ -43,7 +63,15 @@ function fixture() {
         join() {
           return query;
         },
+        async insert(rows: typeof state.reservations) {
+          assert.equal(table, "role_invitation_requests");
+          state.reservations.push(...rows);
+        },
         async first() {
+          if (table === "role_invitation_requests")
+            return state.reservations
+              .filter((row) => row.subject === criteria.subject && row.created_at > cutoff)
+              .reverse()[offset];
           if (table.startsWith("directus_access")) return state.directAdminPolicy ? { id: "policy" } : undefined;
           return criteria.id === admin.user
             ? { first_name: "Admin", last_name: "Team" }
@@ -55,11 +83,13 @@ function fixture() {
     {
       transaction: async (run: (db: unknown) => Promise<unknown>) => {
         const before = structuredClone(state.users);
-        const db = Object.assign(database, { raw: async () => ({ rows: [] }) });
+        const reservations = structuredClone(state.reservations);
+        const db = Object.assign(database, { raw: async () => ({ rows: [{ now: state.now }] }) });
         try {
           return await run(db);
         } catch (error) {
           state.users = before;
+          state.reservations = reservations;
           throw error;
         }
       },
@@ -167,6 +197,7 @@ test("SMTP failures roll back new users, propagate failure and allow a clean ret
   state.failMail = true;
   await assert.rejects(sendRoleInvitation(context, admin, role, person));
   assert.equal(state.users.length, 0);
+  assert.equal(state.reservations.length, 0);
   state.failMail = false;
   assert.equal((await sendRoleInvitation(context, admin, role, person)).mailSent, true);
 });
@@ -275,4 +306,40 @@ test("native email validation and direct administrator policy assignments fail c
     (error: unknown) => error instanceof InvitationError && error.status === 409,
   );
   assert.equal(state.mails.length, 1);
+});
+
+test("send and resend share rolling limits of ten per week or twenty per day for site administrators", async () => {
+  for (const [siteAdmin, max, seconds] of [
+    [false, 10, 604800],
+    [true, 20, 86400],
+  ] as const) {
+    const { context, state } = fixture();
+    const actor = { ...admin, admin: siteAdmin };
+    const resend = { email: person.email, action: "resend" as const };
+    const send = () => sendRoleInvitation(context, actor, role, resend, true);
+    await sendRoleInvitation(context, actor, role, person, true);
+    await assert.rejects(sendRoleInvitation(context, actor, role, person, true), { status: 409 });
+    state.now = new Date(state.now.getTime() + 3600000);
+    for (let i = 1; i < max; i++) await send();
+    await assert.rejects(send(), { status: 429, retryAfter: seconds - 3600 });
+    assert.equal(state.mails.length, max);
+    await sendRoleInvitation(context, { ...actor, user: randomUUID() }, role, resend);
+    state.now = new Date(state.now.getTime() + (seconds - 3600) * 1000);
+    await send();
+    await assert.rejects(send(), { status: 429, retryAfter: 3600 });
+    assert.equal(state.mails.length, max + 2);
+  }
+});
+
+test("invitation batches are indivisible and role changes retain the same sender history", async () => {
+  const { context, state } = fixture();
+  const reserve = (siteAdmin: boolean, count: number) =>
+    context.database.transaction((db) => reserveInvitations(db, { ...admin, admin: siteAdmin }, count));
+  assert.equal(await reserve(true, 19), 0);
+  assert.equal(await reserve(true, 2), 86400);
+  assert.equal(state.reservations.length, 19);
+  assert.equal(await reserve(true, 1), 0);
+  state.now = new Date(state.now.getTime() + 86400000);
+  assert.equal(await reserve(true, 1), 0);
+  assert.equal(await reserve(false, 1), 6 * 86400);
 });

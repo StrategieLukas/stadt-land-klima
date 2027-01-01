@@ -1,0 +1,199 @@
+[
+  {
+    "measure": "LNE_02",
+    "catalogue": "v1.0",
+    "version": 1,
+    "start": "web",
+    "questions": {
+      "web": {
+        "label": "criteria.lne_02.web",
+        "yes": "events",
+        "no": "events",
+        "points": 1
+      },
+      "events": {
+        "label": "criteria.lne_02.events",
+        "yes": "promotion",
+        "no": "promotion",
+        "points": 1
+      },
+      "promotion": {
+        "label": "criteria.lne_02.promotion",
+        "yes": "score",
+        "no": "score",
+        "points": 1
+      }
+    },
+    "outcomes": {
+      "green": {
+        "rating": "1"
+      },
+      "lime": {
+        "rating": "0.75"
+      },
+      "orange": {
+        "rating": "0.25"
+      },
+      "red": {
+        "rating": "0"
+      },
+      "score": {
+        "bands": [
+          {
+            "min": 3,
+            "next": "green"
+          },
+          {
+            "min": 2,
+            "next": "lime"
+          },
+          {
+            "min": 1,
+            "next": "orange"
+          },
+          {
+            "min": 0,
+            "next": "red"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "measure": "LNE_05",
+    "catalogue": "v1.0",
+    "version": 1,
+    "start": "resolution",
+    "questions": {
+      "resolution": {
+        "label": "criteria.lne_05.resolution",
+        "yes": "several",
+        "no": "red"
+      },
+      "several": {
+        "label": "criteria.lne_05.several",
+        "yes": "sourcing",
+        "no": "orange"
+      },
+      "sourcing": {
+        "label": "criteria.lne_05.sourcing",
+        "yes": "majority",
+        "no": "yellow"
+      },
+      "majority": {
+        "label": "criteria.lne_05.majority",
+        "yes": "both",
+        "no": "lime"
+      },
+      "both": {
+        "label": "criteria.lne_05.both",
+        "yes": "green",
+        "no": "lime"
+      }
+    },
+    "outcomes": {
+      "red": {
+        "rating": "0"
+      },
+      "orange": {
+        "rating": "0.25"
+      },
+      "yellow": {
+        "rating": "0.5"
+      },
+      "lime": {
+        "rating": "0.75"
+      },
+      "green": {
+        "rating": "1"
+      }
+    }
+  },
+  {
+    "measure": "LNE_08",
+    "catalogue": "v1.0",
+    "version": 1,
+    "start": "adopted",
+    "questions": {
+      "adopted": {
+        "label": "criteria.lne_08.adopted",
+        "yes": "risk",
+        "no": "partial"
+      },
+      "partial": {
+        "label": "criteria.lne_08.partial",
+        "yes": "orange",
+        "no": "red"
+      },
+      "risk": {
+        "label": "criteria.lne_08.risk",
+        "yes": "priorities",
+        "no": "priorities",
+        "points": 1
+      },
+      "priorities": {
+        "label": "criteria.lne_08.priorities",
+        "yes": "offices",
+        "no": "offices",
+        "points": 1
+      },
+      "offices": {
+        "label": "criteria.lne_08.offices",
+        "yes": "team",
+        "no": "team",
+        "points": 1
+      },
+      "team": {
+        "label": "criteria.lne_08.team",
+        "yes": "outreach",
+        "no": "outreach",
+        "points": 1
+      },
+      "outreach": {
+        "label": "criteria.lne_08.outreach",
+        "yes": "monitoring",
+        "no": "monitoring",
+        "points": 1
+      },
+      "monitoring": {
+        "label": "criteria.lne_08.monitoring",
+        "yes": "score",
+        "no": "score",
+        "points": 1
+      }
+    },
+    "outcomes": {
+      "orange": {
+        "rating": "0.25"
+      },
+      "red": {
+        "rating": "0"
+      },
+      "green": {
+        "rating": "1"
+      },
+      "lime": {
+        "rating": "0.75"
+      },
+      "yellow": {
+        "rating": "0.5"
+      },
+      "score": {
+        "bands": [
+          {
+            "min": 5,
+            "next": "green"
+          },
+          {
+            "min": 3,
+            "next": "lime"
+          },
+          {
+            "min": 0,
+            "next": "yellow"
+          }
+        ]
+      }
+    }
+  }
+]

@@ -1,3 +1,4 @@
+import { assessmentTime } from "./assessmentTime";
 import type { NumericValue, RatingColor } from "./domain";
 
 import linkifyStr from "linkify-string";
@@ -27,12 +28,8 @@ export function isRaster(type?: string | null): boolean {
  * @returns {string} Properly formatted date and time
  */
 export function formatLastUpdated(dateString: string, locale: string) {
-  const lastUpdatedAt = new Date(dateString);
-  return `${lastUpdatedAt.toLocaleDateString(locale, {
-    year: "numeric",
-    month: "2-digit",
-    day: "numeric",
-  })}, ${lastUpdatedAt.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" })}`;
+  const value = assessmentTime(dateString, locale);
+  return value ? `${value.date}, ${value.time}` : "";
 }
 
 export function getRatingDecimalColor(score: NumericValue | undefined): RatingColor {

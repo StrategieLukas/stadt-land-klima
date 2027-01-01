@@ -1,0 +1,3 @@
+language: it-IT
+key: measure_rating.dialogue.correction
+value: "Correzione della valutazione (escludi la modifica dalla cronologia)"

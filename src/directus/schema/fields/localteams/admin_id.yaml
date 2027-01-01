@@ -4,14 +4,16 @@ type: uuid
 meta:
   collection: localteams
   conditions: null
-  display: user
-  display_options: {}
+  display: related-values
+  display_options:
+    template: "{{first_name}} {{last_name}} {{email}}"
   field: admin_id
   group: null
   hidden: false
   interface: select-dropdown-m2o
-  note: null
-  options: null
+  note: $t:localteam.admin_note
+  options:
+    template: "{{first_name}} {{last_name}} {{email}}"
   readonly: false
   required: false
   searchable: true
@@ -21,6 +23,10 @@ meta:
   translations:
     - language: de-DE
       translation: Admin
+    - language: en-GB
+      translation: Admin
+    - language: it-IT
+      translation: Amministratore
   validation: null
   validation_message: null
   width: half

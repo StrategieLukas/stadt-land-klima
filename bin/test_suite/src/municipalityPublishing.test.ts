@@ -35,6 +35,18 @@ function fixture() {
           },
         ];
       if (query.offset) return [];
+      if (this.table === "ratings_measures") {
+        assert.deepEqual(query.filter, {
+          localteam_id: { _eq: "team" },
+          status: { _eq: "published" },
+          approved: { _eq: true },
+          measure_published: { _eq: true },
+          _and: [
+            { measure_id: { catalog_version: { _eq: "catalog" } } },
+            { measure_id: { status: { _eq: "published" } } },
+          ],
+        });
+      }
       return this.table === "measures" ? data.measures : data.ratings;
     }
     async updateOne(id: unknown, patch: unknown) {

@@ -5,7 +5,7 @@ import { DEVELOPMENT_CAPTCHA_SECRET } from "./abuseProtection";
 const Payload = z.strictObject({
   num1: z.number().int().min(10).max(19),
   num2: z.number().int().min(1).max(10),
-  purpose: z.enum(["contact", "register", "form", "article"]),
+  purpose: z.enum(["contact", "register", "form", "article", "newsletter"]),
 });
 
 /** A signed UX hurdle; bot resistance and single-use enforcement come from ALTCHA and quotas. */

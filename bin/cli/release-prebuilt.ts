@@ -96,12 +96,21 @@ export function frontendBuildArguments(builder: ComposeService, volume: string):
   ];
 }
 
+/** Keep an operator's paired limits intact, including a swap-only ceiling below 6 GiB. */
+export function localBuildEnvironment(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const local = { ...env };
+  // On swapless workstations the 3 GiB Node heap plus native bundler memory can exhaust 4 GiB.
+  if (!local.SLK_FRONTEND_BUILD_MEMORY_LIMIT && !local.SLK_FRONTEND_BUILD_SWAP_LIMIT)
+    local.SLK_FRONTEND_BUILD_MEMORY_LIMIT = "6G";
+  return local;
+}
+
 /** Build the staging application images and frontend output from `worktree` without private configuration. */
 export async function buildPrebuiltRelease(worktree: string, revision: string, volume: string, command = run) {
   if (!revisionPattern.test(revision)) throw new Error("A full origin/staging revision is required");
   const tag = `prebuilt-${revision}`;
   const environment: NodeJS.ProcessEnv = {
-    ...process.env,
+    ...localBuildEnvironment(process.env),
     SLK_PODMAN_TAG: tag,
     SLK_RELEASE_REVISION: revision,
     // Compose needs a value to render; the standalone runs below set their own confinement.

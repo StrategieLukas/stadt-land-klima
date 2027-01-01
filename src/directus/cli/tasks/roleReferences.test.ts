@@ -5,17 +5,17 @@ import { parse } from "yaml";
 import { nameRoleReferences, resolveRoleReferences, ROLE_REFERENCE } from "./shared/roleReferences.ts";
 
 const roles = new Map([
-  ["LokalteamAdmin", "00000000-0000-4000-8000-0000000000aa"],
+  ["ErfolgsprojekteRedaktion", "00000000-0000-4000-8000-0000000000aa"],
   ["LokalteamMitglied", "00000000-0000-4000-8000-0000000000bb"],
 ]);
 const field = (rule: unknown) => ({
   collection: "directus_users",
   field: "localteams",
-  meta: { note: "LokalteamAdmin", conditions: [{ name: "OnlyWhenLocalteam", required: true, rule }] },
+  meta: { note: "ErfolgsprojekteRedaktion", conditions: [{ name: "OnlyWhenLocalteam", required: true, rule }] },
 });
 
 test("field conditions resolve role names to this database's IDs and export them back to names", () => {
-  const yaml = field({ _and: [{ role: { _in: ["$ROLE:LokalteamAdmin", "$ROLE:LokalteamMitglied"] } }] });
+  const yaml = field({ _and: [{ role: { _in: ["$ROLE:ErfolgsprojekteRedaktion", "$ROLE:LokalteamMitglied"] } }] });
   const { fields, unresolved } = resolveRoleReferences([yaml, { field: "plain", meta: { conditions: null } }], roles);
   assert.deepEqual(unresolved, []);
   assert.deepEqual(fields[0], field({ _and: [{ role: { _in: [...roles.values()] } }] }));
@@ -26,11 +26,11 @@ test("field conditions resolve role names to this database's IDs and export them
 
 test("unknown role names stay unresolved and are reported for the strict second pass", () => {
   const { fields, unresolved } = resolveRoleReferences(
-    [field({ role: { _in: ["$ROLE:LokalteamAdmin", "$ROLE:Missing"] } })],
+    [field({ role: { _in: ["$ROLE:ErfolgsprojekteRedaktion", "$ROLE:Missing"] } })],
     roles,
   );
   assert.deepEqual(unresolved, ["Missing"]);
-  assert.deepEqual(fields[0], field({ role: { _in: [roles.get("LokalteamAdmin"), "$ROLE:Missing"] } }));
+  assert.deepEqual(fields[0], field({ role: { _in: [roles.get("ErfolgsprojekteRedaktion"), "$ROLE:Missing"] } }));
 });
 
 test("checked-in field conditions name roles that exist instead of database-specific UUIDs", () => {

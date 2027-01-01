@@ -1,0 +1,3 @@
+language: it-IT
+key: localteam.membership_note
+value: "Un account può appartenere a un solo gruppo locale. Prima di cambiare gruppo, controlla il campo Amministratore nel gruppo precedente. Contano anche i gruppi in bozza."

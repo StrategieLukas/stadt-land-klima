@@ -1,0 +1,3 @@
+language: de-DE
+key: directus.interfaces.election_actions.reconciled
+value: "Alle Einladungen waren bereits bestätigt. Der Versandstatus wurde ohne erneuten Versand korrigiert."

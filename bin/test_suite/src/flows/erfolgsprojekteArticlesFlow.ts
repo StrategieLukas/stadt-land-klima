@@ -1,3 +1,5 @@
+import { rejects } from "node:assert/strict";
+import { visitPage } from "../lib/browserPacing.js";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
 import { assert, assertEqual, assertIncludes, assertNotIncludes } from "../lib/assert.js";
 import { loginDirectus, newContext, visibleText } from "../lib/browser.js";
@@ -150,7 +152,7 @@ function assertNoVisibleErrorMessages(text: string, label: string): void {
 }
 
 async function openFrontendPage(page: Page, url: string): Promise<string> {
-  await page.goto(url, { waitUntil: "domcontentloaded" });
+  await visitPage(page, url, { waitUntil: "domcontentloaded" });
   await page.waitForLoadState("networkidle").catch(() => undefined);
   await page.waitForTimeout(1_000);
   return visibleText(page);
@@ -711,6 +713,53 @@ export async function runErfolgsprojekteArticlesFlow(
     const persistedContributorArticle = await readArticle(fixture.admin, contributorArticle.id);
     assertEqual(persistedContributorArticle.status, "draft", "LokalteamMitglied-created article must start as draft");
 
+    const sharedTitle = `${contributorTitle} gemeinsam bearbeitet`;
+    await fixture.localteamAdmin.client.updateItem<Article>("articles", contributorArticle.id, { title: sharedTitle });
+    const shared = await fixture.localteamMember.client.readItem<Article>("articles", contributorArticle.id, [
+      "title",
+      "status",
+    ]);
+    assertEqual(shared.title, sharedTitle, "Team members can edit each other's drafts");
+    assertEqual(shared.status, "draft", "Shared edits stay unpublished");
+
+    const unrelated = await fixture.admin.createItem<{ id: string }>("localteams", {
+      name: `Unrelated team ${runId}`,
+      municipality_name: `Unrelated municipality ${runId}`,
+      slug: `unrelated-project-${runId}`,
+      status: "draft",
+    });
+    const outsider = await fixture.createMemberForTeam(unrelated.id, "unrelated");
+    await rejects(outsider.client.readItem("articles", contributorArticle.id, ["title"]), /failed with 403/);
+    await rejects(
+      outsider.client.updateItem("articles", contributorArticle.id, { title: "Forbidden" }),
+      /failed with 403/,
+    );
+    assertEqual(
+      (await readArticle(fixture.admin, contributorArticle.id)).title,
+      sharedTitle,
+      "Other teams cannot change a shared draft",
+    );
+
+    const revoke = await fixture.grantProfilePolicy(outsider, "Erfolgsprojekte-Redaktion");
+    try {
+      const published = await outsider.client.updateItem<Article>("articles", contributorArticle.id, {
+        status: "published",
+      });
+      assertEqual(published.status, "published", "A member with a personal editorial grant can publish");
+      await outsider.client.updateItem("articles", contributorArticle.id, { status: "draft" });
+      await rejects(
+        outsider.client.request("GET", "/users/" + fixture.localteamMember.id, { query: { fields: "email" } }),
+        /failed with 403/,
+      );
+    } finally {
+      await revoke();
+    }
+    await rejects(outsider.client.readItem("articles", contributorArticle.id, ["title"]), /failed with 403/);
+    await rejects(
+      outsider.client.updateItem("articles", contributorArticle.id, { status: "published" }),
+      /failed with 403/,
+    );
+
     let publishRejected = false;
     try {
       await fixture.localteamMember.client.updateItem<Article>("articles", contributorArticle.id, {
@@ -943,7 +992,7 @@ export async function runErfolgsprojekteArticlesFlow(
     const page = await context.newPage();
     try {
       await loginDirectus(page, fixture.config.backendUrl, redaktionEmail, redaktionPassword);
-      await page.goto(`${fixture.config.backendUrl}/admin/content/articles`, { waitUntil: "domcontentloaded" });
+      await visitPage(page, `${fixture.config.backendUrl}/admin/content/articles`, { waitUntil: "domcontentloaded" });
       await page.waitForLoadState("networkidle").catch(() => undefined);
       await page.getByText(currentState.sampleArticle.title).waitFor({ state: "visible", timeout: 30_000 });
       const text = await visibleText(page);

@@ -1,3 +1,4 @@
+import { capturedMail } from "./lib/mail.js";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { createAdminClient, DirectusClient } from "./lib/directus.js";
@@ -60,14 +61,6 @@ async function expectStatus(client: DirectusClient, method: string, path: string
   }
   assert.equal(accepted, false, `Expected rejection from ${path}`);
 }
-async function captured(email: string) {
-  const messages = (await (await fetch(`${mailpit}/api/v1/messages`)).json()) as {
-    messages: { ID: string; To: { Address: string }[] }[];
-  };
-  const message = messages.messages.find((item) => item.To.some((recipient) => recipient.Address === email));
-  assert.ok(message, "Invitation must reach local mail capture");
-  return (await (await fetch(`${mailpit}/api/v1/message/${message.ID}`)).json()) as { HTML: string; Subject: string };
-}
 const browser = await launchBrowser(true);
 try {
   const operator = await actor("operator", me.role.id);
@@ -114,7 +107,7 @@ try {
   ]);
   assert.equal(sent.status(), 201);
   await page.getByText(`Die Einladung für Erfolgsprojekte-Redaktion wurde an ${email} versendet.`).waitFor();
-  const mail = await captured(email);
+  const mail = await capturedMail(env, `Einladung: ${editor.label} bei Stadt.Land.Klima!`, undefined, mailpit);
   assert.ok(mail.Subject.includes("Erfolgsprojekte-Redaktion"));
   assert.ok(mail.HTML.includes("&lt;b&gt;Erika&lt;/b&gt;"), "Names must be escaped in HTML mail");
   assert.ok(mail.HTML.includes("kommunale Klimaschutzprojekte"), "Mail must describe the assigned role");
@@ -153,12 +146,18 @@ try {
     action: "resend",
   });
   await expectStatus(operator.client, "POST", "/role-invitations/invite", 400, { ...body, role: me.role.id });
+  // Two deliveries above, then 17 editorial resends and one native invitation.
+  for (let i = 0; i < 17; i++) {
+    await operator.client.request("POST", "/erfolgsprojekte-users/invite", { body: { email, action: "resend" } });
+  }
+  await expectStatus(operator.client, "POST", "/users/invite", 429, { email: [email, email], role: editor.id });
+  await operator.client.request("POST", "/users/invite", { body: { email, role: editor.id } });
   await expectStatus(operator.client, "POST", "/role-invitations/invite", 429, {
     ...body,
     email: `${prefix}limited@example.org`,
   });
   assert.equal((await admin.readUsers<User>({ filter: { email: { _eq: `${prefix}limited@example.org` } } })).length, 0);
-  console.log("PASS duplicate and role-change refusal, explicit resend and persistent five-per-minute limit");
+  console.log("PASS duplicate and role-change refusal, explicit resend and shared 20-per-day administrator limit");
 
   await anon.request("POST", "/users/invite/accept", { body: { token, password } });
   await expectStatus(anon, "POST", "/users/invite/accept", 400, { token, password });
@@ -187,7 +186,12 @@ try {
   );
   assert.equal(invitations.filter((result) => result.status === "fulfilled").length, 1);
   assert.equal((await admin.readUsers<User>({ filter: { email: { _eq: otherEmail } } })).length, 1);
-  const recruitingMail = await captured(otherEmail);
+  const recruitingMail = await capturedMail(
+    env,
+    `Einladung: ${recruiter.label} bei Stadt.Land.Klima!`,
+    undefined,
+    mailpit,
+  );
   assert.ok(
     recruitingMail.Subject.includes("Recruiting") && recruitingMail.HTML.includes("Stellenangebote und Bewerbungen"),
   );
@@ -198,12 +202,20 @@ try {
     body: { email: legacyEmail, first_name: "Erika", last_name: "Redaktion" },
   });
   assert.equal(legacy.user.role, "ErfolgsprojekteRedaktion");
-  const legacyMail = await captured(legacyEmail);
+  const legacyMail = await capturedMail(env, "Einladung zur Erfolgsprojekte-Redaktion", undefined, mailpit);
   assert.equal(legacyMail.Subject, "Einladung zur Erfolgsprojekte-Redaktion");
   assert.ok(legacyMail.HTML.includes("/admin/accept-invite?token="));
   await expectStatus(planner.client, "POST", "/erfolgsprojekte-users/invite", 400, {
     email: legacyEmail,
     role: recruiter.id,
+    action: "resend",
+  });
+  for (let i = 1; i < 10; i++)
+    await planner.client.request("POST", "/erfolgsprojekte-users/invite", {
+      body: { email: legacyEmail, action: "resend" },
+    });
+  await expectStatus(planner.client, "POST", "/erfolgsprojekte-users/invite", 429, {
+    email: legacyEmail,
     action: "resend",
   });
   const restrictedPage = await browser.newPage({ locale: "de-DE" });

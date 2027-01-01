@@ -292,6 +292,14 @@ JOIN temp_anon_name_pool p
     + (SELECT count(*) FROM temp_users_to_replace)
     + (SELECT total FROM temp_editor_name_count);
 
+-- Never commit a partially anonymised export if users and editors exhausted the pool.
+DO $$
+BEGIN
+  IF (SELECT count(*) FROM temp_candidate_replacements) <> (SELECT count(*) FROM candidate) THEN
+    RAISE EXCEPTION 'Not enough anonymized names for all candidates';
+  END IF;
+END $$;
+
 UPDATE candidate c
 SET
   name = r.first_name || ' ' || r.last_name,
@@ -308,6 +316,73 @@ SET
   content = 'Anonymisierter Inhalt',
   internal_response_summary = NULL;
 
+-- Omit private rating evidence, transient account quotas and screenshots, including on older installations.
+DO $$
+BEGIN
+  -- Answers can identify candidates, and routing addresses can point to personal mailboxes.
+  IF EXISTS (SELECT FROM pg_attribute WHERE attrelid = to_regclass('answers')
+             AND attname = 'explanation' AND NOT attisdropped) THEN
+    UPDATE answers SET explanation = NULL WHERE explanation IS NOT NULL;
+  END IF;
+  IF EXISTS (SELECT FROM pg_attribute WHERE attrelid = to_regclass('elections')
+             AND attname = 'candidate_email_reply_to' AND NOT attisdropped) THEN
+    UPDATE elections SET candidate_email_reply_to = NULL WHERE candidate_email_reply_to IS NOT NULL;
+  END IF;
+  IF EXISTS (SELECT FROM pg_attribute WHERE attrelid = to_regclass('elections')
+             AND attname = 'candidate_email_cc' AND NOT attisdropped) THEN
+    UPDATE elections SET candidate_email_cc = NULL WHERE candidate_email_cc IS NOT NULL;
+  END IF;
+  IF EXISTS (SELECT FROM pg_attribute WHERE attrelid = to_regclass('feedback')
+             AND attname = 'notification_email' AND NOT attisdropped) THEN
+    UPDATE feedback SET notification_email = NULL WHERE notification_email IS NOT NULL;
+  END IF;
+  -- Drop answers and links in both structured and free-text fields.
+  IF to_regclass('form_responses') IS NOT NULL THEN
+    TRUNCATE form_responses;
+  END IF;
+  IF to_regclass('role_invitation_requests') IS NOT NULL THEN
+    TRUNCATE role_invitation_requests;
+  END IF;
+  IF EXISTS (SELECT FROM pg_attribute WHERE attrelid = to_regclass('articles')
+             AND attname = 'submitter_email' AND NOT attisdropped) THEN
+    UPDATE articles SET submitter_email = NULL WHERE submitter_email IS NOT NULL;
+  END IF;
+  IF EXISTS (SELECT FROM pg_attribute WHERE attrelid = to_regclass('ratings_measures')
+             AND attname = 'assessment_draft' AND NOT attisdropped) THEN
+    UPDATE ratings_measures SET assessment_draft = NULL WHERE assessment_draft IS NOT NULL;
+  END IF;
+  IF EXISTS (SELECT FROM pg_attribute WHERE attrelid = to_regclass('ratings_measures')
+             AND attname = 'internal_note' AND NOT attisdropped) THEN
+    UPDATE ratings_measures SET internal_note = NULL WHERE internal_note IS NOT NULL;
+  END IF;
+  IF to_regclass('rating_documents') IS NOT NULL THEN
+    TRUNCATE rating_documents;
+  END IF;
+  IF to_regclass('rating_document_requests') IS NOT NULL THEN
+    TRUNCATE rating_document_requests;
+  END IF;
+  IF to_regclass('newsletter_requests') IS NOT NULL THEN
+    TRUNCATE newsletter_requests;
+  END IF;
+  IF EXISTS (SELECT FROM pg_attribute WHERE attrelid = 'feedback'::regclass
+             AND attname = 'screenshot' AND NOT attisdropped) THEN
+    UPDATE feedback SET screenshot = NULL WHERE screenshot IS NOT NULL;
+  END IF;
+END $$;
+
+-- Reporting evidence may contain user data, third-party details or sensitive URLs.
+DELETE FROM feedback WHERE type IN ('illegal_content', 'privacy_request');
+
+DO $$
+BEGIN
+  IF to_regclass('content_rights') IS NOT NULL THEN
+    TRUNCATE content_rights;
+  END IF;
+  IF to_regclass('election_mail_deliveries') IS NOT NULL THEN
+    TRUNCATE election_mail_deliveries, election_mail_approvals;
+  END IF;
+END $$;
+
 UPDATE localteams
 SET internal_comment = NULL;
 
@@ -316,10 +391,8 @@ SET
   public_contact = NULL,
   preview_token = md5(id::text || ':municipality-preview-token');
 
-UPDATE edit_states
-SET
-  owner_name = NULL,
-  mutations = NULL;
+-- Draft blocks can contain personal details even after removing the owner's name.
+TRUNCATE edit_states;
 
 TRUNCATE directus_notifications, directus_sessions, directus_comments, directus_activity CASCADE;
 

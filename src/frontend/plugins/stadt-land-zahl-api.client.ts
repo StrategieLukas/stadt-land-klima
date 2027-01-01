@@ -4,8 +4,6 @@ import { z } from "zod";
 import { AreaSchema, AreaListSchema, type Area, type SearchMode } from "~/shared/contracts/search";
 import { RenderResponseSchema, RenderElementSchema } from "~/shared/contracts/slz";
 import { useRuntimeConfig } from "#app";
-import { ApolloClient, HttpLink, InMemoryCache } from "@apollo/client/core";
-import gql from "graphql-tag";
 declare module "@apollo/client" {
   namespace ApolloClient {
     namespace DeclareDefaultOptions {
@@ -27,28 +25,36 @@ export default defineNuxtPlugin(() => {
   const stadtlandzahlBaseURL = serviceBaseUrl(runtimeConfig.public.stadtlandzahlBaseUrl, "/api/stadtlandzahl");
   const stadtlandzahlURL = `${stadtlandzahlBaseURL}/graphql/`;
 
-  // Create HTTP link
-  const httpLink = new HttpLink({
-    uri: stadtlandzahlURL,
-  });
-
-  // Create Apollo client
-  const apolloClient = new ApolloClient({
-    link: httpLink,
-    cache: new InMemoryCache(),
-    defaultOptions: {
-      watchQuery: {
-        errorPolicy: "all",
-      },
-    },
-    devtools: { enabled: import.meta.dev },
-  });
+  // REST search and public page hydration do not need a GraphQL runtime.
+  // Concurrent queries share one import and one Apollo cache per Nuxt app.
+  async function createGraphql() {
+    const [{ ApolloClient, HttpLink, InMemoryCache }, { default: gql }] = await Promise.all([
+      import("@apollo/client/core"),
+      import("graphql-tag"),
+    ]);
+    const apolloClient = new ApolloClient({
+      link: new HttpLink({ uri: stadtlandzahlURL }),
+      cache: new InMemoryCache(),
+      defaultOptions: { watchQuery: { errorPolicy: "all" } },
+      devtools: { enabled: import.meta.dev },
+    });
+    return { apolloClient, gql };
+  }
+  let graphql: ReturnType<typeof createGraphql> | undefined;
+  function getGraphql() {
+    graphql ??= createGraphql().catch((error: unknown) => {
+      graphql = undefined;
+      throw error;
+    });
+    return graphql;
+  }
 
   const searchThroughAdministrativeAreasByName = async (
     name_slice: string,
     options: { isReasonableForMunicipalRating?: boolean | undefined },
   ) => {
     try {
+      const { apolloClient, gql } = await getGraphql();
       const result: { data?: unknown } = await apolloClient.query({
         query: gql`
           query allAdministrativeAreas($name_Icontains: String!, $isReasonableForMunicipalRating: Boolean) {
@@ -127,6 +133,7 @@ export default defineNuxtPlugin(() => {
     level_In?: number[],
   ) => {
     try {
+      const { apolloClient, gql } = await getGraphql();
       const result: { data?: unknown } = await apolloClient.query({
         query: gql`
           query allAdministrativeAreas($geoCenterDistance: String!, $level_In: [Int!]) {
@@ -189,6 +196,7 @@ export default defineNuxtPlugin(() => {
 
       const graphqlAttributeName = snakeToCamel(attributeName);
 
+      const { apolloClient, gql } = await getGraphql();
       const query = gql`
         query allAdministrativeAreas($after: String) {
           allAdministrativeAreas(
@@ -300,6 +308,7 @@ export default defineNuxtPlugin(() => {
 
     while (hasNextPage) {
       try {
+        const { apolloClient, gql } = await getGraphql();
         const result: { data?: unknown } = await apolloClient.query({
           query: gql`
             query municipalitiesInRegion($ars_Icontains: String!, $after: String) {
@@ -391,8 +400,7 @@ export default defineNuxtPlugin(() => {
   return {
     provide: {
       stadtlandzahlAPI,
-      // Provide Apollo client directly
-      apollo: apolloClient,
+      getGraphql,
     },
   };
 });

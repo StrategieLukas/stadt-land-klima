@@ -11,6 +11,11 @@ import { gatewayTargets } from "./gateway.ts";
 
 process.umask(0o077);
 const passthrough = (args: unknown): string[] => (Array.isArray(args) ? args.map(String) : []);
+const recoveryOption = {
+  type: "string",
+  requiresArg: true,
+  description: "Recover a failed prebuilt staging activation from its release-<sha> checkpoint",
+} as const;
 const podmanOverride = {
   type: "boolean",
   default: false,
@@ -462,6 +467,18 @@ const parser = yargs(hideBin(process.argv))
         .positional("previous", { type: "string" })
         .options(releaseRemoteOptions)
         .option("target", { choices: ["production", "staging"] as const, description: "Deployment for release update" })
+        .option("recover-from", recoveryOption)
+        .check(
+          (argv) =>
+            argv.recoverFrom === undefined ||
+            (argv.action === "update" &&
+              argv.target === "staging" &&
+              !!argv.prebuilt &&
+              !argv.remote &&
+              typeof argv.recoverFrom === "string" &&
+              /^release-[a-f0-9]{8,40}$/.test(argv.recoverFrom)) ||
+            "--recover-from requires a prebuilt staging update and a failed release tag",
+        )
         .option("prebuilt", {
           type: "string",
           requiresArg: true,
@@ -489,7 +506,7 @@ const parser = yargs(hideBin(process.argv))
     async (argv) => {
       if (argv.env !== "production") throw new Error("Release operations require explicit --env production");
       if (argv.action === "update") {
-        await runReleaseUpdate(argv.config, argv.remote, argv.remoteDir, argv.target, argv.prebuilt);
+        await runReleaseUpdate(argv.config, argv.remote, argv.remoteDir, argv.target, argv.prebuilt, argv.recoverFrom);
         return;
       }
       await run("bash", [root + "podman/release/run.sh", argv.config!, argv.action!, argv.tag!, argv.previous!], {
@@ -547,6 +564,16 @@ const parser = yargs(hideBin(process.argv))
           description: "Private host config (staging: path on the host, default ~/.config/slk/staging.env)",
         })
         .options(releaseRemoteOptions)
+        .option("recover-from", recoveryOption)
+        .check(
+          (argv) =>
+            argv.recoverFrom === undefined ||
+            (argv.action === "staging" &&
+              argv.localBuild === true &&
+              typeof argv.recoverFrom === "string" &&
+              /^release-[a-f0-9]{8,40}$/.test(argv.recoverFrom)) ||
+            "--recover-from requires staging --local-build and a failed release tag",
+        )
         .option("local-build", {
           type: "boolean",
           default: false,
@@ -581,7 +608,7 @@ const parser = yargs(hideBin(process.argv))
         const remote = { host: argv.remote, directory: argv.remoteDir, config: argv.config };
         if (argv.localBuild) {
           const { deployPrebuiltStaging } = await import("./release-prebuilt.ts");
-          await deployPrebuiltStaging(remote);
+          await deployPrebuiltStaging({ ...remote, recoverFrom: argv.recoverFrom });
         } else await runStagingUpdate(remote);
         return;
       }

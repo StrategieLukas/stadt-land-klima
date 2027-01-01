@@ -13,13 +13,13 @@ export function checkNodeForge(directory: string): void {
     !("name" in metadata) ||
     metadata.name !== "node-forge" ||
     !("version" in metadata) ||
-    metadata.version !== "1.4.4"
+    metadata.version !== "1.7.0"
   )
     throw new Error("Reassess the node-forge security check against the installed upstream version");
   const digest = createHash("sha256")
     .update(readFileSync(join(directory, "lib/rsa.js")))
     .digest("hex");
-  if (digest !== "7de298acd2ecc2124763430c9d139a2c4cdf9958b1402962f7455703e992cb63")
+  if (digest !== "54a6c30d2f19216ce22cdcfb59e9abc87d7a0d3daaac69af5952e28f003e5350")
     throw new Error("Unexpected node-forge verifier source");
 }
 
@@ -30,5 +30,5 @@ export function installedNodeForge(): string {
 }
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   checkNodeForge(installedNodeForge());
-  console.log("Upstream node-forge 1.4.4 verifier integrity checked.");
+  console.log("Upstream node-forge 1.7.0 verifier integrity checked.");
 }

@@ -1,0 +1,3 @@
+language: en-GB
+key: localteam.membership_note
+value: "An account can belong to one local team. Before switching teams, check the Admin field on the previous team. Draft teams count too."

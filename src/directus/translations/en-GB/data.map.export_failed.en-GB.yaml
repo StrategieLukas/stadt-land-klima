@@ -1,0 +1,3 @@
+language: en-GB
+key: data.map.export_failed
+value: "The map data could not be downloaded in full."

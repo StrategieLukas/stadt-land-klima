@@ -1,0 +1,3 @@
+language: de-DE
+key: agreement.error
+value: "Die Vereinbarungen konnten nicht verarbeitet werden. Bitte lade die Seite neu."

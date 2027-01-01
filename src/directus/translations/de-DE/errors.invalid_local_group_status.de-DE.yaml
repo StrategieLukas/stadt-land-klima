@@ -1,0 +1,3 @@
+language: de-DE
+key: errors.invalid_local_group_status
+value: "Wähle Entwurf, Veröffentlicht oder Archiviert."

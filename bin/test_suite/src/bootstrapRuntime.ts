@@ -109,6 +109,7 @@ try {
     CACHE_ENABLED: "false",
     TELEMETRY: "false",
     SLK_ENV: "development",
+    SMTP_SIMULATED_MAIL_ADDRESS: "sandbox@example.invalid",
     EMAIL_TRANSPORT: "sendmail",
     EMAIL_SENDMAIL_PATH: "/directus/cli/logEmail.ts",
   };
@@ -188,6 +189,48 @@ try {
         "const r=await fetch('http://127.0.0.1:8055/server/health');if(!r.ok)process.exit(1)",
       ) === "",
   );
+  // The account and grant live only in this fresh, network-isolated database.
+  assert.equal(sql("SELECT count(*) FROM pg_indexes WHERE indexname='slk_one_localteam_per_user'"), "1");
+  const grant = podman(
+    "exec",
+    cms,
+    "node",
+    "--input-type=module",
+    "-e",
+    `
+    async function api(path, body) {
+      const response = await fetch('http://127.0.0.1:8055' + path, {
+        method: body ? 'POST' : 'GET',
+        headers: {authorization: 'Bearer ' + process.env.CLI_DIRECTUS_STATIC_TOKEN, 'content-type': 'application/json'},
+        body: JSON.stringify(body)
+      });
+      if (!response.ok) throw new Error(path + ' failed with ' + response.status);
+      return (await response.json()).data;
+    }
+    const role = (await api('/roles?fields=id,name&limit=-1')).find(r => r.name === 'LokalteamMitglied');
+    const policy = (await api('/policies?fields=id,name&limit=-1')).find(p => p.name === 'Erfolgsprojekte-Redaktion');
+    const user = await api('/users', { email: 'member@example.org', role: role.id, status: 'active' });
+    console.log((await api('/access', { user: user.id, policy: policy.id })).id);
+  `,
+  );
+  assert.match(grant, /^[a-f0-9-]{36}$/);
+  const cli = ["exec", cms, "node", "/directus/cli/index.mjs"];
+  podman(...cli, "export:roles", "/directus/.tmp/exported-roles", "--force");
+  assert.equal(
+    podman("exec", cms, "cat", "/directus/.tmp/exported-roles/public.yaml"),
+    podman("exec", cms, "cat", "/directus/roles/public.yaml"),
+  );
+  for (const source of ["/directus/roles", "/directus/.tmp/exported-roles"]) {
+    invokePodman([...cli, "import:roles", source, "--force"], 90_000);
+    assert.equal(sql('SELECT id FROM directus_access WHERE "user" IS NOT NULL'), grant);
+    assert.equal(
+      sql(
+        'SELECT p.name FROM directus_access a JOIN directus_policies p ON p.id=a.policy WHERE a.role IS NULL AND a."user" IS NULL',
+      ),
+      "Public",
+    );
+  }
+  console.info("PASS named roles and Public round-trip without exporting or deleting a personal editorial grant");
   const mailProbe = `
     import {createRequire} from 'node:module'; import {dirname,join} from 'node:path'; import {pathToFileURL} from 'node:url';
     const root=dirname(createRequire('/directus/package.json').resolve('@directus/api/package.json'));
@@ -198,6 +241,8 @@ try {
   const mailLog = podman("logs", cms);
   assert.match(mailLog, /development\.email/);
   assert.match(mailLog, /SLK development email fixture/);
+  assert.match(mailLog, /To: sandbox@example\.invalid/);
+  assert.match(mailLog, /filename=original\.eml/);
   console.info("PASS native Directus sendmail transport captures development email in container logs");
   invokePodman(["exec", cms, "node", "/directus/cli/index.mjs", "import:schema", "/directus/schema"], 300_000);
   podman("exec", cms, "node", "/directus/cli/index.mjs", "import:folders", "/directus/contents/directus_folders.yaml");

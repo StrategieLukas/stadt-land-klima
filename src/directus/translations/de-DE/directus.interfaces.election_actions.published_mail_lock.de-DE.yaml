@@ -1,0 +1,3 @@
+language: de-DE
+key: directus.interfaces.election_actions.published_mail_lock
+value: Dieser Wahlcheck wurde veröffentlicht. Du kannst nur noch Dankes-E-Mails an Teilnehmende versenden, die geantwortet haben. Das gilt auch, wenn du den Wahlcheck wieder ausblendest.

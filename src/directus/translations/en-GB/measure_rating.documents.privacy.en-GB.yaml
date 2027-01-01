@@ -1,0 +1,3 @@
+language: en-GB
+key: measure_rating.documents.privacy
+value: "Only the local team and administrators can access the PDF. Uploads and deletions take effect immediately. Only details added to the source field appear with the published rating. Check rights and privacy first."

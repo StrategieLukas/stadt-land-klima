@@ -1,0 +1,3 @@
+language: it-IT
+key: local_groups.logo_note
+value: "Carica qui il logo approvato o selezionalo dalla cartella local_group_logos. Usa PNG, JPEG, WebP o SVG."

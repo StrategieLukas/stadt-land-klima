@@ -31,8 +31,12 @@
           text-color="white"
         />
       </div>
-      <p class="mt-4 text-xs text-gray-400">
-        <ClientOnly>{{ $t("municipalities.last_updated_at") + lastUpdatedAtStr }}</ClientOnly>
+      <p class="mt-4 min-h-4 text-xs text-gray-400">
+        <ClientOnly
+          ><span v-if="lastUpdatedAtStr"
+            >{{ $t("municipalities.assessed_at") }} {{ lastUpdatedAtStr }}</span
+          ></ClientOnly
+        >
       </p>
     </header>
 
@@ -448,8 +452,7 @@
 
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted, computed, watch } from "vue";
-import lodash from "lodash";
-import { isRaster } from "~/shared/utils";
+import { formatLastUpdated, isRaster } from "~/shared/utils";
 import { municipalityType } from "~/shared/municipalityClassification";
 import type { Statistics } from "~/shared/contracts/municipality";
 import type { MapResponse } from "~/shared/contracts/map";
@@ -462,13 +465,14 @@ const onboardingAvatarUrl = computed(
     `${String(runtimeConfig.public.clientDirectusUrl || "").replace(/\/+$/, "")}/assets/56a814bb-fac4-4b80-88d7-a6fc8bd71580?width=96&height=96`,
 );
 const rankingColumn = ref<HTMLElement | null>(null);
-const rankingColumnHeight = ref(0);
+// Reserve the same minimum before the first ResizeObserver measurement.
+const minRankingHeight = 500;
+const rankingColumnHeight = ref(minRankingHeight);
 
 function updateRankingColumnHeight() {
   if (rankingColumn.value) {
     const measured = rankingColumn.value.offsetHeight;
-    const minHeight = 500;
-    const h = Math.max(measured, minHeight);
+    const h = Math.max(measured, minRankingHeight);
 
     if (h !== rankingColumnHeight.value) {
       rankingColumnHeight.value = h;
@@ -501,14 +505,14 @@ onMounted(() => {
 });
 
 // Rankings retain the published projection; the map has a separate progress DTO.
-const { data: rankingData } = await useAsyncData<Statistics>(
+const rankingTask = useAsyncData<Statistics>(
   () => `municipalities_ranking_scores_${selectedCatalogVersion.value.name}`,
   () =>
     fetchContent<Statistics>(`/api/public/stats/${encodeURIComponent(selectedCatalogVersion.value.name)}`, {
       query: { view: "ranking" },
     }),
 );
-const { data: mapData } = await useAsyncData<MapResponse | null>(
+const mapTask = useAsyncData<MapResponse | null>(
   () => `municipalities-map-${selectedCatalogVersion.value.name}`,
   fetchMap,
   { watch: [isMapView] },
@@ -517,6 +521,16 @@ async function fetchMap(): Promise<MapResponse | null> {
   if (!isMapView.value) return null;
   return fetchContent<MapResponse>("/api/public/map", { query: { v: selectedCatalogVersion.value.name } });
 }
+const projectsTask = useAsyncData("articles_ranking", async () => {
+  const result = await fetchContent("/api/public/articles", { query: { limit: 100, sort: "-date_created" } });
+  return result.articles || [];
+});
+
+const [{ data: rankingData }, { data: mapData }, { data: projects }] = await Promise.all([
+  rankingTask,
+  mapTask,
+  projectsTask,
+]);
 const filteredMapScores = computed(() =>
   (mapData.value?.scores ?? []).filter(
     (score) =>
@@ -536,15 +550,10 @@ const municipalityScores = computed(() =>
     ),
 );
 
-const { data: projects } = await useAsyncData("articles_ranking", async () => {
-  const result = await fetchContent("/api/public/articles", { query: { limit: 100, sort: "-date_created" } });
-  return result.articles || [];
-});
-
 watch(
   () => route.query.v,
   async (newV, oldV) => {
-    if (newV === oldV) return;
+    if (newV === oldV || newV === selectedCatalogVersion.value.name) return;
     selectedCatalogVersion.value = await getCatalogVersion(route);
   },
 );
@@ -566,22 +575,10 @@ function getSublist(condition: (score: NonNullable<typeof municipalityScores.val
 }
 
 const lastUpdatedAtStr = computed(() => {
-  const scores = municipalityScores.value;
-  if (scores.length === 0) return "";
-
-  // sort by nested municipality.date_updated
-  const sorted = lodash.sortBy(scores, (s) => lodash.get(s, "municipality.date_updated"));
-
-  const latest = lodash.get(lodash.last(sorted), "municipality.date_updated");
+  const latest = rankingData.value?.assessedAt;
   if (!latest) return "";
 
-  const lastUpdatedAt = new Date(latest);
-
-  return `${lastUpdatedAt.toLocaleDateString($locale, {
-    year: "numeric",
-    month: "2-digit",
-    day: "numeric",
-  })}, ${lastUpdatedAt.toLocaleTimeString($locale)}`;
+  return formatLastUpdated(latest, $locale);
 });
 
 // Toggle between cities, towns, or all — persisted in the URL so catalog changes retain it

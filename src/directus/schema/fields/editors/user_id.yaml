@@ -7,11 +7,11 @@ meta:
   interface: select-dropdown-m2o
   display: related-values
   display_options:
-    template: "{{email}}"
+    template: "{{first_name}} {{last_name}} {{email}}"
   options:
     enableCreate: false
     enableSelect: false
-    template: "{{email}}"
+    template: "{{first_name}} {{last_name}} {{email}}"
   readonly: true
   required: false
   searchable: true

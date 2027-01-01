@@ -8,7 +8,8 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 429, statusMessage: "Too many requests" });
   const { hmacKey } = abuseProtection();
   const purpose =
-    queryChoice(getQuery(event).purpose, ["contact", "register", "form", "article"], "contact") ?? "contact";
+    queryChoice(getQuery(event).purpose, ["contact", "register", "form", "article", "newsletter"], "contact") ??
+    "contact";
   const num1 = randomInt(10, 20),
     num2 = randomInt(1, 11);
   const body = JSON.stringify({ num1, num2, purpose }),

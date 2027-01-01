@@ -1,19 +1,26 @@
+function filenamePart(name: string) {
+  return Array.from(
+    name
+      .normalize("NFC")
+      .replace(/[<>:"/\\|?*]|\p{C}/gu, " ")
+      .trim()
+      .replace(/\s+/g, "_"),
+  )
+    .slice(0, 100)
+    .join("");
+}
+
+export function catalogFilename(version: string) {
+  return `StadtLandKlima-Maßnahmenkatalog_${filenamePart(version) || "Katalog"}.pdf`;
+}
+
 /** Stable, readable report names; display names keep their Unicode characters. */
 export function reportFilename(
   name: string,
   dates: (string | null | undefined)[],
   kind: "Bewertung" | "Wahlcheck",
 ): string {
-  const municipality =
-    Array.from(
-      name
-        .normalize("NFC")
-        .replace(/[<>:"/\\|?*]|\p{C}/gu, " ")
-        .trim()
-        .replace(/\s+/g, "_"),
-    )
-      .slice(0, 100)
-      .join("") || "Kommune";
+  const municipality = filenamePart(name) || "Kommune";
   const timestamps = dates.map((date) => Date.parse(date ?? "")).filter(Number.isFinite);
   const date = timestamps.length
     ? new Intl.DateTimeFormat("sv-SE", {
@@ -29,6 +36,7 @@ export function reportFilename(
 export function inlinePdfDisposition(filename: string): string {
   const fallback = filename
     .normalize("NFKD")
+    .replace(/ß/g, "ss")
     .replace(/\p{M}/gu, "")
     .replace(/[^a-zA-Z0-9_.-]/g, "_");
   const encoded = encodeURIComponent(filename).replace(

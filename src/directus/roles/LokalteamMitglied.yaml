@@ -1,8 +1,6 @@
 name: LokalteamMitglied
 icon: supervised_user_circle
-description: Reguläres Mitglied eines Lokalteams
-children:
-  - LokalteamAdmin
+description: Mitglied eines Lokalteams, einschließlich der Teamleitung
 policies:
   - App-Zugriff-Minimum
   - Erfolgsprojekte-Contributor

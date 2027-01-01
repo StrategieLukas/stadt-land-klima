@@ -1,3 +1,4 @@
+import { reloadPage, visitPage } from "./lib/browserPacing.js";
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { expect } from "@playwright/test";
@@ -13,7 +14,7 @@ try {
     const context = await newContext(browser, { viewport: { width, height: 900 }, colorScheme: "dark" });
     const page = await context.newPage();
     for (const route of ["/events", "/news"]) {
-      await page.goto(`${origin}${route}`, { waitUntil: "domcontentloaded" });
+      await visitPage(page, `${origin}${route}`, { waitUntil: "domcontentloaded" });
       await waitForHydration(page);
       const timeline = page.locator(".slk-timeline-navigation");
       assert.notEqual(
@@ -101,7 +102,7 @@ try {
       await plainLink.click();
       await page.waitForURL((url) => url.pathname === href);
       for (const reload of [false, true]) {
-        if (reload) await page.reload({ waitUntil: "domcontentloaded" });
+        if (reload) await reloadPage(page, { waitUntil: "domcontentloaded" });
         await waitForHydration(page);
         await expect(plainLink).toHaveAttribute("aria-current", "page");
         // Hover must not mask a missing current-page style.
@@ -135,7 +136,7 @@ try {
           else delete document.documentElement.dataset.theme;
         }, originalTheme);
       }
-      await page.goto(`${origin}/news`, { waitUntil: "domcontentloaded" });
+      await visitPage(page, `${origin}/news`, { waitUntil: "domcontentloaded" });
       await waitForHydration(page);
       await expect(plainLink).not.toHaveAttribute("aria-current", "page");
       await expect

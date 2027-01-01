@@ -1,0 +1,8 @@
+language: it-IT
+key: data.missing.content
+value: |
+  Indicatore: :measure
+  Territorio: :area (ARS :ars)
+  Pagina: :url
+
+  La mia segnalazione sui dati mancanti:

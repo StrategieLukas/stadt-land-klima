@@ -1,7 +1,7 @@
 import { createError } from "h3";
 
 /** Content-addressed, bounded cache. Callers must recheck publication before use. */
-export function createJobImageCache() {
+export function createShareImageCache() {
   const cache = new Map<string, { png: Buffer; expires: number }>();
   const pending = new Map<string, Promise<Buffer>>();
   let bytes = 0;
@@ -20,7 +20,7 @@ export function createJobImageCache() {
     if (pending.size >= 2) throw createError({ statusCode: 503, statusMessage: "Image renderer busy" });
     const promise = render()
       .then((png) => {
-        if (png.length > 4 * 1024 * 1024) throw new Error("Job image exceeds size limit");
+        if (png.length > 4 * 1024 * 1024) throw new Error("Share image exceeds size limit");
         while (cache.size >= 64 || bytes + png.length > 32 * 1024 * 1024) {
           const first = cache.keys().next().value;
           if (first === undefined) break;

@@ -1,0 +1,3 @@
+language: it-IT
+key: directus.interfaces.election_actions.duplicates
+value: Invio interrotto. Correggi gli indirizzi email duplicati e richiedi nuovamente l’approvazione. Nessuna email è stata inviata.

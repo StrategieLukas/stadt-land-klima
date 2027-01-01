@@ -4,7 +4,7 @@ import { extensionError } from "../../../shared/securityLogger.ts";
 import {
   AdminInvitationBodySchema,
   InvitationError,
-  invitationRateLimit,
+  limitRoleList,
   listInvitationRoles,
   sendRoleInvitation,
   type InvitationContext,
@@ -17,12 +17,12 @@ export default {
     const handle = (read: boolean) => async (req: AdminRequest, res: Response) => {
       res.setHeader("Cache-Control", "private, no-store");
       const actor = req.accountability;
-      if (!actor?.user || actor.admin !== true)
+      if (!actor?.user || actor.share || actor.admin !== true)
         return res
           .status(actor?.user ? 403 : 401)
           .json({ error: "Nur Administrator:innen dürfen Personen für andere Rollen einladen." });
       try {
-        await invitationRateLimit(context.database, actor.user, read);
+        if (read) await limitRoleList(context.database, actor.user);
         const body = read ? null : AdminInvitationBodySchema.safeParse(req.body);
         if (body && !body.success)
           return res.status(400).json({ error: "Bitte prüfe E-Mail-Adresse, Namen, Rolle und Aktion." });
@@ -38,7 +38,7 @@ export default {
         return res.status(result.resent ? 200 : 201).json(result);
       } catch (error) {
         if (error instanceof InvitationError) {
-          if (error.status === 429) res.setHeader("Retry-After", "60");
+          if (error.retryAfter) res.setHeader("Retry-After", String(error.retryAfter));
           return res.status(error.status).json({ error: error.message });
         }
         extensionError(context.logger, "directus.role_invitation.failed", error);

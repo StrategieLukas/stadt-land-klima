@@ -235,15 +235,7 @@ const { uuid } = defineBlokkli({
 const props = defineProps<{ title?: string; subtitle?: string }>();
 const { $t, $locale } = useNuxtApp();
 const fetchContent = useContentFetch();
-const { data } = await useAsyncData(`landing-page-${$locale}`, async () => {
-  const [measures, feed] = await Promise.all([fetchContent("/api/public/measures"), fetchContent("/api/public/news")]);
-  return {
-    measureCount: measures.measures.length,
-    catalog: measures.catalogVersion.name,
-    projects: feed.articles.slice(0, 3),
-    news: feed.news.slice(0, 3),
-  };
-});
+const { data } = await useAsyncData(`landing-page-${$locale}`, () => fetchContent("/api/public/landing-page"));
 const gettingStarted = computed(() => [
   {
     title: $t("home.workshop.title"),

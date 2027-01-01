@@ -1,0 +1,3 @@
+language: it-IT
+key: data.missing.prompt
+value: "Pensi che sia un errore? Segnalaci i dati mancanti."

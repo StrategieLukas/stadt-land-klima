@@ -3,24 +3,20 @@ import fs from "node:fs";
 import path from "node:path";
 import slugify from "slugify";
 import { stringify } from "yaml";
-import createDirectusClient, { directusUrl } from "../shared/createDirectusClient.ts";
+import createDirectusClient from "../shared/createDirectusClient.ts";
 import type { TaskOptions } from "../shared/models.ts";
-import { AccessResponseSchema, relationId } from "../shared/models.ts";
+import { relationId } from "../shared/models.ts";
+import { assertPublicPolicies, assertUniqueNames, readAccess } from "../shared/roleAccess.ts";
 
 export default async function exportRoles(dest: string, options: TaskOptions = {}) {
   const client = createDirectusClient();
   const policies = await client.request(readPolicies({ limit: -1 }));
+  assertUniqueNames("policy", policies);
   const roles = await client.request(readRoles({ limit: -1 }));
+  assertUniqueNames("role", roles);
   const policyNames = new Map(policies.map((policy) => [policy.id, policy.name]));
   const roleNames = new Map(roles.map((role) => [role.id, role.name]));
-  const params = new URLSearchParams({ limit: "-1", fields: "role,policy" });
-  const response = await fetch(`${directusUrl}/access?${params}`, {
-    headers: {
-      Authorization: `Bearer ${process.env.CLI_DIRECTUS_STATIC_TOKEN}`,
-    },
-  });
-  if (!response.ok) throw new Error(`Reading role policy attachments failed: HTTP ${response.status}`);
-  const access = AccessResponseSchema.parse(await response.json()).data;
+  const access = await readAccess("roles");
   // Access entries are authoritative. Similar role/policy names are never proof of an assignment.
   function attachedPolicies(roleId: string | null): string[] {
     const result = new Set<string>();
@@ -32,10 +28,14 @@ export default async function exportRoles(dest: string, options: TaskOptions = {
     }
     return [...result].sort();
   }
+  const publicPolicies = attachedPolicies(null);
+  assertPublicPolicies(publicPolicies);
   fs.mkdirSync(dest, { recursive: true });
-  function write(name: string, value: object) {
+  function write(name: string, value: object, isPublic = false) {
     const label = name === "$t:public_label" || name === "Public" ? "public" : name.replace(/^\$t:/, "");
     const file = path.join(dest, `${slugify(label, { replacement: "_", lower: false })}.yaml`);
+    if (!isPublic && path.basename(file).toLowerCase() === "public.yaml")
+      throw new Error("A named role conflicts with the reserved public role filename.");
     if (!options.overwrite && fs.existsSync(file)) return;
     fs.writeFileSync(file, stringify(value), "utf8");
     if (options.verbose) console.info(`Exported role ${file}`);
@@ -58,12 +58,14 @@ export default async function exportRoles(dest: string, options: TaskOptions = {
     if (attached.length) output.policies = attached;
     write(role.name, output);
   }
-  const publicPolicies = attachedPolicies(null);
-  if (publicPolicies.length)
-    write("Public", {
+  write(
+    "Public",
+    {
       name: "Public",
       icon: "globe",
       description: "Öffentlicher Zugriff",
       policies: publicPolicies,
-    });
+    },
+    true,
+  );
 }

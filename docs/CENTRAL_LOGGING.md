@@ -353,6 +353,25 @@ records. Then verify reboot and actual host journal cursors. This branch's
 isolated real-binary test covers a TLS outage, SIGKILL, buffer replay and querying
 the real VictoriaLogs backend, not production installation or power-loss durability.
 
+### Newsletter synchronisation
+
+Find failed status reads, subscription and resend requests, withdrawals and
+post-write verification failures with this LogsQL query.
+
+```text
+project:="stadt-land-klima" service_name:="directus" level:="error" event:="directus.newsletter.sync_failed"
+```
+
+Group by `resource` (for example `subscribe.confirmation_unverified`), then
+inspect `failureKind`, `status`, `durationMs` and `requestId`. An HTTP success
+can still indicate an invalid provider response. Check `directus.newsletter.rejected`
+for warnings such as rate limits and `directus.newsletter.synced` for completed
+actions. Website failures use `nuxt.newsletter.configuration_failed`,
+`nuxt.newsletter.lists_failed` and `nuxt.newsletter.subscription_failed`.
+Verify membership before retrying an ambiguous write. The API cannot verify
+inbox delivery. Keep addresses, query strings, tokens and provider payloads
+out of diagnostics.
+
 ## Coverage and operational limits
 
 - The 1 GiB disk buffer blocks when full; the persistent journal is capped at

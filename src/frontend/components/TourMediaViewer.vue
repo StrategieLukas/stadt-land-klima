@@ -19,7 +19,7 @@
           :key="current.id"
           ref="video"
           :src="assetUrl(current.file)"
-          :poster="current.poster ? assetUrl(current.poster) : undefined"
+          :poster="current.poster ? webImageUrl(assetUrl(current.poster), 1200) : undefined"
           controls
           playsinline
           preload="metadata"
@@ -29,7 +29,7 @@
         <img
           v-else
           :key="`image-${current.id}`"
-          :src="assetUrl(current.file)"
+          :src="webImageUrl(assetUrl(current.file), 1600)"
           :alt="current.alt"
           @error="failed = true"
         />
@@ -64,6 +64,7 @@
   </dialog>
 </template>
 <script setup lang="ts">
+import { webImageUrl } from "~/shared/webImage";
 import { isVideoMedia } from "~/shared/tourMedia";
 import type { MediaFile, TourMedia } from "~/shared/tourMedia";
 import { relationId } from "~/shared/tour";

@@ -14,7 +14,7 @@ import { createDirectus, staticToken, rest, readTranslations, withOptions } from
 import resolveFullLocaleCode from "~/shared/resolveFullLocaleCode";
 import { serviceBaseUrl } from "~/shared/serviceUrl";
 import createTranslator from "~/shared/createTranslator";
-import { TranslationsSchema, type TranslationEntry } from "~/shared/i18n";
+import { translationMessages, TranslationsSchema } from "~/shared/i18n";
 
 export default defineNuxtPlugin(async () => {
   const config = useRuntimeConfig();
@@ -28,17 +28,17 @@ export default defineNuxtPlugin(async () => {
   useState("slk-locale", () => locale).value = locale;
   useState("slk-machine-translations", () => config.contentTranslationEnabled).value = config.contentTranslationEnabled;
   const event = useRequestEvent();
-  const directus = createDirectus(
-    serviceBaseUrl(config.directusServerUrl, "http://directus:8055"),
-    event ? { globals: { fetch: observeCmsFetch(event) } } : undefined,
-  )
-    .with(rest())
-    .with(staticToken(config.directusFrontendServerToken));
-  const state = useState<TranslationEntry[]>("directus-translations", () => []);
-  state.value = await publicTranslations(
+  const state = useState<Map<string, string>>("directus-translations", () => new Map());
+  const rows = await publicTranslations(
     locale,
-    async () =>
-      TranslationsSchema.parse(
+    async () => {
+      const directus = createDirectus(
+        serviceBaseUrl(config.directusServerUrl, "http://directus:8055"),
+        event ? { globals: { fetch: observeCmsFetch(event) } } : undefined,
+      )
+        .with(rest())
+        .with(staticToken(config.directusFrontendServerToken));
+      return TranslationsSchema.parse(
         await directus.request(
           withOptions(
             readTranslations({
@@ -49,11 +49,13 @@ export default defineNuxtPlugin(async () => {
             { signal: AbortSignal.timeout(3000) },
           ),
         ),
-      ),
+      );
+    },
     () => {
       if (event) requestLog(event, "warn", "nuxt.translations.unavailable");
     },
   );
+  state.value = translationMessages(rows);
   const translator = createTranslator(state.value);
   return {
     provide: {

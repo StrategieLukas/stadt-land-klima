@@ -1,0 +1,82 @@
+name: Compliance-Reviewer
+icon: gavel
+description: Restricted intake and decisions for illegal-content notices and data protection requests.
+enforce_tfa: true
+admin_access: false
+app_access: true
+permissions:
+  - collection: content_rights
+    action: create
+    permissions: null
+    validation: null
+    presets: null
+    fields:
+      - attribution
+      - content_collection
+      - content_id
+      - content_revision
+      - licence
+      - modifications
+      - permission_evidence
+      - permitted_uses
+      - rights_holder
+      - rights_status
+      - source_location
+  - collection: content_rights
+    action: read
+    permissions: null
+    validation: null
+    presets: null
+    fields:
+      - attribution
+      - content_collection
+      - content_id
+      - content_revision
+      - id
+      - licence
+      - modifications
+      - permission_evidence
+      - permitted_uses
+      - rights_holder
+      - rights_status
+      - source_location
+  - collection: content_rights
+    action: update
+    permissions: null
+    validation: null
+    presets: null
+    fields:
+      - attribution
+      - content_collection
+      - content_id
+      - content_revision
+      - licence
+      - modifications
+      - permission_evidence
+      - permitted_uses
+      - rights_holder
+      - rights_status
+      - source_location
+  - collection: feedback
+    action: read
+    permissions:
+      type:
+        _in: [illegal_content, privacy_request]
+    validation: null
+    presets: null
+    fields:
+      - "*"
+  - collection: feedback
+    action: update
+    permissions:
+      type:
+        _in: [illegal_content, privacy_request]
+    validation: null
+    presets: null
+    fields:
+      - decision_automation
+      - decision_basis
+      - decision_redress
+      - decision_scope
+      - internal_response_summary
+      - status

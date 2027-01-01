@@ -33,6 +33,8 @@ export interface Page {
 
 // File type for library
 export interface DirectusFile {
+  width?: number | null;
+  height?: number | null;
   id: string;
   title?: string;
   filename_download: string;

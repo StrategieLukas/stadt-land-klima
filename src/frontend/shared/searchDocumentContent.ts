@@ -66,6 +66,11 @@ const BUNDLE_LABELS: Record<string, string> = {
   richtext: "Fließtext",
   heading: "Überschrift",
   hero: "Hero",
+  campaign_story: "Kampagne",
+  campaign_chapter: "Kapitel",
+  campaign_map: "Karte",
+  campaign_action: "Aktion",
+  campaign_chart: "Diagramm",
   citation: "Zitat",
   stat: "Kennzahl",
   timeline: "Zeitstrahl",
@@ -80,7 +85,11 @@ export function bundleLabel(bundle: string): string {
   return BUNDLE_LABELS[bundle] ?? bundle;
 }
 
-export function extractBlockText(bundle: string, props: Record<string, unknown>): string {
+function isBlockRecord(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === "object" && !Array.isArray(value);
+}
+export function extractBlockText(bundle: string, props: Record<string, unknown>, depth = 0): string {
+  if (depth > 32) return "";
   const p = props;
   const parts: string[] = [];
   const add = (...vals: unknown[]) => {
@@ -90,6 +99,31 @@ export function extractBlockText(bundle: string, props: Record<string, unknown>)
   };
 
   switch (bundle) {
+    case "campaign_story":
+    case "campaign_chapter": {
+      add(p.title);
+      const children = bundle === "campaign_story" ? p.chapters : p.blocks;
+      if (Array.isArray(children))
+        for (const child of children) {
+          if (
+            isBlockRecord(child) &&
+            child.isVisible !== false &&
+            typeof child.bundle === "string" &&
+            isBlockRecord(child.props)
+          )
+            add(extractBlockText(child.bundle, child.props, depth + 1));
+        }
+      break;
+    }
+    case "campaign_chart":
+      add(p.title);
+      break;
+    case "campaign_map":
+      add(p.caption);
+      break;
+    case "campaign_action":
+      add(p.label);
+      break;
     case "text":
       parts.push(stripHtml(p.content));
       break;

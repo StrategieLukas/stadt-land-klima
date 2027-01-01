@@ -1,7 +1,11 @@
 <template>
-  <div class="card max-w-[400px] overflow-hidden rounded-none bg-white shadow-xl">
-    <div class="relative">
-      <NuxtLink :to="`/projects/${slug}`" class="group relative flex h-40 items-center justify-center bg-gray-200">
+  <div class="card overflow-hidden rounded-none bg-white shadow-xl" :class="{ 'max-w-[400px]': !horizontal }">
+    <div class="relative" :class="{ 'sm:grid sm:grid-cols-[2fr_3fr]': horizontal }">
+      <NuxtLink
+        :to="`/projects/${slug}`"
+        class="group relative flex h-40 items-center justify-center bg-gray-200"
+        :class="{ 'sm:h-full': horizontal }"
+      >
         <SmartImg
           :asset-id="image_id"
           :is-raster="image_is_raster"
@@ -39,7 +43,7 @@
       </NuxtLink>
 
       <!-- Card Content -->
-      <div class="p-4">
+      <div class="min-w-0 p-4">
         <NuxtLink :to="`/projects/${slug}`">
           <h2 class="mb-2 font-semibold text-blue-500">
             {{ title }}
@@ -89,6 +93,7 @@ import { formatProjectDate } from "~/shared/projectDate";
 const { $locale } = useNuxtApp();
 
 const props = defineProps({
+  horizontal: Boolean,
   slug: { type: String as PropType<string | undefined> },
   title: { type: String as PropType<string | undefined> },
   municipality_name: { type: String as PropType<string | undefined> },

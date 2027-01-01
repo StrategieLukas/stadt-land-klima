@@ -1,0 +1,3 @@
+language: de-DE
+key: directus.interfaces.unsplash_image.oversized
+value: Das Bild ist für die Vorschau zu groß. Verkleinere die längste Seite auf höchstens 6.000 Pixel und lade das Bild erneut hoch.

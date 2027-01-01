@@ -67,7 +67,7 @@ export async function assertMunicipalityDetailLayout(page: Page): Promise<void> 
   assert(contrast >= 4.5, "Rating card headings and catalogue labels must remain readable in both themes");
   const form = summary.locator('form[action^="/api/pdf/municipality/"]');
   assert.equal(await form.count(), 1, "PDF belongs inside the restored rating card");
-  assert.equal(await form.getAttribute("method"), "post");
+  assert.equal(await form.getAttribute("method"), "get");
   assert.equal(await form.getAttribute("target"), "_blank");
   assert.equal(await form.locator("xpath=ancestor::a").count(), 0, "The PDF action cannot be inside a link");
   const button = form.getByRole("button", { name: "PDF", exact: true });

@@ -1,0 +1,296 @@
+[
+  {
+    "measure": "VK_03",
+    "catalogue": "v1.0",
+    "version": 1,
+    "start": "coverage",
+    "questions": {
+      "coverage": {
+        "label": "criteria.vk_03.coverage",
+        "yes": "free",
+        "no": "planned"
+      },
+      "free": {
+        "label": "criteria.vk_03.free",
+        "yes": "cargo",
+        "no": "paid"
+      },
+      "cargo": {
+        "label": "criteria.vk_03.cargo",
+        "yes": "charging",
+        "no": "review"
+      },
+      "charging": {
+        "label": "criteria.vk_03.charging",
+        "yes": "green",
+        "no": "review"
+      },
+      "paid": {
+        "label": "criteria.vk_03.paid",
+        "yes": "lime",
+        "no": "review"
+      },
+      "planned": {
+        "label": "criteria.vk_03.planned",
+        "yes": "orange",
+        "no": "none"
+      },
+      "none": {
+        "label": "criteria.vk_03.none",
+        "yes": "red",
+        "no": "review"
+      }
+    },
+    "outcomes": {
+      "review": {
+        "review": "measure_rating.dialogue.review_gap",
+        "allowManual": true
+      },
+      "green": {
+        "rating": "1"
+      },
+      "lime": {
+        "rating": "0.75"
+      },
+      "orange": {
+        "rating": "0.25"
+      },
+      "red": {
+        "rating": "0"
+      }
+    }
+  },
+  {
+    "measure": "VK_04",
+    "catalogue": "v1.0",
+    "version": 1,
+    "start": "resolution",
+    "questions": {
+      "resolution": {
+        "label": "criteria.vk_04.resolution",
+        "yes": "plan",
+        "no": "red"
+      },
+      "plan": {
+        "label": "criteria.vk_04.plan",
+        "yes": "earlier",
+        "no": "orange"
+      },
+      "earlier": {
+        "label": "criteria.vk_04.earlier",
+        "yes": "figures",
+        "no": "lime"
+      },
+      "figures": {
+        "label": "criteria.vk_04.figures",
+        "yes": "green",
+        "no": "lime"
+      }
+    },
+    "outcomes": {
+      "red": {
+        "rating": "0"
+      },
+      "orange": {
+        "rating": "0.25"
+      },
+      "lime": {
+        "rating": "0.75"
+      },
+      "green": {
+        "rating": "1"
+      }
+    }
+  },
+  {
+    "measure": "VK_06",
+    "catalogue": "v1.0",
+    "version": 1,
+    "start": "service",
+    "questions": {
+      "service": {
+        "label": "criteria.vk_06.service",
+        "yes": "publicity",
+        "no": "decision"
+      },
+      "decision": {
+        "label": "criteria.vk_06.decision",
+        "yes": "orange",
+        "no": "red"
+      },
+      "publicity": {
+        "label": "criteria.vk_06.publicity",
+        "yes": "spaces",
+        "no": "spaces",
+        "points": 1
+      },
+      "spaces": {
+        "label": "criteria.vk_06.spaces",
+        "yes": "provider",
+        "no": "provider",
+        "points": 1
+      },
+      "provider": {
+        "label": "criteria.vk_06.provider",
+        "yes": "electric",
+        "no": "electric",
+        "points": 1
+      },
+      "electric": {
+        "label": "criteria.vk_06.electric",
+        "yes": "social",
+        "no": "social",
+        "points": 1
+      },
+      "social": {
+        "label": "criteria.vk_06.social",
+        "yes": "score",
+        "no": "score",
+        "points": 1
+      },
+      "promotion": {
+        "label": "criteria.vk_06.promotion",
+        "yes": "orange",
+        "no": "review"
+      }
+    },
+    "outcomes": {
+      "orange": {
+        "rating": "0.25"
+      },
+      "red": {
+        "rating": "0"
+      },
+      "green": {
+        "rating": "1"
+      },
+      "lime": {
+        "rating": "0.75"
+      },
+      "yellow": {
+        "rating": "0.5"
+      },
+      "score": {
+        "bands": [
+          {
+            "min": 4,
+            "next": "green"
+          },
+          {
+            "min": 3,
+            "next": "lime"
+          },
+          {
+            "min": 2,
+            "next": "yellow"
+          },
+          {
+            "min": 0,
+            "next": "promotion"
+          }
+        ]
+      },
+      "review": {
+        "review": "measure_rating.dialogue.review_gap",
+        "allowManual": true
+      }
+    }
+  },
+  {
+    "measure": "VK_08",
+    "catalogue": "v1.0",
+    "version": 1,
+    "start": "complete",
+    "questions": {
+      "complete": {
+        "label": "criteria.vk_08.complete",
+        "yes": "green",
+        "no": "resolution"
+      },
+      "resolution": {
+        "label": "criteria.vk_08.resolution",
+        "yes": "earlier",
+        "no": "information"
+      },
+      "earlier": {
+        "label": "criteria.vk_08.earlier",
+        "yes": "started",
+        "no": "orange"
+      },
+      "started": {
+        "label": "criteria.vk_08.started",
+        "yes": "lime",
+        "no": "orange"
+      },
+      "information": {
+        "label": "criteria.vk_08.information",
+        "yes": "review",
+        "no": "red"
+      }
+    },
+    "outcomes": {
+      "green": {
+        "rating": "1"
+      },
+      "orange": {
+        "rating": "0.25"
+      },
+      "lime": {
+        "rating": "0.75"
+      },
+      "review": {
+        "review": "measure_rating.dialogue.review_gap",
+        "allowManual": true
+      },
+      "red": {
+        "rating": "0"
+      }
+    }
+  },
+  {
+    "measure": "VK_20",
+    "catalogue": "v1.0",
+    "version": 1,
+    "start": "service",
+    "questions": {
+      "service": {
+        "label": "criteria.vk_20.service",
+        "yes": "public",
+        "no": "resolution"
+      },
+      "public": {
+        "label": "criteria.vk_20.public",
+        "yes": "green",
+        "no": "lime"
+      },
+      "resolution": {
+        "label": "criteria.vk_20.resolution",
+        "yes": "orange",
+        "no": "announcement"
+      },
+      "announcement": {
+        "label": "criteria.vk_20.announcement",
+        "yes": "review",
+        "no": "red"
+      }
+    },
+    "outcomes": {
+      "green": {
+        "rating": "1"
+      },
+      "lime": {
+        "rating": "0.75"
+      },
+      "orange": {
+        "rating": "0.25"
+      },
+      "review": {
+        "review": "measure_rating.dialogue.review_gap",
+        "allowManual": true
+      },
+      "red": {
+        "rating": "0"
+      }
+    }
+  }
+]

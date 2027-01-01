@@ -1,0 +1,3 @@
+language: en-GB
+key: directus.interfaces.election_actions.confirmed_reminders
+value: "Only nonrespondents with a confirmed invitation at their current address."

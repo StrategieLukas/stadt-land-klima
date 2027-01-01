@@ -13,6 +13,7 @@ const measureSchema = z.object({
 const ratingSchema = z.object({
   id: idSchema,
   localteam_id: idSchema,
+  assessment_draft: z.record(z.string(), z.unknown()).nullable(),
   status: z.enum(["published", "draft", "archived"]),
   internal_note: z.string().nullable(),
   current_progress: z.string().nullable(),
@@ -122,6 +123,11 @@ export async function migrateRatingVersions(store: RatingMigrationStore, oldVers
       const target = targets.get(source.localteam_id);
       if (!target || target.id === source.id)
         throw new Error("Missing or invalid destination rating; no migration was started.");
+      if (source.assessment_draft !== null || target.assessment_draft !== null) {
+        throw new Error(
+          `Review and clear assessment drafts for source ${source.id} and destination ${target.id} before migration. No migration was started.`,
+        );
+      }
       const patch = buildNewRatingUpdate(source, targetMeasure.must_be_rated_again === true);
       const alreadyCopied = matches(target, patch);
       // A rerun sees a drafted source. Never downgrade a populated destination's status or rating.
@@ -166,6 +172,7 @@ function directusStore(): RatingMigrationStore {
   const ratingFields = [
     "id",
     "localteam_id",
+    "assessment_draft",
     "status",
     "internal_note",
     "current_progress",

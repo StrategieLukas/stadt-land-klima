@@ -192,7 +192,7 @@ export function checkPlan(options: PlanOptions): Check[] {
       ["csp", "test:security:csp"],
       ["styles", "test:styles"],
     ] as const)
-      checks.push(npm(id, "release", "bin/test_suite", script, ["--", origin]));
+      checks.push({ ...npm(id, "release", "bin/test_suite", script, ["--", origin]), resource: "release-browser" });
   }
   // Formatting can run alongside live tests once the source writers have finished.
   if (quality)

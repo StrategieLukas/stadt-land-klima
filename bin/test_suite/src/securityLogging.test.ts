@@ -13,6 +13,7 @@ import {
   configureServerDiagnostics,
   clientDiagnostic,
   clientFailureCategory,
+  vueOperation,
 } from "../../../src/frontend/shared/securityLog.ts";
 import {
   withLogContext,
@@ -45,7 +46,20 @@ test("SLZ errors distinguish reviewed chart operations without logging arbitrary
     stadtlandzahlRouteFamily("/api/collections/traffic-calmed-downtown/summary/"),
     "traffic-calmed-downtown.summary",
   );
-  assert.equal(stadtlandzahlRouteFamily(`/api/collections/${secret}/summary/`), "collections");
+  assert.equal(stadtlandzahlRouteFamily(`/api/collections/${secret}/summary/`), "collections.summary");
+  assert.equal(
+    stadtlandzahlRouteFamily(`/api/collections/${secret}/overview/regions/?q=${secret}`),
+    "collections.overview.regions",
+  );
+  assert.equal(
+    stadtlandzahlRouteFamily(`/api/collections/${secret}/overview/tiles/6/3/8.pbf`),
+    "collections.overview.tile",
+  );
+  assert.equal(
+    stadtlandzahlRouteFamily(`/api/collections/${secret}/maps/${secret}/tiles/6/3/8.pbf`),
+    "collections.detail.tile",
+  );
+  assert.equal(stadtlandzahlRouteFamily(`/api/collections/product/${secret}`), "collections");
   assert.equal(stadtlandzahlRouteFamily(`/api/collections/town-greenness/summary/${secret}`), "collections");
 });
 
@@ -327,6 +341,27 @@ test("Public CMS diagnostics retain only the collection, status and server-gener
     async () => new Response(null, { status: 503 }),
   )("https://cms.example.org/items/measures");
   assert.equal(event.context.publicCmsUnavailable, true);
+  for (const resource of [
+    "data_page_config",
+    "local_group_areas",
+    "sectors",
+    "success_project_tour_stops_articles",
+    "success_project_tours",
+    "municipalities",
+    "municipality_rating_updates",
+    "municipality_scores",
+    "ratings_measures",
+  ]) {
+    const read = { ...event, context: {} } as typeof event;
+    await observeCmsFetch(
+      read,
+      async () => new Response(null, { status: 503 }),
+    )(`https://cms.example.org/items/${resource}/${secret}`);
+    assert.equal(read.context.publicCmsUnavailable, true);
+    const entry = String(consoleError.mock.calls.at(-1)?.arguments[0]);
+    assert.equal(JSON.parse(entry).resource, resource);
+    assert.ok(!entry.includes(secret));
+  }
 });
 
 test("the five-minute dependency check records one private SMTP result without a second login or mail", async () => {
@@ -433,6 +468,10 @@ test("maintained runtime sources cannot reintroduce raw console or native logger
 });
 
 test("browser categories distinguish runtime and HTTP errors without inspecting exception text", () => {
+  assert.equal(vueOperation("MapLibreRenderElement"), "map_component");
+  assert.equal(vueOperation(secret, "mounted hook"), "mounted");
+  assert.equal(vueOperation(secret, secret), "render");
+  assert.equal(securityRecord("client.runtime_failed", { operation: secret as never }).operation, undefined);
   assert.equal(clientFailureCategory(new TypeError(secret)), "type");
   assert.equal(clientFailureCategory({ name: "FetchError", response: { status: 503 } }), "http_5xx");
   assert.equal(clientFailureCategory({ statusCode: 404 }), "http_4xx");
@@ -506,6 +545,7 @@ test("client diagnostics only accept fixed codes, reject extra metadata and hono
     { event: "client.runtime_failed", userId: userA },
     { event: "client.runtime_failed", stack: secret },
     { event: "client.runtime_failed", category: secret },
+    { event: "client.runtime_failed", operation: secret },
   ]) {
     await assert.rejects(handler({ body }), { statusCode: 400 });
   }
@@ -574,6 +614,13 @@ test("editorial preconditions produce 422/info while unexpected election failure
   const module = { exports: {} as { default?: { handler: (router: unknown, context: unknown) => void } } };
   const f = sink();
   let fail = false;
+  let published = false;
+  const env = { ELECTION_MAIL_DISABLED: true };
+  const query = {
+    where: () => query,
+    forUpdate: () => query,
+    first: async () => ({ is_public: false, has_been_public: published }),
+  };
   const routes = new Map<string, (req: unknown, res: unknown) => Promise<unknown>>();
   class ItemsService {
     async readOne() {
@@ -596,6 +643,8 @@ test("editorial preconditions produce 422/info while unexpected election failure
     {
       getSchema: async () => ({}),
       services: { ItemsService, MailService: class {} },
+      env,
+      database: { transaction: (run: (trx: unknown) => Promise<unknown>) => run(() => query) },
       logger: f.logger,
     },
   );
@@ -605,10 +654,23 @@ test("editorial preconditions produce 422/info while unexpected election failure
       this.code = code;
       return this;
     },
-    json() {},
+    message: "",
+    json(body: { error: string }) {
+      this.message = body.error;
+    },
   };
   await routes.get("/request-review")!({ body: { election_id: userB }, accountability: { user: userA } }, reply);
   assert.equal(reply.code, 422);
+  assert.match(reply.message, /deaktiviert/);
+  env.ELECTION_MAIL_DISABLED = false;
+  await routes.get("/request-review")!({ body: { election_id: userB }, accountability: { user: userA } }, reply);
+  assert.equal(reply.code, 422);
+  assert.equal(f.rows.at(-1)!.level, "info");
+  assert.doesNotMatch(reply.message, /Nach der Veröffentlichung/);
+  published = true;
+  await routes.get("/request-review")!({ body: { election_id: userB }, accountability: { user: userA } }, reply);
+  assert.equal(reply.code, 422);
+  assert.match(reply.message, /Nach der Veröffentlichung/);
   assert.equal(f.rows.at(-1)!.level, "info");
   fail = true;
   await routes.get("/request-review")!({ body: { election_id: userB }, accountability: { user: userA } }, reply);

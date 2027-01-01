@@ -3,6 +3,8 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import dotenv from "dotenv";
 import pg from "pg";
+import { type Policy, PolicySchema } from "../tasks/shared/models.ts";
+import readYamlFile from "../tasks/shared/readYamlFile.ts";
 
 const { Pool } = pg;
 const currentDirectory = path.dirname(fileURLToPath(import.meta.url));
@@ -22,6 +24,13 @@ type PermissionRow = {
 
 type EffectivePermissionRow = PermissionRow & {
   accessor_name: string;
+  personal_role?: string | null;
+  app_access?: boolean;
+  ip_access?: unknown;
+  validation?: unknown;
+  presets?: unknown;
+  enforce_tfa: boolean;
+  admin_access: boolean;
 };
 
 const TRUE_VALUES = new Set(["1", "true", "yes"]);
@@ -180,16 +189,16 @@ const sensitiveAccessWhitelist: Record<string, string[]> = {
     "Planungsteam",
   ],
   "directus_users:update": ["LokalteamMitglied", "Maßnahmenteam", "Massnahmenteam", "MinimalUser"],
-  "editors:create": ["LokalteamAdmin", "LokalteamMitglied"],
+  "editors:create": ["LokalteamMitglied"],
   "editors:read": ["LokalteamMitglied", "Planungsteam"],
-  "editors:update": ["LokalteamAdmin", "LokalteamMitglied"],
+  "editors:update": ["LokalteamMitglied"],
   "elections:create": ["LokalteamMitglied", "WahlcheckAdmin"],
   "elections:delete": ["LokalteamMitglied"],
   "elections:read": ["Frontend", "Frontend-Server", "LokalteamMitglied", "Planungsteam", "WahlcheckAdmin"],
   "elections:update": ["LokalteamMitglied", "WahlcheckAdmin", "Frontend-Server"],
   "feedback:create": ["Frontend", "Frontend-Server"],
-  "feedback:read": ["Planungsteam"],
-  "feedback:update": ["Planungsteam"],
+  "feedback:read": ["Planungsteam", "Compliance-Reviewer"],
+  "feedback:update": ["Planungsteam", "Compliance-Reviewer"],
   "localteams:read": [
     "Frontend",
     "Frontend-Server",
@@ -360,6 +369,69 @@ export function isAllowedSensitiveAccessor(collection: string, action: string, a
   return (sensitiveAccessWhitelist[`${collection}:${action}`] ?? []).includes(accessor);
 }
 
+const reviewerUpdates = new Set([
+  "decision_automation",
+  "decision_basis",
+  "decision_redress",
+  "decision_scope",
+  "internal_response_summary",
+  "status",
+]);
+
+const reviewedPolicies = new Map<string, Policy>();
+
+// Allow only the reviewed reverse combination. A direct attachment is not a
+// generic substitute for its role. Check the actual rule, including fields
+// and validation, before accepting any sensitive permission through a profile.
+function isPersonalLocalPermission(row: EffectivePermissionRow) {
+  if (
+    row.personal_role !== "ErfolgsprojekteRedaktion" ||
+    !["Lokalteam-Mitglied", "Lokalteam-Einladung-Mitglieder"].includes(row.policy_name) ||
+    row.admin_access !== false ||
+    row.app_access !== false ||
+    row.enforce_tfa !== false ||
+    row.ip_access !== null ||
+    !isAllowedSensitiveAccessor(row.collection, row.action, "LokalteamMitglied")
+  )
+    return false;
+  let policy = reviewedPolicies.get(row.policy_name);
+  if (!policy) {
+    policy = readYamlFile(path.join(currentDirectory, "../../policies", row.policy_name + ".yaml"), PolicySchema);
+    reviewedPolicies.set(row.policy_name, policy);
+  }
+  const expected = policy.permissions?.find(
+    ({ collection, action }) => collection === row.collection && action === row.action,
+  );
+  return (
+    policy.name === row.policy_name &&
+    !!expected?.fields?.length &&
+    !expected.fields.includes("*") &&
+    jsonEquals(fieldsToArray(row.fields).sort(), [...expected.fields].sort()) &&
+    jsonEquals(row.permissions, expected.permissions) &&
+    jsonEquals(row.validation, expected.validation) &&
+    jsonEquals(row.presets, expected.presets)
+  );
+}
+
+/** Compliance review requires its own MFA policy and role. */
+export function isAllowedSensitivePermission(row: EffectivePermissionRow): boolean {
+  if (row.accessor_name.startsWith("User:")) return isPersonalLocalPermission(row);
+  if (!isAllowedSensitiveAccessor(row.collection, row.action, row.accessor_name)) return false;
+  if (row.accessor_name !== "Compliance-Reviewer" && row.policy_name !== "Compliance-Reviewer") return true;
+  if (
+    row.accessor_name !== "Compliance-Reviewer" ||
+    row.policy_name !== "Compliance-Reviewer" ||
+    row.enforce_tfa !== true ||
+    row.admin_access !== false ||
+    row.collection !== "feedback" ||
+    !jsonEquals(row.permissions, { type: { _in: ["illegal_content", "privacy_request"] } })
+  )
+    return false;
+  const fields = fieldsToArray(row.fields);
+  if (row.action === "read") return fields.length === 1 && fields[0] === "*";
+  return row.action === "update" && fields.length > 0 && fieldsAreSubset(fields, reviewerUpdates);
+}
+
 type DatabaseRoleState = {
   rolsuper: boolean;
   rolcreaterole: boolean;
@@ -466,6 +538,13 @@ async function checkSensitiveAccess(pool: InstanceType<typeof Pool>, failures: s
         p.permissions,
         p.fields,
         pol.name AS policy_name,
+        pol.enforce_tfa,
+        pol.admin_access,
+        pol.app_access,
+        pol.ip_access,
+        p.validation,
+        p.presets,
+        personal.name AS personal_role,
         CASE
           WHEN a."user" IS NOT NULL THEN CONCAT('User:', a."user"::text)
           WHEN a.role IS NULL THEN 'Public'
@@ -475,6 +554,8 @@ async function checkSensitiveAccess(pool: InstanceType<typeof Pool>, failures: s
       INNER JOIN directus_policies pol ON pol.id = p.policy
       INNER JOIN directus_access a ON a.policy = pol.id
       LEFT JOIN directus_roles r ON r.id = a.role
+      LEFT JOIN directus_users u ON u.id = a."user" AND a.role IS NULL
+      LEFT JOIN directus_roles personal ON personal.id = u.role
       WHERE p.collection = ANY($1)
       ORDER BY p.collection, p.action, accessor_name, pol.name, p.id
     `,
@@ -485,16 +566,51 @@ async function checkSensitiveAccess(pool: InstanceType<typeof Pool>, failures: s
     const key = `${row.collection}:${row.action}`;
     const allowedAccessors = sensitiveAccessWhitelist[key] ?? [];
 
-    if (!isAllowedSensitiveAccessor(row.collection, row.action, row.accessor_name)) {
+    if (!isAllowedSensitivePermission(row)) {
       const allowed = allowedAccessors.length ? allowedAccessors.join(", ") : "no roles";
       failures.push(
-        `${row.accessor_name} has non-whitelisted sensitive access ${describePermission(row)}; allowed: ${allowed}`,
+        `${row.accessor_name} has unexpected sensitive access ${describePermission(row)}; permitted roles subject to policy restrictions: ${allowed}`,
       );
     }
   }
 }
 
+/** Read-only operator check. Never enable enforcement or publish placeholder legal text. */
+export async function consentReadiness(pool: Pick<InstanceType<typeof Pool>, "query">): Promise<string[]> {
+  const issues: string[] = [];
+  const components = await pool.query<{ folder: string }>(`
+    SELECT part.folder FROM directus_extensions part JOIN directus_extensions bundle ON part.bundle=bundle.id
+    WHERE bundle.folder='consent-management' AND bundle.enabled AND part.enabled
+  `);
+  for (const name of ["hook-consent-check", "module-consent", "endpoint-consent"])
+    if (!components.rows.some((row) => row.folder === name))
+      issues.push("Missing or disabled consent component: " + name);
+  const versions = await pool.query<{ type: string; populated: boolean }>(`
+    SELECT type, length(trim(legal_text))>0 AS populated FROM agreement_versions
+    WHERE "isCurrentVersion" AND type IN ('terms_of_service','data_protection')
+  `);
+  for (const type of ["terms_of_service", "data_protection"]) {
+    const current = versions.rows.filter((row) => row.type === type);
+    if (current.length !== 1 || !current[0]?.populated)
+      issues.push("Expected exactly one current, nonempty agreement: " + type);
+  }
+  return issues;
+}
+
 async function main(): Promise<void> {
+  if (process.argv.includes("--consent-readiness")) {
+    const pool = createPool();
+    try {
+      const issues = await consentReadiness(pool);
+      if (issues.length) throw new Error(issues.join("\n"));
+      console.info(
+        "Consent components and current agreements are present. Verify approved text and contributor writes separately.",
+      );
+    } finally {
+      await pool.end();
+    }
+    return;
+  }
   if (!securityChecksEnabled) {
     console.info("Custom SLK-Directus startup security checks skipped; SLK_STARTUP_SECURITY_CHECKS is not enabled.");
     return;

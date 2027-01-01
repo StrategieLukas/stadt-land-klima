@@ -9,6 +9,26 @@ const seoMessages: Record<string, Record<string, string>> = {};
 const jobShareMessages: Record<string, Record<string, string>> = {};
 const staticSearchKeys = new Set<string>(PUBLIC_NUXT_ROUTES.flatMap((route) => [route.titleKey, ...route.textKeys]));
 const staticSearchMessages: Record<string, Record<string, string>> = {};
+// Only exact German defaults qualify for a dictionary fallback. Editors can rename
+// a link independently of its route, or give it an explicit translation key.
+const navigationKeys = new Set([
+  "campaign.catalog",
+  "cms.cta.donate",
+  "cms.cta.workshop",
+  "data.overview.title",
+  "events.title",
+  "feedback.nav_label",
+  "home.assess.link",
+  "municipalities.view.ranking",
+  "municipality.hero.participate",
+  "navigation.archive",
+  "navigation.map",
+  "organisation.seed.tour_ost_2026",
+  "pages.page_category.structures_and_legal",
+  "projects.title",
+  "seo.preview.wahlcheck",
+]);
+const navigationDefaults = new Map<string, string>();
 const sets = languages.map((language) => {
   const seo: Record<string, string> = {};
   seoMessages[language] = seo;
@@ -36,7 +56,11 @@ const sets = languages.map((language) => {
       throw new Error(`Invalid or duplicate translation: ${language}/${filename}`);
     }
     keys.add(entry.key);
-    if (entry.key.startsWith("seo.")) seo[entry.key] = entry.value;
+    if (language === "de-DE" && (entry.key.startsWith("navigation.default.") || navigationKeys.has(entry.key))) {
+      navigationDefaults.set(entry.value, entry.key);
+    }
+    if (entry.key.startsWith("seo.") || ["content_type.measure", "municipalities.view.ranking"].includes(entry.key))
+      seo[entry.key] = entry.value;
     if (entry.key.startsWith("jobs.")) jobs[entry.key] = entry.value;
     if (
       entry.key.startsWith("donate.page.") ||
@@ -58,6 +82,18 @@ if (process.argv.includes("--check")) {
   if (readFileSync(target, "utf8") !== output)
     throw new Error("Translation keys changed; run npm run translations:generate");
 } else writeFileSync(target, output);
+const navigationOutput = `// Generated from the German navigation defaults. Do not edit.
+import type { TranslationKey } from "./translationKeys";
+// prettier-ignore
+export const navigationDefaults = new Map<string, TranslationKey>([
+${[...navigationDefaults].map((entry) => `  ${JSON.stringify(entry)},`).join("\n")}
+]);
+`;
+const navigationTarget = new URL("../shared/navigationDefaults.ts", import.meta.url);
+if (process.argv.includes("--check")) {
+  if (readFileSync(navigationTarget, "utf8") !== navigationOutput)
+    throw new Error("Navigation defaults changed; run npm run translations:generate");
+} else writeFileSync(navigationTarget, navigationOutput);
 const seoOutput = `// Generated from the SEO translation YAML files; do not edit.\n// prettier-ignore\nexport const seoMessages = ${JSON.stringify(seoMessages, null, 2)} as const;\n`;
 const seoTarget = new URL("../shared/seoMessages.ts", import.meta.url);
 if (process.argv.includes("--check")) {

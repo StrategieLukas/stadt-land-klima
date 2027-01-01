@@ -7,7 +7,7 @@ meta:
   collapse: open
   collection: junction_directus_users_localteams
   color: null
-  display_template: null
+  display_template: "{{localteam_id.name}} · #{{id}}"
   group: team
   hidden: true
   icon: import_export
@@ -17,7 +17,19 @@ meta:
   singleton: false
   sort: 1
   sort_field: null
-  translations: null
+  translations:
+    - language: de-DE
+      plural: Lokalteam-Mitgliedschaften
+      singular: Lokalteam-Mitgliedschaft
+      translation: Lokalteam-Mitgliedschaften
+    - language: en-GB
+      plural: Local team memberships
+      singular: Local team membership
+      translation: Local team memberships
+    - language: it-IT
+      plural: Appartenenze ai gruppi locali
+      singular: Appartenenza al gruppo locale
+      translation: Appartenenze ai gruppi locali
   unarchive_value: null
   versioning: false
 schema:

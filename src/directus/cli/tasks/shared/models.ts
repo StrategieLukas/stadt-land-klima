@@ -19,11 +19,17 @@ export type NamedRecord = { id: string; name: string };
 const RelationSchema = z.union([z.string().min(1), z.object({ id: z.string().min(1) })]);
 export const AccessResponseSchema = z.object({
   data: z.array(
-    z.object({
-      id: z.string().optional(),
-      role: RelationSchema.nullable().optional(),
-      policy: RelationSchema,
-    }),
+    z
+      .object({
+        id: z.string().min(1),
+        role: RelationSchema.nullable(),
+        user: RelationSchema.nullable(),
+        policy: RelationSchema,
+      })
+      .refine(
+        (row) => row.user === null || row.role === null,
+        "A policy attachment cannot target both a user and a role",
+      ),
   ),
 });
 export const RecordSchema = z.record(z.string(), z.unknown());

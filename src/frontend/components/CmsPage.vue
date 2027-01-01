@@ -6,6 +6,18 @@
   <article v-if="page && markdown && placement.showCms" class="cms-page-shell pb-6">
     <CmsHtml class="mx-auto prose max-w-3xl" :html="markdownHtml" />
   </article>
+  <div v-else-if="draftRequested && !canEdit" class="cms-page-shell mx-auto max-w-3xl py-8">
+    <template v-if="sessionReady">
+      <p class="mb-4">{{ $t("auth.draft_login") }}</p>
+      <CanonicalButton
+        :label="$t('auth.internal_login')"
+        icon-slug="icon_login_arrow"
+        color="dark"
+        @click="showLogin = true"
+      />
+      <AuthLoginModal :is-open="showLogin" @close="showLogin = false" />
+    </template>
+  </div>
   <BlokkliPageProvider
     v-else-if="page && !markdown && (placement.showCms || (canEdit && mode !== 'standard' && !blockError))"
     entity-type="pages"
@@ -17,9 +29,13 @@
   >
     <template #default="{ isEditing }">
       <article v-if="placement.showCms || isEditing" class="min-w-0" :class="shell">
-        <BlokkliField name="content" :list="pageBlocks" />
+        <BlokkliField v-slot="{ items }" name="content" :list="pageBlocks">
+          <p v-if="route.query.blokkliPreview === page.id && !items.length" role="status" class="py-8">
+            {{ $t("auth.draft_empty") }}
+          </p>
+        </BlokkliField>
         <div
-          v-if="!isEditing && !pageBlocks.length && page.contents"
+          v-if="!isEditing && route.query.blokkliPreview !== page.id && !pageBlocks.length && page.contents"
           class="prose"
           :class="home ? '' : 'mx-auto max-w-3xl'"
         >
@@ -72,9 +88,12 @@ const mode = page?.render_mode ?? "standard";
 const markdown = page?.content_source === "markdown";
 const markdownHtml = computed(() => renderMarkdown(page?.markdown));
 const loadBlocks = page && !markdown && (!coded || mode !== "standard");
-onMounted(() => {
+const sessionReady = ref(false);
+const showLogin = ref(false);
+onMounted(async () => {
   mounted.value = true;
-  if (loadBlocks) void initialize();
+  if (loadBlocks) await initialize();
+  sessionReady.value = true;
 });
 const blockResult =
   loadBlocks && page
@@ -97,6 +116,9 @@ const hasContent = computed(() =>
     : !blockError && (pageBlocks.value.some((block) => block.isVisible !== false) || Boolean(page?.contents?.trim())),
 );
 const route = useRoute();
+const draftRequested = computed(
+  () => loadBlocks && page && (route.query.blokkliEditing === page.id || route.query.blokkliPreview === page.id),
+);
 const editingEmptyPage = computed(
   () => canEdit.value && !markdown && !blockError && Boolean(route.query.blokkliEditing || route.query.blokkliPreview),
 );
